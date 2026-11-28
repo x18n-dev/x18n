@@ -245,6 +245,18 @@ describe('project read path', () => {
     expect(codes).toContain('invalid-resource')
   })
 
+  it('reads a JSON resource saved with a UTF-8 BOM', async () => {
+    const { project } = await createTestProject({
+      'src/locale/en/error.json': `\uFEFF${json({ unknown: 'Unknown error' })}`,
+    }, {
+      resources: [
+        { pattern: 'src/locale/{locale}/{namespace}.json' },
+      ],
+    })
+    expect(project.keys()).toEqual(['error.unknown'])
+    expect(project.analyze().diagnostics.map(d => d.code)).not.toContain('invalid-resource')
+  })
+
   it('honours check overrides, strict mode and ignoreKeys', async () => {
     const files = {
       'locales/en.json': json({
