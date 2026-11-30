@@ -36,6 +36,18 @@ describe.each(Object.entries(formats))('%s format with a UTF-8 BOM', (ext, forma
     expect(source.slice(home.value.start, home.value.end)).toContain('Home')
   })
 
+  it.skipIf(ext === 'json5')('treats a BOM and whitespace as an empty resource', () => {
+    for (const text of ['', '\n  \n', bom, `${bom}\n  \n`])
+      expect(format.parse(text, ctx(ext)).tree).toEqual({})
+    expect(edit(`${bom}\n`, [
+      {
+        type: 'set',
+        path: ['unknown'],
+        value: 'Unknown error',
+      },
+    ])).toBe(`${bom}{\n  "unknown": "Unknown error"\n}\n`)
+  })
+
   it('edits in place and keeps the BOM', () => {
     expect(edit(source, [
       {
