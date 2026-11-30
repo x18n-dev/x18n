@@ -56,7 +56,12 @@ function objectOf(node: Node): LiteralObject {
 /** The root object, or undefined for an empty file. */
 function parseRoot(text: string, path: string, allowComments: boolean): Node | undefined {
   const problems: ParseError[] = []
-  const root = parseTree(text, problems, { allowTrailingComma: true, disallowComments: !allowComments })
+  // Editors may save a UTF-8 BOM, which jsonc-parser rejects. Blank it rather than drop it,
+  // so every offset still points into `text` and edits keep the BOM.
+  const source = text.charCodeAt(0) === 0xFEFF
+    ? ` ${text.slice(1)}`
+    : text
+  const root = parseTree(source, problems, { allowTrailingComma: true, disallowComments: !allowComments })
   if (problems.length > 0) {
     const first = problems[0]!
     throw errors.X18N2002({ path, reason: `${printParseErrorCode(first.error)} at offset ${first.offset}` })
