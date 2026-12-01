@@ -619,7 +619,10 @@ describe('rename', () => {
     expect(plan.warnings).toEqual([])
   })
 
-  it('keeps the winning value and warns when copies of a key meet in one place', async () => {
+  it.each([
+    { type: 'rename', from: 'home.title', to: 'other.title' },
+    { type: 'rename-prefix', from: 'home', to: 'other' },
+  ] as const)('keeps the winning value and warns when copies meet during $type', async (op) => {
     const { project, files } = await createTestProject({
       'locales/en/home.json': json({ title: 'Namespace' }),
       'locales/en.json': json({
@@ -632,9 +635,7 @@ describe('rename', () => {
       ],
     })
     expect(project.message('home.title', 'en')?.value).toBe('Namespace')
-    const plan = await write(project, [
-      { type: 'rename', from: 'home.title', to: 'other.title' },
-    ])
+    const plan = await write(project, [op])
     expect(JSON.parse(files.get('locales/en.json')!)).toEqual({
       other: { title: 'Namespace' },
     })

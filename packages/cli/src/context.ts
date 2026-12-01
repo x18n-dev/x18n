@@ -127,8 +127,9 @@ export async function answer(plan: Plan, options: GlobalOptions): Promise<Answer
   try {
     for (const decision of plan.decisions) {
       process.stderr.write(`${decision.message}\n${decision.options.map((o, i) => `  ${i + 1}) ${o.label}`).join('\n')}\n`)
-      const reply = await rl.question(`Choose [1]: `)
-      const option = decision.options[Number(reply || '1') - 1] ?? decision.options[0]!
+      const defaultIndex = decision.options.findIndex(o => o.id === decision.default)
+      const reply = await rl.question(`Choose [${defaultIndex + 1}]: `)
+      const option = decision.options[Number(reply) - 1] ?? decision.options[defaultIndex]!
       answers[decision.id] = option.id
     }
   }
@@ -214,6 +215,14 @@ export async function runPlan(command: string, loaded: LoadedProject, plan: Plan
     return
   }
   const answers = await answer(plan, options)
+  if (plan.decisions.some(d => answers[d.id] !== d.default)) {
+    plan = loaded.project.plan(plan.ops, {
+      answers: {
+        ...plan.answers,
+        ...answers,
+      },
+    })
+  }
   const preview = report
     ? ''
     : formatPlan(loaded.project, loaded.root, plan)
