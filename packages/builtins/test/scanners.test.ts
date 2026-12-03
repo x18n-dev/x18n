@@ -381,6 +381,56 @@ describe('project usages', () => {
     ])
   })
 
+  it('scans a Svelte component whose style block holds a closing tag in a CSS string', async () => {
+    const { project } = await createTestProject({
+      'locales/en.json': json({ greeting: 'Hello', footer: 'Bye' }),
+      'src/App.svelte': [
+        '<script>',
+        '  import { _ } from \'svelte-i18n\'',
+        '</script>',
+        '<p>{$_(\'greeting\')}</p>',
+        '<style>',
+        '  p::after { content: "</style>" }',
+        '</style>',
+        '<footer>{$_(\'footer\')}</footer>',
+      ].join('\n'),
+    }, {
+      presets: [
+        svelteI18n(),
+      ],
+      resources: [
+        { pattern: 'locales/{locale}.json' },
+      ],
+    })
+    expect(project.usages().map(m => m.usage.key)).toEqual(['greeting', 'footer'])
+  })
+
+  it.each([
+    ['an attribute-less style block', '<style>'],
+    ['a style block typed text/scss', '<style type="text/scss">'],
+  ])('scans a Svelte component whose style block is SCSS with %s', async (_, open) => {
+    const { project } = await createTestProject({
+      'locales/en.json': json({ greeting: 'Hello' }),
+      'src/App.svelte': [
+        '<script>',
+        '  import { _ } from \'svelte-i18n\'',
+        '</script>',
+        '<p>{$_(\'greeting\')}</p>',
+        open,
+        '  $accent: #c00;',
+        '</style>',
+      ].join('\n'),
+    }, {
+      presets: [
+        svelteI18n(),
+      ],
+      resources: [
+        { pattern: 'locales/{locale}.json' },
+      ],
+    })
+    expect(project.usages().map(m => m.usage.key)).toEqual(['greeting'])
+  })
+
   it('applies namespaces, key prefixes and derived keys with i18next', async () => {
     const { project } = await createTestProject({
       'locales/en/common.json': json({ save: 'Save', item_one: '1', item_other: 'n' }),
