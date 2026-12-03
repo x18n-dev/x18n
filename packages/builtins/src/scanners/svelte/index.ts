@@ -18,9 +18,9 @@ function isSvelteNode(value: unknown): value is SvelteNode {
 const styleBlocks = /<!--[\s\S]*?-->|(<style(?:\s+[^=>'"/\s]+=(?:"[^"]*"|'[^']*'|[^"'>\s]+)|\s+[^=>'"/\s]+)*\s*>)([\s\S]*?)<\/style>/g
 
 /**
- * Blanks the content of every `<style>` block, keeping offsets and line breaks. The parser rejects
- * SCSS, Less and other style languages, which a preprocessor may apply without a `lang`, and
- * styles hold no usages.
+ * Blanks the content of every `<style>` block, keeping offsets and line breaks. Used when a component
+ * does not parse as is: the parser rejects SCSS, Less and other style languages, which a preprocessor
+ * may apply without a `lang`, and styles hold no usages.
  */
 function blankStyles(text: string): string {
   return text.replace(styleBlocks, (block, open?: string, content = '') => open === undefined
@@ -83,7 +83,19 @@ export function svelte(): Plugin {
         keySlots.push(...result.keySlots ?? [])
         hardStrings.push(...result.hardStrings ?? [])
       }
-      const ast: unknown = parse(blankStyles(file.text), { modern: true })
+      let ast: unknown
+      try {
+        ast = parse(file.text, { modern: true })
+      }
+      catch (error) {
+        // Retry with blank styles, which is enough when only a style block failed to parse.
+        try {
+          ast = parse(blankStyles(file.text), { modern: true })
+        }
+        catch {
+          throw error
+        }
+      }
       const scan = (text: string, offset: number, expression: boolean): void => {
         try {
           add(scanSource(parseJs, text, {
