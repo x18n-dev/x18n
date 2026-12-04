@@ -32,6 +32,7 @@ Pick one:
   "lsp": {
     "x18n": {
       "settings": {
+        "enabled": true,
         "useLocalServer": true,
         "displayLocale": "",
         "annotationMaxLength": 40,
