@@ -363,6 +363,7 @@
         "x18n.enabled": {
           "type": "boolean",
           "default": true,
+          "scope": "resource",
           "description": "%config.enabled%"
         },
         "x18n.useLocalServer": {

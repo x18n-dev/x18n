@@ -13,7 +13,7 @@ const fixtures = fileURLToPath(new URL('../../../test/fixtures/', import.meta.ur
 let root: string
 const disposers: (() => void)[] = []
 
-async function start(folders: readonly string[] | null | undefined, rootFolder?: string): Promise<{ explain: () => Promise<string>, logs: string[] }> {
+async function start(folders: readonly string[] | null | undefined, rootFolder?: string, initializationOptions?: Record<string, unknown>): Promise<{ explain: () => Promise<string>, logs: string[] }> {
   const toServer = new PassThrough()
   const toClient = new PassThrough()
   const server = createConnection(new StreamMessageReader(toServer), new StreamMessageWriter(toClient))
@@ -36,6 +36,8 @@ async function start(folders: readonly string[] | null | undefined, rootFolder?:
   }
   if (folders !== undefined)
     params.workspaceFolders = folders?.map(folder => ({ uri: pathToFileURL(join(root, folder)).href, name: folder })) ?? null
+  if (initializationOptions)
+    params.initializationOptions = initializationOptions
   await client.sendRequest(InitializeRequest.type, params)
   await client.sendNotification('initialized', {})
   await client.sendRequest(methods.projects)
@@ -77,6 +79,46 @@ describe('workspace folder initialization', () => {
     const text = await explain()
     expect(text).toContain(`# app (${join(root, 'app')})`)
     expect(text).not.toContain(join(root, 'broken'))
+  })
+
+  it('loads only the workspace folders named by initializationOptions.loadFolders', async () => {
+    const { explain } = await start(
+      [
+        'app',
+        'empty',
+      ],
+      undefined,
+      {
+        loadFolders: [
+          join(root, 'app'),
+        ],
+      },
+    )
+    const text = await explain()
+    expect(text).toContain(`# app (${join(root, 'app')})`)
+    expect(text).not.toContain(join(root, 'empty'))
+  })
+
+  it('does not load a path that is not a workspace folder', async () => {
+    const { explain } = await start(
+      [
+        'app',
+      ],
+      undefined,
+      {
+        loadFolders: [
+          join(root, 'empty'),
+        ],
+      },
+    )
+    expect(await explain()).toBe('No workspace folder is open.')
+  })
+
+  it('loads no folder when loadFolders is empty', async () => {
+    const { explain } = await start(['app'], undefined, {
+      loadFolders: [],
+    })
+    expect(await explain()).toBe('No workspace folder is open.')
   })
 
   it.each(cases)('keeps an empty workspace when workspaceFolders is $state and rootUri is null', async ({ folders }) => {

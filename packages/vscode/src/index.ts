@@ -15,6 +15,7 @@ import { useLanguage } from './language'
 import { createLog, useLog } from './log'
 import { migratableFolders, migrate } from './migrate'
 import { projectFor } from './model/client'
+import { folderEnabled, loadFolders } from './model/folders'
 import { l10n } from './model/l10n'
 import { useUiPanel } from './panel'
 import { useReviews } from './reviews'
@@ -75,10 +76,23 @@ const { activate, deactivate } = defineExtension((context): X18nExtensionApi => 
     dispose: () => void client.stop(),
   })
 
-  watch(() => config.enabled, async (enabled) => {
-    if (!enabled) {
+  const enabledFolders = (): string[] => loadFolders(workspace.workspaceFolders, uri => folderEnabled(scope => workspace.getConfiguration('x18n', scope), uri))
+  // No folder open: the window value decides. Otherwise one enabled folder keeps the server up.
+  const anyEnabled = (): boolean => workspace.workspaceFolders === undefined
+    ? folderEnabled(scope => workspace.getConfiguration('x18n', scope), null)
+    : enabledFolders().length > 0
+  // `config.enabled` is window scoped, so a folder override never reaches it. This reads each folder.
+  async function syncServer(): Promise<void> {
+    if (!anyEnabled()) {
+      if (!client.isRunning())
+        return
       log('Disabled by the `x18n.enabled` setting; stopping the language server.')
       await client.stop()
+      return
+    }
+    if (client.isRunning()) {
+      log('Enabled folders changed; restarting the language server.')
+      await client.restart()
       return
     }
     try {
@@ -91,7 +105,12 @@ const { activate, deactivate } = defineExtension((context): X18nExtensionApi => 
       return
     }
     void offerMigration()
-  }, { immediate: true })
+  }
+  void syncServer()
+  useDisposable(workspace.onDidChangeConfiguration((event) => {
+    if (event.affectsConfiguration('x18n.enabled'))
+      void syncServer()
+  }))
   watch(() => [config.annotationMaxLength, config.codeLens, config.showFlags], () => {
     if (!client.isRunning())
       return

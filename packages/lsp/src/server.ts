@@ -352,7 +352,19 @@ class Server {
       folders.push(fileURLToPath(params.rootUri))
     this.folders = folders
     this.watchRegistration = params.capabilities.workspace?.didChangeWatchedFiles?.dynamicRegistration === true
-    const settings = params.initializationOptions as Partial<Record<keyof Settings, unknown>> | undefined // free-form client data; read field by field
+    const options = params.initializationOptions as Record<string, unknown> | undefined // free-form client data; read field by field
+    // `loadFolders` names the folders to load. Absent loads every folder. An empty list loads none.
+    // A path that is not a workspace folder is dropped, so the option cannot widen the workspace.
+    const loadFolders = options?.loadFolders
+    if (Array.isArray(loadFolders)) {
+      const wanted = new Set<string>()
+      for (const entry of loadFolders) {
+        if (typeof entry === 'string')
+          wanted.add(resolve(entry))
+      }
+      this.folders = this.folders.filter(folder => wanted.has(resolve(folder)))
+    }
+    const settings = options as Partial<Record<keyof Settings, unknown>> | undefined
     if (typeof settings?.displayLocale === 'string')
       this.settings.displayLocale = settings.displayLocale
     if (typeof settings?.annotationMaxLength === 'number')
@@ -942,7 +954,9 @@ class Server {
             edit: this.workspaceEdit(entry, entry.project.plan(fix.ops)),
           })
         }
-        catch {}
+        catch {
+          // A fix that cannot be planned is left out. The others still show.
+        }
       }
     }
     return [
