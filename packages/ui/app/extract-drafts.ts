@@ -52,7 +52,8 @@ function groupBy<T>(items: readonly T[], source: (item: T) => string, start: (it
  * applied, dropped before pairing.
  *
  * When a group changed size outside an extraction, the order cannot say which copy is which. The rows are still paired
- * by order so no edit is lost, and marked `uncertain` so the page can ask for a check.
+ * by order so no edit is lost, and marked `uncertain` so the page can ask for a check. A refresh says nothing new about
+ * which copy an edit belonged to, so the mark stays on the group until the rows are applied or the group goes away.
  */
 export function mergeDrafts(previous: readonly ExtractDraft[], rows: readonly ExtractSelection[], submitted: readonly string[] = []): ExtractDraft[] {
   const gone = new Set(submitted)
@@ -66,6 +67,9 @@ export function mergeDrafts(previous: readonly ExtractDraft[], rows: readonly Ex
     const available = drafts.get(source) ?? []
     // Only a group that had copies before and changed size is ambiguous. A new text or a removed one has nothing to pair.
     if (available.length > 0 && available.length !== group.length)
+      uncertain.add(source)
+    // A group that was paired by order stays ambiguous: the pairing cannot be proven by a later refresh, only checked.
+    if (available.some(draft => draft.uncertain))
       uncertain.add(source)
     for (const [i, row] of group.entries()) {
       const draft = available[i]
