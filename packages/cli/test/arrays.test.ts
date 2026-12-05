@@ -94,6 +94,18 @@ describe('x18n binary with arrays', { timeout: 30_000 }, () => {
     expect(codes(await x18n(dir, ['check', '--json']))).toEqual([])
   })
 
+  it('check is clean after delete --unused emptied an item in the middle', async () => {
+    const dir = await project(`t('list[0]')\nt('list[2]')\nt('n')`, {
+      list: ['A', 'B', 'C'],
+      n: 'N',
+    })
+    await x18n(dir, ['delete', '--unused'])
+    expect(await en(dir)).toEqual({
+      list: ['A', '', 'C'],
+      n: 'N',
+    })
+    expect(codes(await x18n(dir, ['check', '--json']))).toEqual([])
+  })
 
   describe('check --fix', () => {
     it('adds the item right after the last one', async () => {

@@ -114,6 +114,7 @@ export interface CheckContext {
   readonly usages: () => Iterable<Usage>;
   readonly coverage: () => readonly LocaleCoverage[];
   readonly unused: () => readonly KeyString[];
+  readonly removed: (_: KeyString) => boolean;
   readonly dynamicUsages: (_: KeyString) => readonly Usage[];
   readonly undefinedUsages: () => readonly Usage[];
   readonly placeholders: (_: string) => readonly Placeholder[];

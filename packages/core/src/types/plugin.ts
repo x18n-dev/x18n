@@ -334,6 +334,8 @@ export interface CheckContext {
   readonly usages: () => Iterable<Usage>
   readonly coverage: () => readonly LocaleCoverage[]
   readonly unused: () => readonly KeyString[]
+  /** True for an array item that a delete emptied: it keeps its index, and it is not a message to report. */
+  readonly removed: (key: KeyString) => boolean
   /** Fully dynamic usages in a scope (`keyPrefix`, namespace) that may reach the key. `planUnused` keeps a key they reach. */
   readonly dynamicUsages: (key: KeyString) => readonly Usage[]
   /** Usages whose key is not defined in the source locale. */

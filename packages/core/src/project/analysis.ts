@@ -302,8 +302,17 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
         return true
       return prefixes.some(prefix => key.startsWith(prefix))
     }
+    // An item that a delete emptied keeps its index for the items after it, and is not a message: reporting it as
+    // unused would make `delete --unused` plan the same delete on every run and never leave the project clean.
+    const tombstones = new Set<KeyString>()
+    for (const [key, byLocale] of messages) {
+      const value = byLocale.get(sourceLocale)?.[0]?.value
+      const parent = key.slice(0, key.lastIndexOf('.'))
+      if (value === '' && state.arrays.has(parent))
+        tombstones.add(key)
+    }
     const unused = hasScanners
-      ? allKeys.filter(key => !isUsed(key))
+      ? allKeys.filter(key => !isUsed(key) && !tombstones.has(key))
       : []
     const reach = dynamicReach(state.usages, options.namespaced())
     const undefinedUsages = state.usages.filter(usage =>
@@ -342,6 +351,7 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
       usages: () => state.usages,
       coverage: () => coverage,
       unused: () => unused,
+      removed: key => tombstones.has(key),
       dynamicUsages: reach.reaching,
       undefinedUsages: () => undefinedUsages,
       placeholders,

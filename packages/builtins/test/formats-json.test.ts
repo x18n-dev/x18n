@@ -2,8 +2,8 @@ import type { MessageOp } from '@x18n/core'
 import { applyMessageOps, applyTextEdits, pathId } from '@x18n/core'
 import { describe, expect, it } from 'vitest'
 import { json } from '../src/formats/json'
-import { jsonc } from '../src/formats/jsonc'
 import { json5 } from '../src/formats/json5'
+import { jsonc } from '../src/formats/jsonc'
 
 const format = json().formats![0]!
 const ctx = {
