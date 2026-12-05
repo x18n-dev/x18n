@@ -119,6 +119,7 @@ function createFileCache(dir: string): CacheStore & { flush: () => Promise<void>
   const file = join(dir, 'cache.json')
   let entries: Promise<Map<string, string>> | undefined
   const used = new Map<string, string>()
+  let flushed = false
   let dirty = false
   // One read for every concurrent `get`.
   const load = (): Promise<Map<string, string>> => {
@@ -133,8 +134,12 @@ function createFileCache(dir: string): CacheStore & { flush: () => Promise<void>
   return {
     async get(key) {
       const value = (await load()).get(key)
-      if (value !== undefined)
+      if (value !== undefined) {
+        // An earlier flush omitted this entry before the caller read it.
+        if (flushed && !used.has(key))
+          dirty = true
         used.set(key, value)
+      }
       return value
     },
     async set(key, value) {
@@ -146,6 +151,7 @@ function createFileCache(dir: string): CacheStore & { flush: () => Promise<void>
         return
       await mkdir(dir, { recursive: true })
       await writeFile(file, JSON.stringify(Object.fromEntries(used)))
+      flushed = true
       dirty = false
     },
   }

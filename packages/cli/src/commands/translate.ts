@@ -104,6 +104,7 @@ export async function translate(options: TranslateCommandOptions): Promise<numbe
     estimate: job.estimate,
   }
   if (options.estimate) {
+    await host.flush()
     if (options.json) {
       printJson('translate', { ...estimate, estimated: true })
     }
@@ -116,8 +117,10 @@ export async function translate(options: TranslateCommandOptions): Promise<numbe
     return
   }
   const paid = job.estimate.some(e => e.paid && e.items > 0)
-  if (paid && !options.yes && !options.json && process.stdin.isTTY && !(await confirm(`${estimateText(job)}\nContinue?`)))
+  if (paid && !options.yes && !options.json && process.stdin.isTTY && !(await confirm(`${estimateText(job)}\nContinue?`))) {
+    await host.flush()
     return 1
+  }
   const run = project.translate(job)
   for await (const event of run) {
     if (options.json)
