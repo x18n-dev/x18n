@@ -2,13 +2,13 @@ import type { MutableTree } from '../message-tree'
 import type { PluginRegistry } from '../plugins'
 import type { KeySeparator, ResolvedConfig } from '../types/config'
 import type { FileEvent, Host } from '../types/host'
-import type { EditOp, ExtractItem, KeyString, LocaleCode, Message, MessageLeaf, MessageTree, Resource, TextEdit, Usage } from '../types/model'
+import type { EditOp, ExtractItem, KeyId, KeyString, LocaleCode, Message, MessageLeaf, MessageTree, Resource, TextEdit, Usage } from '../types/model'
 import type { Format, KeyFile, MessageOp, ReviewEdit } from '../types/plugin'
 import type { Answers, ApplyResult, Decision, FileChange, Plan, ProjectChange, UsageMatch } from '../types/project'
 import type { ReviewData, ReviewStore } from '../types/review'
 import type { ResourceState } from './analysis'
-import { errors } from '../errors'
-import { isKeyUnder, keyJoiner, keySeparatorOf, replaceKeyPrefix, splitKey, splitKeyPath, splitNamespace } from '../keys'
+import { errors, isX18nError } from '../errors'
+import { isKeyUnder, joinKey, keyJoiner, keySeparatorOf, replaceKeyPrefix, splitKey, splitKeyPath, splitNamespace } from '../keys'
 import { applyMessageOpsInPlace, cloneTree, isMessageLeaf, pathId, sortTree, walkLeaves } from '../message-tree'
 import { applyTextEdits, diffText, hashText } from '../text'
 import { findReview, noReviews, ReviewDraft, reviewId, sortReviews, sourceHash, valueHash, valueText } from './reviews'
@@ -43,6 +43,8 @@ export interface PlannerOptions {
   readonly messages: (key: KeyString) => ReadonlyMap<LocaleCode, readonly Message[]> | undefined
   readonly allKeys: () => readonly KeyString[]
   readonly parents: () => ReadonlySet<KeyString>
+  readonly keyIdFor: (target: Pick<Target, 'namespace' | 'keySeparator'>, path: readonly string[]) => KeyId
+  readonly readTree: (target: Target, raw: MessageTree) => MessageTree
   readonly usageMatches: (query: { key?: KeyString, prefix?: KeyString }) => UsageMatch[]
   readonly text: (path: string) => string | undefined
   readonly basesOf: (key: KeyString) => readonly KeyString[]
@@ -74,8 +76,25 @@ interface Work {
   flat?: boolean | undefined
   readonly ops: MessageOp[]
   /** In-place renames of the last key segment: the key text range and the new text. */
-  readonly keyRenames: TextEdit[]
+  keyRenames: TextEdit[] | undefined
   formatOnly: boolean
+}
+
+interface RenameConflict {
+  readonly key: KeyString
+  readonly blocker: KeyString
+  readonly target: Pick<Target, 'id' | 'path'>
+  /** Absent for a logical destination reserved in every resource. */
+  readonly path?: readonly string[]
+}
+
+type MessagesByLocale = ReadonlyMap<LocaleCode, readonly Message[]>
+type ResourceLocation = Pick<Target, 'id' | 'path' | 'locale' | 'namespace' | 'keySeparator'>
+
+interface Placement {
+  readonly decision: Decision
+  target: Target
+  path: readonly string[]
 }
 
 const safeSegment = /^[\w-]+$/
@@ -86,6 +105,10 @@ function commonPrefix(a: readonly string[], b: readonly string[]): number {
   while (i < a.length && i < b.length && a[i] === b[i])
     i++
   return i
+}
+
+function overlappingPaths(a: readonly string[], b: readonly string[]): boolean {
+  return commonPrefix(a, b) === Math.min(a.length, b.length)
 }
 
 function nodeAt(tree: MessageTree, path: readonly string[]): MessageLeaf | MessageTree | undefined {
@@ -103,6 +126,29 @@ function leafAt(tree: MessageTree, path: readonly string[]): MessageLeaf | undef
   return isMessageLeaf(node)
     ? node
     : undefined
+}
+
+/** The first message a write would cross, or the node it would replace. */
+function occupiedPath(tree: MessageTree, path: readonly string[]): readonly string[] | undefined {
+  let node: MessageTree | MessageLeaf | undefined = tree
+  for (let i = 0; i < path.length; i++) {
+    if (isMessageLeaf(node))
+      return path.slice(0, i)
+    node = node[path[i]!]
+    if (node === undefined)
+      return undefined
+  }
+  return path
+}
+
+function* messagePaths(tree: MessageTree, prefix: readonly string[] = []): Generator<string[]> {
+  for (const [name, child] of Object.entries(tree)) {
+    const path = [...prefix, name]
+    if (isMessageLeaf(child) || Object.keys(child).length === 0)
+      yield path
+    else
+      yield* messagePaths(child, path)
+  }
 }
 
 /** True for flat files (`{ "a.b": "x" }`), false for nested ones, undefined when it cannot tell. */
@@ -172,8 +218,13 @@ class PlanBuilder {
   /** Resources that are the file of a key deleted from them: removed once empty. */
   readonly keyFilesLeft = new Set<string>()
   readonly sourceEdits = new Map<string, TextEdit[]>()
+  /** Usages keep their original ranges and the key and spelling from the preceding rename. */
+  readonly directUsages = new Map<KeyString, Usage[]>()
+  prefixUsages: Usage[] | undefined
   readonly sourceImports = new Map<string, Set<string>>()
   readonly decisions: Decision[] = []
+  readonly placements: Placement[] = []
+  readonly conflicts: RenameConflict[] = []
   readonly warnings: string[] = []
   readonly touched = new Set<KeyString>()
   readonly stateById: ReadonlyMap<string, ResourceState>
@@ -183,7 +234,7 @@ class PlanBuilder {
   readonly reviewEdits: ReviewEdit[] = []
   draft: ReviewDraft | undefined
 
-  constructor(readonly options: PlannerOptions, readonly state: PlannerState, readonly answers: Answers) {
+  constructor(readonly options: PlannerOptions, readonly state: PlannerState, readonly answers: Answers, readonly defaults: Answers = {}) {
     this.config = options.config
     this.stateById = new Map(state.resources.map(s => [s.resource.id, s]))
   }
@@ -368,10 +419,10 @@ class PlanBuilder {
   }
 
   /** Placement: the key's own file, then the namespace's resource, then the longest shared prefix, then the first; a tie is a decision. */
-  pickTarget(key: KeyString, locale: LocaleCode): Target {
+  targetsFor(key: KeyString, locale: LocaleCode): Target[] {
     const own = this.keyTarget(key, locale)
     if (own)
-      return own
+      return [own]
     let inLocale = this.state.resources.filter(s => s.resource.locale === locale && this.relativePath(key, s.resource) !== undefined)
     // When the source locale keeps the key in a namespace file (`lang/en/messages.php`), mirror that file
     // instead of using a file without the namespace (`lang/de.json`).
@@ -383,10 +434,13 @@ class PlanBuilder {
       const pending = [
         ...this.created.values(),
       ].find(t => t.locale === locale && this.relativePath(key, t) !== undefined)
-      return pending ?? this.createTarget(key, locale)
+      return [pending ?? this.createTarget(key, locale)]
     }
-    if (inLocale.length === 1)
-      return this.targetOf(inLocale[0]!)
+    if (inLocale.length === 1) {
+      return [
+        this.targetOf(inLocale[0]!),
+      ]
+    }
     const path = this.keyId(key).path
     const scores = inLocale.map((s) => {
       const prefix = s.resource.namespace && !this.state.namespaced
@@ -399,27 +453,59 @@ class PlanBuilder {
     })
     const top = Math.max(...scores.map(x => x.best))
     const winners = scores.filter(x => x.best === top)
-    if (winners.length === 1 || top === 0)
-      return this.targetOf(winners[0]!.s)
+    return (top === 0
+      ? winners.slice(0, 1)
+      : winners).map(w => this.targetOf(w.s))
+  }
+
+  pickTarget(key: KeyString, locale: LocaleCode): Target
+  pickTarget(key: KeyString, locale: LocaleCode, check: (target: Target) => RenameConflict | undefined): Target | undefined
+  pickTarget(key: KeyString, locale: LocaleCode, check?: (target: Target) => RenameConflict | undefined): Target | undefined {
+    const targets = this.targetsFor(key, locale)
     const id = `target:${key}:${locale}`
-    this.decisions.push({
+    const answer = this.answers[id]
+    const blocked: RenameConflict[] = []
+    const safe = targets.filter((target) => {
+      const conflict = check?.(target)
+      if (conflict)
+        blocked.push(conflict)
+      return !conflict && !(check && target.state?.resource.readonly)
+    })
+    const refused = blocked.find(c => c.target.id === answer)
+    if (refused || (!safe.length && blocked.length)) {
+      this.conflicts.push(...refused
+        ? [refused]
+        : blocked)
+      return undefined
+    }
+    const readOnly = check && targets.find(t => t.state?.resource.readonly && t.id === answer)
+    if (readOnly || !safe.length)
+      throw errors.X18N4001({ path: (readOnly || targets[0]!).path })
+    const selected = safe.find(t => t.id === (answer ?? this.defaults[id])) ?? safe[0]!
+    if (safe.length === 1 || safe.some(t => t.id === answer))
+      return selected
+    const decision = {
       id,
       message: `Which file gets "${key}" in ${locale}?`,
-      options: winners.map(w => ({ id: w.s.resource.id, label: w.s.resource.id })),
-      default: winners[0]!.s.resource.id,
-    })
-    return this.targetOf((winners.find(w => w.s.resource.id === this.answers[id]) ?? winners[0]!).s)
+      options: safe.map(t => ({ id: t.id, label: t.id })),
+      default: selected.id,
+    }
+    this.decisions.push(decision)
+    const path = this.storedPathFor(this.workFor(selected), this.relativePath(key, selected)!)
+    this.placements.push({ decision, target: selected, path })
+    return selected
   }
 
   /** ---- Message ops ---- */
   pushOp(entry: Work, op: MessageOp): void {
-    entry.ops.push(op)
+    entry.keyRenames = undefined
     this.applyOps(entry, [op])
   }
 
   /** Applies ops to the entry's tree in place; drops `flat` when a top-level object appears or goes, or a top-level key goes. */
   applyOps(entry: Work, ops: readonly MessageOp[]): void {
     for (const op of ops) {
+      entry.ops.push(op)
       const top = op.path[0]!
       const before = entry.tree[top]
       applyMessageOpsInPlace(entry.tree, [op])
@@ -478,11 +564,19 @@ class PlanBuilder {
     }
   }
 
+  messageWork(m: Message): Work {
+    const entry = this.work.get(m.resource)
+    if (entry && !entry.target.state)
+      return entry
+    return this.workFor(this.targetOf(this.writable(m.resource)))
+  }
+
   deleteMessage(m: Message): void {
-    const s = this.writable(m.resource)
-    if (!s.resource.block && this.options.resolveKey(m.key, m.locale)?.path === s.resource.path)
-      this.keyFilesLeft.add(s.resource.id)
-    const entry = this.workFor(this.targetOf(s))
+    const entry = this.messageWork(m)
+    if (leafAt(entry.tree, m.storedPath) === undefined)
+      return
+    if (!entry.target.state?.resource.block && this.options.resolveKey(m.key, m.locale)?.path === entry.target.path)
+      this.keyFilesLeft.add(m.resource)
     // Delete the highest ancestor left empty, so formats that drop one property leave no `{}`.
     let path = [...m.storedPath]
     while (path.length > 1) {
@@ -494,28 +588,32 @@ class PlanBuilder {
     this.pushOp(entry, { type: 'delete', path })
   }
 
-  /** Renames a key in every locale, in place when only the last segment changes. */
   /**
    * Renames a parent object in place where only its last segment changes, so the subtree keeps its
    * position and layout. Returns the resources it handled.
    */
-  renameNode(from: KeyString, to: KeyString): Set<string> {
+  renameNode(from: KeyString, to: KeyString, routed: ReadonlySet<string>): Set<string> {
     const handled = new Set<string>()
     for (const s of this.state.resources) {
+      if (routed.has(s.resource.id))
+        continue
       const relativeFrom = this.relativePath(from, s.resource)
       const relativeTo = this.relativePath(to, s.resource)
       if (!relativeFrom || !relativeTo || s.resource.readonly || !this.options.registry.formatById(s.resource.format)?.edit)
         continue
       const stored = s.toStored(relativeFrom)
       const next = s.toStored(relativeTo)
-      const node = nodeAt(s.rawTree, stored)
+      const tree = this.work.get(s.resource.id)?.tree ?? s.rawTree
+      const node = nodeAt(tree, stored)
       const range = s.ranges.get(pathId(stored))
       const last = next.at(-1)!
       const sameParent = next.length === stored.length && next.slice(0, -1).every((segment, i) => segment === stored[i])
-      if (node === undefined || isMessageLeaf(node) || !range || !sameParent || !safeSegment.test(last))
+      if (node === undefined || isMessageLeaf(node) || !range || !sameParent || !safeSegment.test(last) || nodeAt(tree, next) !== undefined)
         continue
       const entry = this.workFor(this.targetOf(s))
-      entry.keyRenames.push({
+      if (entry.ops.some(op => overlappingPaths(op.path, stored)))
+        entry.keyRenames = undefined
+      entry.keyRenames?.push({
         range: { start: range.key.start + s.offset, end: range.key.end + s.offset },
         text: last,
       })
@@ -523,7 +621,7 @@ class PlanBuilder {
         ...walkLeaves(node, stored),
       ]
       this.applyOps(entry, [
-        ...leaves.map(leaf => ({ type: 'delete' as const, path: leaf.path })),
+        { type: 'delete', path: stored },
         ...leaves.map(leaf => ({
           type: 'set' as const,
           path: [
@@ -533,20 +631,23 @@ class PlanBuilder {
           value: leaf.value,
         })),
       ])
+      this.movePlacements(s.resource.id, stored, entry.target, next)
       handled.add(s.resource.id)
     }
     return handled
   }
 
-  moveKey(from: KeyString, to: KeyString, renamed: ReadonlySet<string> = new Set()): void {
+  moveKey(from: KeyString, to: KeyString, messages: MessagesByLocale, renamed: ReadonlySet<string>, detached: boolean): void {
     this.touched.add(from)
     this.touched.add(to)
-    for (const list of this.options.messages(from)?.values() ?? []) {
+    for (const list of messages.values()) {
+      // Copies going to one resource share its first chosen stored path, including in mixed-style resources.
+      const copies = new Map<string, readonly string[]>()
       // The winning copy (`list[0]`) moves last, so where copies meet in one place its value is kept.
       for (const m of [...list].reverse()) {
         if (renamed.has(m.resource))
           continue
-        const replaced = this.moveMessage(m, to)
+        const replaced = this.moveMessage(m, to, copies, detached)
         if (replaced !== undefined && replaced !== m.value) {
           const path = this.stateById.get(m.resource)?.resource.path ?? m.resource
           this.warnings.push(`Copies of "${from}" in ${m.locale} have different values; "${to}" keeps the one from ${path}.`)
@@ -555,37 +656,113 @@ class PlanBuilder {
     }
   }
 
-  moveMessage(m: Message, to: KeyString): MessageLeaf | undefined {
-    const s = this.writable(m.resource)
-    const relative = this.relativePath(to, s.resource)
-    const own = this.options.resolveKey(to, m.locale)
-    if (!relative || (own && own.path !== s.resource.path)) {
-      this.deleteMessage(m)
-      return this.setValue(to, m.locale, m.value)?.before
+  /** A later rename can move the message that an unanswered file choice placed. */
+  movePlacements(source: string, from: readonly string[], target: Target, to: readonly string[]): void {
+    for (const placement of this.placements) {
+      if (placement.target.id === source && commonPrefix(placement.path, from) === from.length) {
+        placement.target = target
+        placement.path = [
+          ...to,
+          ...placement.path.slice(from.length),
+        ]
+      }
     }
-    const entry = this.workFor(this.targetOf(s))
-    const separator = this.separatorOf(s.resource)
+  }
+
+  /** The stored path controls whether two messages can coexist, including in a resource of literal keys. */
+  renameConflict(key: KeyString, target: Target, path: readonly string[], copies: ReadonlyMap<string, readonly string[]>): RenameConflict | undefined {
+    const entry = this.workFor(target)
+    const occupied = occupiedPath(entry.tree, path)
+    const previous = copies.get(target.id)
+    if (!occupied || (previous && pathId(previous) === pathId(path) && leafAt(entry.tree, path) !== undefined))
+      return undefined
+    const logical = this.options.readTree(target, entry.tree)
+    for (const segments of messagePaths(logical)) {
+      const stored = this.options.toStored(target, segments)
+      if (commonPrefix(occupied, stored) !== occupied.length)
+        continue
+      const id = this.options.keyIdFor(target, segments)
+      return {
+        key,
+        blocker: joinKey(id.namespace, id.path, this.config.keySeparator),
+        target,
+        path: occupied,
+      }
+    }
+    return {
+      key,
+      blocker: occupied.join(keyJoiner(this.separatorOf(target))),
+      target,
+      path: occupied,
+    }
+  }
+
+  moveMessage(m: Message, to: KeyString, copies: Map<string, readonly string[]>, detached: boolean): MessageLeaf | undefined {
+    const entry = this.messageWork(m)
+    const { target } = entry
+    const { value } = m
+    const relative = this.relativePath(to, target)
+    const own = this.options.resolveKey(to, m.locale)
+    if (!relative || (own && own.path !== target.path)) {
+      if (!detached)
+        this.deleteMessage(m)
+      const pathFor = (target: Target): readonly string[] => copies.get(target.id) ?? this.storedPathFor(this.workFor(target), this.relativePath(to, target)!)
+      const target = this.pickTarget(to, m.locale, t => this.renameConflict(to, t, pathFor(t), copies))
+      if (!target)
+        return undefined
+      if (target.state)
+        this.writable(target.id)
+      const dest = this.workFor(target)
+      const path = pathFor(target)
+      const before = leafAt(dest.tree, path)
+      this.pushOp(dest, { type: 'set', path, value })
+      copies.set(target.id, path)
+      this.movePlacements(m.resource, m.storedPath, target, path)
+      return before
+    }
+    const separator = this.separatorOf(target)
     const flat = separator !== false && m.storedPath.length === 1 && m.storedPath[0]!.includes(separator)
-    const next = flat
+    const previous = copies.get(target.id)
+    const next = previous ?? (flat
       ? [
           relative.join(separator),
         ]
-      : this.options.toStored(s.resource, relative)
+      : this.options.toStored(target, relative))
     const sameParent = next.length === m.storedPath.length && next.slice(0, -1).every((segment, i) => segment === m.storedPath[i])
     const last = next.at(-1)!
-    if (sameParent && m.range && (flat ? safeFlat : safeSegment).test(last)) {
+    if (!detached && sameParent && (flat ? safeFlat : safeSegment).test(last)) {
+      const conflict = this.renameConflict(to, entry.target, next, copies)
+      if (conflict) {
+        this.conflicts.push(conflict)
+        return undefined
+      }
       const replaced = leafAt(entry.tree, next)
-      entry.keyRenames.push({ range: m.range.key, text: last })
+      if (replaced !== undefined || !m.range)
+        entry.keyRenames = undefined
+      if (m.range)
+        entry.keyRenames?.push({ range: m.range.key, text: last })
       this.applyOps(entry, [
         { type: 'delete', path: m.storedPath },
-        { type: 'set', path: next, value: m.value },
+        { type: 'set', path: next, value },
       ])
+      copies.set(target.id, next)
+      this.movePlacements(m.resource, m.storedPath, target, next)
       return replaced
     }
-    this.deleteMessage(m)
-    const path = this.storedPathFor(entry, relative)
+    const path = previous ?? (flat
+      ? next
+      : this.storedPathFor(entry, relative))
+    if (!detached)
+      this.deleteMessage(m)
+    const conflict = this.renameConflict(to, entry.target, path, copies)
+    if (conflict) {
+      this.conflicts.push(conflict)
+      return undefined
+    }
     const replaced = leafAt(entry.tree, path)
-    this.pushOp(entry, { type: 'set', path, value: m.value })
+    this.pushOp(entry, { type: 'set', path, value })
+    copies.set(target.id, path)
+    this.movePlacements(m.resource, m.storedPath, target, path)
     return replaced
   }
 
@@ -620,58 +797,185 @@ class PlanBuilder {
     return rest
   }
 
-  editSource(path: string, edit: TextEdit): void {
+  editSource(path: string, edit: TextEdit, previousText?: string): boolean {
     const list = this.sourceEdits.get(path) ?? []
     this.sourceEdits.set(path, list)
-    if (!list.some(e => e.range.start === edit.range.start && e.range.end === edit.range.end))
+    const index = list.findIndex(e => e.range.start === edit.range.start && e.range.end === edit.range.end)
+    if (index === -1)
       list.push(edit)
+    else if (list[index]!.text === previousText)
+      list[index] = edit
+    else
+      return false
+    return true
   }
 
-  rewriteUsages(from: KeyString, to: KeyString): void {
-    for (const { usage, possible } of this.options.usageMatches({ key: from })) {
-      if (possible || usage.key !== from)
-        continue
-      const raw = this.rawFor(usage, to)
-      if (raw === undefined)
-        this.warnings.push(`${usage.path}: usage of "${from}" is under the key prefix "${usage.scopePrefix}" and was not updated.`)
-      else
-        this.editSource(usage.path, { range: usage.range, text: raw })
+  usagesAt(key: KeyString): Usage[] {
+    let usages = this.directUsages.get(key)
+    if (!usages) {
+      usages = this.options.usageMatches({ key }).filter(match => !match.possible && match.usage.key === key).map(match => match.usage)
+      this.directUsages.set(key, usages)
     }
+    return usages
+  }
+
+  rewriteUsages(moves: readonly { readonly from: KeyString, readonly to: KeyString }[]): void {
+    const moved: (Usage & { readonly key: KeyString })[] = []
+    for (const { from, to } of moves) {
+      const kept: Usage[] = []
+      for (const usage of this.usagesAt(from)) {
+        const raw = this.rawFor(usage, to)
+        if (raw === undefined) {
+          this.warnings.push(`${usage.path}: usage of "${from}" is under the key prefix "${usage.scopePrefix}" and was not updated.`)
+        }
+        else if (this.editSource(usage.path, { range: usage.range, text: raw }, usage.raw)) {
+          moved.push({ ...usage, key: to, raw })
+          continue
+        }
+        kept.push(usage)
+      }
+      this.directUsages.set(from, kept)
+    }
+    // A subtree moves as one operation. Its new keys are visible to the next rename.
+    for (const usage of moved)
+      this.usagesAt(usage.key).push(usage)
   }
 
   /** Rewrites the static part of prefix usages under `from`, and warns about the ones it cannot follow. */
-  rewritePrefixUsages(from: KeyString, to: KeyString): void {
-    for (const { usage, possible } of this.options.usageMatches({ prefix: from })) {
-      if (!possible || usage.key === undefined)
+  rewritePrefixUsages(from: KeyString, to: KeyString, keys: readonly KeyString[]): void {
+    this.prefixUsages ??= this.options.usageMatches({}).filter(match => match.usage.dynamic === 'prefix').map(match => match.usage)
+    for (const [index, usage] of this.prefixUsages.entries()) {
+      const prefix = usage.key
+      if (prefix === undefined)
         continue
-      const raw = usage.key.startsWith(from)
-        ? this.rawFor(usage, to + usage.key.slice(from.length))
+      // A partial segment can match a moved key such as a derived plural. Other siblings keep their prefix.
+      const moved = isKeyUnder(prefix, from, this.config.keySeparator)
+        || (prefix.startsWith(from) && keys.some(key => key.startsWith(prefix)))
+      if (!moved && !from.startsWith(prefix))
+        continue
+      const key = moved
+        ? to + prefix.slice(from.length)
         : undefined
+      const raw = key === undefined
+        ? undefined
+        : this.rawFor(usage, key)
       if (raw === undefined)
         this.warnings.push(`${usage.path}: dynamic usage "${usage.raw}" may refer to renamed keys and was not updated.`)
-      else
-        this.editSource(usage.path, { range: usage.range, text: raw })
+      else if (this.editSource(usage.path, { range: usage.range, text: raw }, usage.raw))
+        this.prefixUsages[index] = { ...usage, key, raw }
     }
   }
 
   /** ---- Ops ---- */
-  conflictCheck(to: KeyString): void {
-    const existing = this.options.messages(to)
-    if (!existing && !this.options.parents().has(to))
+  /** Logical trees in lookup order, including the effects of preceding operations. */
+  * resourceTrees(changedOnly: boolean): Generator<{ target: ResourceLocation, tree: MessageTree, work?: Work }> {
+    for (const s of this.state.resources) {
+      const work = this.work.get(s.resource.id)
+      if (work?.ops.length) {
+        yield {
+          target: s.resource,
+          tree: this.options.readTree(work.target, work.tree),
+          work,
+        }
+      }
+      else if (!changedOnly) {
+        yield { target: s.resource, tree: s.tree }
+      }
+    }
+    for (const work of this.work.values()) {
+      if (!work.target.state && work.ops.length) {
+        yield {
+          target: work.target,
+          tree: this.options.readTree(work.target, work.tree),
+          work,
+        }
+      }
+    }
+  }
+
+  /** A later rename can move a message created, moved or changed by an earlier operation. */
+  currentMessages(from: KeyString): Map<KeyString, Map<LocaleCode, Message[]>> | undefined {
+    if (![
+      ...this.work.values(),
+    ].some(entry => entry.ops.length)) {
+      return undefined
+    }
+    const result = new Map<KeyString, Map<LocaleCode, Message[]>>()
+    for (const { target, tree, work } of this.resourceTrees(false)) {
+      for (const { path, value } of walkLeaves(tree)) {
+        const id = this.options.keyIdFor(target, path)
+        const key = joinKey(id.namespace, id.path, this.config.keySeparator)
+        if (!isKeyUnder(key, from, this.config.keySeparator) && !this.options.basesOf(key).includes(from))
+          continue
+        const storedPath = this.options.toStored(target, path)
+        const original = this.options.messages(key)?.get(target.locale)?.find(m => m.resource === target.id && pathId(m.storedPath) === pathId(storedPath))
+        const range = work?.ops.some(op => overlappingPaths(op.path, storedPath))
+          ? undefined
+          : original?.range
+        const byLocale = result.get(key) ?? new Map<LocaleCode, Message[]>()
+        const list = byLocale.get(target.locale) ?? []
+        list.push({
+          key,
+          locale: target.locale,
+          value,
+          resource: target.id,
+          storedPath,
+          range,
+        })
+        byLocale.set(target.locale, list)
+        result.set(key, byLocale)
+      }
+    }
+    return result
+  }
+
+  /** Exact destinations and their descendants are reserved across all locales and resources. */
+  checkDestinations(destinations: Set<KeyString>): void {
+    const indexed = [...destinations].some(key => this.options.messages(key) || this.options.parents().has(key))
+    for (const { target, tree } of this.resourceTrees(!indexed)) {
+      for (const segments of messagePaths(tree)) {
+        const { namespace, path } = this.options.keyIdFor(target, segments)
+        const blocker = joinKey(namespace, path, this.config.keySeparator)
+        for (let length = path.length; length > 0; length--) {
+          const key = joinKey(namespace, path.slice(0, length), this.config.keySeparator)
+          if (destinations.has(key))
+            this.conflicts.push({ key, blocker, target })
+        }
+      }
+    }
+  }
+
+  reportConflicts(destination: KeyString): void {
+    if (!this.conflicts.length)
       return
-    const files = [
-      ...new Set([
-        ...existing?.values() ?? [],
-      ].flatMap(list => list.map(m => this.stateById.get(m.resource)?.resource.path ?? m.resource))),
+    const key = this.conflicts.every(c => c.key === this.conflicts[0]!.key)
+      ? this.conflicts[0]!.key
+      : destination
+    const blockers = [
+      ...new Set(this.conflicts.map(c => c.blocker)),
     ]
-    throw errors.X18N4002({ key: to, files })
+    throw errors.X18N4002({
+      key,
+      files: [
+        ...new Set(this.conflicts.map(c => c.target.path)),
+      ],
+      ...!(blockers.length === 1 && blockers[0] === key) && { blockers },
+    })
   }
 
   rename(op: Extract<EditOp, { type: 'rename' | 'rename-prefix' }>): void {
     if (op.from === op.to)
       return
-    const all = this.options.allKeys()
-    const isLeaf = this.options.messages(op.from) !== undefined
+    const current = this.currentMessages(op.from)
+    const messages = (key: KeyString): MessagesByLocale | undefined => current
+      ? current.get(key)
+      : this.options.messages(key)
+    const all = current
+      ? [
+          ...current.keys(),
+        ]
+      : this.options.allKeys()
+    const isLeaf = messages(op.from) !== undefined
     const under = all.filter(key => isKeyUnder(key, op.from, this.config.keySeparator))
     // Derived keys (`item_one`) move with their base key (`item`).
     const derived = all.filter(key => this.options.basesOf(key).includes(op.from))
@@ -689,26 +993,59 @@ class PlanBuilder {
     }
     if (keys.length === 0)
       throw errors.X18N4006({ key: op.from })
-    const pairs = keys.map(key => [
-      key,
-      replaceKeyPrefix(key, op.from, op.to),
-    ] as const)
-    for (const [, to] of pairs)
-      this.conflictCheck(to)
-    const renamed = keys.includes(op.from)
-      ? new Set<string>()
-      : this.renameNode(op.from, op.to)
-    for (const [from, to] of pairs) {
-      this.moveKey(from, to, renamed)
-      this.reviewDraft()?.move(from, to)
-      if (op.usages !== false)
-        this.rewriteUsages(from, to)
+    const moves = keys.map(from => ({
+      from,
+      to: replaceKeyPrefix(from, op.from, op.to),
+      messages: messages(from)!,
+    }))
+    this.checkDestinations(new Set(moves.map(move => move.to)))
+    // Detach the source subtree first when one of its messages occupies the path another needs.
+    const detached = moves.length > 1 && isKeyUnder(op.to, op.from, this.config.keySeparator)
+    const routed = new Set<string>()
+    for (const move of moves) {
+      for (const list of move.messages.values()) {
+        if (detached) {
+          list.forEach(m => this.deleteMessage(m))
+        }
+        else if (!isLeaf && list.some(m => !this.movesWithNode(m, op.from, op.to, move.to))) {
+          // Copies can meet in a new file. Move them in lookup order through the finder.
+          list.forEach(m => routed.add(m.resource))
+        }
+      }
     }
+    const renamed = detached || keys.includes(op.from)
+      ? new Set<string>()
+      : this.renameNode(op.from, op.to, routed)
+    for (const { from, to, messages } of moves) {
+      this.moveKey(from, to, messages, renamed, detached)
+      this.reviewDraft()?.move(from, to)
+    }
+    this.reportConflicts(op.to)
     if (op.usages === false)
       return
-    if (!keys.includes(op.from))
-      this.rewriteUsages(op.from, op.to)
-    this.rewritePrefixUsages(op.from, op.to)
+    this.rewriteUsages(keys.includes(op.from)
+      ? moves
+      : [...moves, op])
+    this.rewritePrefixUsages(op.from, op.to, keys)
+  }
+
+  /** A single property rename can only move children that share its stored path and stay in that file. */
+  movesWithNode(m: Message, from: KeyString, to: KeyString, destination: KeyString): boolean {
+    const target = this.work.get(m.resource)?.target ?? this.stateById.get(m.resource)!.resource
+    const own = this.options.resolveKey(destination, m.locale)
+    const source = this.relativePath(from, target)
+    const group = this.relativePath(to, target)
+    const child = this.relativePath(destination, target)
+    if (!source || !group || !child || (own && own.path !== target.path))
+      return false
+    const prefix = this.options.toStored(target, source)
+    if (commonPrefix(m.storedPath, prefix) !== prefix.length)
+      return false
+    const next = [
+      ...this.options.toStored(target, group),
+      ...m.storedPath.slice(prefix.length),
+    ]
+    return pathId(next) === pathId(this.options.toStored(target, child))
   }
 
   delete(op: Extract<EditOp, { type: 'delete' }>): void {
@@ -944,34 +1281,9 @@ class PlanBuilder {
       range: { start: e.range.start - s.offset, end: e.range.end - s.offset },
       text: e.text,
     })
-    if (entry.ops.length === 0)
+    if (entry.keyRenames)
       return applyTextEdits(s.content, entry.keyRenames.map(local))
-    // Key renames mixed with other ops become delete + set, so one edit pass sees consistent offsets.
-    const renameOps: MessageOp[] = []
-    for (const rename of entry.keyRenames) {
-      const node = [...s.ranges].find(([, range]) => range.key.start + s.offset === rename.range.start)
-      if (!node)
-        continue
-      const oldPath = node[0].split('\u0000')
-      const newPath = [
-        ...oldPath.slice(0, -1),
-        rename.text,
-      ]
-      const value = nodeAt(entry.tree, newPath)
-      renameOps.push({ type: 'delete', path: oldPath })
-      if (value !== undefined && isMessageLeaf(value)) {
-        renameOps.push({ type: 'set', path: newPath, value })
-      }
-      else if (value !== undefined) {
-        renameOps.push(...[
-          ...walkLeaves(value, newPath),
-        ].map(leaf => ({ type: 'set' as const, path: leaf.path, value: leaf.value })))
-      }
-    }
-    return applyTextEdits(s.content, edit(s.content, [
-      ...renameOps,
-      ...entry.ops,
-    ], ctx))
+    return applyTextEdits(s.content, edit(s.content, entry.ops, ctx))
   }
 
   changes(): { changes: FileChange[], texts: Map<string, string | undefined> } {
@@ -979,8 +1291,17 @@ class PlanBuilder {
     const texts = new Map<string, string | undefined>()
     const resourceEdits = new Map<string, TextEdit[]>()
     for (const entry of this.work.values()) {
+      if (!entry.ops.length && !entry.formatOnly)
+        continue
       const { target } = entry
       const s = target.state
+      if (this.keyFilesLeft.has(target.id) && Object.keys(entry.tree).length === 0) {
+        if (s) {
+          changes.push({ type: 'delete', path: target.path })
+          texts.set(target.path, this.state.fileTexts.get(target.path))
+        }
+        continue
+      }
       if (!s) {
         const ctx = {
           path: target.path,
@@ -997,11 +1318,6 @@ class PlanBuilder {
           content: target.format.serialize!(tree, ctx),
         })
         texts.set(target.path, undefined)
-        continue
-      }
-      if (this.keyFilesLeft.has(s.resource.id) && Object.keys(entry.tree).length === 0) {
-        changes.push({ type: 'delete', path: target.path })
-        texts.set(target.path, this.state.fileTexts.get(target.path))
         continue
       }
       const edits = diffText(s.content, this.nextContent(entry, s))
@@ -1145,11 +1461,39 @@ export function createPlanner(options: PlannerOptions): Planner {
     })
   }
 
+  /** Retry only a file choice that placed a message on the path blocking a later rename. */
+  function build(state: PlannerState, ops: readonly EditOp[], answers: Answers): PlanBuilder {
+    const candidates: Answers[] = [{}]
+    let conflict: unknown
+    while (candidates.length) {
+      const defaults = candidates.pop()!
+      const builder = new PlanBuilder(options, state, answers, defaults)
+      try {
+        builder.run(ops)
+        return builder
+      }
+      catch (error) {
+        if (!isX18nError(error) || error.code !== 'X18N4002' || !builder.conflicts.length)
+          throw error
+        conflict ??= error
+        const earlier = builder.placements.findLast(({ decision, target, path }) =>
+          defaults[decision.id] === undefined && builder.conflicts.some(c =>
+            c.target.id === target.id && c.path && overlappingPaths(c.path, path)))
+        if (earlier) {
+          for (const option of [...earlier.decision.options].reverse()) {
+            if (option.id !== earlier.decision.default)
+              candidates.push({ ...defaults, [earlier.decision.id]: option.id })
+          }
+        }
+      }
+    }
+    throw conflict
+  }
+
   function planWith(input: readonly EditOp[], answers: Answers): { plan: Plan, texts: ReadonlyMap<string, string | undefined> } {
     const state = options.state()
     const ops = withReviewIds(input, state.reviews?.data ?? noReviews)
-    const builder = new PlanBuilder(options, state, answers)
-    builder.run(ops)
+    const builder = build(state, ops, answers)
     const result = builder.changes()
     const id = hashText(JSON.stringify({ revision: state.revision, ops, answers }))
     return {
@@ -1157,6 +1501,9 @@ export function createPlanner(options: PlannerOptions): Planner {
         id,
         revision: state.revision,
         ops,
+        ...Object.keys(answers).length && {
+          answers: { ...answers },
+        },
         changes: result.changes,
         decisions: builder.decisions,
         warnings: builder.warnings,
@@ -1205,17 +1552,19 @@ export function createPlanner(options: PlannerOptions): Planner {
       return result.plan
     },
     async apply(plan, answers) {
-      const unanswered = plan.decisions.filter(d => answers[d.id] === undefined)
-      if (unanswered.length > 0) {
-        throw errors.X18N4003({
-          decisions: unanswered.map(d => d.message),
-        })
-      }
       if (plan.revision !== options.state().revision)
         throw errors.X18N4004()
-      const fresh = plan.decisions.length > 0
-        ? planWith(plan.ops, answers)
+      const fresh = Object.keys(answers).length > 0
+        ? planWith(plan.ops, {
+            ...plan.answers,
+            ...answers,
+          })
         : { plan, texts: texts.get(plan.id) ?? new Map() }
+      if (fresh.plan.decisions.length > 0) {
+        throw errors.X18N4003({
+          decisions: fresh.plan.decisions.map(d => d.message),
+        })
+      }
       for (const change of fresh.plan.changes) {
         const current = await options.host.readFile(change.path)
         const expected = fresh.texts.get(change.path)

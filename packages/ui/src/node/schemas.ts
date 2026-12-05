@@ -123,15 +123,18 @@ export const ReviewQuerySchema: v.GenericSchema<ReviewQuery> = v.object({
   open: v.optional(v.pipe(v.boolean(), v.description('Only unresolved comments, and only threads that have some.'))),
 })
 
+const answers = v.optional(v.pipe(v.record(v.string(), v.string()), v.description('Decision id to option id, for decisions in the plan. Default: each decision\'s `default`.')))
+
 export const PlanQuerySchema: v.GenericSchema<PlanQuery> = v.object({
   project,
   ops: v.array(EditOpSchema),
+  answers,
 })
 
 export const ApplyQuerySchema: v.GenericSchema<ApplyQuery> = v.object({
   project,
   ops: v.array(EditOpSchema),
-  answers: v.optional(v.record(v.string(), v.string())),
+  answers,
   force: v.optional(v.boolean()),
 })
 
@@ -216,7 +219,6 @@ export const AgentSetSchema: v.GenericSchema<AgentSetQuery> = v.object({
 })
 
 const confirm = v.optional(v.pipe(v.boolean(), v.description('Apply the plan. Without it, the tool only returns the plan.')))
-const answers = v.optional(v.pipe(v.record(v.string(), v.string()), v.description('Decision id to option id, for decisions in the plan. Default: each decision\'s `default`.')))
 
 export const AgentRenameSchema: v.GenericSchema<AgentRenameQuery> = v.object({
   project,

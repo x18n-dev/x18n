@@ -150,8 +150,8 @@ export function registerRpc(ctx: DevframeNodeContext, projects: readonly UiProje
     type: 'action',
     jsonSerializable: true,
     handler: (query: PlanQuery) => {
-      const { project, ops } = v.parse(PlanQuerySchema, query)
-      return previewOps(pickProject(projects, project), ops)
+      const { project, ops, answers } = v.parse(PlanQuerySchema, query)
+      return previewOps(pickProject(projects, project), ops, answers)
     },
   }))
   rpc.register(defineRpcFunction({

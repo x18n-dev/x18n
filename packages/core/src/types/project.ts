@@ -182,6 +182,8 @@ export interface Plan {
   readonly id: string
   readonly revision: number
   readonly ops: readonly EditOp[]
+  /** File choices already made for this preview. */
+  readonly answers?: Answers | undefined
   readonly changes: readonly FileChange[]
   readonly decisions: readonly Decision[]
   readonly warnings: readonly string[]
@@ -274,7 +276,8 @@ export interface Project {
   readonly text: (path: string) => string | undefined
   /** True when the path is a resource file or a scanned source file. */
   readonly owns: (path: string) => boolean
-  readonly plan: (ops: readonly EditOp[]) => Plan
+  /** Preview the whole batch with the supplied decisions. Unanswered decisions use their defaults for the preview. */
+  readonly plan: (ops: readonly EditOp[], options?: { readonly answers?: Answers | undefined }) => Plan
   /** Plans the deletion of the unused keys (`analyze().unused`), minus `ignoreKeys` and keys a scoped fully dynamic usage may reach. */
   readonly planUnused: (query?: UnusedQuery) => UnusedDeletion
   /** Plans the first fix of each diagnostic that has a `safe` fix, or also an `unsafe` one with `unsafe: true` (`x18n check --fix`). */

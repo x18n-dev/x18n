@@ -378,8 +378,8 @@ function planView(plan: Plan, problems: PlanView['problems']): PlanView {
   }
 }
 
-export function previewOps(p: UiProject, ops: readonly EditOp[]): PlanView {
-  return planView(p.project.plan(ops), placeholderProblems(p.project, ops))
+export function previewOps(p: UiProject, ops: readonly EditOp[], answers?: Answers): PlanView {
+  return planView(p.project.plan(ops, { answers }), placeholderProblems(p.project, ops))
 }
 
 /** Plans and applies ops; placeholder problems block the write unless `force`. */
@@ -392,7 +392,7 @@ export async function applyOps(p: UiProject, input: readonly EditOp[], options: 
         ? { ...op, author }
         : op)
     : input
-  const plan = p.project.plan(ops)
+  const plan = p.project.plan(ops, { answers: options.answers })
   const problems = placeholderProblems(p.project, ops)
   if (problems.length > 0 && !options.force) {
     return {
@@ -401,10 +401,10 @@ export async function applyOps(p: UiProject, input: readonly EditOp[], options: 
       revision: p.project.revision,
     }
   }
-  const answers: Record<string, string> = Object.fromEntries(plan.decisions.map(d => [d.id, options.answers?.[d.id] ?? d.default]))
+  const answers: Record<string, string> = Object.fromEntries(plan.decisions.map(d => [d.id, d.default]))
   const result = await p.project.apply(plan, { answers })
   return {
-    ...planView(plan, problems),
+    ...planView({ ...plan, changes: result.changes }, problems),
     applied: true,
     revision: result.revision,
   }

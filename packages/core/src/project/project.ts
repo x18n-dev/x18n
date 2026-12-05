@@ -1237,6 +1237,11 @@ export function createProject(options: CreateProjectOptions): Project {
       ...idx().messages.keys(),
     ],
     parents: () => idx().parents,
+    keyIdFor,
+    readTree: (target, raw) => transforms.reduce((tree, transform) =>
+      transform.applies?.(target) === false
+        ? tree
+        : transform.read(tree, target), raw),
     usageMatches,
     text: path => fileTexts.get(path) ?? files.get(path)?.text,
     basesOf,
@@ -1438,7 +1443,7 @@ export function createProject(options: CreateProjectOptions): Project {
       ? reviewText
       : undefined),
     owns: path => fileTexts.has(path) || files.has(path) || usageEligible(path),
-    plan: ops => planner.plan(ops),
+    plan: (ops, options) => planner.plan(ops, options?.answers),
     planUnused: query => planUnusedDeletion({
       unused: analyze().unused,
       usages: idx().usages,

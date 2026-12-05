@@ -562,6 +562,7 @@ export interface Plan {
   readonly id: string;
   readonly revision: number;
   readonly ops: readonly EditOp[];
+  readonly answers?: Answers | undefined;
   readonly changes: readonly FileChange[];
   readonly decisions: readonly Decision[];
   readonly warnings: readonly string[];
@@ -738,7 +739,9 @@ export interface Project {
   readonly localeInfo: (_: LocaleCode) => LocaleInfo;
   readonly text: (_: string) => string | undefined;
   readonly owns: (_: string) => boolean;
-  readonly plan: (_: readonly EditOp[]) => Plan;
+  readonly plan: (_: readonly EditOp[], _?: {
+    readonly answers?: Answers | undefined;
+  }) => Plan;
   readonly planUnused: (_?: UnusedQuery) => UnusedDeletion;
   readonly planFixes: (_: readonly Diagnostic[], _?: FixQuery) => FixPlan;
   readonly apply: (_: Plan, _?: {

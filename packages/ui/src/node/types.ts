@@ -65,6 +65,8 @@ export type UiEditOp = Exclude<EditOp, { readonly type: 'extract' | 'format' }>
 
 export interface PlanQuery extends ProjectQuery {
   readonly ops: readonly UiEditOp[]
+  /** Decision id to option id for this preview. */
+  readonly answers?: Readonly<Record<string, string>> | undefined
 }
 
 export interface ApplyQuery extends PlanQuery {
