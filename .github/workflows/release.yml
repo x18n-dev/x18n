@@ -6,9 +6,40 @@ on:
       - 'v*'
 
 jobs:
+  # Writes the GitHub release before `release`, which only publishes.
+  # changelogithub lists the feat, fix and perf commits. The thanks
+  # sections cover every author of the range.
+  notes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+
+      - name: Write the release notes
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          prev=$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^")
+          pnpm dlx changelogithub --contributors \
+            --from "$prev" --to "$GITHUB_REF_NAME" --output notes.md
+          node scripts/release-thanks.mjs notes.md "$prev" "$GITHUB_REF_NAME"
+          gh release create "$GITHUB_REF_NAME" \
+            --title "$GITHUB_REF_NAME" --notes-file notes.md
+
   release:
+    needs: notes
     uses: sxzz/workflows/.github/workflows/release.yml@main
     with:
+      github-release: false
       publish: true
       # Build before publishing so `packages/cli/skills` (copied by the tsdown hook) exists when files are packed.
       build: pnpm build
