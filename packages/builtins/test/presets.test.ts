@@ -494,14 +494,16 @@ describe('tier 1 presets', () => {
       }),
       'src/App.vue': [
         `<script setup>`,
-        `const { t, te } = useI18n()`,
+        `const { t, te, te: has } = useI18n()`,
         `const a = t('plain')`,
         `const b = te('plain')`,
+        `const c = has('plain')`,
         `</script>`,
       ].join('\n'),
     })
     expect(project.usages().map(m => [m.usage.raw, m.usage.text])).toEqual([
       ['plain', undefined],
+      ['plain', false],
       ['plain', false],
     ])
   })
