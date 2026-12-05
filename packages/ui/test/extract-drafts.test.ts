@@ -153,7 +153,7 @@ describe('mergeDrafts', () => {
     expect(applied).toEqual([])
   })
 
-  it('does not mark a text that had no copies before', () => {
+  it('does not mark a row whose text had no copies before', () => {
     const before = mergeDrafts([], [
       selection(10, 'First string'),
     ])
