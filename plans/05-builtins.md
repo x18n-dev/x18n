@@ -81,7 +81,7 @@ Detection uses the dependencies listed. "Parity" means the i18n-ally framework w
 | `react-i18next` | react-i18next, next-i18next | `i18next` + `useTranslation(ns)` factory, `<Trans i18nKey>`, `<Translation>` render prop, `withTranslation(ns)` for the whole file, `keyPrefix` on all three factories | 1 |
 | `next-intl` | next-intl | `useTranslations(ns)` / `getTranslations` factories, `t.rich`, `t.markup`, `t.raw`, ICU placeholders | 1 |
 | `react-intl` | react-intl, @formatjs/* | `formatMessage({ id })`, `<FormattedMessage id>`, `defineMessages`, ICU | 1 |
-| `svelte-i18n` | svelte-i18n | `$_`, `$t`, `$format` | 1 |
+| `svelte-i18n` | svelte-i18n | `$_`, `$t`, `$format`, `_`, `t`, `format` read params from `options.values`; `$json`, `json` take a locale | 1 |
 | `vscode-extension` | vscode, @types/vscode | `nls` finder, `%key%` in `package.json`, `l10n.t` | 1 |
 | `general` | always last | hard-string extraction for JS/TS/HTML, no scanners | 1 |
 | `sveltekit-i18n` | sveltekit-i18n | `$t` | 2 |
