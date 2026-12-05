@@ -486,6 +486,39 @@ describe('tier 1 presets', () => {
     expect(project.usages({ path: 'app/pages/pageA.vue' }).map(m => m.usage.key)).toEqual(['pages.pageA.link.back', 'pages.pageA.title'])
   })
 
+  it('vue-i18n: a factory te binds and does not carry the text', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n', 'vue'),
+      'src/locales/en.json': json({
+        plain: 'Plain',
+      }),
+      'src/App.vue': [
+        `<script setup>`,
+        `const { t, te } = useI18n()`,
+        `const a = t('plain')`,
+        `const b = te('plain')`,
+        `</script>`,
+      ].join('\n'),
+    })
+    expect(project.usages().map(m => [m.usage.raw, m.usage.text])).toEqual([
+      ['plain', undefined],
+      ['plain', false],
+    ])
+  })
+
+  it('svelte-i18n: $json takes the raw value, not the text', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n', 'svelte'),
+      'src/locales/en.json': json({
+        page: { title: 'T' },
+      }),
+      'src/App.svelte': `<script>\n  import { json } from 'svelte-i18n'\n  const page = json('page')\n</script>`,
+    })
+    expect(project.usages().map(m => [m.usage.raw, m.usage.text])).toEqual([
+      ['page', false],
+    ])
+  })
+
   it('vue-i18n: static call params are recorded', async () => {
     const { project } = await createTestProject({
       'package.json': pkg('vue-i18n'),

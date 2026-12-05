@@ -25,11 +25,12 @@ export function svelteI18n(): Preset {
             },
           },
           {
-            // `$json(id, locale)` takes a locale, not an options object.
+            // `$json(id, locale)` takes a locale, not an options object, and returns the raw value under the key.
             callee: [
               '$json',
               'json',
             ],
+            text: false,
           },
         ],
         templates: [
