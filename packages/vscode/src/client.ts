@@ -5,7 +5,7 @@ import { Uri, workspace } from 'vscode'
 import { LanguageClient, TransportKind } from 'vscode-languageclient/node'
 import { annotationInPlace, config } from './config'
 import { commands, displayName } from './generated/meta'
-import { folderEnabled, loadFolders } from './model/folders'
+import { loadFolders } from './model/folders'
 import { hintCovered } from './model/inplace'
 import { findLocalServer } from './model/local-server'
 import { dedupeLocations } from './model/locations'
@@ -56,7 +56,7 @@ export function createClient(context: ExtensionContext, hooks: ClientHooks): Lan
       showFlags: config.showFlags,
       hoverCommands,
       // Read per folder, so one folder of a multi-root workspace can turn x18n off.
-      loadFolders: loadFolders(workspace.workspaceFolders, uri => folderEnabled(uri => workspace.getConfiguration('x18n', uri), uri)),
+      loadFolders: loadFolders(workspace.workspaceFolders, uri => workspace.getConfiguration('x18n', uri).get('enabled', true)),
     }),
     middleware: {
       // VS Code merges references from every provider and has no API to read the others' results from inside one

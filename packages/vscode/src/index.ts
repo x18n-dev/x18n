@@ -15,7 +15,7 @@ import { useLanguage } from './language'
 import { createLog, useLog } from './log'
 import { migratableFolders, migrate } from './migrate'
 import { projectFor } from './model/client'
-import { folderEnabled, loadFolders } from './model/folders'
+import { loadFolders } from './model/folders'
 import { l10n } from './model/l10n'
 import { useUiPanel } from './panel'
 import { useReviews } from './reviews'
@@ -76,25 +76,21 @@ const { activate, deactivate } = defineExtension((context): X18nExtensionApi => 
     dispose: () => void client.stop(),
   })
 
-  const enabledFolders = (): string[] => loadFolders(workspace.workspaceFolders, uri => folderEnabled(scope => workspace.getConfiguration('x18n', scope), uri))
-  // No folder open: the window value decides. Otherwise one enabled folder keeps the server up.
-  const anyEnabled = (): boolean => workspace.workspaceFolders === undefined
-    ? folderEnabled(scope => workspace.getConfiguration('x18n', scope), null)
-    : enabledFolders().length > 0
-  // `config.enabled` is window scoped, so a folder override never reaches it. This reads each folder.
-  async function syncServer(): Promise<void> {
-    if (!anyEnabled()) {
+  // Read once per start. A folder change applies on the next manual restart, which runs `initializationOptions` again.
+  const enabledFolders = (): string[] => loadFolders(workspace.workspaceFolders, uri => workspace.getConfiguration('x18n', uri).get('enabled', true))
+  watch(() => config.enabled, async () => {
+    const run = workspace.workspaceFolders === undefined
+      ? config.enabled
+      : enabledFolders().length > 0
+    if (!run) {
       if (!client.isRunning())
         return
       log('Disabled by the `x18n.enabled` setting; stopping the language server.')
       await client.stop()
       return
     }
-    if (client.isRunning()) {
-      log('Enabled folders changed; restarting the language server.')
-      await client.restart()
+    if (client.isRunning())
       return
-    }
     try {
       await client.start()
     }
@@ -105,12 +101,7 @@ const { activate, deactivate } = defineExtension((context): X18nExtensionApi => 
       return
     }
     void offerMigration()
-  }
-  void syncServer()
-  useDisposable(workspace.onDidChangeConfiguration((event) => {
-    if (event.affectsConfiguration('x18n.enabled'))
-      void syncServer()
-  }))
+  }, { immediate: true })
   watch(() => [config.annotationMaxLength, config.codeLens, config.showFlags], () => {
     if (!client.isRunning())
       return
