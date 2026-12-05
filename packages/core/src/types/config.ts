@@ -40,6 +40,8 @@ export interface CallSpec {
   readonly factory?: boolean | undefined
   /** For factories: the names of the returned translate functions. Default `['t']`. */
   readonly returns?: readonly string[] | undefined
+  /** The call returns the message text, so its value can replace the call. `false` for a call that answers a question about the key instead: `te` returns a boolean, `tm` the subtree, `selectTranslate` an observable. Default true. */
+  readonly text?: boolean | undefined
   /** Type names that mark a parameter or prop as a translate function: ['TFunction']. */
   readonly types?: readonly string[] | undefined
   /** The call returns the whole subtree under its key, such as vue-i18n `tm('list')` for an array, so the messages below the key count as used. `{ option }` does so only when the call passes that option with a value that is not plainly false (i18next `t('list', { returnObjects: true })`); a value that cannot be read counts as true, since a kept key is safer than a deleted one. */

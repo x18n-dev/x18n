@@ -193,6 +193,8 @@ export interface UsageCandidate {
   readonly description?: string | undefined
   /** The call takes the whole subtree under the key (`CallSpec.subtree`). */
   readonly subtree?: boolean | undefined
+  /** `false` when the call does not return the message text. */
+  readonly text?: boolean | undefined
   readonly kind: UsageKind
   readonly dynamic: false | 'prefix' | 'unknown'
   readonly namespace?: string | undefined

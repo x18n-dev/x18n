@@ -215,6 +215,8 @@ interface CallSpec {
   readonly namespace?: NamespaceSource
   /** The callee is a factory that returns the translate function, for example `useI18n()` returning `{ t }`. */
   readonly factory?: boolean
+  /** The call returns the message text, so its value can replace the call. `false` for `te` (a boolean), `tm` (the subtree) or `selectTranslate` (an observable). Default true. */
+  readonly text?: boolean
   /** Type names that mark a parameter or prop as a translate function: ['TFunction']. */
   readonly types?: readonly string[]
   /** The call returns everything under its key (vue-i18n `tm('list')`). The messages below the key count as used. `{ option }`: only when the call writes that option and its value is not plainly false (i18next `returnObjects`). */

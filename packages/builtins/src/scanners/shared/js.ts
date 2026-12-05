@@ -28,6 +28,7 @@ interface CallDetails {
   readonly paramValues?: Readonly<Record<string, string>>
   readonly defaultValue?: string
   readonly subtree?: boolean
+  readonly text?: boolean
 }
 
 /** A value read from call arguments: an AST node, or the props of a JSX element seen as one object argument. */
@@ -469,6 +470,9 @@ class FileScan {
       ...paramValues
         ? { paramValues }
         : {},
+      ...spec.text === false
+        ? { text: false }
+        : {},
       ...defaultValue === undefined
         ? {}
         : { defaultValue },
@@ -725,6 +729,7 @@ class FileScan {
             defaultValue: spec.defaultValue,
             description: spec.description,
             subtree: spec.subtree,
+            text: spec.text,
           },
           namespace,
           keyPrefix,
@@ -739,7 +744,9 @@ class FileScan {
 
   bindFactory(id: Node, args: readonly ArgValue[], specs: readonly CallSpec[]): void {
     const binding = this.pickFactory(args, specs)
-    const returns = (binding.spec.returns ?? ['t']).filter(name => !name.includes('.'))
+    const returns = [
+      ...new Set(specs.flatMap(spec => spec.returns ?? ['t'])),
+    ].filter(name => !name.includes('.'))
     if (id.type === 'Identifier') {
       this.bind(id.name, binding)
       return
@@ -751,11 +758,19 @@ class FileScan {
         continue
       const key = propertyName(property.key)
       const local = unwrap(property.value)
+      // The factory can return functions that answer a question about the key instead of rendering it (`te`, `tm`).
+      const named = specs.find(spec => (spec.returns ?? ['t']).includes(key ?? ''))
+      const bound = named?.text === undefined
+        ? binding
+        : {
+            ...binding,
+            spec: { ...binding.spec, text: named.text },
+          }
       if (key && returns.includes(key) && local.type === 'Identifier')
-        this.bind(local.name, binding)
+        this.bind(local.name, bound)
       // `const { i18n } = useTranslation()` gives `i18n.t`.
       if (key && local.type === 'Identifier' && this.declared.has(`${key}.t`))
-        this.bind(`${local.name}.t`, binding)
+        this.bind(`${local.name}.t`, bound)
     }
   }
 
