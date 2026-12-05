@@ -108,6 +108,20 @@ describe('x18n binary with arrays', { timeout: 30_000 }, () => {
     expect(codes(await x18n(dir, ['check', '--json']))).toEqual([])
   })
 
+  it('check keeps an array that a bracket path reads with a custom key separator', async () => {
+    const dir = await project(`t('list[0]')\nt('list[1]')\nt('n')`, {
+      list: ['A', 'B'],
+      n: 'N',
+    })
+    await writeFile(join(dir, 'x18n.config.ts'), [
+      'import { defineConfig } from \'@x18n/core\'',
+      '',
+      'export default defineConfig({ keySeparator: \'/\' })',
+      '',
+    ].join('\n'))
+    expect(codes(await x18n(dir, ['check', '--json']))).toEqual([])
+  })
+
   it('check reports an empty item that a call still reads', async () => {
     const dir = await project(`t('list[0]')\nt('list[1]')\nt('n')`, {
       list: ['A', '', 'C'],

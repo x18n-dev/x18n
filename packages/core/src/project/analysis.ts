@@ -100,7 +100,8 @@ function expectedKeys(state: AnalyzerState, options: AnalyzerOptions, reference:
 function computeCoverage(state: AnalyzerState, options: AnalyzerOptions, sourceKeys: readonly KeyString[], removed: ReadonlySet<KeyString>): LocaleCoverage[] {
   const { messages, sourceLocale } = state
   return state.locales.map((locale) => {
-    const reference = expectedKeys(state, options, sourceKeys, locale)
+    // An item that a delete emptied is gone in every locale, so it is not part of the count either.
+    const reference = expectedKeys(state, options, sourceKeys, locale).filter(key => !removed.has(key))
     const chain = fallbackChain(state.fallbacks, locale)
     // A variant holds overrides only: what its fallbacks have is inherited, not missing.
     const inherited = (key: KeyString): boolean => chain.some((code) => {
@@ -113,9 +114,6 @@ function computeCoverage(state: AnalyzerState, options: AnalyzerOptions, sourceK
     const needsReview: KeyString[] = []
     const reviewed: KeyString[] = []
     for (const key of reference) {
-      // An item that a delete emptied is gone in every locale, not untranslated.
-      if (removed.has(key))
-        continue
       const message = messages.get(key)?.get(locale)?.[0]
       const value = message?.value
       if (value === undefined || value === '') {
