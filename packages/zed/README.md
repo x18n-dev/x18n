@@ -37,6 +37,7 @@ Add settings to the user or project `.zed/settings.json`:
   "lsp": {
     "x18n": {
       "settings": {
+        "enabled": true,
         "useLocalServer": true,
         "useNpx": false,
         "displayLocale": "",
@@ -48,6 +49,10 @@ Add settings to the user or project `.zed/settings.json`:
   }
 }
 ```
+
+`enabled` defaults to `true` and applies to one worktree. Set it to `false` in that worktree's `.zed/settings.json` to keep x18n off there. Other worktrees in the same window stay on. Note that opening a parent directory is one worktree, so a nested `.zed/settings.json` does not apply.
+
+Restart the language server for that worktree after changing settings. Turning `enabled` from `false` to `true` shows x18n in the language server list immediately, but hover, diagnostics and completion start only after the restart.
 
 The extension covers JavaScript, JSX, TypeScript, TSX, Vue.js, JSON, JSONC, YAML, HTML, Svelte, and Astro. Zed exposes the server's hover, navigation, rename, completion, diagnostics, code actions, and hints. A hover is the locale table and a usage count.
 

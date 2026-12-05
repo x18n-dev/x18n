@@ -63,7 +63,7 @@ Project settings live in `x18n.config.ts`; the settings below only change the ed
 
 | Key                                     | Description                               | Type      | Default |
 | --------------------------------------- | ----------------------------------------- | --------- | ------- |
-| `x18n.enabled`                          | Run the x18n language server in this workspace.                          | `boolean` | `true`  |
+| `x18n.enabled`                          | Run the x18n language server in this workspace. In a multi-root workspace, set it per folder. Restart the server after changing this.                          | `boolean` | `true`  |
 | `x18n.useLocalServer`                   | Run the `@x18n/lsp` installed in the workspace's `node_modules` instead of the bundled server, when there is one. Restart the server after changing this.                   | `boolean` | `true`  |
 | `x18n.annotations`                      | Show translated values next to or in place of keys in code.                      | `boolean` | `true`  |
 | `x18n.annotationInPlace`                | Replace keys in code with their display-locale value. The raw key shows on the cursor line and inside selections.                | `boolean` | `true`  |

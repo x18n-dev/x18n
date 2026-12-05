@@ -67,7 +67,7 @@ On by default, like i18n-ally:
 ## Settings
 
 Editor UX only. There are no project settings and no overrides of `x18n.config.ts`:
-- `x18n.enabled` (resource scope, so one folder of a multi-root workspace can turn it off)
+- `x18n.enabled` (resource scope, so one folder of a multi-root workspace can turn it off). Read when the server starts. A change applies on the next **x18n: Restart Language Server**, not on save.
 - `x18n.annotations`
 - `x18n.annotationInPlace` (default `true`)
 - `x18n.annotationInPlaceFullMatch` (default `false`)
