@@ -327,7 +327,7 @@ class FileScan {
     for (const index of [source.arg].flat()) {
       const value = args[index]
       if (!value)
-        return null
+        continue
       if ('props' in value)
         return undefined
       const node = unwrap(value)
@@ -337,9 +337,12 @@ class FileScan {
         return undefined
       if (source.property === undefined)
         return node
+      // A spread or a computed key can carry the property, so an object this cannot read completely says nothing.
+      if (this.staticKeys(node) === undefined)
+        return undefined
       const holder = this.argValues(args, { arg: index, property: source.property }, index)[0]
       if (!holder)
-        return null
+        continue
       if ('props' in holder)
         return undefined
       const target = unwrap(holder)
