@@ -75,7 +75,7 @@ export function createUsageResolver(
     },
     resolve(candidate, scopes, path, scanner, has) {
       const scope = innermost(scopes, candidate.range)
-      let text = normalize(candidate.raw, { path })
+      let text = normalize(candidate.raw, { path, keySeparator: config.keySeparator })
       // A namespace or key prefix the scanner cannot read replaces any the scope gives, so the usage has none.
       const scopeNamespace = candidate.unreadableNamespace
         ? undefined

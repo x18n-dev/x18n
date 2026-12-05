@@ -462,6 +462,8 @@ export interface PlaceholderSyntax {
 
 export interface KeyContext {
   readonly path: string
+  /** The resolved key separator, so a key written with brackets splits the way the project reads keys. */
+  readonly keySeparator: KeySeparator
 }
 
 export interface ResourceTransformContext {

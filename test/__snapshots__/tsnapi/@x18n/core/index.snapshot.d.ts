@@ -342,6 +342,7 @@ export interface KeptUnusedKey {
 }
 export interface KeyContext {
   readonly path: string;
+  readonly keySeparator: KeySeparator;
 }
 export interface KeyFile {
   readonly path: string;

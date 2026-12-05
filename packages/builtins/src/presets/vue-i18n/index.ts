@@ -1,4 +1,4 @@
-import type { CallSpec, Preset } from '@x18n/core'
+import type { CallSpec, KeyContext, Preset } from '@x18n/core'
 import { createLibraryPlugin } from '@x18n/core'
 // Detection and syntax adapted from i18n-ally (MIT), src/frameworks/*
 import { sfcBlocks } from '../../finders/sfc-blocks'
@@ -51,11 +51,12 @@ function plain(raw: string, start: number): Piece {
 }
 
 /**
- * Rewrites the bracket segments of a vue-i18n path (`list[0].title`) to `.` segments (`list.0.title`).
- * Returns undefined for a path without brackets or one vue-i18n does not read.
+ * Rewrites the bracket segments of a vue-i18n path (`list[0].title`) to the project's key separator (`list.0.title`).
+ * Returns undefined for a path without brackets or one vue-i18n does not read, and for literal keys, where a bracket
+ * is part of the key.
  */
-function vueI18nKey(raw: string): string | undefined {
-  if (!raw.includes('['))
+function vueI18nKey(raw: string, ctx: KeyContext): string | undefined {
+  if (!raw.includes('[') || ctx.keySeparator === false)
     return undefined
   const segments: string[] = []
   let i = 0
@@ -77,7 +78,7 @@ function vueI18nKey(raw: string): string | undefined {
       return undefined
     }
   }
-  return segments.join('.')
+  return segments.join(ctx.keySeparator)
 }
 
 const vueI18nParams: NonNullable<CallSpec['params']> = {

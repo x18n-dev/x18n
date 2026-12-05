@@ -3,9 +3,9 @@ import { describe, expect, it } from 'vitest'
 import { vueI18n } from '../src/presets/vue-i18n'
 
 /** The key rewrite the preset registers, as core calls it. */
-function normalize(raw: string): string | undefined {
+function normalize(raw: string, keySeparator: string | false = '.'): string | undefined {
   const plugins = vueI18n().plugins as readonly Plugin[]
-  return plugins.find(p => p.normalizeKey)?.normalizeKey?.(raw, { path: 'src/A.vue' })
+  return plugins.find(p => p.normalizeKey)?.normalizeKey?.(raw, { path: 'src/A.vue', keySeparator })
 }
 
 describe('vue-i18n key normalizer', () => {
@@ -78,5 +78,15 @@ describe('vue-i18n key normalizer', () => {
 
   it('keeps a namespace in front for core to split', () => {
     expect(normalize('home:list[0]')).toBe('home:list.0')
+  })
+
+  describe('the project key separator', () => {
+    it('joins the segments with the separator the project reads keys with', () => {
+      expect(normalize('list[0].title', '/')).toBe('list/0/title')
+    })
+
+    it('leaves a bracket alone when keys are literal', () => {
+      expect(normalize('list[0]', false)).toBeUndefined()
+    })
   })
 })
