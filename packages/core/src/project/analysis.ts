@@ -4,7 +4,7 @@ import type { CheckSetting, ResolvedConfig } from '../types/config'
 import type { Diagnostic, JsonObject, KeyString, LocaleCode, LocaleInfo, Message, MessageState, MessageTree, NodeRange, Placeholder, Resource, Severity, Usage } from '../types/model'
 import type { Check, CheckContext, DiagnosticInput, HardString, LocaleCoverage, MessageChange, PluralForm, ScanResult } from '../types/plugin'
 import type { Analysis } from '../types/project'
-import { keyMatcher } from '../keys'
+import { keyJoiner, keyMatcher } from '../keys'
 import { fallbackChain } from '../locale'
 import { isOutdated } from './history'
 import { dynamicReach } from './unused'
@@ -97,7 +97,7 @@ function expectedKeys(state: AnalyzerState, options: AnalyzerOptions, reference:
   return [...keys].sort()
 }
 
-function computeCoverage(state: AnalyzerState, options: AnalyzerOptions, sourceKeys: readonly KeyString[]): LocaleCoverage[] {
+function computeCoverage(state: AnalyzerState, options: AnalyzerOptions, sourceKeys: readonly KeyString[], removed: ReadonlySet<KeyString>): LocaleCoverage[] {
   const { messages, sourceLocale } = state
   return state.locales.map((locale) => {
     const reference = expectedKeys(state, options, sourceKeys, locale)
@@ -113,6 +113,9 @@ function computeCoverage(state: AnalyzerState, options: AnalyzerOptions, sourceK
     const needsReview: KeyString[] = []
     const reviewed: KeyString[] = []
     for (const key of reference) {
+      // An item that a delete emptied is gone in every locale, not untranslated.
+      if (removed.has(key))
+        continue
       const message = messages.get(key)?.get(locale)?.[0]
       const value = message?.value
       if (value === undefined || value === '') {
@@ -254,7 +257,17 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
       ? sourceKeys
       : allKeys
 
-    const coverage = computeCoverage(state, options, reference)
+    // An item a delete emptied keeps its index for the items after it, and is not a message: reporting it as unused
+    // would make `delete --unused` plan the same delete on every run. A key a call still names is a real empty message.
+    const tombstones = new Set<KeyString>()
+    const joiner = keyJoiner(config.keySeparator)
+    for (const [key, byLocale] of messages) {
+      const value = byLocale.get(sourceLocale)?.[0]?.value
+      if (value === '' && state.arrays.has(key.slice(0, key.lastIndexOf(joiner))))
+        tombstones.add(key)
+    }
+
+    const coverage = computeCoverage(state, options, reference, tombstones)
 
     const isDefined = (key: KeyString): boolean =>
       messages.get(key)?.has(sourceLocale) === true
@@ -284,9 +297,9 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
       ...new Set(state.usages.flatMap((usage) => {
         if (usage.dynamic !== false || usage.key === undefined)
           return []
-        // A call that names an array takes its items, and the index is joined with a dot whatever the key separator.
+        // A call that names an array takes its items, wherever the key separator puts them.
         if (state.arrays.has(usage.key))
-          return [`${usage.key}.`]
+          return [`${usage.key}${joiner}`]
         // A subtree call needs the key separator to say what is under the key.
         return usage.subtree && config.keySeparator !== false
           ? [`${usage.key}${config.keySeparator}`]
@@ -301,15 +314,6 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
       if (options.basesOf(key).some(base => state.usagesByKey.has(base) || inUse(base)))
         return true
       return prefixes.some(prefix => key.startsWith(prefix))
-    }
-    // An item that a delete emptied keeps its index for the items after it, and is not a message: reporting it as
-    // unused would make `delete --unused` plan the same delete on every run and never leave the project clean.
-    const tombstones = new Set<KeyString>()
-    for (const [key, byLocale] of messages) {
-      const value = byLocale.get(sourceLocale)?.[0]?.value
-      const parent = key.slice(0, key.lastIndexOf('.'))
-      if (value === '' && state.arrays.has(parent))
-        tombstones.add(key)
     }
     const unused = hasScanners
       ? allKeys.filter(key => !isUsed(key) && !tombstones.has(key))
@@ -351,7 +355,7 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
       usages: () => state.usages,
       coverage: () => coverage,
       unused: () => unused,
-      removed: key => tombstones.has(key),
+      removed: key => tombstones.has(key) && !isUsed(key),
       dynamicUsages: reach.reaching,
       undefinedUsages: () => undefinedUsages,
       placeholders,
