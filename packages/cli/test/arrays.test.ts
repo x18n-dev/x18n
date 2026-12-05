@@ -80,6 +80,21 @@ describe('x18n binary with arrays', { timeout: 30_000 }, () => {
     expect(codes(await x18n(dir, ['check', '--json']))).toEqual(['unused-key'])
   })
 
+  it('check keeps the items of an array that tm() reads when keys are literal', async () => {
+    const dir = await project(`tm('list')\nt('n')`, {
+      list: ['A', 'B'],
+      n: 'N',
+    })
+    await writeFile(join(dir, 'x18n.config.ts'), [
+      'import { defineConfig } from \'@x18n/core\'',
+      '',
+      'export default defineConfig({ keySeparator: false })',
+      '',
+    ].join('\n'))
+    expect(codes(await x18n(dir, ['check', '--json']))).toEqual([])
+  })
+
+
   describe('check --fix', () => {
     it('adds the item right after the last one', async () => {
       const dir = await project(`tm('list')\nt('list[2]')\n${used}`)

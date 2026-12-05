@@ -280,13 +280,19 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
     ]
     // `tm('list')` takes everything under `list`. So does any call that names an array: the items of an array have
     // no names, so a key that names one can only mean the whole array, however the library is asked to return it.
-    const subtrees = config.keySeparator === false
-      ? []
-      : [
-          ...new Set(state.usages.flatMap(usage => usage.dynamic === false && usage.key !== undefined && (usage.subtree || state.arrays.has(usage.key))
-            ? [`${usage.key}${config.keySeparator}`]
-            : [])),
-        ]
+    const subtrees = [
+      ...new Set(state.usages.flatMap((usage) => {
+        if (usage.dynamic !== false || usage.key === undefined)
+          return []
+        // A call that names an array takes its items, and the index is joined with a dot whatever the key separator.
+        if (state.arrays.has(usage.key))
+          return [`${usage.key}.`]
+        // A subtree call needs the key separator to say what is under the key.
+        return usage.subtree && config.keySeparator !== false
+          ? [`${usage.key}${config.keySeparator}`]
+          : []
+      })),
+    ]
     const isUsed = (key: KeyString): boolean => {
       if (state.usagesByKey.has(key) || inUse(key) || referenced.has(key))
         return true
