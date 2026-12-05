@@ -994,7 +994,8 @@ class Server {
     const seen = new Set<string>()
     for (const { usage } of project.usages({ path })) {
       const expression = usage.expression
-      if (expression === undefined || usage.key === undefined || usage.dynamic !== false)
+      // `te` answers a boolean and `tm` returns the subtree, so their value cannot replace the call.
+      if (expression === undefined || usage.key === undefined || usage.dynamic !== false || usage.text === false)
         continue
       if (expression.start > end || expression.end < start)
         continue

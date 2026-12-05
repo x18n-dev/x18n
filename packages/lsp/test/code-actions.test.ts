@@ -237,7 +237,7 @@ const messages = {
 const tsSource = [
   'import { useI18n } from \'vue-i18n\'',
   '',
-  'const { t } = useI18n()',
+  'const { t, te } = useI18n()',
   'const KEY = \'plain\'',
   'const a = t(\'plain\')',
   'const b = t(`plain`)',
@@ -262,6 +262,7 @@ const tsSource = [
   'const q = t(\'num\')',
   'const r = t(\'scriptGuard\')',
   'const u = t(\'literal\')',
+  'const s = te(\'plain\')',
   '',
 ].join('\n')
 
@@ -278,6 +279,7 @@ const vueSource = [
   '  <p>{{ $t(\'interpolationGuard\') }}</p>',
   '  <div :title="$t(\'plain\')" />',
   '  <div v-t="\'plain\'" />',
+  '  <p v-if="$te(\'plain\')" />',
   '</template>',
   '',
 ].join('\n')
@@ -405,6 +407,19 @@ const cases: readonly InlineCase[] = [
     file: 'src/a.ts',
     // eslint-disable-next-line no-template-curly-in-string -- the case is a computed key
     needle: 't(`ns.${KEY}`)',
+    title: null,
+  },
+  // Refused: the call does not return the text, through a factory or directly.
+  {
+    label: 'call: te from useI18n answers a boolean',
+    file: 'src/a.ts',
+    needle: 'te(\'plain\')',
+    title: null,
+  },
+  {
+    label: 'vue directive: $te answers a boolean',
+    file: 'src/b.vue',
+    needle: '$te(\'plain\')',
     title: null,
   },
   // A Vue SFC: the script behaves like a script, the template is stricter.
