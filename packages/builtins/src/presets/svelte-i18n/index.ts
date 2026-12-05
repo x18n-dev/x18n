@@ -16,6 +16,9 @@ export function svelteI18n(): Preset {
               '$t',
               '_',
               't',
+              // `format` is the same formatter as `$_` upstream, so its params sit in the same place.
+              '$format',
+              'format',
             ],
             // `$_('key', { values: { name } })`: the message params live in `options.values`.
             params: {
@@ -24,10 +27,9 @@ export function svelteI18n(): Preset {
             },
           },
           {
+            // `$getJSON(id, locale)` takes a locale, not an options object.
             callee: [
-              '$format',
               '$json',
-              'format',
               'json',
             ],
           },

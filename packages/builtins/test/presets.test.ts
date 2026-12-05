@@ -147,6 +147,8 @@ describe('tier 1 presets', () => {
         `</script>`,
         `<p>{$_('welcome', { values: { who: 'Alice', unused: 'Bob' } })}</p>`,
         `<p>{$_('greeting', { values })}</p>`,
+        // `format` is the same formatter as `$_` upstream, so its params are read the same way.
+        `<p>{format('welcome', { values: { name: 'Ada' } })}</p>`,
       ].join('\n'),
     })
     const problems = project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')
@@ -156,7 +158,26 @@ describe('tier 1 presets', () => {
     expect(project.usages().map(m => m.usage.params)).toEqual([
       ['who', 'unused'],
       undefined,
+      ['name'],
     ])
+  })
+
+  it('svelte-i18n: an options object with a spread keeps the params unknown', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n', 'svelte'),
+      'src/locales/en.json': json({
+        welcome: 'Hello {name}',
+      }),
+      'src/App.svelte': [
+        `<script>`,
+        `  import { _ } from 'svelte-i18n'`,
+        `  const options = {}`,
+        `</script>`,
+        `<p>{$_('welcome', { ...options })}</p>`,
+      ].join('\n'),
+    })
+    expect(project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')).toEqual([])
+    expect(project.usages().map(m => m.usage.params)).toEqual([undefined])
   })
 
   it('solid-primitives-i18n: t calls with double-brace placeholders', async () => {
