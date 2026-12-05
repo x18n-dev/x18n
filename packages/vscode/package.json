@@ -3,7 +3,7 @@
   "name": "x18n-vscode",
   "displayName": "x18n",
   "type": "module",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "private": true,
   "description": "%description%",
   "author": "Anthony Fu <anthonyfu117@hotmail.com>",
