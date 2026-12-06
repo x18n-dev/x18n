@@ -133,7 +133,8 @@ function createFileCache(dir: string): CacheStore & { flush: () => Promise<void>
   }
   return {
     async get(key) {
-      const value = (await load()).get(key)
+      const stored = await load()
+      const value = used.get(key) ?? stored.get(key)
       if (value !== undefined) {
         // An earlier flush omitted this entry before the caller read it.
         if (flushed && !used.has(key))
