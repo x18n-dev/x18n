@@ -122,6 +122,33 @@ describe('x18n binary with arrays', { timeout: 30_000 }, () => {
     expect(codes(await x18n(dir, ['check', '--json']))).toEqual([])
   })
 
+  it('set refuses a gap and a name in a locale that has no array yet', async () => {
+    const dir = await project(`tm('list')\nt('n')`, {
+      list: ['A', 'B'],
+      n: 'N',
+    })
+    await writeFile(join(dir, 'src/locales/fr.json'), '{}\n')
+    const gap = await x18n(dir, [
+      'set',
+      'list.9',
+      '--locale',
+      'fr',
+      '--value',
+      'X',
+    ])
+    const name = await x18n(dir, [
+      'set',
+      'list.foo',
+      '--locale',
+      'fr',
+      '--value',
+      'Y',
+    ])
+    expect(await readFile(join(dir, 'src/locales/fr.json'), 'utf8')).toBe('{}\n')
+    expect(`${gap.stdout}${gap.stderr}`).toContain('leave a gap')
+    expect(`${name.stdout}${name.stderr}`).toContain('replace an array')
+  })
+
   it('fill adds a whole array in one run, in index order', async () => {
     const messages = Array.from({ length: 12 }, (_, i) => `i${i}`)
     const dir = await project(`t('list[11]')\nt('n')`, {

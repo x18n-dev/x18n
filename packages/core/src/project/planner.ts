@@ -130,7 +130,7 @@ function arrayConflict(tree: MessageTree, path: readonly string[], shape: Shape 
         ? container.length
         : undefined
     if (length !== undefined) {
-      if (!indexName.test(segment) && container !== undefined)
+      if (!indexName.test(segment) && (container !== undefined || shape?.[depth - 1] === 'array'))
         return 'name'
       if (indexName.test(segment) && Number(segment) > length)
         return 'gap'
@@ -555,11 +555,27 @@ class PlanBuilder {
 
   /** A parent that is new in a locale is built like the one the source locale has: an array there is an array here. */
   private shapeFromSource(key: KeyString, length: number): Shape | undefined {
-    const source = this.options.message(key, this.state.sourceLocale)
+    const source = this.options.message(key, this.state.sourceLocale) ?? this.sourceItem(key)
     const state = source && this.state.resources.find(s => s.resource.id === source.resource)
     return state && source.storedPath.length === length
       ? shapeOf(state.rawTree, source.storedPath)
       : undefined
+  }
+
+  /**
+   * The source message of the first item of the array the key names. The source has no message for the key itself when
+   * an item is added past the end or under a name that is not an index, and the first item still says the parent is an
+   * array, so the gap and the name are refused instead of building an object.
+   */
+  private sourceItem(key: KeyString): Message | undefined {
+    const { namespace, path } = splitKey(key, this.state.namespaced, this.config.keySeparator)
+    if (path.length === 0 || path.at(-1) === '0')
+      return undefined
+    const first = joinKey(namespace, [
+      ...path.slice(0, -1),
+      '0',
+    ], this.config.keySeparator)
+    return this.options.message(first, this.state.sourceLocale)
   }
 
   /**
