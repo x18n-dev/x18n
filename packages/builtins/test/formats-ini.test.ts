@@ -136,7 +136,7 @@ describe('ini format', () => {
         { title: 'T' },
       ],
       n: 'N',
-    } as never, ctx)
+    }, ctx)
     expect(text).toContain('n = N')
     expect(format.parse(text, ctx).tree).toEqual({
       list: {
