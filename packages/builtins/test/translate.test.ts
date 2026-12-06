@@ -289,6 +289,115 @@ describe('translation runs', () => {
     expect(translator.batches).toHaveLength(1)
   })
 
+  it('estimates and retranslates only cached values that fail the current checks', async () => {
+    const options = {
+      to: ['de'],
+      keys: ['cancel', 'save'],
+    }
+    const original = fake('fake', text => text === 'Save'
+      ? text
+      : 'Abbrechen')
+    const first = await setup([original])
+    await translate(first.project, options)
+
+    const replacement = fake('fake', () => 'Speichern')
+    const { project, cache } = await setup([replacement], {
+      checks: { 'identical-to-source': 'error' },
+    })
+    for (const [key, value] of first.cache)
+      cache.set(key, value)
+
+    const job = await project.planTranslation(options)
+    expect(job.items.map(item => [item.key, item.kind])).toEqual([
+      ['cancel', 'cached'],
+      ['save', 'fresh'],
+    ])
+    expect(job.estimate).toMatchObject([
+      {
+        translator: 'fake',
+        items: 1,
+        batches: 1,
+        paid: true,
+      },
+    ])
+    expect(replacement.batches).toHaveLength(0)
+
+    const result = await project.translate(job).result
+    expect(replacement.batches.map(batch => batch.items.map(item => item.text))).toEqual([
+      ['Save'],
+    ])
+    expect(result.candidates.map(item => [item.key, item.value, item.cached])).toEqual([
+      ['cancel', 'Abbrechen', true],
+      ['save', 'Speichern', false],
+    ])
+  })
+
+  it.each(['Sichern', 'Speichern'])('keeps a shared cached answer after retranslating one key as %s', async (replacement) => {
+    const translator = fake('fake', (_text, _batch, call) => call === 1
+      ? 'Speichern'
+      : replacement)
+    let requiredWording = 'Sichern'
+    const { project } = await setup([translator], {
+      plugins: [
+        {
+          name: 'key-specific-translation',
+          translators: [translator],
+          checks: [
+            {
+              id: 'button-wording',
+              defaultSeverity: 'error',
+              run: () => [],
+              message: ({ key, value }) => key === 'again' && value !== requiredWording
+                ? [
+                    { message: `Use ${requiredWording}` },
+                  ]
+                : [],
+            },
+          ],
+        },
+      ],
+    })
+    const save = {
+      to: ['de'],
+      keys: ['save'],
+    }
+    const again = {
+      to: ['de'],
+      keys: ['again'],
+    }
+    await translate(project, save)
+
+    const { result } = await translate(project, again)
+    const accepted = replacement === 'Sichern'
+    expect(result.candidates).toHaveLength(accepted ? 1 : 0)
+    expect(result.rejected).toHaveLength(accepted ? 0 : 1)
+    const next = await translate(project, save)
+    expect(next.result.candidates[0]).toMatchObject({ value: 'Speichern', cached: true })
+
+    const repeated = await project.planTranslation(again)
+    expect(repeated.estimate).toEqual([])
+    if (accepted) {
+      expect(repeated.items[0]?.kind).toBe('cached')
+      requiredWording = 'Speichern'
+      const restored = await translate(project, again)
+      expect(restored.job.estimate).toEqual([])
+      expect(restored.result.candidates[0]).toMatchObject({ value: 'Speichern', cached: true })
+    }
+    else {
+      expect(repeated.skipped[0]?.reason).toBe('cached-rejection')
+      requiredWording = 'Speichern'
+      const callsBeforeRetry = translator.batches.length
+      const retry = await translate(project, { ...again, retryRejected: true })
+      expect(retry.job.estimate).toMatchObject([
+        { items: 1, paid: true },
+      ])
+      expect(retry.result.candidates[0]).toMatchObject({ value: 'Speichern', cached: false })
+      expect(translator.batches).toHaveLength(callsBeforeRetry + 1)
+      const reused = await translate(project, again)
+      expect(reused.result.candidates[0]).toMatchObject({ value: 'Speichern', cached: true })
+    }
+  })
+
   it('masks placeholders for services with tag handling, and restores them', async () => {
     const xml = fake('xml', text => text.replace('Hello', 'Hallo'), {
       features: { ...features, placeholders: 'xml', context: false },

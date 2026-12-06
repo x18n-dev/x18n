@@ -56,7 +56,7 @@ interface Work {
   readonly chain: readonly Translator[]
   readonly kind: 'fresh' | 'update' | 'cached'
   readonly cacheKey: string | undefined
-  readonly cached?: { readonly value: string, readonly translator: string, readonly model?: string | undefined } | undefined
+  readonly cached?: { readonly value: string, readonly translator: string, readonly model?: string | undefined, readonly issues: readonly TranslationIssue[] } | undefined
 }
 
 interface LocalePart {
@@ -407,7 +407,7 @@ function accept(run: Run, work: Work, value: string, translator: string, model: 
     derived: work.kind === 'update'
       ? 'update'
       : 'fresh',
-    issues: issues.filter(issue => issue.severity !== 'error'),
+    issues,
     // Without a review file there is nowhere to leave a suggestion.
     write: work.write === 'suggestion' && run.deps.project.reviewFile === undefined
       ? 'none'
@@ -740,7 +740,7 @@ function opsOf(run: Run): EditOp[] {
 async function execute(run: Run): Promise<TranslationResult> {
   for (const work of run.state.work) {
     if (work.cached)
-      accept(run, work, work.cached.value, work.cached.translator, work.cached.model, run.verify(work, work.cached.value), true)
+      accept(run, work, work.cached.value, work.cached.translator, work.cached.model, work.cached.issues, true)
   }
   let pending: Attempt[] = run.state.work.filter(w => !w.cached).map(work => ({
     work,
@@ -932,10 +932,8 @@ export function createTranslation(deps: TranslationDeps): Translation {
     }))}`
   }
 
-  async function readCache(cacheKey: string | undefined): Promise<CachedAnswer | undefined> {
-    const text = cacheKey === undefined
-      ? undefined
-      : await host.cache?.get(cacheKey)
+  async function readCache(cacheKey: string): Promise<CachedAnswer | undefined> {
+    const text = await host.cache?.get(cacheKey)
     if (text === undefined)
       return undefined
     try {
@@ -963,24 +961,54 @@ export function createTranslation(deps: TranslationDeps): Translation {
     const cacheKey = (options.cache ?? config.translate.cache) && host.cache
       ? cacheKeyOf(chain, locale, item, kind)
       : undefined
-    const answer = await readCache(cacheKey)
-    if (answer?.rejected && !options.retryRejected)
-      return 'cached-rejection'
-    const cached = answer?.value !== undefined && answer.translator !== undefined
-      ? { value: answer.value, translator: answer.translator, model: answer.model }
-      : undefined
-    return {
+    const work: Work = {
       key: item.key,
       locale,
       item,
       write,
       chain,
-      kind: cached
-        ? 'cached'
-        : kind,
+      kind,
       cacheKey,
-      cached,
     }
+    if (cacheKey === undefined)
+      return work
+
+    // A message-specific check can require a different answer for the same source text.
+    const messageCacheKey = `${cacheKey}:${item.key}`
+    const [specific, shared] = await Promise.all([
+      readCache(messageCacheKey),
+      readCache(cacheKey),
+    ])
+    if ((specific ?? shared)?.rejected) {
+      if (!options.retryRejected)
+        return 'cached-rejection'
+      return specific
+        ? { ...work, cacheKey: messageCacheKey }
+        : work
+    }
+
+    for (const answer of [specific, shared]) {
+      if (answer?.value === undefined || answer.translator === undefined)
+        continue
+      const issues = verify(work, answer.value)
+      if (!issues.some(issue => issue.severity === 'error')) {
+        return {
+          ...work,
+          kind: 'cached',
+          cached: {
+            value: answer.value,
+            translator: answer.translator,
+            model: answer.model,
+            issues,
+          },
+        }
+      }
+    }
+
+    // Keep a replacement or rejection for this key separate from a sibling's usable answer.
+    if (specific || shared?.value !== undefined)
+      return { ...work, cacheKey: messageCacheKey }
+    return work
   }
 
   async function planTranslation(options: TranslationOptions): Promise<TranslationJob> {

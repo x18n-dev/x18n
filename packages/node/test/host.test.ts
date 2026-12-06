@@ -53,6 +53,27 @@ describe('createNodeHost', () => {
     expect(await createNodeHost(root).cache!.get('k')).toBe('v')
   })
 
+  it('retains entries first read after a flush and prunes unused entries', async () => {
+    const seed = createNodeHost(root)
+    await seed.cache!.set('scan', 'old')
+    await seed.cache!.set('translation', 'Speichern')
+    await seed.cache!.set('unused', 'old')
+    await seed.flush()
+
+    const host = createNodeHost(root)
+    expect(await host.cache!.get('scan')).toBe('old')
+    await host.cache!.set('scan', 'new')
+    await host.flush()
+    expect(await host.cache!.get('scan')).toBe('new')
+    expect(await host.cache!.get('translation')).toBe('Speichern')
+    await host.flush()
+
+    const next = createNodeHost(root)
+    expect(await next.cache!.get('scan')).toBe('new')
+    expect(await next.cache!.get('translation')).toBe('Speichern')
+    expect(await next.cache!.get('unused')).toBeUndefined()
+  })
+
   it('reads the review identity from git config', async () => {
     await rm(join(root, '.git'), { recursive: true })
     execFileSync('git', ['init', '-q'], { cwd: root })
