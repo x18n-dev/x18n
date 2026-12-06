@@ -295,9 +295,9 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
         // A call that names an array takes its items, wherever the key separator puts them.
         if (state.arrays.has(usage.key))
           return [`${usage.key}${joiner}`]
-        // A subtree call needs the key separator to say what is under the key.
-        return usage.subtree && config.keySeparator !== false
-          ? [`${usage.key}${config.keySeparator}`]
+        // A subtree call takes everything under the key. A literal key separator joins the path with a dot too.
+        return usage.subtree
+          ? [`${usage.key}${joiner}`]
           : []
       })),
     ]

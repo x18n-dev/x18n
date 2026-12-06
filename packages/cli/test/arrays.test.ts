@@ -146,6 +146,23 @@ describe('x18n binary with arrays', { timeout: 30_000 }, () => {
     expect(codes(await x18n(dir, ['check', '--json']))).toEqual(['empty-translation', 'unused-key'])
   })
 
+  it('keeps the messages a subtree call reads when keys are literal', async () => {
+    const dir = await project('tm(`home`)\nt(\'n\')', {
+      home: {
+        title: 'T',
+        list: ['A', 'B'],
+      },
+      n: 'N',
+    })
+    await writeFile(join(dir, 'x18n.config.ts'), [
+      'import { defineConfig } from \'@x18n/core\'',
+      '',
+      'export default defineConfig({ keySeparator: false })',
+      '',
+    ].join('\n'))
+    expect(codes(await x18n(dir, ['check', '--json']))).toEqual([])
+  })
+
   it('check is clean after delete --unused emptied an item in the middle', async () => {
     const dir = await project(`t('list[0]')\nt('list[2]')\nt('n')`, {
       list: ['A', 'B', 'C'],
