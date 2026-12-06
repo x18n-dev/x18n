@@ -1,4 +1,4 @@
-import type { LiteralSyntax, MessageLiteral, Placeholder, PlaceholderSyntax, Plugin } from '@x18n/core'
+import type { LiteralSyntax, MessageLiteral, MessageSyntax, Placeholder, PlaceholderSyntax, Plugin } from '@x18n/core'
 
 function byRegex(id: string, regex: RegExp, example: string): PlaceholderSyntax {
   return {
@@ -115,6 +115,43 @@ function closingBrace(value: string, start: number, to: number): number {
   return depth > 0
     ? -1
     : j
+}
+
+/**
+ * ICU quoting, the text a message renders as written: `''` is one apostrophe, and an apostrophe around a brace quotes
+ * it (`Use '{name}' here` renders `Use {name} here`). Declared by the ICU presets so an inline writes what renders.
+ */
+export const icuSyntax: MessageSyntax = {
+  literals: [
+    {
+      id: 'icu-quote',
+      find(value) {
+        const out: MessageLiteral[] = []
+        let i = 0
+        while (i < value.length) {
+          if (value[i] !== '\'') {
+            i++
+            continue
+          }
+          const end = skipQuote(value, i, value.length)
+          const text = value.slice(i, end)
+          if (text.length > 1) {
+            out.push({
+              syntax: 'icu-quote',
+              text,
+              // `''` is one apostrophe; a quoted span drops its outer quotes.
+              value: text === '\'\''
+                ? '\''
+                : text.slice(1, -1).replace(/''/g, '\''),
+              range: { start: i, end },
+            })
+          }
+          i = end
+        }
+        return out
+      },
+    },
+  ],
 }
 
 /** ICU MessageFormat arguments: `{name}`, `{count, plural, ...}`. Nested sub-messages are scanned too. */

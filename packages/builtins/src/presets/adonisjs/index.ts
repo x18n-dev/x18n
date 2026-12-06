@@ -1,6 +1,6 @@
 import type { Preset, Scanner, UsageCandidate } from '@x18n/core'
 import { createLibraryPlugin } from '@x18n/core'
-import { icu } from '../../placeholders'
+import { icu, icuSyntax } from '../../placeholders'
 
 /** `defaultLocale: 'en'` and `fallbackLocales: { 'de-CH': 'de' }` from `config/i18n.ts`. */
 function readConfig(code: string): { readonly sourceLocale?: string, readonly fallbacks: Record<string, string> } {
@@ -86,6 +86,7 @@ export function adonisjs(): Preset {
           },
         ],
         placeholders: [icu],
+        messageSyntax: icuSyntax,
         extra: async (draft, ctx) => {
           // VineJS reads validation messages from `validator.json` itself.
           draft.usage = {

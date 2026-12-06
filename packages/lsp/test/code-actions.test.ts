@@ -188,7 +188,7 @@ describe('inline code action', () => {
     ].join('\n')
     const { client, uri } = await open({
       'package.json': JSON.stringify({
-        dependencies: { 'vue-i18n': '*', 'svelte': '*', 'svelte-i18n': '*' },
+        dependencies: { 'vue-i18n': '*' },
       }),
       'locales/en.json': JSON.stringify({
         mail: 'hello{\'@\'}example.com',
@@ -224,6 +224,7 @@ interface InlineCase {
 const messages = {
   plain: 'Plain',
   amp: 'Tom & Jerry',
+  apostrophe: 'Don\'\'t stop',
   literal: 'hello{\'@\'}example.com',
   param: 'Hello {name}',
   plural: 'one | other',
@@ -291,6 +292,7 @@ const svelteSource = [
   '</script>',
   '',
   '<p title="{$_(\'amp\')}">{$_(\'plain\')}</p>',
+  '<p>{$_(\'apostrophe\')}</p>',
   '',
 ].join('\n')
 
@@ -479,6 +481,13 @@ const cases: readonly InlineCase[] = [
     newText: '\'Plain\'',
   },
   {
+    label: 'svelte text: ICU quoting is decoded',
+    file: 'src/c.svelte',
+    needle: '{$_(\'apostrophe\')}',
+    title: 'Inline "Don\'t stop" (en)',
+    newText: '"Don\'t stop"',
+  },
+  {
     label: 'svelte attribute: the text is written as the compiler reads it',
     file: 'src/c.svelte',
     needle: '{$_(\'amp\')}',
@@ -495,15 +504,28 @@ const cases: readonly InlineCase[] = [
 
 describe('inline cases', () => {
   it('offers the action exactly on the calls whose text it can prove', async () => {
-    const { client, uri } = await open({
+    // Two projects: a project with both libraries would merge their message syntax and refuse every literal.
+    const vue = await open({
       'package.json': JSON.stringify({
-        dependencies: { 'vue-i18n': '*', 'svelte': '*', 'svelte-i18n': '*' },
+        dependencies: { 'vue-i18n': '*' },
       }),
       'locales/en.json': JSON.stringify(messages),
       'src/a.ts': tsSource,
       'src/b.vue': vueSource,
+    })
+    const svelte = await open({
+      'package.json': JSON.stringify({
+        dependencies: { 'svelte': '*', 'svelte-i18n': '*' },
+      }),
+      'locales/en.json': JSON.stringify(messages),
       'src/c.svelte': svelteSource,
     })
+    const client = (file: string): MessageConnection => file.endsWith('.svelte')
+      ? svelte.client
+      : vue.client
+    const uri = (file: string): string => file.endsWith('.svelte')
+      ? svelte.uri(file)
+      : vue.uri(file)
     const sources = new Map([
       [
         'src/a.ts',
@@ -526,7 +548,7 @@ describe('inline cases', () => {
         mismatches.push(`${scenario.label}: \`${scenario.needle}\` is not in ${scenario.file}`)
         continue
       }
-      const [action] = await inlineActions(client, uri(scenario.file), text, at, at + scenario.needle.length)
+      const [action] = await inlineActions(client(scenario.file), uri(scenario.file), text, at, at + scenario.needle.length)
       const title = action?.title ?? null
       if (title !== scenario.title) {
         mismatches.push(`${scenario.label}: expected ${scenario.title === null

@@ -546,6 +546,30 @@ describe('tier 1 presets', () => {
     ])
   })
 
+  it('svelte-i18n: ICU quoting is decoded to the text it renders', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n', 'svelte'),
+      'src/locales/en.json': json({
+        apos: 'Don\'\'t stop',
+        quoted: 'Use \'{name}\' here',
+      }),
+      'src/App.svelte': `<p>{$_('apos')}</p>`,
+    })
+    expect(project.staticText('apos', 'en')?.value).toBe('Don\'t stop')
+    expect(project.staticText('quoted', 'en')?.value).toBe('Use {name} here')
+  })
+
+  it('next-intl: ICU quoting is decoded to the text it renders', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('next-intl', 'next'),
+      'messages/en.json': json({
+        apos: 'Don\'\'t stop',
+      }),
+      'src/a.tsx': `const t = useTranslations()`,
+    })
+    expect(project.staticText('apos', 'en')?.value).toBe('Don\'t stop')
+  })
+
   it('vue-i18n: static call params are recorded', async () => {
     const { project } = await createTestProject({
       'package.json': pkg('vue-i18n'),

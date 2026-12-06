@@ -1,7 +1,7 @@
 import type { Preset } from '@x18n/core'
 import { createLibraryPlugin } from '@x18n/core'
 // Detection and syntax adapted from i18n-ally (MIT), src/frameworks/*
-import { icu } from '../../placeholders'
+import { icu, icuSyntax } from '../../placeholders'
 
 export function nextIntl(): Preset {
   return {
@@ -64,6 +64,7 @@ export function nextIntl(): Preset {
           },
         ],
         placeholders: [icu],
+        messageSyntax: icuSyntax,
       }),
     ],
   }
