@@ -1,4 +1,5 @@
 import type { TranslationJob, TranslationResult, TranslationWrite } from '@x18n/core'
+import type { NodeHost } from '@x18n/node'
 import type { GlobalOptions } from '../context'
 import process from 'node:process'
 import { createInterface } from 'node:readline/promises'
@@ -46,10 +47,12 @@ function skippedText(skipped: TranslationResult['skipped']): string[] {
   return [...counts].map(([reason, n]) => `  skipped ${n} (${reason})`)
 }
 
-async function confirm(question: string): Promise<boolean> {
+async function confirmPaidRun(job: TranslationJob, host: NodeHost): Promise<boolean> {
+  // Another CLI can update the cache while this prompt is open.
+  await host.flush()
   const rl = createInterface({ input: process.stdin, output: process.stderr })
   try {
-    return /^y(?:es)?$/i.test((await rl.question(`${question} [y/N] `)).trim())
+    return /^y(?:es)?$/i.test((await rl.question(`${estimateText(job)}\nContinue? [y/N] `)).trim())
   }
   finally {
     rl.close()
@@ -117,10 +120,8 @@ export async function translate(options: TranslateCommandOptions): Promise<numbe
     return
   }
   const paid = job.estimate.some(e => e.paid && e.items > 0)
-  if (paid && !options.yes && !options.json && process.stdin.isTTY && !(await confirm(`${estimateText(job)}\nContinue?`))) {
-    await host.flush()
+  if (paid && !options.yes && !options.json && process.stdin.isTTY && !(await confirmPaidRun(job, host)))
     return 1
-  }
   const run = project.translate(job)
   for await (const event of run) {
     if (options.json)
