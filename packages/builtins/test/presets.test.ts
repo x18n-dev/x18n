@@ -162,6 +162,33 @@ describe('tier 1 presets', () => {
     ])
   })
 
+  it('svelte-i18n: $t reads params from values, as its $_ alias does', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n', 'svelte'),
+      'src/locales/en.json': json({
+        welcome: 'Hello {name}',
+      }),
+      'src/App.svelte': `<p>{$t('welcome', { values: { who: 'Ada' } })}</p>`,
+    })
+    expect(project.analyze().diagnostics.filter(d => d.code === 'param-mismatch').map(d => d.message)).toEqual([
+      'The params of "welcome" differ from its placeholders in en: missing name; unused who.',
+    ])
+  })
+
+  it('sveltekit-i18n: $t takes the params as a plain object', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('sveltekit-i18n', '@sveltekit-i18n/base'),
+      'src/locales/en.json': json({
+        welcome: 'Hello {name}',
+      }),
+      'src/App.svelte': `<p>{$t('welcome', { name: 'Ada' })}</p>`,
+    })
+    expect(project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')).toEqual([])
+    expect(project.usages().map(m => m.usage.params)).toEqual([
+      ['name'],
+    ])
+  })
+
   it('svelte-i18n: an options object with a spread keeps the params unknown', async () => {
     const { project } = await createTestProject({
       'package.json': pkg('svelte-i18n', 'svelte'),
