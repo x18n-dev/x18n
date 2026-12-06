@@ -3,20 +3,6 @@ import { createLibraryPlugin } from '@x18n/core'
 // Detection and syntax adapted from i18n-ally (MIT), src/frameworks/*
 import { icu } from '../../placeholders'
 
-/** True when the manifest lists the package: the two libraries spell `$t` params differently and share the name. */
-async function installed(ctx: ConfigContext, name: string): Promise<boolean> {
-  const text = await ctx.host.readFile('package.json')
-  if (text === undefined)
-    return false
-  try {
-    const manifest = JSON.parse(text) as Record<string, Record<string, unknown> | undefined>
-    return ['dependencies', 'devDependencies', 'peerDependencies'].some(field => manifest[field]?.[name] !== undefined)
-  }
-  catch {
-    return false
-  }
-}
-
 export function svelteI18n(): Preset {
   return {
     name: 'svelte-i18n',
@@ -61,11 +47,14 @@ export function svelteI18n(): Preset {
         ],
         placeholders: [icu],
         // `$t` is both svelte-i18n's alias of `$_` and sveltekit-i18n's own store. svelte-i18n reads params from
-        // `options.values`, sveltekit-i18n takes them as a plain object, and only the manifest says which library it is.
-        extra: async (draft: ConfigDraft, ctx: ConfigContext) => {
-          if (draft.usage.calls.some(call => call.callee === '$t'))
+        // `options.values`, sveltekit-i18n takes them as a plain object, and the detected dependencies say which it is.
+        extra: (draft: ConfigDraft, ctx: ConfigContext) => {
+          if (draft.usage.calls.some(call => (typeof call.callee === 'string'
+            ? [call.callee]
+            : call.callee).includes('$t'))) {
             return
-          const values = await installed(ctx, 'svelte-i18n')
+          }
+          const values = ctx.hasDependency('svelte-i18n')
           draft.usage = {
             ...draft.usage,
             calls: [

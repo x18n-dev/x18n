@@ -516,6 +516,8 @@ export async function resolveConfig(options: ResolveConfigOptions): Promise<Setu
   await runConfigHooks(finalPlugins, draft, {
     host,
     user: serializablePart(user),
+    dependencies: detectCtx.dependencies,
+    hasDependency: detectCtx.hasDependency,
   }, origins)
   if (options.parent)
     applyLayer(draft, options.parent, 'parent', origins)
