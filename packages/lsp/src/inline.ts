@@ -5,7 +5,12 @@ type InlineContext
   = | { readonly kind: 'js' }
     | { readonly kind: 'script' }
     | { readonly kind: 'interpolation' }
-    | { readonly kind: 'attribute', readonly quote: '"' | '\'' }
+    | {
+      readonly kind: 'attribute'
+      readonly quote: '"' | '\''
+      /** Vue decodes HTML entities in an attribute expression; Svelte and Astro read the source as written. */
+      readonly entities: boolean
+    }
 
 const jsExtensions = new Set([
   'js',
@@ -102,13 +107,13 @@ export function inlineContext(text: string, path: string, expression: TextRange)
     const outerBefore = before(text, prev.index)
     const outerAfter = after(text, next.index + 1)
     if (outerBefore && (outerBefore.char === '"' || outerBefore.char === '\'') && outerAfter?.char === outerBefore.char)
-      return { kind: 'attribute', quote: outerBefore.char }
+      return { kind: 'attribute', quote: outerBefore.char, entities: extensionOf(path) === 'vue' }
     if (outerBefore?.char === '{' && outerAfter?.char === '}')
       return { kind: 'interpolation' }
     return { kind: 'js' }
   }
   if ((prev.char === '"' || prev.char === '\'') && next.char === prev.char)
-    return { kind: 'attribute', quote: prev.char }
+    return { kind: 'attribute', quote: prev.char, entities: extensionOf(path) === 'vue' }
   return undefined
 }
 
@@ -119,8 +124,11 @@ function jsString(value: string): string {
     .replace(/\u2029/g, '\\u2029')
 }
 
-/** A JS string literal inside an HTML attribute: the other quote, entities for `&` and the attribute quote. */
-function attributeString(value: string, attributeQuote: '"' | '\''): string {
+/**
+ * A JS string literal inside an HTML attribute: the other quote, and for a compiler that decodes them, entities for `&`
+ * and the attribute quote. Svelte and Astro take the source as written, so there an entity would show up as text.
+ */
+function attributeString(value: string, attributeQuote: '"' | '\'', entities: boolean): string {
   const quote = attributeQuote === '"'
     ? '\''
     : '"'
@@ -131,11 +139,13 @@ function attributeString(value: string, attributeQuote: '"' | '\''): string {
     .replace(/\u2029/g, '\\u2029')
   if (quote === '\'')
     inner = inner.replace(/\\"/g, '"').replace(/'/g, '\\\'')
-  inner = inner.replace(/&/g, '&amp;')
-  const html = attributeQuote === '"'
-    ? inner.replace(/"/g, '&quot;')
-    : inner.replace(/'/g, '&#39;')
-  return `${quote}${html}${quote}`
+  if (entities) {
+    inner = inner.replace(/&/g, '&amp;')
+    inner = attributeQuote === '"'
+      ? inner.replace(/"/g, '&quot;')
+      : inner.replace(/'/g, '&#39;')
+  }
+  return `${quote}${inner}${quote}`
 }
 
 /**
@@ -148,6 +158,6 @@ export function inlineReplacement(value: string, context: InlineContext): string
   if (context.kind === 'interpolation' && /[{}]{2}/.test(value))
     return undefined
   if (context.kind === 'attribute')
-    return attributeString(value, context.quote)
+    return attributeString(value, context.quote, context.entities)
   return jsString(value)
 }

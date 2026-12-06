@@ -151,7 +151,7 @@ describe('inline code action', () => {
     const text = '<template>\n  <a :title="$t(\'nav.docs\')">x</a>\n  <p>{{ $t(\'nav.docs\') }}</p>\n</template>\n'
     const { client, uri } = await open({
       'package.json': JSON.stringify({
-        dependencies: { 'vue-i18n': '*' },
+        dependencies: { 'vue-i18n': '*', 'svelte': '*', 'svelte-i18n': '*' },
       }),
       'locales/en.json': JSON.stringify({
         nav: {
@@ -188,7 +188,7 @@ describe('inline code action', () => {
     ].join('\n')
     const { client, uri } = await open({
       'package.json': JSON.stringify({
-        dependencies: { 'vue-i18n': '*' },
+        dependencies: { 'vue-i18n': '*', 'svelte': '*', 'svelte-i18n': '*' },
       }),
       'locales/en.json': JSON.stringify({
         mail: 'hello{\'@\'}example.com',
@@ -223,6 +223,7 @@ interface InlineCase {
 
 const messages = {
   plain: 'Plain',
+  amp: 'Tom & Jerry',
   literal: 'hello{\'@\'}example.com',
   param: 'Hello {name}',
   plural: 'one | other',
@@ -281,6 +282,15 @@ const vueSource = [
   '  <div v-t="\'plain\'" />',
   '  <p v-if="$te(\'plain\')" />',
   '</template>',
+  '',
+].join('\n')
+
+const svelteSource = [
+  '<script>',
+  '  import { _ } from \'svelte-i18n\'',
+  '</script>',
+  '',
+  '<p title="{$_(\'amp\')}">{$_(\'plain\')}</p>',
   '',
 ].join('\n')
 
@@ -469,6 +479,13 @@ const cases: readonly InlineCase[] = [
     newText: '\'Plain\'',
   },
   {
+    label: 'svelte attribute: the text is written as the compiler reads it',
+    file: 'src/c.svelte',
+    needle: '{$_(\'amp\')}',
+    title: 'Inline "Tom & Jerry" (en)',
+    newText: '\'Tom & Jerry\'',
+  },
+  {
     label: 'vue directive: no call to replace',
     file: 'src/b.vue',
     needle: 'v-t="\'plain\'"',
@@ -480,11 +497,12 @@ describe('inline cases', () => {
   it('offers the action exactly on the calls whose text it can prove', async () => {
     const { client, uri } = await open({
       'package.json': JSON.stringify({
-        dependencies: { 'vue-i18n': '*' },
+        dependencies: { 'vue-i18n': '*', 'svelte': '*', 'svelte-i18n': '*' },
       }),
       'locales/en.json': JSON.stringify(messages),
       'src/a.ts': tsSource,
       'src/b.vue': vueSource,
+      'src/c.svelte': svelteSource,
     })
     const sources = new Map([
       [
@@ -494,6 +512,10 @@ describe('inline cases', () => {
       [
         'src/b.vue',
         vueSource,
+      ],
+      [
+        'src/c.svelte',
+        svelteSource,
       ],
     ])
     const mismatches: string[] = []
