@@ -2,6 +2,8 @@
 
 The Zed extension starts `@x18n/lsp` and passes Zed settings to the language server. i18n analysis stays in the LSP package. The Zed registry extension path is `packages/zed`. The registry builds WASM from source.
 
+The extension is not in the Zed extension registry yet. Until the registry carries it, users install it from this repository: see [manual install](./docs/manual-install.md).
+
 ## Develop locally
 
 Use Node.js 22+, Rust stable with `wasm32-wasip2`, and Zed's extension API 0.7.

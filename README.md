@@ -76,6 +76,8 @@ Additionally, you can also install the [VS Code extension](./packages/vscode) fo
 
 For other editors, you can use the [Language Server](./packages/lsp) to enable similar features.
 
+A Zed extension is also available. Zed's registry does not carry it yet, so install it from this repository with the [manual install guide](./packages/zed/docs/manual-install.md).
+
 ## Packages
 
 | Package | What it is |
