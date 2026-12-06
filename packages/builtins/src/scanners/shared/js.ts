@@ -773,12 +773,25 @@ class FileScan {
       const key = propertyName(property.key)
       const local = unwrap(property.value)
       // The factory can return functions that answer a question about the key instead of rendering it (`te`, `tm`).
+      // A returned name can answer instead of rendering (`te`, `tm`) or count a subtree, so it takes its own spec's
+      // answer and keeps the namespace and prefix of the call.
       const named = specs.find(spec => (spec.returns ?? ['t']).includes(key ?? ''))
-      const bound = named?.text === undefined
+      const bound = named === undefined
         ? binding
         : {
             ...binding,
-            spec: { ...binding.spec, text: named.text },
+            spec: {
+              ...binding.spec,
+              ...named.text === undefined
+                ? {}
+                : { text: named.text },
+              ...named.subtree === undefined
+                ? {}
+                : { subtree: named.subtree },
+              ...named.params === undefined
+                ? {}
+                : { params: named.params },
+            },
           }
       if (key && returns.includes(key) && local.type === 'Identifier')
         this.bind(local.name, bound)

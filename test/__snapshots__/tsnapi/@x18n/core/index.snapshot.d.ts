@@ -78,6 +78,7 @@ export interface CallSpec {
   readonly description?: string | undefined;
   readonly factory?: boolean | undefined;
   readonly returns?: readonly string[] | undefined;
+  readonly text?: boolean | undefined;
   readonly types?: readonly string[] | undefined;
   readonly subtree?: boolean | {
     readonly option: string;
@@ -1450,6 +1451,7 @@ export interface Usage {
   readonly defaultValue?: string | undefined;
   readonly description?: string | undefined;
   readonly subtree?: boolean | undefined;
+  readonly text?: boolean | undefined;
   readonly scanner: string;
   readonly kind: UsageKind;
   readonly dynamic: false | "prefix" | "unknown";
@@ -1466,6 +1468,7 @@ export interface UsageCandidate {
   readonly defaultValue?: string | undefined;
   readonly description?: string | undefined;
   readonly subtree?: boolean | undefined;
+  readonly text?: boolean | undefined;
   readonly kind: UsageKind;
   readonly dynamic: false | "prefix" | "unknown";
   readonly namespace?: string | undefined;
