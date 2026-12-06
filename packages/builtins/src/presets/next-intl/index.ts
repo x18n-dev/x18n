@@ -34,6 +34,15 @@ export function nextIntl(): Preset {
             ],
             keyPrefix: { arg: 0, property: 'namespace' },
           },
+          {
+            // `t.rich` and `t.markup` return markup, `t.raw` the raw value and `t.has` a boolean, so the text of the
+            // message cannot replace them. The key prefix mirrors the two specs above so this one never wins the pick.
+            callee: ['useTranslations', 'getTranslations'],
+            factory: true,
+            returns: ['t.rich', 't.markup', 't.raw', 't.has'],
+            keyPrefix: { arg: 0 },
+            text: false,
+          },
         ],
         resources: [
           { pattern: 'messages/{locale}.json' },

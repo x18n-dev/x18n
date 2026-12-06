@@ -4,6 +4,8 @@ import type { CallExpression, Comment, JSXElement, JSXOpeningElement, Node, Obje
 /** Where a callee name came from: a declared spec, or a factory binding with its namespace and prefix. */
 interface Binding {
   readonly spec: CallSpec
+  /** Every spec the factory declares: a member such as `t.raw` can answer on its own (`CallSpec.text`). */
+  readonly specs?: readonly CallSpec[] | undefined
   readonly namespace?: string | undefined
   readonly keyPrefix?: string | undefined
   /** The factory call passes a namespace the scanner cannot read (`useTranslation(ns)`). */
@@ -211,9 +213,20 @@ class FileScan {
     // `t.rich` from a factory that returns `t.rich`, bound as `t`.
     const dot = name.indexOf('.')
     if (dot > 0) {
+      const member = name.slice(dot)
       const root = this.lookup(name.slice(0, dot))
-      if (root?.spec.returns?.some(ret => ret.endsWith(name.slice(dot))))
-        return [root]
+      if (root?.spec.returns?.some(ret => ret.endsWith(member))) {
+        // The member can answer instead of rendering, even when the function it hangs off renders (`t.raw`).
+        const named = root.specs?.find(spec => spec.text === false && (spec.returns ?? []).some(ret => ret.endsWith(member)))
+        return [
+          named
+            ? {
+                ...root,
+                spec: { ...root.spec, text: false },
+              }
+            : root,
+        ]
+      }
     }
     return []
   }
@@ -731,6 +744,7 @@ class FileScan {
             subtree: spec.subtree,
             text: spec.text,
           },
+          specs,
           namespace,
           keyPrefix,
           unreadableNamespace,

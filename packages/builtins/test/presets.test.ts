@@ -521,6 +521,27 @@ describe('tier 1 presets', () => {
     ])
   })
 
+  it('next-intl: the t members that answer do not carry the text', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('next-intl', 'next'),
+      'messages/en.json': json({
+        plain: 'Plain',
+      }),
+      'src/a.tsx': [
+        `import { useTranslations } from 'next-intl'`,
+        `const t = useTranslations('ns')`,
+        `const a = t('plain')`,
+        `const b = t.raw('plain')`,
+        `const c = t.has('plain')`,
+      ].join('\n'),
+    })
+    expect(project.usages().map(m => [m.usage.raw, m.usage.text])).toEqual([
+      ['plain', undefined],
+      ['plain', false],
+      ['plain', false],
+    ])
+  })
+
   it('vue-i18n: static call params are recorded', async () => {
     const { project } = await createTestProject({
       'package.json': pkg('vue-i18n'),
