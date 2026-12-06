@@ -337,12 +337,14 @@ class FileScan {
         return undefined
       if (source.property === undefined)
         return node
-      // A spread or a computed key can carry the property, so an object this cannot read completely says nothing.
-      if (this.staticKeys(node) === undefined)
-        return undefined
       const holder = this.argValues(args, { arg: index, property: source.property }, index)[0]
-      if (!holder)
+      // A spread or a computed key can carry the property, so an object this cannot read completely says nothing. A
+      // property written out beside them is still the property.
+      if (!holder) {
+        if (this.staticKeys(node) === undefined)
+          return undefined
         continue
+      }
       if ('props' in holder)
         return undefined
       const target = unwrap(holder)

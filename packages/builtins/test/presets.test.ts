@@ -208,6 +208,26 @@ describe('tier 1 presets', () => {
     ])
   })
 
+  it('svelte-i18n: a values property written beside a spread is still read', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n', 'svelte'),
+      'src/locales/en.json': json({
+        welcome: 'Hello {name}',
+      }),
+      'src/App.svelte': [
+        `<script>`,
+        `  import { _ } from 'svelte-i18n'`,
+        `  const extra = {}`,
+        `</script>`,
+        `<p>{$_('welcome', { values: { name: 'Ada' }, ...extra })}</p>`,
+      ].join('\n'),
+    })
+    expect(project.usages().map(m => m.usage.params)).toEqual([
+      ['name'],
+    ])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')).toEqual([])
+  })
+
   it('svelte-i18n: an options object with a spread keeps the params unknown', async () => {
     const { project } = await createTestProject({
       'package.json': pkg('svelte-i18n', 'svelte'),
