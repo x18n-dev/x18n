@@ -295,12 +295,13 @@ function addUsage(a: TranslationUsage | undefined, b: TranslationUsage): Transla
 
 async function pool<T>(items: readonly T[], concurrency: number, run: (item: T) => Promise<void>): Promise<void> {
   let next = 0
-  await Promise.all(Array.from({
-    length: Math.min(Math.max(1, concurrency), items.length),
-  }, async () => {
+  const worker = async (): Promise<void> => {
     while (next < items.length)
       await run(items[next++]!)
-  }))
+  }
+  await Promise.all(Array.from({
+    length: Math.min(Math.max(1, concurrency), items.length),
+  }, () => worker()))
 }
 
 /** Splits items evenly into batches under both limits. */
