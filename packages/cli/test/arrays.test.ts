@@ -122,6 +122,14 @@ describe('x18n binary with arrays', { timeout: 30_000 }, () => {
     expect(codes(await x18n(dir, ['check', '--json']))).toEqual([])
   })
 
+  it('check leaves an empty item alone when a call reads the whole array', async () => {
+    const dir = await project(`tm('list')\nt('n')`, {
+      list: ['A', '', 'C'],
+      n: 'N',
+    })
+    expect(codes(await x18n(dir, ['check', '--json']))).toEqual([])
+  })
+
   it('check reports an empty item that a call still reads', async () => {
     const dir = await project(`t('list[0]')\nt('list[1]')\nt('n')`, {
       list: ['A', '', 'C'],

@@ -255,17 +255,17 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
       ? sourceKeys
       : allKeys
 
-    // An item a delete emptied keeps its index for the items after it, and is not a message: reporting it as unused
-    // would make `delete --unused` plan the same delete on every run. A key a call still names is a real empty message.
-    const tombstones = new Set<KeyString>()
+    // An item a delete emptied keeps its index, and is not a message: counting it as unused would make
+    // `delete --unused` plan it on every run. A call that names the index reads a real empty message, so it stays.
+    const removed = new Set<KeyString>()
     const joiner = keyJoiner(config.keySeparator)
     for (const [key, byLocale] of messages) {
       const value = byLocale.get(sourceLocale)?.[0]?.value
-      if (value === '' && state.arrays.has(key.slice(0, key.lastIndexOf(joiner))))
-        tombstones.add(key)
+      if (value === '' && state.arrays.has(key.slice(0, key.lastIndexOf(joiner))) && !state.usagesByKey.has(key))
+        removed.add(key)
     }
 
-    const coverage = computeCoverage(state, options, reference, tombstones)
+    const coverage = computeCoverage(state, options, reference, removed)
 
     const isDefined = (key: KeyString): boolean =>
       messages.get(key)?.has(sourceLocale) === true
@@ -314,7 +314,7 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
       return prefixes.some(prefix => key.startsWith(prefix))
     }
     const unused = hasScanners
-      ? allKeys.filter(key => !isUsed(key) && !tombstones.has(key))
+      ? allKeys.filter(key => !isUsed(key) && !removed.has(key))
       : []
     const reach = dynamicReach(state.usages, options.namespaced())
     const undefinedUsages = state.usages.filter(usage =>
@@ -353,7 +353,7 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
       usages: () => state.usages,
       coverage: () => coverage,
       unused: () => unused,
-      removed: key => tombstones.has(key) && !isUsed(key),
+      removed: key => removed.has(key),
       dynamicUsages: reach.reaching,
       undefinedUsages: () => undefinedUsages,
       placeholders,
