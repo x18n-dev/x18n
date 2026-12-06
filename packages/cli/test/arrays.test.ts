@@ -184,12 +184,12 @@ describe('x18n binary with arrays', { timeout: 30_000 }, () => {
     expect(codes(await x18n(dir, ['check', '--json']))).toEqual(['empty-translation'])
   })
 
-  it('check leaves an empty item alone when a call reads the whole array', async () => {
+  it('check reports an empty item a subtree call reads', async () => {
     const dir = await project(`tm('list')\nt('n')`, {
       list: ['A', '', 'C'],
       n: 'N',
     })
-    expect(codes(await x18n(dir, ['check', '--json']))).toEqual([])
+    expect(codes(await x18n(dir, ['check', '--json']))).toEqual(['empty-translation'])
   })
 
   it('check reports an empty item that a call still reads', async () => {

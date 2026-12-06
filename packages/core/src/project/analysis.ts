@@ -310,10 +310,9 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
         return true
       return prefixes.some(prefix => key.startsWith(prefix))
     }
-    // A key that reaches the item itself reads a real empty message, so it stays reported. A subtree call (`tm`) reads
-    // slots, and an empty slot has no text to translate.
-    const removed = new Set([...tombstones].filter(key =>
-      !state.usagesByKey.has(key) && !inUse(key) && !referenced.has(key) && !prefixes.some(prefix => key.startsWith(prefix))))
+    // An item a call still reaches is a real empty message: report it, so a blank left in the source shows up. Only an
+    // item nothing reads is the slot a delete left behind, and reporting that would never let `delete --unused` settle.
+    const removed = new Set([...tombstones].filter(key => !isUsed(key)))
     const unused = hasScanners
       ? allKeys.filter(key => !isUsed(key) && !removed.has(key))
       : []
