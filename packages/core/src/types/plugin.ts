@@ -30,6 +30,9 @@ export interface ConfigContext {
   readonly host: Host
   /** The user config as written, before presets ran. */
   readonly user: SerializableConfig
+  /** Dependency names of the project manifests, the same set detection reads. */
+  readonly dependencies: ReadonlySet<string>
+  readonly hasDependency: (name: string) => boolean
 }
 
 export interface ManifestReader {

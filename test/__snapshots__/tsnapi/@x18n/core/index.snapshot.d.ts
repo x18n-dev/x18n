@@ -128,6 +128,8 @@ export interface CheckIds {}
 export interface ConfigContext {
   readonly host: Host;
   readonly user: SerializableConfig;
+  readonly dependencies: ReadonlySet<string>;
+  readonly hasDependency: (_: string) => boolean;
 }
 export interface CreateProjectOptions {
   readonly host: Host;
@@ -529,6 +531,7 @@ export interface OverlayHost extends Host {
 }
 export interface ParamsSource {
   readonly arg: number | readonly number[];
+  readonly property?: string | undefined;
   readonly options?: readonly string[] | undefined;
 }
 export interface ParseResult {

@@ -134,6 +134,118 @@ describe('tier 1 presets', () => {
     expect(project.usages().map(m => m.usage.key)).toEqual(['page.body', 'page.title'])
   })
 
+  it('svelte-i18n: message params come from values', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n', 'svelte'),
+      'src/locales/en.json': json({
+        greeting: 'Hello',
+        welcome: 'Hello {name}',
+      }),
+      'src/App.svelte': [
+        `<script>`,
+        `  import { _ } from 'svelte-i18n'`,
+        `</script>`,
+        `<p>{$_('welcome', { values: { who: 'Alice', unused: 'Bob' } })}</p>`,
+        `<p>{$_('greeting', { values })}</p>`,
+        // `format` is the same formatter as `$_` upstream, so its params are read the same way.
+        `<p>{format('welcome', { values: { name: 'Ada' } })}</p>`,
+      ].join('\n'),
+    })
+    const problems = project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')
+    expect(problems.map(d => [d.key, d.message])).toEqual([
+      ['welcome', 'The params of "welcome" differ from its placeholders in en: missing name; unused who, unused.'],
+    ])
+    expect(project.usages().map(m => m.usage.params)).toEqual([
+      ['who', 'unused'],
+      undefined,
+      ['name'],
+    ])
+  })
+
+  it('sveltekit-i18n: the t instance method takes the params as a plain object', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('sveltekit-i18n', '@sveltekit-i18n/base'),
+      'src/locales/en.json': json({
+        welcome: 'Hello {name}',
+      }),
+      'src/app.ts': [
+        `import { I18n } from '@sveltekit-i18n/base'`,
+        `const i18n = new I18n()`,
+        `const { t } = i18n`,
+        `export const x = t('welcome', { name: 'Ada' })`,
+      ].join('\n'),
+    })
+    expect(project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')).toEqual([])
+    expect(project.usages().map(m => m.usage.params)).toEqual([
+      ['name'],
+    ])
+  })
+
+  it('svelte-i18n: $t reads params from values, as its $_ alias does', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n', 'svelte'),
+      'src/locales/en.json': json({
+        welcome: 'Hello {name}',
+      }),
+      'src/App.svelte': `<p>{$t('welcome', { values: { who: 'Ada' } })}</p>`,
+    })
+    expect(project.analyze().diagnostics.filter(d => d.code === 'param-mismatch').map(d => d.message)).toEqual([
+      'The params of "welcome" differ from its placeholders in en: missing name; unused who.',
+    ])
+  })
+
+  it('sveltekit-i18n: $t takes the params as a plain object', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('sveltekit-i18n', '@sveltekit-i18n/base'),
+      'src/locales/en.json': json({
+        welcome: 'Hello {name}',
+      }),
+      'src/App.svelte': `<p>{$t('welcome', { name: 'Ada' })}</p>`,
+    })
+    expect(project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')).toEqual([])
+    expect(project.usages().map(m => m.usage.params)).toEqual([
+      ['name'],
+    ])
+  })
+
+  it('svelte-i18n: a values property written beside a spread is still read', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n', 'svelte'),
+      'src/locales/en.json': json({
+        welcome: 'Hello {name}',
+      }),
+      'src/App.svelte': [
+        `<script>`,
+        `  import { _ } from 'svelte-i18n'`,
+        `  const extra = {}`,
+        `</script>`,
+        `<p>{$_('welcome', { values: { name: 'Ada' }, ...extra })}</p>`,
+      ].join('\n'),
+    })
+    expect(project.usages().map(m => m.usage.params)).toEqual([
+      ['name'],
+    ])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')).toEqual([])
+  })
+
+  it('svelte-i18n: an options object with a spread keeps the params unknown', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n', 'svelte'),
+      'src/locales/en.json': json({
+        welcome: 'Hello {name}',
+      }),
+      'src/App.svelte': [
+        `<script>`,
+        `  import { _ } from 'svelte-i18n'`,
+        `  const options = {}`,
+        `</script>`,
+        `<p>{$_('welcome', { ...options })}</p>`,
+      ].join('\n'),
+    })
+    expect(project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')).toEqual([])
+    expect(project.usages().map(m => m.usage.params)).toEqual([undefined])
+  })
+
   it('solid-primitives-i18n: t calls with double-brace placeholders', async () => {
     const { project } = await createTestProject({
       'package.json': pkg('@solid-primitives/i18n', 'solid-js'),
