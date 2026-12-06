@@ -973,8 +973,13 @@ export function createTranslation(deps: TranslationDeps): Translation {
       readCache(messageCacheKey),
       readCache(cacheKey),
     ])
-    if ((specific ?? shared)?.rejected && !options.retryRejected)
-      return 'cached-rejection'
+    if ((specific ?? shared)?.rejected) {
+      if (!options.retryRejected)
+        return 'cached-rejection'
+      return specific
+        ? { ...work, cacheKey: messageCacheKey }
+        : work
+    }
 
     for (const answer of [specific, shared]) {
       if (answer?.value === undefined || answer.translator === undefined)

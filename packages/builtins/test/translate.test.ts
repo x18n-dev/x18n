@@ -385,6 +385,16 @@ describe('translation runs', () => {
     }
     else {
       expect(repeated.skipped[0]?.reason).toBe('cached-rejection')
+      requiredWording = 'Speichern'
+      const callsBeforeRetry = translator.batches.length
+      const retry = await translate(project, { ...again, retryRejected: true })
+      expect(retry.job.estimate).toMatchObject([
+        { items: 1, paid: true },
+      ])
+      expect(retry.result.candidates[0]).toMatchObject({ value: 'Speichern', cached: false })
+      expect(translator.batches).toHaveLength(callsBeforeRetry + 1)
+      const reused = await translate(project, again)
+      expect(reused.result.candidates[0]).toMatchObject({ value: 'Speichern', cached: true })
     }
   })
 
