@@ -946,7 +946,7 @@ class Server {
     return item
   }
 
-  async codeActions(params: { textDocument: { uri: string }, range: Range, context: { diagnostics: Diagnostic[] } }): Promise<CodeAction[]> {
+  async codeActions(params: { textDocument: { uri: string }, range: Range, context: { diagnostics: Diagnostic[], only?: readonly string[] } }): Promise<CodeAction[]> {
     await this.ready
     await this.flush(params.textDocument.uri)
     const found = this.locate(params.textDocument.uri)
@@ -978,11 +978,16 @@ class Server {
         }
       }
     }
-    return [
+    const all = [
       ...actions,
       ...this.extractActions(entry, path, start, end),
       ...this.inlineActions(entry, path, start, end),
     ]
+    // A client that asks for one kind gets that kind only: `refactor` covers `refactor.inline`, not `quickfix`.
+    const only = params.context.only
+    return only === undefined || only.length === 0
+      ? all
+      : all.filter(action => action.kind !== undefined && only.some(kind => action.kind === kind || action.kind!.startsWith(`${kind}.`)))
   }
 
   /** Inline a static call that passes no argument as its display-locale text, when the context can hold a plain string. */
