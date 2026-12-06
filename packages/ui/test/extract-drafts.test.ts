@@ -114,4 +114,55 @@ describe('mergeDrafts', () => {
     expect(after.map(draft => draft.key)).toEqual(['brandnew', 'first.edit'])
     expect(after.map(draft => draft.picked)).toEqual([false, true])
   })
+
+  it('marks a row it paired by order after a copy came or went', () => {
+    const before = mergeDrafts([], [
+      selection(10, 'Same message'),
+      selection(30, 'Same message'),
+    ])
+    const drafts = [
+      { ...before[0]!, key: 'first.edit', picked: true },
+      before[1]!,
+    ]
+    // The first copy is gone, so the survivor cannot know which draft was its own.
+    const after = mergeDrafts(drafts, [
+      selection(8, 'Same message'),
+    ])
+    expect(after[0]!.key).toBe('first.edit')
+    expect(after[0]!.uncertain).toBe(true)
+  })
+
+  it('keeps the mark on a later refresh, until the row is applied', () => {
+    const before = mergeDrafts([], [
+      selection(10, 'Same message'),
+      selection(30, 'Same message'),
+    ])
+    const flagged = mergeDrafts([
+      { ...before[0]!, key: 'first.edit', picked: true },
+      before[1]!,
+    ], [
+      selection(8, 'Same message'),
+    ])
+    const again = mergeDrafts(flagged, [
+      selection(8, 'Same message'),
+    ])
+    expect(again[0]!.key).toBe('first.edit')
+    expect(again[0]!.uncertain).toBe(true)
+    // The refresh that follows the apply no longer holds the row, so the mark goes with it.
+    const applied = mergeDrafts(again, [], [again[0]!.id])
+    expect(applied).toEqual([])
+  })
+
+  it('does not mark a row whose text had no copies before', () => {
+    const before = mergeDrafts([], [
+      selection(10, 'First string'),
+    ])
+    const after = mergeDrafts([
+      { ...before[0]!, key: 'first.edit', picked: true },
+    ], [
+      selection(0, 'Brand new'),
+      selection(20, 'First string'),
+    ])
+    expect(after.map(draft => draft.uncertain)).toEqual([false, false])
+  })
 })
