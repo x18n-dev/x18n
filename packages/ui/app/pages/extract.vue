@@ -154,7 +154,10 @@ function differs(draft: Draft): boolean {
             </div>
           </InfoPop>
           <span v-else class="i-ph-plus-circle-duotone shrink-0 text-base color-ok" role="img" :title="t('extract.new')" :aria-label="t('extract.new')" />
-          <InfoPop v-if="draft.uncertain" icon="i-ph-warning-circle-duotone color-warn" :label="t('extract.uncertain')" :pinnable="false" align="left">
+          <InfoPop v-if="draft.uncertain" :label="t('extract.uncertain')" :pinnable="false" align="left">
+            <template #trigger>
+              <button type="button" class="i-ph-warning-circle-duotone shrink-0 text-base color-warn" :title="t('extract.uncertain')" :aria-label="t('extract.uncertain')" />
+            </template>
             <p class="text-xs color-warn">
               {{ t('extract.uncertain') }}
             </p>
