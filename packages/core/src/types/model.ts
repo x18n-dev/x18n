@@ -128,6 +128,8 @@ export interface Usage {
   readonly description?: string | undefined
   /** The call takes the whole subtree under the key (`CallSpec.subtree`): the messages below it are used. */
   readonly subtree?: boolean | undefined
+  /** `false` when the call does not return the message text (`te` answers a boolean), so the text cannot replace it. */
+  readonly text?: boolean | undefined
   readonly scanner: string
   readonly kind: UsageKind
   /** `t(`pages.${id}.title`)` gives 'prefix' with key `pages`. */

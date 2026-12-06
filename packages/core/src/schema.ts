@@ -72,6 +72,7 @@ const callSpec = v.strictObject({
   description: v.optional(v.string()),
   factory: v.optional(v.boolean()),
   returns: v.optional(strings),
+  text: v.optional(v.boolean()),
   types: v.optional(strings),
   subtree: v.optional(v.union([
     v.boolean(),

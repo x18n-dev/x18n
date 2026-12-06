@@ -1,7 +1,7 @@
 import type { ConfigContext, ConfigDraft, Preset } from '@x18n/core'
 import { createLibraryPlugin } from '@x18n/core'
 // Detection and syntax adapted from i18n-ally (MIT), src/frameworks/*
-import { icu } from '../../placeholders'
+import { icu, icuSyntax } from '../../placeholders'
 
 export function svelteI18n(): Preset {
   return {
@@ -25,11 +25,12 @@ export function svelteI18n(): Preset {
             },
           },
           {
-            // `$json(id, locale)` takes a locale, not an options object.
+            // `$json(id, locale)` takes a locale, not an options object, and returns the raw value under the key.
             callee: [
               '$json',
               'json',
             ],
+            text: false,
           },
         ],
         templates: [
@@ -68,6 +69,7 @@ export function svelteI18n(): Preset {
             ],
           }
         },
+        messageSyntax: icuSyntax,
       }),
     ],
   }

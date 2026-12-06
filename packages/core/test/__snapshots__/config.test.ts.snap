@@ -699,6 +699,9 @@ exports[`schemas > config schema 1`] = `
                   },
                 ],
               },
+              "text": {
+                "type": "boolean",
+              },
               "types": {
                 "items": {
                   "type": "string",
@@ -1251,6 +1254,9 @@ exports[`schemas > plugin schema 1`] = `
                     "type": "object",
                   },
                 ],
+              },
+              "text": {
+                "type": "boolean",
               },
               "types": {
                 "items": {

@@ -486,6 +486,90 @@ describe('tier 1 presets', () => {
     expect(project.usages({ path: 'app/pages/pageA.vue' }).map(m => m.usage.key)).toEqual(['pages.pageA.link.back', 'pages.pageA.title'])
   })
 
+  it('vue-i18n: a factory te binds and does not carry the text', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n', 'vue'),
+      'src/locales/en.json': json({
+        plain: 'Plain',
+      }),
+      'src/App.vue': [
+        `<script setup>`,
+        `const { t, te, te: has } = useI18n()`,
+        `const a = t('plain')`,
+        `const b = te('plain')`,
+        `const c = has('plain')`,
+        `</script>`,
+      ].join('\n'),
+    })
+    expect(project.usages().map(m => [m.usage.raw, m.usage.text])).toEqual([
+      ['plain', undefined],
+      ['plain', false],
+      ['plain', false],
+    ])
+  })
+
+  it('svelte-i18n: $json takes the raw value, not the text', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n', 'svelte'),
+      'src/locales/en.json': json({
+        page: { title: 'T' },
+      }),
+      'src/App.svelte': `<script>\n  import { json } from 'svelte-i18n'\n  const page = json('page')\n</script>`,
+    })
+    expect(project.usages().map(m => [m.usage.raw, m.usage.text])).toEqual([
+      ['page', false],
+    ])
+  })
+
+  it('next-intl: the t members that answer do not carry the text', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('next-intl', 'next'),
+      'messages/en.json': json({
+        plain: 'Plain',
+      }),
+      'src/a.tsx': [
+        `import { useTranslations } from 'next-intl'`,
+        `const t = useTranslations('ns')`,
+        `const a = t('plain')`,
+        `const b = t.raw('plain')`,
+        `const c = t.has('plain')`,
+        `const d = t.rich('plain', {})`,
+        `const e = t.markup('plain', {})`,
+      ].join('\n'),
+    })
+    expect(project.usages().map(m => [m.usage.raw, m.usage.text])).toEqual([
+      ['plain', undefined],
+      ['plain', false],
+      ['plain', false],
+      ['plain', false],
+      ['plain', false],
+    ])
+  })
+
+  it('svelte-i18n: ICU quoting is decoded to the text it renders', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n', 'svelte'),
+      'src/locales/en.json': json({
+        apos: 'Don\'\'t stop',
+        quoted: 'Use \'{name}\' here',
+      }),
+      'src/App.svelte': `<p>{$_('apos')}</p>`,
+    })
+    expect(project.staticText('apos', 'en')?.value).toBe('Don\'t stop')
+    expect(project.staticText('quoted', 'en')?.value).toBe('Use {name} here')
+  })
+
+  it('next-intl: ICU quoting is decoded to the text it renders', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('next-intl', 'next'),
+      'messages/en.json': json({
+        apos: 'Don\'\'t stop',
+      }),
+      'src/a.tsx': `const t = useTranslations()`,
+    })
+    expect(project.staticText('apos', 'en')?.value).toBe('Don\'t stop')
+  })
+
   it('vue-i18n: static call params are recorded', async () => {
     const { project } = await createTestProject({
       'package.json': pkg('vue-i18n'),

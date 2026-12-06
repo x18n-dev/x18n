@@ -4,6 +4,8 @@ import type { CallExpression, Comment, JSXElement, JSXOpeningElement, Node, Obje
 /** Where a callee name came from: a declared spec, or a factory binding with its namespace and prefix. */
 interface Binding {
   readonly spec: CallSpec
+  /** Every spec the factory declares: a member such as `t.raw` can answer on its own (`CallSpec.text`). */
+  readonly specs?: readonly CallSpec[] | undefined
   readonly namespace?: string | undefined
   readonly keyPrefix?: string | undefined
   /** The factory call passes a namespace the scanner cannot read (`useTranslation(ns)`). */
@@ -28,6 +30,7 @@ interface CallDetails {
   readonly paramValues?: Readonly<Record<string, string>>
   readonly defaultValue?: string
   readonly subtree?: boolean
+  readonly text?: boolean
 }
 
 /** A value read from call arguments: an AST node, or the props of a JSX element seen as one object argument. */
@@ -210,9 +213,20 @@ class FileScan {
     // `t.rich` from a factory that returns `t.rich`, bound as `t`.
     const dot = name.indexOf('.')
     if (dot > 0) {
+      const member = name.slice(dot)
       const root = this.lookup(name.slice(0, dot))
-      if (root?.spec.returns?.some(ret => ret.endsWith(name.slice(dot))))
-        return [root]
+      if (root?.spec.returns?.some(ret => ret.endsWith(member))) {
+        // The member can answer instead of rendering, even when the function it hangs off renders (`t.raw`).
+        const named = root.specs?.find(spec => spec.text === false && (spec.returns ?? []).some(ret => ret.endsWith(member)))
+        return [
+          named
+            ? {
+                ...root,
+                spec: { ...root.spec, text: false },
+              }
+            : root,
+        ]
+      }
     }
     return []
   }
@@ -468,6 +482,9 @@ class FileScan {
         : {},
       ...paramValues
         ? { paramValues }
+        : {},
+      ...spec.text === false
+        ? { text: false }
         : {},
       ...defaultValue === undefined
         ? {}
@@ -725,7 +742,9 @@ class FileScan {
             defaultValue: spec.defaultValue,
             description: spec.description,
             subtree: spec.subtree,
+            text: spec.text,
           },
+          specs,
           namespace,
           keyPrefix,
           unreadableNamespace,
@@ -739,7 +758,9 @@ class FileScan {
 
   bindFactory(id: Node, args: readonly ArgValue[], specs: readonly CallSpec[]): void {
     const binding = this.pickFactory(args, specs)
-    const returns = (binding.spec.returns ?? ['t']).filter(name => !name.includes('.'))
+    const returns = [
+      ...new Set(specs.flatMap(spec => spec.returns ?? ['t'])),
+    ].filter(name => !name.includes('.'))
     if (id.type === 'Identifier') {
       this.bind(id.name, binding)
       return
@@ -751,11 +772,32 @@ class FileScan {
         continue
       const key = propertyName(property.key)
       const local = unwrap(property.value)
+      // The factory can return functions that answer a question about the key instead of rendering it (`te`, `tm`).
+      // A returned name can answer instead of rendering (`te`, `tm`) or count a subtree, so it takes its own spec's
+      // answer and keeps the namespace and prefix of the call.
+      const named = specs.find(spec => (spec.returns ?? ['t']).includes(key ?? ''))
+      const bound = named === undefined
+        ? binding
+        : {
+            ...binding,
+            spec: {
+              ...binding.spec,
+              ...named.text === undefined
+                ? {}
+                : { text: named.text },
+              ...named.subtree === undefined
+                ? {}
+                : { subtree: named.subtree },
+              ...named.params === undefined
+                ? {}
+                : { params: named.params },
+            },
+          }
       if (key && returns.includes(key) && local.type === 'Identifier')
-        this.bind(local.name, binding)
+        this.bind(local.name, bound)
       // `const { i18n } = useTranslation()` gives `i18n.t`.
       if (key && local.type === 'Identifier' && this.declared.has(`${key}.t`))
-        this.bind(`${local.name}.t`, binding)
+        this.bind(`${local.name}.t`, bound)
     }
   }
 

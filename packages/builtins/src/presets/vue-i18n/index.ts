@@ -2,7 +2,7 @@ import type { CallSpec, KeyContext, Preset } from '@x18n/core'
 import { createLibraryPlugin } from '@x18n/core'
 // Detection and syntax adapted from i18n-ally (MIT), src/frameworks/*
 import { sfcBlocks } from '../../finders/sfc-blocks'
-import { braces, linked } from '../../placeholders'
+import { braces, linked, messageLiteral } from '../../placeholders'
 
 type Piece = { segment: string, end: number } | undefined
 
@@ -100,27 +100,48 @@ const vueI18nCalls: CallSpec[] = [
       't',
       'tc',
       '$tc',
-      'te',
-      '$te',
       'i18n.t',
       'i18n.global.t',
       '$i18n.t',
       'i18n.tc',
-      'i18n.te',
     ],
+    params: vueI18nParams,
+  },
+  {
+    // `te` answers whether a key exists, so it renders nothing and takes no message params.
+    callee: [
+      'te',
+      '$te',
+      'i18n.te',
+      'i18n.global.te',
+      '$i18n.te',
+    ],
+    text: false,
+  },
+  {
+    // `tm` returns the messages under the key, such as a list: they count as used, and none of them is the text.
+    callee: [
+      'tm',
+      '$tm',
+      'i18n.tm',
+      'i18n.global.tm',
+      '$i18n.tm',
+    ],
+    params: vueI18nParams,
+    subtree: true,
+    text: false,
+  },
+  {
+    callee: 'useI18n',
+    factory: true,
+    returns: ['t', 'tc'],
     params: vueI18nParams,
   },
   {
     callee: 'useI18n',
     factory: true,
-    returns: ['t', 'tc', 'te'],
-    params: vueI18nParams,
-  },
-  // `tm` returns the messages under the key, such as a list.
-  {
-    callee: ['tm', '$tm'],
-    params: vueI18nParams,
-    subtree: true,
+    returns: ['te'],
+    text: false,
   },
   {
     callee: 'useI18n',
@@ -128,6 +149,7 @@ const vueI18nCalls: CallSpec[] = [
     returns: ['tm'],
     params: vueI18nParams,
     subtree: true,
+    text: false,
   },
 ]
 
@@ -162,6 +184,11 @@ export function vueI18n(): Preset {
           },
           linked,
         ],
+        // A bare `@` starts a linked message, a bare brace a placeholder or a literal, and a bare `|` a plural list, so each of them is syntax.
+        messageSyntax: {
+          literals: [messageLiteral],
+          reserved: '@{}|',
+        },
       }),
       // vue-i18n passes `n` and `count` to plural messages.
       sfcBlocks(),

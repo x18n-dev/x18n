@@ -169,6 +169,11 @@ function optionalFields(candidate: Parameters<UsageResolver['resolve']>[0]): Par
     ...candidate.subtree
       ? { subtree: true }
       : {},
+    ...candidate.text === undefined
+      ? {}
+      : {
+          text: candidate.text,
+        },
   }
 }
 

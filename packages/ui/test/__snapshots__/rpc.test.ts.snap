@@ -1195,13 +1195,10 @@ exports[`rpc functions > explains the project 1`] = `
                 "t",
                 "tc",
                 "$tc",
-                "te",
-                "$te",
                 "i18n.t",
                 "i18n.global.t",
                 "$i18n.t",
                 "i18n.tc",
-                "i18n.te",
               ],
               "params": {
                 "arg": [
@@ -1217,6 +1214,41 @@ exports[`rpc functions > explains the project 1`] = `
                   "escapeParameter",
                 ],
               },
+            },
+            {
+              "callee": [
+                "te",
+                "$te",
+                "i18n.te",
+                "i18n.global.te",
+                "$i18n.te",
+              ],
+              "text": false,
+            },
+            {
+              "callee": [
+                "tm",
+                "$tm",
+                "i18n.tm",
+                "i18n.global.tm",
+                "$i18n.tm",
+              ],
+              "params": {
+                "arg": [
+                  1,
+                  2,
+                ],
+                "options": [
+                  "locale",
+                  "fallbackLocale",
+                  "default",
+                  "missing",
+                  "plural",
+                  "escapeParameter",
+                ],
+              },
+              "subtree": true,
+              "text": false,
             },
             {
               "callee": "useI18n",
@@ -1238,29 +1270,15 @@ exports[`rpc functions > explains the project 1`] = `
               "returns": [
                 "t",
                 "tc",
-                "te",
               ],
             },
             {
-              "callee": [
-                "tm",
-                "$tm",
+              "callee": "useI18n",
+              "factory": true,
+              "returns": [
+                "te",
               ],
-              "params": {
-                "arg": [
-                  1,
-                  2,
-                ],
-                "options": [
-                  "locale",
-                  "fallbackLocale",
-                  "default",
-                  "missing",
-                  "plural",
-                  "escapeParameter",
-                ],
-              },
-              "subtree": true,
+              "text": false,
             },
             {
               "callee": "useI18n",
@@ -1283,6 +1301,7 @@ exports[`rpc functions > explains the project 1`] = `
                 "tm",
               ],
               "subtree": true,
+              "text": false,
             },
           ],
           "derivedKeys": [],
