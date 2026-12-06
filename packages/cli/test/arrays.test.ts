@@ -122,6 +122,14 @@ describe('x18n binary with arrays', { timeout: 30_000 }, () => {
     expect(codes(await x18n(dir, ['check', '--json']))).toEqual([])
   })
 
+  it('check reports an empty item that a computed key reaches', async () => {
+    const dir = await project('t(`list.${i}`)\nt(\'n\')', { // eslint-disable-line no-template-curly-in-string -- the fixture is a computed key
+      list: ['A', '', 'C'],
+      n: 'N',
+    })
+    expect(codes(await x18n(dir, ['check', '--json']))).toEqual(['empty-translation'])
+  })
+
   it('check leaves an empty item alone when a call reads the whole array', async () => {
     const dir = await project(`tm('list')\nt('n')`, {
       list: ['A', '', 'C'],

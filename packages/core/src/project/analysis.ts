@@ -255,17 +255,14 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
       ? sourceKeys
       : allKeys
 
-    // An item a delete emptied keeps its index, and is not a message: counting it as unused would make
-    // `delete --unused` plan it on every run. A call that names the index reads a real empty message, so it stays.
-    const removed = new Set<KeyString>()
+    // An item a delete emptied keeps its index for the items after it. It is a slot, not a message.
+    const tombstones = new Set<KeyString>()
     const joiner = keyJoiner(config.keySeparator)
     for (const [key, byLocale] of messages) {
       const value = byLocale.get(sourceLocale)?.[0]?.value
-      if (value === '' && state.arrays.has(key.slice(0, key.lastIndexOf(joiner))) && !state.usagesByKey.has(key))
-        removed.add(key)
+      if (value === '' && state.arrays.has(key.slice(0, key.lastIndexOf(joiner))))
+        tombstones.add(key)
     }
-
-    const coverage = computeCoverage(state, options, reference, removed)
 
     const isDefined = (key: KeyString): boolean =>
       messages.get(key)?.has(sourceLocale) === true
@@ -313,9 +310,14 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
         return true
       return prefixes.some(prefix => key.startsWith(prefix))
     }
+    // A key that reaches the item itself reads a real empty message, so it stays reported. A subtree call (`tm`) reads
+    // slots, and an empty slot has no text to translate.
+    const removed = new Set([...tombstones].filter(key =>
+      !state.usagesByKey.has(key) && !inUse(key) && !referenced.has(key) && !prefixes.some(prefix => key.startsWith(prefix))))
     const unused = hasScanners
       ? allKeys.filter(key => !isUsed(key) && !removed.has(key))
       : []
+    const coverage = computeCoverage(state, options, reference, removed)
     const reach = dynamicReach(state.usages, options.namespaced())
     const undefinedUsages = state.usages.filter(usage =>
       usage.dynamic === false && usage.key !== undefined && !isDefined(usage.key))
