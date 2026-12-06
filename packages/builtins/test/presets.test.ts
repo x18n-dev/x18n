@@ -533,10 +533,14 @@ describe('tier 1 presets', () => {
         `const a = t('plain')`,
         `const b = t.raw('plain')`,
         `const c = t.has('plain')`,
+        `const d = t.rich('plain', {})`,
+        `const e = t.markup('plain', {})`,
       ].join('\n'),
     })
     expect(project.usages().map(m => [m.usage.raw, m.usage.text])).toEqual([
       ['plain', undefined],
+      ['plain', false],
+      ['plain', false],
       ['plain', false],
       ['plain', false],
     ])

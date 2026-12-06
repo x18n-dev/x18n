@@ -36,7 +36,8 @@ export function nextIntl(): Preset {
           },
           {
             // `t.rich` and `t.markup` return markup, `t.raw` the raw value and `t.has` a boolean, so the text of the
-            // message cannot replace them. The key prefix mirrors the two specs above so this one never wins the pick.
+            // message cannot replace them. This spec only carries that answer: its prefix source reads like the first
+            // one, so `pickFactory` never picks it in place of a spec that holds the namespace rules.
             callee: ['useTranslations', 'getTranslations'],
             factory: true,
             returns: ['t.rich', 't.markup', 't.raw', 't.has'],
