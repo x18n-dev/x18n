@@ -35,9 +35,9 @@ export function nextIntl(): Preset {
             keyPrefix: { arg: 0, property: 'namespace' },
           },
           {
-            // `t.rich` and `t.markup` return markup, `t.raw` the raw value and `t.has` a boolean, so the text of the
-            // message cannot replace them. This spec only carries that answer: its prefix source reads like the first
-            // one, so `pickFactory` never picks it in place of a spec that holds the namespace rules.
+            // `t.rich` and `t.markup` return markup, `t.raw` the raw value and `t.has` a boolean, so the text cannot
+            // replace them. This spec only carries that answer; its prefix source reads like the first one, so
+            // `pickFactory` never picks it over a spec that holds the namespace rules.
             callee: ['useTranslations', 'getTranslations'],
             factory: true,
             returns: ['t.rich', 't.markup', 't.raw', 't.has'],
