@@ -129,6 +129,24 @@ describe('ini format', () => {
     expect(format.parse(text, ctx).tree).toEqual(tree)
   })
 
+  it('keeps the items of an array as keys of their index', () => {
+    const text = format.serialize!({
+      list: [
+        'A',
+        { title: 'T' },
+      ],
+      n: 'N',
+    } as never, ctx)
+    expect(text).toContain('n = N')
+    expect(format.parse(text, ctx).tree).toEqual({
+      list: {
+        0: 'A',
+        1: { title: 'T' },
+      },
+      n: 'N',
+    })
+  })
+
   it('reports syntax errors with a code', () => {
     expect(() => format.parse('just a line\n', ctx)).toThrow(expect.objectContaining({ code: 'X18N2002' }))
     expect(() => format.parse('a = "open\n', ctx)).toThrow(expect.objectContaining({ code: 'X18N2002' }))
