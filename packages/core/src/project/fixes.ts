@@ -1,5 +1,6 @@
 import type { Diagnostic, EditOp, Fix, Usage } from '../types/model'
 import type { FixPlan, FixQuery, Plan } from '../types/project'
+import { compareKeyPath } from '../keys'
 import { dynamicReach, unscopedWarning } from './unused'
 
 export interface FixPlanOptions {
@@ -18,6 +19,16 @@ function opId(op: EditOp): string {
   return op.type === 'set'
     ? JSON.stringify([op.type, op.key, op.locale])
     : JSON.stringify(op)
+}
+
+/** Orders the ops of one plan by key path, so the items of an array go in index order. */
+function byKeyPath(a: EditOp, b: EditOp): number {
+  if (a.type !== 'set' || b.type !== 'set')
+    return 0
+  const path = compareKeyPath(a.key, b.key)
+  return path !== 0
+    ? path
+    : compareKeyPath(a.locale, b.locale)
 }
 
 /**
@@ -49,7 +60,11 @@ export function planFixes(diagnostics: readonly Diagnostic[], options: FixPlanOp
   }
   const plan = options.plan([
     ...deletes.values(),
-    ...others.values(),
+    // An array item is added after the one before it, so the items of one array go in index order and a run of more
+    // than ten keys does not plan `list.10` before `list.2`.
+    ...[
+      ...others.values(),
+    ].sort(byKeyPath),
   ])
   const deletesEverywhere = [
     ...deletes.values(),

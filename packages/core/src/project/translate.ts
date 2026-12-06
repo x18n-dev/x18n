@@ -30,6 +30,7 @@ import type {
 } from '../types/translate'
 import type { PromptData, PromptItem } from './prompt'
 import { errors } from '../errors'
+import { compareKeyPath } from '../keys'
 import { hashText } from '../text'
 import { checkSetting } from './analysis'
 import { createPlaceholderComparer } from './batch'
@@ -698,37 +699,41 @@ async function writeCache(run: Run): Promise<void> {
 
 /** Values are set with their provenance; suggestions are review comments by the translator. */
 function opsOf(run: Run): EditOp[] {
-  return run.candidates.flatMap((candidate): EditOp[] => {
-    if (candidate.write === 'value') {
-      const model = run.models.get(candidate)
-      return [
-        {
-          type: 'set',
-          key: candidate.key,
-          locale: candidate.locale,
-          value: candidate.value,
-          machine: {
-            translator: candidate.translator,
-            ...model !== undefined && { model },
-            prompt: TRANSLATOR_PROMPT_VERSION,
+  return [
+    ...run.candidates.flatMap((candidate): EditOp[] => {
+      if (candidate.write === 'value') {
+        const model = run.models.get(candidate)
+        return [
+          {
+            type: 'set',
+            key: candidate.key,
+            locale: candidate.locale,
+            value: candidate.value,
+            machine: {
+              translator: candidate.translator,
+              ...model !== undefined && { model },
+              prompt: TRANSLATOR_PROMPT_VERSION,
+            },
           },
-        },
-      ]
-    }
-    if (candidate.write === 'suggestion') {
-      return [
-        {
-          type: 'review',
-          key: candidate.key,
-          locale: candidate.locale,
-          review: 'suggestion',
-          suggestion: candidate.value,
-          author: { name: `x18n translate (${candidate.translator})` },
-        },
-      ]
-    }
-    return []
-  })
+        ]
+      }
+      if (candidate.write === 'suggestion') {
+        return [
+          {
+            type: 'review',
+            key: candidate.key,
+            locale: candidate.locale,
+            review: 'suggestion',
+            suggestion: candidate.value,
+            author: { name: `x18n translate (${candidate.translator})` },
+          },
+        ]
+      }
+      return []
+    }),
+  ].sort((a, b) => a.type === 'set' && b.type === 'set'
+    ? compareKeyPath(a.key, b.key)
+    : 0)
 }
 
 async function execute(run: Run): Promise<TranslationResult> {

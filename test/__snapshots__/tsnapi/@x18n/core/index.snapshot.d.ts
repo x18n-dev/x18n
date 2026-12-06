@@ -1666,6 +1666,7 @@ export type X18nError = Diagnostic$1 & {
 export declare function applyMessageOps(_: MessageTree, _: readonly MessageOp[]): MessageTree;
 export declare function applyTextEdits(_: string, _: readonly TextEdit[]): string;
 export declare function buildTree(_: Iterable<TreeLeaf>): MessageTree;
+export declare function compareKeyPath(_: KeyString, _: KeyString): number;
 export declare function createLibraryPlugin(_: LibraryOptions): Plugin;
 export declare function createLineIndex(_: string): LineIndex;
 export declare function createMemoryHost(_?: Readonly<Record<string, string>>, _?: string): MemoryHost;

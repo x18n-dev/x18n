@@ -122,6 +122,18 @@ describe('x18n binary with arrays', { timeout: 30_000 }, () => {
     expect(codes(await x18n(dir, ['check', '--json']))).toEqual([])
   })
 
+  it('fill adds a whole array in one run, in index order', async () => {
+    const messages = Array.from({ length: 12 }, (_, i) => `i${i}`)
+    const dir = await project(`t('list[11]')\nt('n')`, {
+      list: messages,
+      n: 'N',
+    })
+    await writeFile(join(dir, 'src/locales/fr.json'), '{}\n')
+    await x18n(dir, ['fill', '--yes'])
+    const fr = JSON.parse(await readFile(join(dir, 'src/locales/fr.json'), 'utf8'))
+    expect(fr.list).toHaveLength(12)
+  })
+
   it('delete --unused keeps an empty item a call reads in its place', async () => {
     const dir = await project(`t('list[0]')\nt('n')`, {
       list: ['', 'B'],
