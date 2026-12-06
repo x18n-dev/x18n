@@ -117,9 +117,12 @@ function closingBrace(value: string, start: number, to: number): number {
     : j
 }
 
+/** Characters where ICU starts a quoted literal after an apostrophe: the syntax this preset family reads. */
+const icuQuotes = new Set(['{', '}', '<', '>'])
+
 /**
- * ICU quoting, the text a message renders as written: `''` is one apostrophe, and an apostrophe around a brace quotes
- * it (`Use '{name}' here` renders `Use {name} here`). Declared by the ICU presets so an inline writes what renders.
+ * ICU quoting, the text a message renders as written: `''` is one apostrophe, and an apostrophe before syntax quotes
+ * it, so `Use '{name}' here` renders `Use {name} here`. Declared by the ICU presets so an inline writes what renders.
  */
 export const icuSyntax: MessageSyntax = {
   literals: [
@@ -133,19 +136,44 @@ export const icuSyntax: MessageSyntax = {
             i++
             continue
           }
-          const end = skipQuote(value, i, value.length)
-          const text = value.slice(i, end)
-          if (text.length > 1) {
+          if (value[i + 1] === '\'') {
             out.push({
               syntax: 'icu-quote',
-              text,
-              // `''` is one apostrophe; a quoted span drops its outer quotes.
-              value: text === '\'\''
-                ? '\''
-                : text.slice(1, -1).replace(/''/g, '\''),
-              range: { start: i, end },
+              text: '\'\'',
+              value: '\'',
+              range: { start: i, end: i + 2 },
             })
+            i += 2
+            continue
           }
+          if (!icuQuotes.has(value[i + 1] ?? '')) {
+            i++
+            continue
+          }
+          // The quoted text runs to the next apostrophe, where a doubled one stays inside. A quote left open runs to
+          // the end, as the parser reads it.
+          let close = -1
+          for (let j = i + 1; j < value.length; j++) {
+            if (value[j] !== '\'')
+              continue
+            if (value[j + 1] === '\'') {
+              j++
+              continue
+            }
+            close = j
+            break
+          }
+          const end = close === -1
+            ? value.length
+            : close + 1
+          out.push({
+            syntax: 'icu-quote',
+            text: value.slice(i, end),
+            value: value.slice(i + 1, close === -1
+              ? value.length
+              : close).replace(/''/g, '\''),
+            range: { start: i, end },
+          })
           i = end
         }
         return out
