@@ -154,7 +154,7 @@ function differs(draft: Draft): boolean {
             </div>
           </InfoPop>
           <span v-else class="i-ph-plus-circle-duotone shrink-0 text-base color-ok" role="img" :title="t('extract.new')" :aria-label="t('extract.new')" />
-          <InfoPop v-if="draft.uncertain" :label="t('extract.uncertain')" :pinnable="false" align="left">
+          <InfoPop v-if="draft.uncertain" :label="t('extract.uncertain')" :pinnable="false" align="right">
             <template #trigger>
               <button type="button" class="i-ph-warning-circle-duotone shrink-0 text-base color-warn" :title="t('extract.uncertain')" :aria-label="t('extract.uncertain')" />
             </template>
@@ -162,6 +162,8 @@ function differs(draft: Draft): boolean {
               {{ t('extract.uncertain') }}
             </p>
           </InfoPop>
+          <!-- The slot stays empty on the other rows, so the key inputs line up down a file. -->
+          <span v-else class="w-[18px] shrink-0" aria-hidden="true" />
           <input v-model="draft.key" class="input min-w-0 flex-auto font-mono text-xs" :readonly="!backend?.capabilities.write" :aria-label="t('extract.key')">
         </div>
         <button v-if="backend?.capabilities.write" class="btn-icon" :disabled="busy || !draft.key" :title="t('extract.one')" :aria-label="t('extract.one')" @click="extract([draft])">
