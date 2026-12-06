@@ -162,6 +162,25 @@ describe('tier 1 presets', () => {
     ])
   })
 
+  it('sveltekit-i18n: the t instance method takes the params as a plain object', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('sveltekit-i18n', '@sveltekit-i18n/base'),
+      'src/locales/en.json': json({
+        welcome: 'Hello {name}',
+      }),
+      'src/app.ts': [
+        `import { I18n } from '@sveltekit-i18n/base'`,
+        `const i18n = new I18n()`,
+        `const { t } = i18n`,
+        `export const x = t('welcome', { name: 'Ada' })`,
+      ].join('\n'),
+    })
+    expect(project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')).toEqual([])
+    expect(project.usages().map(m => m.usage.params)).toEqual([
+      ['name'],
+    ])
+  })
+
   it('svelte-i18n: $t reads params from values, as its $_ alias does', async () => {
     const { project } = await createTestProject({
       'package.json': pkg('svelte-i18n', 'svelte'),

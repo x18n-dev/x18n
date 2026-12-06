@@ -14,7 +14,6 @@ export function svelteI18n(): Preset {
             callee: [
               '$_',
               '_',
-              't',
               // `format` is the same formatter as `$_` upstream, so its params sit in the same place.
               '$format',
               'format',
@@ -46,24 +45,25 @@ export function svelteI18n(): Preset {
           },
         ],
         placeholders: [icu],
-        // `$t` is both svelte-i18n's alias of `$_` and sveltekit-i18n's own store. svelte-i18n reads params from
-        // `options.values`, sveltekit-i18n takes them as a plain object, and the detected dependencies say which it is.
+        // `$t` and `t` are svelte-i18n's aliases of `$_` and sveltekit-i18n's own store and instance method, where the
+        // params are a plain object. The detected dependencies say which library a project has.
         extra: (draft: ConfigDraft, ctx: ConfigContext) => {
-          if (draft.usage.calls.some(call => (typeof call.callee === 'string'
+          const shared = ['$t', 't']
+          const declared = draft.usage.calls.flatMap(call => (typeof call.callee === 'string'
             ? [call.callee]
-            : call.callee).includes('$t'))) {
+            : call.callee))
+          if (shared.every(name => declared.includes(name)))
             return
-          }
-          const values = ctx.hasDependency('svelte-i18n')
+          const params = ctx.hasDependency('svelte-i18n')
+            ? { arg: 1, property: 'values' } as const
+            : { arg: 1 }
           draft.usage = {
             ...draft.usage,
             calls: [
               ...draft.usage.calls,
               {
-                callee: '$t',
-                params: values
-                  ? { arg: 1, property: 'values' }
-                  : { arg: 1 },
+                callee: shared.filter(name => !declared.includes(name)),
+                params,
               },
             ],
           }
