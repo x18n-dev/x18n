@@ -1,6 +1,6 @@
 import type { EditOp, JsonValue } from '@x18n/core'
 import type { GlobalOptions } from '../context'
-import { errors, parseMessageBatch, placeholderProblems, toErrorInfo } from '@x18n/core'
+import { compareKeyPath, errors, parseMessageBatch, placeholderProblems, toErrorInfo } from '@x18n/core'
 import { displayPath, locate, openWorkspace, out, printJson, readInput, runPlan, singleProject, stdinArg } from '../context'
 
 interface WriteOptions extends GlobalOptions {
@@ -113,7 +113,10 @@ export async function fill(options: WriteOptions & { readonly locale?: string | 
     : [options.locale].flat()
   const ops: EditOp[] = []
   for (const locale of targets) {
-    for (const key of p.keys({ missing: locale })) {
+    // An array item is added after the one before it, so the items of one array go in index order.
+    for (const key of [
+      ...p.keys({ missing: locale }),
+    ].sort(compareKeyPath)) {
       if (p.message(key, locale) !== undefined)
         continue
       ops.push({

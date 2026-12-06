@@ -37,6 +37,26 @@ export function splitKey(key: KeyString, namespaced = true, separator: KeySepara
   }
 }
 
+/** Compares two key paths, reading an index segment as a number: `list.2` comes before `list.10`. */
+export function compareKeyPath(a: KeyString, b: KeyString): number {
+  const sa = a.split('.')
+  const sb = b.split('.')
+  for (let i = 0; i < Math.min(sa.length, sb.length); i++) {
+    const segmentA = sa[i]!
+    const segmentB = sb[i]!
+    const na = Number(segmentA)
+    const nb = Number(segmentB)
+    if (segmentA !== '' && segmentB !== '' && Number.isInteger(na) && Number.isInteger(nb) && na !== nb)
+      return na - nb
+    if (segmentA !== segmentB) {
+      return segmentA < segmentB
+        ? -1
+        : 1
+    }
+  }
+  return sa.length - sb.length
+}
+
 /** The namespace of a key string and the text after it. */
 export function splitNamespace(key: KeyString, namespaced: boolean): { namespace: string | undefined, rest: string } {
   const index = namespaced

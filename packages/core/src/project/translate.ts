@@ -30,6 +30,7 @@ import type {
 } from '../types/translate'
 import type { PromptData, PromptItem } from './prompt'
 import { errors } from '../errors'
+import { compareKeyPath } from '../keys'
 import { hashText } from '../text'
 import { checkSetting } from './analysis'
 import { createPlaceholderComparer } from './batch'
@@ -294,12 +295,13 @@ function addUsage(a: TranslationUsage | undefined, b: TranslationUsage): Transla
 
 async function pool<T>(items: readonly T[], concurrency: number, run: (item: T) => Promise<void>): Promise<void> {
   let next = 0
-  await Promise.all(Array.from({
-    length: Math.min(Math.max(1, concurrency), items.length),
-  }, async () => {
+  const worker = async (): Promise<void> => {
     while (next < items.length)
       await run(items[next++]!)
-  }))
+  }
+  await Promise.all(Array.from({
+    length: Math.min(Math.max(1, concurrency), items.length),
+  }, () => worker()))
 }
 
 /** Splits items evenly into batches under both limits. */
@@ -698,37 +700,41 @@ async function writeCache(run: Run): Promise<void> {
 
 /** Values are set with their provenance; suggestions are review comments by the translator. */
 function opsOf(run: Run): EditOp[] {
-  return run.candidates.flatMap((candidate): EditOp[] => {
-    if (candidate.write === 'value') {
-      const model = run.models.get(candidate)
-      return [
-        {
-          type: 'set',
-          key: candidate.key,
-          locale: candidate.locale,
-          value: candidate.value,
-          machine: {
-            translator: candidate.translator,
-            ...model !== undefined && { model },
-            prompt: TRANSLATOR_PROMPT_VERSION,
+  return [
+    ...run.candidates.flatMap((candidate): EditOp[] => {
+      if (candidate.write === 'value') {
+        const model = run.models.get(candidate)
+        return [
+          {
+            type: 'set',
+            key: candidate.key,
+            locale: candidate.locale,
+            value: candidate.value,
+            machine: {
+              translator: candidate.translator,
+              ...model !== undefined && { model },
+              prompt: TRANSLATOR_PROMPT_VERSION,
+            },
           },
-        },
-      ]
-    }
-    if (candidate.write === 'suggestion') {
-      return [
-        {
-          type: 'review',
-          key: candidate.key,
-          locale: candidate.locale,
-          review: 'suggestion',
-          suggestion: candidate.value,
-          author: { name: `x18n translate (${candidate.translator})` },
-        },
-      ]
-    }
-    return []
-  })
+        ]
+      }
+      if (candidate.write === 'suggestion') {
+        return [
+          {
+            type: 'review',
+            key: candidate.key,
+            locale: candidate.locale,
+            review: 'suggestion',
+            suggestion: candidate.value,
+            author: { name: `x18n translate (${candidate.translator})` },
+          },
+        ]
+      }
+      return []
+    }),
+  ].sort((a, b) => a.type === 'set' && b.type === 'set'
+    ? compareKeyPath(a.key, b.key)
+    : 0)
 }
 
 async function execute(run: Run): Promise<TranslationResult> {

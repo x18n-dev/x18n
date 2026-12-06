@@ -155,7 +155,8 @@ export const emptyTranslation: Check = {
   * run(ctx) {
     for (const message of ctx.messages()) {
       // An empty message in a locale with a fallback means "use the fallback".
-      if (message.value === '' && ctx.fallbacks(message.locale).length === 0)
+      // An array item that a delete emptied is gone, not untranslated.
+      if (message.value === '' && !ctx.removed(message.key) && ctx.fallbacks(message.locale).length === 0)
         yield { key: message.key, locale: message.locale, message: `"${message.key}" is empty in ${message.locale}.` }
     }
   },

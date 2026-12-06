@@ -116,8 +116,17 @@ export interface ParseResult {
 }
 
 export type MessageOp
-  = | { readonly type: 'set', readonly path: readonly string[], readonly value: MessageLeaf }
-    | { readonly type: 'delete', readonly path: readonly string[] }
+  = | {
+    readonly type: 'set'
+    readonly path: readonly string[]
+    readonly value: MessageLeaf
+    /**
+     * What each parent on the path is when it does not exist yet: `shape[i]` is the node at `path.slice(0, i + 1)`.
+     * A parent that exists keeps its own shape. Without a shape a new parent is an object.
+     */
+    readonly shape?: readonly ('array' | 'object')[] | undefined
+  }
+  | { readonly type: 'delete', readonly path: readonly string[] }
 
 /** A built-in format known by its extensions only: the module behind `load` is imported when a file of that format is read. */
 export interface FormatEntry {
@@ -182,6 +191,8 @@ export interface UsageCandidate {
   readonly defaultValue?: string | undefined
   /** A description of the message written next to the key in code. */
   readonly description?: string | undefined
+  /** The call takes the whole subtree under the key (`CallSpec.subtree`). */
+  readonly subtree?: boolean | undefined
   readonly kind: UsageKind
   readonly dynamic: false | 'prefix' | 'unknown'
   readonly namespace?: string | undefined
@@ -326,6 +337,8 @@ export interface CheckContext {
   readonly usages: () => Iterable<Usage>
   readonly coverage: () => readonly LocaleCoverage[]
   readonly unused: () => readonly KeyString[]
+  /** True for an array item that a delete emptied: it keeps its index, and it is not a message to report. */
+  readonly removed: (key: KeyString) => boolean
   /** Fully dynamic usages in a scope (`keyPrefix`, namespace) that may reach the key. `planUnused` keeps a key they reach. */
   readonly dynamicUsages: (key: KeyString) => readonly Usage[]
   /** Usages whose key is not defined in the source locale. */
@@ -452,6 +465,8 @@ export interface PlaceholderSyntax {
 
 export interface KeyContext {
   readonly path: string
+  /** The resolved key separator, so a key written with brackets splits the way the project reads keys. */
+  readonly keySeparator: KeySeparator
 }
 
 export interface ResourceTransformContext {

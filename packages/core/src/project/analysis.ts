@@ -4,7 +4,7 @@ import type { CheckSetting, ResolvedConfig } from '../types/config'
 import type { Diagnostic, JsonObject, KeyString, LocaleCode, LocaleInfo, Message, MessageState, MessageTree, NodeRange, Placeholder, Resource, Severity, Usage } from '../types/model'
 import type { Check, CheckContext, DiagnosticInput, HardString, LocaleCoverage, MessageChange, PluralForm, ScanResult } from '../types/plugin'
 import type { Analysis } from '../types/project'
-import { keyMatcher } from '../keys'
+import { keyJoiner, keyMatcher } from '../keys'
 import { fallbackChain } from '../locale'
 import { isOutdated } from './history'
 import { dynamicReach } from './unused'
@@ -43,6 +43,8 @@ interface AnalyzerState {
   readonly discoveryErrors: readonly { readonly error: X18nError, readonly path: string }[]
   readonly messages: ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, readonly Message[]>>
   readonly parents: ReadonlySet<KeyString>
+  /** The keys of the nodes that are arrays. */
+  readonly arrays: ReadonlySet<KeyString>
   readonly usages: readonly Usage[]
   readonly usagesByKey: ReadonlyMap<KeyString, readonly Usage[]>
   readonly prefixUsages: readonly Usage[]
@@ -95,10 +97,11 @@ function expectedKeys(state: AnalyzerState, options: AnalyzerOptions, reference:
   return [...keys].sort()
 }
 
-function computeCoverage(state: AnalyzerState, options: AnalyzerOptions, sourceKeys: readonly KeyString[]): LocaleCoverage[] {
+function computeCoverage(state: AnalyzerState, options: AnalyzerOptions, sourceKeys: readonly KeyString[], removed: ReadonlySet<KeyString>): LocaleCoverage[] {
   const { messages, sourceLocale } = state
   return state.locales.map((locale) => {
-    const reference = expectedKeys(state, options, sourceKeys, locale)
+    // An item that a delete emptied is gone in every locale, so it is not part of the count either.
+    const reference = expectedKeys(state, options, sourceKeys, locale).filter(key => !removed.has(key))
     const chain = fallbackChain(state.fallbacks, locale)
     // A variant holds overrides only: what its fallbacks have is inherited, not missing.
     const inherited = (key: KeyString): boolean => chain.some((code) => {
@@ -252,7 +255,14 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
       ? sourceKeys
       : allKeys
 
-    const coverage = computeCoverage(state, options, reference)
+    // An item a delete emptied keeps its index for the items after it. It is a slot, not a message.
+    const tombstones = new Set<KeyString>()
+    const joiner = keyJoiner(config.keySeparator)
+    for (const [key, byLocale] of messages) {
+      const value = byLocale.get(sourceLocale)?.[0]?.value
+      if (value === '' && state.arrays.has(key.slice(0, key.lastIndexOf(joiner))))
+        tombstones.add(key)
+    }
 
     const isDefined = (key: KeyString): boolean =>
       messages.get(key)?.has(sourceLocale) === true
@@ -276,16 +286,37 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
         ? []
         : [usage.key])),
     ]
+    // `tm('list')` takes everything under `list`. So does any call that names an array: the items of an array have
+    // no names, so a key that names one can only mean the whole array, however the library is asked to return it.
+    const subtrees = [
+      ...new Set(state.usages.flatMap((usage) => {
+        if (usage.dynamic !== false || usage.key === undefined)
+          return []
+        // A call that names an array takes its items, wherever the key separator puts them.
+        if (state.arrays.has(usage.key))
+          return [`${usage.key}${joiner}`]
+        // A subtree call takes everything under the key. A literal key separator joins the path with a dot too.
+        return usage.subtree
+          ? [`${usage.key}${joiner}`]
+          : []
+      })),
+    ]
     const isUsed = (key: KeyString): boolean => {
       if (state.usagesByKey.has(key) || inUse(key) || referenced.has(key))
+        return true
+      if (subtrees.some(subtree => key.startsWith(subtree)))
         return true
       if (options.basesOf(key).some(base => state.usagesByKey.has(base) || inUse(base)))
         return true
       return prefixes.some(prefix => key.startsWith(prefix))
     }
+    // An item a call still reaches is a real empty message: report it, so a blank left in the source shows up. Only an
+    // item nothing reads is the slot a delete left behind, and reporting that would never let `delete --unused` settle.
+    const removed = new Set([...tombstones].filter(key => !isUsed(key)))
     const unused = hasScanners
-      ? allKeys.filter(key => !isUsed(key))
+      ? allKeys.filter(key => !isUsed(key) && !removed.has(key))
       : []
+    const coverage = computeCoverage(state, options, reference, removed)
     const reach = dynamicReach(state.usages, options.namespaced())
     const undefinedUsages = state.usages.filter(usage =>
       usage.dynamic === false && usage.key !== undefined && !isDefined(usage.key))
@@ -323,6 +354,7 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
       usages: () => state.usages,
       coverage: () => coverage,
       unused: () => unused,
+      removed: key => removed.has(key),
       dynamicUsages: reach.reaching,
       undefinedUsages: () => undefinedUsages,
       placeholders,

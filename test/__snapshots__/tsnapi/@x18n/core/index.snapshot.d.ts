@@ -79,6 +79,9 @@ export interface CallSpec {
   readonly factory?: boolean | undefined;
   readonly returns?: readonly string[] | undefined;
   readonly types?: readonly string[] | undefined;
+  readonly subtree?: boolean | {
+    readonly option: string;
+  } | undefined;
 }
 export interface CapabilityConflict {
   readonly capability: "format" | "scanner";
@@ -111,6 +114,7 @@ export interface CheckContext {
   readonly usages: () => Iterable<Usage>;
   readonly coverage: () => readonly LocaleCoverage[];
   readonly unused: () => readonly KeyString[];
+  readonly removed: (_: KeyString) => boolean;
   readonly dynamicUsages: (_: KeyString) => readonly Usage[];
   readonly undefinedUsages: () => readonly Usage[];
   readonly placeholders: (_: string) => readonly Placeholder[];
@@ -340,6 +344,7 @@ export interface KeptUnusedKey {
 }
 export interface KeyContext {
   readonly path: string;
+  readonly keySeparator: KeySeparator;
 }
 export interface KeyFile {
   readonly path: string;
@@ -509,7 +514,7 @@ export interface MessageHistory {
   readonly valueAt?: ((_: KeyString, _: LocaleCode, _: number) => MessageLeaf | undefined) | undefined;
 }
 export interface MessageTree {
-  readonly [segment: string]: MessageLeaf | MessageTree;
+  readonly [segment: string]: MessageNode;
 }
 export interface NamespaceOptions {
   readonly separator?: string | false | undefined;
@@ -1414,6 +1419,7 @@ export interface Usage {
   readonly paramValues?: Readonly<Record<string, string>> | undefined;
   readonly defaultValue?: string | undefined;
   readonly description?: string | undefined;
+  readonly subtree?: boolean | undefined;
   readonly scanner: string;
   readonly kind: UsageKind;
   readonly dynamic: false | "prefix" | "unknown";
@@ -1429,6 +1435,7 @@ export interface UsageCandidate {
   readonly paramValues?: Readonly<Record<string, string>> | undefined;
   readonly defaultValue?: string | undefined;
   readonly description?: string | undefined;
+  readonly subtree?: boolean | undefined;
   readonly kind: UsageKind;
   readonly dynamic: false | "prefix" | "unknown";
   readonly namespace?: string | undefined;
@@ -1501,6 +1508,14 @@ export interface WriteOptions {
 
 // #region Types
 export type ApprovalSkipReason = "empty" | "already-approved" | "value-changed" | "failing-check" | "changes-requested" | "stale" | "read-only" | "limit";
+export type ArrayDeletePlan = {
+  readonly kind: "empty";
+} | {
+  readonly kind: "truncate";
+  readonly from: number;
+} | {
+  readonly kind: "none";
+};
 export type CheckLevel = Severity | "off";
 export type CheckSetting = CheckLevel | readonly [CheckLevel, JsonObject];
 export type ConfigDraft = { -readonly [K in keyof Omit<ResolvedConfig, "origins" | "name">]: ResolvedConfig[K]; };
@@ -1589,10 +1604,12 @@ export type KeyTarget = {
 };
 export type LocaleCode = string;
 export type MessageLeaf = string | number | boolean | null;
+export type MessageNode = MessageLeaf | MessageTree | readonly MessageNode[];
 export type MessageOp = {
   readonly type: "set";
   readonly path: readonly string[];
   readonly value: MessageLeaf;
+  readonly shape?: readonly ("array" | "object")[] | undefined;
 } | {
   readonly type: "delete";
   readonly path: readonly string[];
@@ -1652,6 +1669,7 @@ export type X18nError = Diagnostic$1 & {
 export declare function applyMessageOps(_: MessageTree, _: readonly MessageOp[]): MessageTree;
 export declare function applyTextEdits(_: string, _: readonly TextEdit[]): string;
 export declare function buildTree(_: Iterable<TreeLeaf>): MessageTree;
+export declare function compareKeyPath(_: KeyString, _: KeyString): number;
 export declare function createLibraryPlugin(_: LibraryOptions): Plugin;
 export declare function createLineIndex(_: string): LineIndex;
 export declare function createMemoryHost(_?: Readonly<Record<string, string>>, _?: string): MemoryHost;
@@ -1673,6 +1691,7 @@ export declare function hashText(_: string): string;
 export declare function isJsonObject(_: unknown): value is JsonObject;
 export declare function isKeyUnder(_: KeyString, _: KeyString, _?: KeySeparator): boolean;
 export declare function isMessageLeaf(_: unknown): value is MessageLeaf;
+export declare function isMessageObject(_: MessageNode): node is MessageTree;
 export declare function isMessageTree(_: unknown): value is MessageTree;
 export declare function isPreset(_: Plugin | Preset): value is Preset;
 export declare function isX18nError(_: unknown): error is X18nError;
@@ -1685,6 +1704,7 @@ export declare function parseMessageBatch(_: Project, _: JsonValue): EditOp[];
 export declare function pathId(_: readonly string[]): string;
 export declare function pathMatcher(_: readonly string[]): (_: string) => boolean;
 export declare function placeholderProblems(_: Project, _: readonly EditOp[]): PlaceholderProblem[];
+export declare function planArrayDelete(_: readonly boolean[], _: number): ArrayDeletePlan;
 export declare function rangeContains(_: TextRange, _: number): boolean;
 export declare function relatedLocales(_: LocaleCode, _: readonly LocaleCode[], _: LocaleCode, _: Readonly<Record<LocaleCode, LocaleCode>>): LocaleCode[];
 export declare function renderExplanation(_: ProjectExplanation, _?: string | undefined): string;
@@ -1704,7 +1724,7 @@ export declare function validate<T>(_: v.GenericSchema<T>, _: unknown): {
   readonly success: false;
   readonly issues: readonly SchemaIssue[];
 };
-export declare function walkLeaves(_: MessageTree, _?: readonly string[]): Generator<TreeLeaf>;
+export declare function walkLeaves(_: MessageTree | readonly MessageNode[], _?: readonly string[]): Generator<TreeLeaf>;
 export declare function wordDiff(_: string, _: string): string;
 // #endregion
 
