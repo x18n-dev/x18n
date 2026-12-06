@@ -8,7 +8,7 @@ import type { Answers, ApplyResult, Decision, FileChange, Plan, ProjectChange, U
 import type { ReviewData, ReviewStore } from '../types/review'
 import type { ResourceState } from './analysis'
 import { errors } from '../errors'
-import { isKeyUnder, keyJoiner, keySeparatorOf, replaceKeyPrefix, splitKey, splitKeyPath, splitNamespace } from '../keys'
+import { isKeyUnder, joinKey, keyJoiner, keySeparatorOf, replaceKeyPrefix, splitKey, splitKeyPath, splitNamespace } from '../keys'
 import { applyMessageOpsInPlace, childOf, cloneTree, indexName, isEmptyNode, isMessageLeaf, pathId, sortTree, walkLeaves } from '../message-tree'
 import { applyTextEdits, diffText, hashText } from '../text'
 import { findReview, noReviews, ReviewDraft, reviewId, sortReviews, sourceHash, valueHash, valueText } from './reviews'
@@ -562,6 +562,23 @@ class PlanBuilder {
       : undefined
   }
 
+  /**
+   * True when a call reads the item of the array at `path` with that index. The item is empty, so a caller that reads it
+   * is waiting for the translation: cutting the array off there would delete a key it uses.
+   */
+  private readAt(m: Message, path: readonly string[], index: number): boolean {
+    const { namespace, path: keyPath } = splitKey(m.key, this.state.namespaced, this.config.keySeparator)
+    // A resource transform can add segments to the stored path (`{ locale: { ... } }`), so the two lengths differ.
+    const segments = path.length - 1 - (m.storedPath.length - keyPath.length)
+    if (segments < 0)
+      return false
+    const key = joinKey(namespace, [
+      ...keyPath.slice(0, segments),
+      String(index),
+    ], this.config.keySeparator)
+    return this.options.usageMatches({ key }).length > 0
+  }
+
   deleteMessage(m: Message): void {
     const s = this.writable(m.resource)
     if (!s.resource.block && this.options.resolveKey(m.key, m.locale)?.path === s.resource.path)
@@ -574,12 +591,28 @@ class PlanBuilder {
       const parent = nodeAt(entry.tree, path.slice(0, -1))
       if (parent === undefined || isMessageLeaf(parent))
         break
+      // An empty item a call reads still holds a place: cutting the array off there would delete a used key.
       const alone = Array.isArray(parent)
-        ? parent.every((item, index) => String(index) === path.at(-1) || isEmptyNode(item))
+        ? parent.every((item, index) => String(index) === path.at(-1) || (isEmptyNode(item) && !this.readAt(m, path, index)))
         : Object.keys(parent).length <= 1
       if (!alone)
         break
       path = path.slice(0, -1)
+    }
+    // Cutting an array off repeats the run of empty items back from the item, and one of them can be a key a call
+    // reads: empty the item instead, so every used key keeps its place.
+    const parent = nodeAt(entry.tree, path.slice(0, -1))
+    if (Array.isArray(parent)) {
+      const index = Number(path.at(-1))
+      const empty = parent.map(isEmptyNode)
+      // The cut reaches back over every empty item next to the one deleted, so the used key can sit before it.
+      let from = index
+      while (from > 0 && (empty[from - 1] || from - 1 === index))
+        from--
+      if (parent.some((item, i) => i >= from && isEmptyNode(item) && this.readAt(m, path, i))) {
+        this.pushOp(entry, { type: 'set', path, value: '' })
+        return
+      }
     }
     this.pushOp(entry, { type: 'delete', path })
   }

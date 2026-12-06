@@ -122,6 +122,21 @@ describe('x18n binary with arrays', { timeout: 30_000 }, () => {
     expect(codes(await x18n(dir, ['check', '--json']))).toEqual([])
   })
 
+  it('delete --unused keeps an empty item a call reads in its place', async () => {
+    const dir = await project(`t('list[0]')\nt('n')`, {
+      list: ['', 'B'],
+      n: 'N',
+    })
+    await x18n(dir, ['delete', '--unused'])
+    expect(await en(dir)).toEqual({
+      list: ['', ''],
+      n: 'N',
+    })
+    expect(codes(await x18n(dir, ['check', '--json']))).toEqual(['empty-translation'])
+    // Nothing left to delete: the emptied item keeps its place and stops being planned.
+    expect((await x18n(dir, ['delete', '--unused'])).stdout).toContain('No unused keys')
+  })
+
   it('check reports an empty item that a computed key reaches', async () => {
     const dir = await project('t(`list.${i}`)\nt(\'n\')', { // eslint-disable-line no-template-curly-in-string -- the fixture is a computed key
       list: ['A', '', 'C'],
