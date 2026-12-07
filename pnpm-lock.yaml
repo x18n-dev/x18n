@@ -512,7 +512,7 @@ importers:
 
   packages/builtins:
     dependencies:
-      '@vue/compiler-sfc':
+      '@vue/compiler-core':
         specifier: catalog:deps
         version: 3.5.44
       '@x18n/core':
@@ -534,7 +534,7 @@ importers:
         specifier: catalog:deps
         version: 2.9.1
     devDependencies:
-      '@vue/compiler-core':
+      '@vue/compiler-sfc':
         specifier: catalog:deps
         version: 3.5.44
 

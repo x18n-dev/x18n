@@ -1,7 +1,127 @@
-type SfcCompiler = typeof import('@vue/compiler-sfc')
-let compiler: Promise<SfcCompiler> | undefined
+import type { AttributeNode, ElementNode, TemplateChildNode, TextNode } from '@vue/compiler-core'
+import type { TextRange } from '@x18n/core'
 
-export function loadVueCompiler(): Promise<SfcCompiler> {
-  compiler ??= import('@vue/compiler-sfc')
-  return compiler
+const ELEMENT = 1
+const TEXT = 2
+const ATTRIBUTE = 6
+
+interface SfcScriptBlock {
+  readonly content: string
+  readonly lang: string | undefined
+  readonly offset: number
+}
+
+interface SfcCustomBlock {
+  readonly type: string
+  readonly attrs: Readonly<Record<string, string | true>>
+  readonly content: string
+  readonly range: TextRange
+}
+
+interface ParsedSfc {
+  readonly scripts: readonly SfcScriptBlock[]
+  readonly templateChildren: readonly TemplateChildNode[] | undefined
+  readonly customBlocks: readonly SfcCustomBlock[]
+}
+
+type BaseParse = typeof import('@vue/compiler-core').baseParse
+let loader: Promise<BaseParse> | undefined
+
+export function loadVueParser(): Promise<BaseParse> {
+  loader ??= import('@vue/compiler-core').then(mod => mod.baseParse)
+  return loader
+}
+
+function attrsOf(node: ElementNode): Record<string, string | true> {
+  const attrs: Record<string, string | true> = {}
+  for (const prop of node.props) {
+    if (prop.type === ATTRIBUTE) {
+      const attr = prop as AttributeNode
+      attrs[attr.name] = attr.value
+        ? attr.value.content
+        : true
+    }
+  }
+  return attrs
+}
+
+function textContent(node: ElementNode): { content: string, range: TextRange } | undefined {
+  if (node.children.length === 0)
+    return undefined
+  const first = node.children[0]
+  if (!first || first.type !== TEXT)
+    return undefined
+  const text = first as TextNode
+  return {
+    content: text.content,
+    range: { start: text.loc.start.offset, end: text.loc.end.offset },
+  }
+}
+
+function readScriptBlock(node: ElementNode, attrs: Readonly<Record<string, string | true>>): SfcScriptBlock | undefined {
+  if (typeof attrs.src === 'string')
+    return undefined
+  const body = textContent(node)
+  if (!body)
+    return undefined
+  return {
+    content: body.content,
+    lang: typeof attrs.lang === 'string'
+      ? attrs.lang
+      : undefined,
+    offset: body.range.start,
+  }
+}
+
+function readTemplateChildren(node: ElementNode, attrs: Readonly<Record<string, string | true>>): readonly TemplateChildNode[] | undefined {
+  if (typeof attrs.src === 'string')
+    return undefined
+  if (typeof attrs.lang === 'string' && attrs.lang !== 'html')
+    return undefined
+  return node.children
+}
+
+function readCustomBlock(node: ElementNode, attrs: Readonly<Record<string, string | true>>): SfcCustomBlock {
+  const body = textContent(node)
+  return {
+    type: node.tag,
+    attrs,
+    content: body?.content ?? '',
+    range: body?.range ?? { start: node.loc.start.offset, end: node.loc.end.offset },
+  }
+}
+
+/**
+ * Parses a Vue SFC with `@vue/compiler-core`'s `baseParse` in SFC mode.
+ * Avoids `@vue/compiler-sfc`'s transforms, source maps and unbounded `parseCache`.
+ */
+export function parseSfc(baseParse: BaseParse, source: string): ParsedSfc {
+  const ast = baseParse(source, {
+    parseMode: 'sfc',
+    onError() {},
+  })
+  const scripts: SfcScriptBlock[] = []
+  let templateChildren: readonly TemplateChildNode[] | undefined
+  const customBlocks: SfcCustomBlock[] = []
+  for (const child of ast.children) {
+    if (child.type !== ELEMENT || child.tag === 'style')
+      continue
+    const attrs = attrsOf(child)
+    if (child.tag === 'script') {
+      const script = readScriptBlock(child, attrs)
+      if (script)
+        scripts.push(script)
+    }
+    else if (child.tag === 'template') {
+      templateChildren ??= readTemplateChildren(child, attrs)
+    }
+    else {
+      customBlocks.push(readCustomBlock(child, attrs))
+    }
+  }
+  return {
+    scripts,
+    templateChildren,
+    customBlocks,
+  }
 }

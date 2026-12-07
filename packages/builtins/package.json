@@ -113,7 +113,7 @@
     "prepack": "pnpm build && cp ../../THIRD-PARTY-NOTICES.md ."
   },
   "dependencies": {
-    "@vue/compiler-sfc": "catalog:deps",
+    "@vue/compiler-core": "catalog:deps",
     "@x18n/core": "workspace:*",
     "json5": "catalog:deps",
     "jsonc-parser": "catalog:deps",
@@ -122,6 +122,6 @@
     "yaml": "catalog:deps"
   },
   "devDependencies": {
-    "@vue/compiler-core": "catalog:deps"
+    "@vue/compiler-sfc": "catalog:deps"
   }
 }

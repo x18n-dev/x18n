@@ -6,7 +6,7 @@ import { reporters } from '@x18n/builtins/reporters'
 import { scanners } from '@x18n/builtins/scanners'
 import regex from '@x18n/builtins/scanners/regex'
 import { recommended } from './checks'
-import { pattern } from './finders'
+import { pattern } from './finders/pattern'
 import { manifests } from './manifests'
 import { reviews } from './reviews'
 
