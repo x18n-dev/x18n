@@ -23,6 +23,8 @@ export function svelteI18n(): Preset {
               arg: 1,
               property: 'values',
             },
+            // `_` and `format` are stores there too: `get(_)('key')`, `const translate = get(_)`, `$i18n` for a renamed one.
+            unwrap: ['get'],
           },
           {
             // `$json(id, locale)` takes a locale, not an options object, and returns the raw value under the key.
@@ -31,6 +33,7 @@ export function svelteI18n(): Preset {
               'json',
             ],
             text: false,
+            unwrap: ['get'],
           },
         ],
         templates: [
@@ -65,6 +68,8 @@ export function svelteI18n(): Preset {
               {
                 callee: shared.filter(name => !declared.includes(name)),
                 params,
+                // `t` is svelte-i18n's store alias as well, read with `get(t)`.
+                unwrap: ['get'],
               },
             ],
           }

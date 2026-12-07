@@ -80,6 +80,7 @@ const callSpec = v.strictObject({
       option: v.string(),
     }),
   ])),
+  unwrap: v.optional(strings),
 }) satisfies v.GenericSchema<CallSpec>
 
 const regexSpec = v.strictObject({

@@ -46,6 +46,12 @@ export interface CallSpec {
   readonly types?: readonly string[] | undefined
   /** The call returns the whole subtree under its key, such as vue-i18n `tm('list')` for an array, so the messages below the key count as used. `{ option }` does so only when the call passes that option with a value that is not plainly false (i18next `t('list', { returnObjects: true })`); a value that cannot be read counts as true, since a kept key is safer than a deleted one. */
   readonly subtree?: boolean | { readonly option: string } | undefined
+  /**
+   * The callee is a store that holds the translate function, and these functions read its value: with `['get']`,
+   * `get(t)('key')` and `const tr = get(t)` are usages too, also through a renamed import of the store or of `get`.
+   * `$name('key')` reads a store bound to `name`, as in Svelte components.
+   */
+  readonly unwrap?: readonly string[] | undefined
 }
 
 export interface RegexScannerSpec {

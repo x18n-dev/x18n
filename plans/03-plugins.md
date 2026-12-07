@@ -221,6 +221,8 @@ interface CallSpec {
   readonly types?: readonly string[]
   /** The call returns everything under its key (vue-i18n `tm('list')`). The messages below the key count as used. `{ option }`: only when the call writes that option and its value is not plainly false (i18next `returnObjects`). */
   readonly subtree?: boolean | { readonly option: string }
+  /** The callee is a store; these functions read it (`['get']`: `get(_)('key')`, `const tr = get(_)`). `$name` reads a store bound to `name`. */
+  readonly unwrap?: readonly string[]
 }
 ```
 
