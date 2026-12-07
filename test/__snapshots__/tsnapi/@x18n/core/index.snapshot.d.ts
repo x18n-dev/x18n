@@ -84,6 +84,7 @@ export interface CallSpec {
   readonly subtree?: boolean | {
     readonly option: string;
   } | undefined;
+  readonly unwrap?: readonly string[] | undefined;
 }
 export interface CapabilityConflict {
   readonly capability: "format" | "scanner";
