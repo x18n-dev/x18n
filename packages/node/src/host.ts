@@ -242,44 +242,58 @@ function serializeCacheFile(entries: ReadonlyMap<string, string>): string {
   return parts.join('')
 }
 
-/** A persistent cache in one length-prefixed file (no double JSON escaping). Only entries used in this session are written back, so it stays bounded. */
+/**
+ * A persistent cache in one length-prefixed file (no double JSON escaping). A flush merges into the file as it is on
+ * disk, so a run that never reads an entry keeps it, and `prune` drops a namespace the run rebuilt from scratch.
+ */
 function createFileCache(dir: string): CacheStore & { flush: () => Promise<void> } {
   const file = join(dir, 'cache.v2')
   let stored: Map<string, string> | undefined
   const used = new Map<string, string>()
-  let flushed = false
+  const pruned = new Set<string>()
   let dirty = false
+  const read = (): Map<string, string> => {
+    const text = readTextSync(file)
+    return text !== undefined
+      ? parseCacheFile(text)
+      : new Map<string, string>()
+  }
+  // One read for every `get`.
   const load = (): Map<string, string> => {
-    if (!stored) {
-      const text = readTextSync(file)
-      stored = text !== undefined
-        ? parseCacheFile(text)
-        : new Map<string, string>()
-    }
+    stored ??= read()
     return stored
   }
   return {
     async get(key) {
-      const map = load()
-      const value = used.get(key) ?? map.get(key)
-      if (value !== undefined) {
-        // An earlier flush omitted this entry before the caller read it.
-        if (flushed && !used.has(key))
-          dirty = true
+      const value = used.get(key) ?? load().get(key)
+      if (value !== undefined)
         used.set(key, value)
-      }
       return value
     },
     async set(key, value) {
       used.set(key, value)
       dirty = true
     },
+    async prune(prefix) {
+      pruned.add(prefix)
+      dirty = true
+    },
     async flush() {
       if (!dirty)
         return
+      // Merged into a fresh read: another command can have written since this one started.
+      const merged = read()
+      for (const key of merged.keys()) {
+        if (!used.has(key) && [...pruned].some(prefix => key.startsWith(prefix)))
+          merged.delete(key)
+      }
+      for (const [key, value] of used)
+        merged.set(key, value)
       await mkdir(dir, { recursive: true })
-      await writeFile(file, serializeCacheFile(used))
-      flushed = true
+      await writeFile(file, serializeCacheFile(merged))
+      stored = merged
+      // A prune is spent by the flush that applied it, so a later flush keeps what another process wrote meanwhile.
+      pruned.clear()
       dirty = false
     },
   }

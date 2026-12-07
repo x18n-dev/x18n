@@ -16,10 +16,15 @@ export interface FileEvent {
   readonly path: string
 }
 
-/** Persistent key-value store. Values are JSON text. */
+/** Persistent key-value store. Values are JSON text, and keys carry their namespace as a prefix (`scan:`, `translate:`). */
 export interface CacheStore {
   readonly get: (key: string) => Promise<string | undefined>
   readonly set: (key: string, value: string) => Promise<void>
+  /**
+   * Drops every entry whose key starts with `prefix`, except entries this session read or wrote. A run that rebuilds
+   * a whole namespace calls this, so stores no longer prune by guessing which entries a command cannot use.
+   */
+  readonly prune?: ((prefix: string) => Promise<void>) | undefined
 }
 
 export interface Logger {

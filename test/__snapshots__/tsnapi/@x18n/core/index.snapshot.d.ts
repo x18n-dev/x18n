@@ -66,6 +66,7 @@ export interface Builtins {
 export interface CacheStore {
   readonly get: (_: string) => Promise<string | undefined>;
   readonly set: (_: string, _: string) => Promise<void>;
+  readonly prune?: ((_: string) => Promise<void>) | undefined;
 }
 export interface CallSpec {
   readonly callee: string | readonly string[];

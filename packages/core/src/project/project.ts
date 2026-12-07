@@ -902,6 +902,8 @@ export function createProject(options: CreateProjectOptions): Project {
     const paths = (await host.glob(config.usage.include, { ignore: config.usage.exclude, gitignore: config.usage.gitignore }))
       .filter(path => registry.scannersFor(path).length > 0)
     await scanPaths(paths)
+    // A full scan rewrites every entry this config can use, so the ones it did not read are stale.
+    void host.cache?.prune?.('scan:')
   }
 
   // ---- Indexes (rebuilt lazily; source edits update the usage index incrementally) ----
