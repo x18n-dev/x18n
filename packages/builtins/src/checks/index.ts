@@ -153,10 +153,15 @@ export const emptyTranslation: Check = {
   defaultSeverity: 'warning',
   description: 'A message with an empty string value.',
   * run(ctx) {
+    const hasFallback = new Set<string>()
+    for (const locale of ctx.locales) {
+      if (ctx.fallbacks(locale).length > 0)
+        hasFallback.add(locale)
+    }
     for (const message of ctx.messages()) {
       // An empty message in a locale with a fallback means "use the fallback".
       // An array item that a delete emptied is gone, not untranslated.
-      if (message.value === '' && !ctx.removed(message.key) && ctx.fallbacks(message.locale).length === 0)
+      if (message.value === '' && !hasFallback.has(message.locale) && !ctx.removed(message.key))
         yield { key: message.key, locale: message.locale, message: `"${message.key}" is empty in ${message.locale}.` }
     }
   },
@@ -167,14 +172,28 @@ export const redundantTranslation: Check = {
   defaultSeverity: 'warning',
   description: 'A message in a locale with a fallback that equals the message it falls back to, so it can be removed.',
   * run(ctx) {
+    const fallbacksByLocale = new Map<string, readonly string[]>()
+    for (const locale of ctx.locales) {
+      const chain = ctx.fallbacks(locale)
+      if (chain.length > 0)
+        fallbacksByLocale.set(locale, chain)
+    }
+    if (fallbacksByLocale.size === 0)
+      return
     for (const message of ctx.messages()) {
       if (message.value === '')
         continue
-      for (const code of ctx.fallbacks(message.locale)) {
+      const chain = fallbacksByLocale.get(message.locale)
+      if (!chain)
+        continue
+      for (const code of chain) {
         const inherited = ctx.message(message.key, code)
         if (!inherited || inherited.value === '')
           continue
-        if (JSON.stringify(inherited.value) === JSON.stringify(message.value)) {
+        const same = typeof inherited.value === typeof message.value && typeof message.value !== 'object'
+          ? inherited.value === message.value
+          : JSON.stringify(inherited.value) === JSON.stringify(message.value)
+        if (same) {
           yield {
             key: message.key,
             locale: message.locale,
@@ -205,23 +224,30 @@ export const keyConflict: Check = {
   defaultSeverity: 'error',
   description: 'A key that is both a leaf and a parent, or is duplicated across files of one locale.',
   * run(ctx) {
-    const keys = new Set(ctx.keys())
+    const keyList = ctx.keys()
+    const keys = new Set(keyList)
     // Literal keys (`keySeparator: false`) have no parents, so `a` and `a.b` are two keys.
     const separator = ctx.config.keySeparator
-    for (const key of keys) {
-      const segments = separator === false
-        ? [key]
-        : key.split(separator)
-      for (let i = 1; i < segments.length; i++) {
-        const parent = segments.slice(0, i).join(separator || '')
-        if (keys.has(parent))
-          yield { key: parent, message: `"${parent}" is a message and also the parent of "${key}".` }
+    const sepLen = separator === false
+      ? 0
+      : separator.length
+    let resourcePathMap: Map<string, string> | undefined
+    for (const key of keyList) {
+      if (separator !== false && sepLen > 0) {
+        let pos = key.indexOf(separator)
+        while (pos !== -1) {
+          const parent = key.slice(0, pos)
+          if (keys.has(parent))
+            yield { key: parent, message: `"${parent}" is a message and also the parent of "${key}".` }
+          pos = key.indexOf(separator, pos + sepLen)
+        }
       }
       for (const locale of ctx.locales) {
         const copies = ctx.duplicates(key, locale)
         if (copies.length > 1) {
+          resourcePathMap ??= new Map(ctx.resources.map(r => [r.id, r.path]))
           const files = [
-            ...new Set(copies.map(m => ctx.resources.find(r => r.id === m.resource)?.path ?? m.resource)),
+            ...new Set(copies.map(m => resourcePathMap!.get(m.resource) ?? m.resource)),
           ]
           yield { key, locale, message: `"${key}" is defined ${copies.length} times in ${locale} (${list(files)}).` }
         }
@@ -377,25 +403,49 @@ export const paramMismatch: Check = {
   },
 }
 
+function keyExistsLookup(allKeys: () => readonly string[]): (key: string) => boolean {
+  let keys: Set<string> | undefined
+  let parents: Set<string> | undefined
+  return (key: string): boolean => {
+    if (!keys) {
+      const all = allKeys()
+      keys = new Set(all)
+      parents = new Set()
+      for (const k of all) {
+        let pos = k.indexOf('.')
+        while (pos !== -1) {
+          parents.add(k.slice(0, pos))
+          pos = k.indexOf('.', pos + 1)
+        }
+      }
+    }
+    return keys.has(key) || parents!.has(key)
+  }
+}
+
 export const invalidSyntax: Check = {
   id: 'invalid-syntax',
   defaultSeverity: 'error',
   description: 'Message syntax errors (ICU, linked messages, nesting).',
   * run(ctx) {
-    const keys = new Set(ctx.keys())
-    const exists = (key: string): boolean => keys.has(key) || ctx.keys().some(k => k.startsWith(`${key}.`))
+    const hasValidators = ctx.placeholderSyntaxes.some(syntax => syntax.validate !== undefined)
+    const hasLinked = ctx.placeholderSyntaxes.some(syntax => syntax.id === 'linked')
+    if (!hasValidators && !hasLinked)
+      return
+    const exists = keyExistsLookup(ctx.keys)
     for (const message of ctx.messages()) {
       if (typeof message.value !== 'string')
         continue
-      const errors = [
-        ...ctx.syntaxErrors(message.value),
-      ]
-      for (const placeholder of ctx.placeholders(message.value)) {
-        if (placeholder.syntax === 'linked' && !exists(placeholder.name))
-          errors.push(`linked message "${placeholder.name}" does not exist`)
+      if (hasValidators) {
+        for (const error of ctx.syntaxErrors(message.value))
+          yield { key: message.key, locale: message.locale, message: `"${message.key}" in ${message.locale}: ${error}.` }
       }
-      for (const error of errors)
-        yield { key: message.key, locale: message.locale, message: `"${message.key}" in ${message.locale}: ${error}.` }
+      if (hasLinked && message.value.includes('@')) {
+        for (const placeholder of ctx.placeholders(message.value)) {
+          if (placeholder.syntax === 'linked' && !exists(placeholder.name))
+            yield { key: message.key, locale: message.locale, message: `"${message.key}" in ${message.locale}: linked message "${placeholder.name}" does not exist.` }
+        }
+      }
     }
   },
 }

@@ -1,18 +1,27 @@
 import type { LiteralSyntax, MessageLiteral, MessageSyntax, Placeholder, PlaceholderSyntax, Plugin } from '@x18n/core'
 
-function byRegex(id: string, regex: RegExp, example: string): PlaceholderSyntax {
+const emptyPlaceholders: readonly Placeholder[] = []
+
+function byRegex(id: string, regex: RegExp, example: string, needle?: string): PlaceholderSyntax {
   return {
     id,
     example,
     find(value) {
+      if (needle !== undefined && !value.includes(needle))
+        return emptyPlaceholders
+      regex.lastIndex = 0
+      let match = regex.exec(value)
+      if (!match)
+        return emptyPlaceholders
       const out: Placeholder[] = []
-      for (const match of value.matchAll(regex)) {
+      while (match) {
         out.push({
           syntax: id,
           text: match[0],
           name: match[1] ?? match[0],
           range: { start: match.index, end: match.index + match[0].length },
         })
+        match = regex.exec(value)
       }
       return out
     },
@@ -20,45 +29,51 @@ function byRegex(id: string, regex: RegExp, example: string): PlaceholderSyntax 
 }
 
 /** `{name}`: vue-i18n named interpolation and similar. */
-export const braces: PlaceholderSyntax = byRegex('braces', /(?<![{$])\{\s*([\w.-]+)\s*\}(?!\})/g, '{name}')
+export const braces: PlaceholderSyntax = byRegex('braces', /(?<![{$])\{\s*([\w.-]+)\s*\}(?!\})/g, '{name}', '{')
 /** `{}`: easy_localization positional arguments. */
-export const positionalBraces: PlaceholderSyntax = byRegex('positional-braces', /\{\}/g, '{}')
+export const positionalBraces: PlaceholderSyntax = byRegex('positional-braces', /\{\}/g, '{}', '{}')
 /** `{name}` with an optional type, formatters or switch-case: `{name:string}`, `{date|weekday}`, `{gender|{male: his, *: their}}`. `{{a|b}}` plurals are not placeholders. */
-export const typedBraces: PlaceholderSyntax = byRegex('typed-braces', /(?<![{$])\{\s*(\w+)\??\s*(?::[^{}|]*)?(?:\|(?:\{[^{}]*\}|[^{}]*))?\}(?!\})/g, '{name}')
+export const typedBraces: PlaceholderSyntax = byRegex('typed-braces', /(?<![{$])\{\s*(\w+)\??\s*(?::[^{}|]*)?(?:\|(?:\{[^{}]*\}|[^{}]*))?\}(?!\})/g, '{name}', '{')
 /** `{{name}}`: i18next interpolation, including `{{name, format}}` and `{{- raw}}`. */
-export const doubleBraces: PlaceholderSyntax = byRegex('double-braces', /\{\{-?\s*([\w.]+)\s*(?:,[^}]*)?\}\}/g, '{{name}}')
+export const doubleBraces: PlaceholderSyntax = byRegex('double-braces', /\{\{-?\s*([\w.]+)\s*(?:,[^}]*)?\}\}/g, '{{name}}', '{{')
 /** `%{name}`: Rails, Polyglot. */
-export const percentBraces: PlaceholderSyntax = byRegex('percent-braces', /%\{(\w+)\}/g, '%{name}')
+export const percentBraces: PlaceholderSyntax = byRegex('percent-braces', /%\{(\w+)\}/g, '%{name}', '%{')
 /** `%s`, `%d`, `%1$s`: printf. */
-export const printf: PlaceholderSyntax = byRegex('printf', /%(?:(\d+)\$)?[-+ 0#]*(?:[1-9]\d*)?(?:\.\d+)?[sdifoxXeEgGc@]/g, '%s')
+export const printf: PlaceholderSyntax = byRegex('printf', /%(?:(\d+)\$)?[-+ 0#]*(?:[1-9]\d*)?(?:\.\d+)?[sdifoxXeEgGc@]/g, '%s', '%')
 /**
  * `%(name)s`, `%s`, `%d`: Python percent formatting, as in gettext catalogs. No space flag, so `50% of` is text.
  * URL escapes are text too: those with an uppercase hex letter (`%2F`), and any `%XX` after `://` in the same word (`%20a`).
  */
-export const pythonPercent: PlaceholderSyntax = byRegex('python-percent', /(?<!%)%(?![\dA-F][A-F])(?!(?<=:\/\/\S*%)[\dA-Fa-f]{2})(?:\((\w+)\))?[-#0+]*(?:[1-9]\d*|\*)?(?:\.\d+)?[c-giouxXEFGrsa]/g, '%(name)s')
+export const pythonPercent: PlaceholderSyntax = byRegex('python-percent', /(?<!%)%(?![\dA-F][A-F])(?!(?<=:\/\/\S*%)[\dA-Fa-f]{2})(?:\((\w+)\))?[-#0+]*(?:[1-9]\d*|\*)?(?:\.\d+)?[c-giouxXEFGrsa]/g, '%(name)s', '%')
 /** `@:key` and `@.modifier:key`: vue-i18n linked messages. */
 export const linked: PlaceholderSyntax = {
-  ...byRegex('linked', /@(?:\.\w+)?:\(?([\w.-]+)\)?/g, '@:key'),
+  ...byRegex('linked', /@(?:\.\w+)?:\(?([\w.-]+)\)?/g, '@:key', '@'),
   reference: true,
 }
 /** `{ $name }`: Fluent variables. */
-export const fluent: PlaceholderSyntax = byRegex('fluent', /\{\s*\$([\w-]+)(?:\s[^}]*)?\}/g, '{ $name }')
+export const fluent: PlaceholderSyntax = byRegex('fluent', /\{\s*\$([\w-]+)(?:\s[^}]*)?\}/g, '{ $name }', '{')
 /** `:name`: Laravel. */
-export const colon: PlaceholderSyntax = byRegex('colon', /(?<![\w:]):([a-z_]\w*)/gi, ':name')
+export const colon: PlaceholderSyntax = byRegex('colon', /(?<![\w:]):([a-z_]\w*)/gi, ':name', ':')
 /** `$name$`: Chrome extension messages. */
-export const dollars: PlaceholderSyntax = byRegex('dollars', /\$(\w+)\$/g, '$name$')
+export const dollars: PlaceholderSyntax = byRegex('dollars', /\$(\w+)\$/g, '$name$', '$')
 /** `{$INTERPOLATION}`, `{$START_LINK}`: Angular `$localize` placeholders in translation files. */
-export const angular: PlaceholderSyntax = byRegex('angular', /\{\$([A-Z][A-Z0-9_]*)\}/g, '{$NAME}')
+export const angular: PlaceholderSyntax = byRegex('angular', /\{\$([A-Z][A-Z0-9_]*)\}/g, '{$NAME}', '{$')
 /** `{$0}`, `{$1}`: the numbered `<x>` elements of a `lit-localize` XLIFF file. */
-export const litXliff: PlaceholderSyntax = byRegex('lit-xliff', /\{\$(\d+)\}/g, '{$0}')
+export const litXliff: PlaceholderSyntax = byRegex('lit-xliff', /\{\$(\d+)\}/g, '{$0}', '{$')
+
+const dotnetRe = /\{\{|\}\}|\{\s*(\w+)\s*(?:,\s*-?\d+\s*)?(?::[^{}]*)?\}/g
 
 /** `{0}`, `{0:C}`, `{0,-10}`, `{name}`: .NET composite format items. `{{` and `}}` are literal braces. */
 export const dotnet: PlaceholderSyntax = {
   id: 'dotnet',
   example: '{0}',
   find(value) {
+    if (!value.includes('{'))
+      return emptyPlaceholders
+    dotnetRe.lastIndex = 0
     const out: Placeholder[] = []
-    for (const match of value.matchAll(/\{\{|\}\}|\{\s*(\w+)\s*(?:,\s*-?\d+\s*)?(?::[^{}]*)?\}/g)) {
+    let match = dotnetRe.exec(value)
+    while (match) {
       if (match[1] !== undefined) {
         out.push({
           syntax: 'dotnet',
@@ -67,6 +82,7 @@ export const dotnet: PlaceholderSyntax = {
           range: { start: match.index, end: match.index + match[0].length },
         })
       }
+      match = dotnetRe.exec(value)
     }
     return out
   },
@@ -74,7 +90,7 @@ export const dotnet: PlaceholderSyntax = {
 
 /** `$t(key)` nesting in i18next. */
 export const nesting: PlaceholderSyntax = {
-  ...byRegex('nesting', /\$t\(([\w.:-]+)(?:,[^)]*)?\)/g, '$t(key)'),
+  ...byRegex('nesting', /\$t\(([\w.:-]+)(?:,[^)]*)?\)/g, '$t(key)', '$t('),
   reference: true,
 }
 
@@ -187,6 +203,8 @@ export const icu: PlaceholderSyntax = {
   id: 'icu',
   example: '{name}',
   find(value) {
+    if (!value.includes('{'))
+      return emptyPlaceholders
     const out: Placeholder[] = []
     const scan = (from: number, to: number): void => {
       let i = from
@@ -229,6 +247,8 @@ export const icu: PlaceholderSyntax = {
     return out
   },
   validate(value) {
+    if (!value.includes('{') && !value.includes('}'))
+      return []
     let depth = 0
     let i = 0
     while (i < value.length) {

@@ -1,7 +1,8 @@
-import type { AttributeNode, DirectiveNode, ElementNode, RootNode, TemplateChildNode } from '@vue/compiler-core'
+import type { AttributeNode, DirectiveNode, ElementNode, TemplateChildNode } from '@vue/compiler-core'
 import type { CallSpec, HardString, Plugin, Scanner, ScanResult, TextRange, UsageCandidate } from '@x18n/core'
-import { isTextAttribute, loadParser, scanSource } from '../shared/js'
-import { loadVueCompiler } from '../shared/vue-compiler'
+import type { ExpressionSpan } from '../shared/js'
+import { isTextAttribute, loadParser, scanExpressions, scanSource } from '../shared/js'
+import { loadVueParser, parseSfc } from '../shared/vue-compiler'
 
 // Raw template AST node types of @vue/compiler-core.
 const ELEMENT = 1
@@ -22,31 +23,23 @@ interface Collected {
 }
 
 function merge(into: Collected, result: ScanResult): void {
-  into.usages.push(...result.usages)
-  into.keySlots.push(...result.keySlots ?? [])
-  into.hardStrings.push(...result.hardStrings ?? [])
+  if (result.usages.length > 0)
+    into.usages.push(...result.usages)
+  if (result.keySlots && result.keySlots.length > 0)
+    into.keySlots.push(...result.keySlots)
+  if (result.hardStrings && result.hardStrings.length > 0)
+    into.hardStrings.push(...result.hardStrings)
 }
 
 class TemplateScan {
   readonly out: Collected = { usages: [], keySlots: [], hardStrings: [] }
+  readonly expressions: ExpressionSpan[] = []
 
   constructor(readonly parse: Awaited<ReturnType<typeof loadParser>>, readonly calls: readonly CallSpec[], readonly textAttributes: readonly string[] | undefined) {}
 
   expression(content: string, offset: number): void {
-    if (!content.trim())
-      return
-    try {
-      merge(this.out, scanSource(this.parse, content, {
-        calls: this.calls,
-        offset,
-        filename: 'template.ts',
-        expression: true,
-        hardStrings: false,
-      }))
-    }
-    catch {
-      // `v-for` and `v-slot` expressions are not plain JS; they hold no keys.
-    }
+    if (content.trim())
+      this.expressions.push({ content, offset })
   }
 
   /** `:keypath="cond ? 'a' : 'b'"`: the expression is read as the key argument of a translate call. */
@@ -129,7 +122,7 @@ class TemplateScan {
     }
   }
 
-  node(node: RootNode | TemplateChildNode): void {
+  node(node: TemplateChildNode): void {
     if (node.type === INTERPOLATION && 'content' in node.content)
       this.expression(node.content.content, node.content.loc.start.offset)
     if (node.type === TEXT) {
@@ -156,6 +149,15 @@ class TemplateScan {
       }
     }
   }
+
+  flush(): void {
+    if (this.expressions.length > 0) {
+      merge(this.out, scanExpressions(this.parse, this.expressions, {
+        calls: this.calls,
+        filename: 'template.ts',
+      }))
+    }
+  }
 }
 
 /** Vue SFCs: `<script>` through the `js` scanner, template expressions, `v-t`, `<i18n-t keypath>`. */
@@ -164,21 +166,19 @@ export function vue(): Plugin {
     id: 'vue',
     extensions: ['vue'],
     async scan(file, ctx) {
-      const [{ parse }, parseJs] = await Promise.all([
-        loadVueCompiler(),
+      const [baseParse, parseJs] = await Promise.all([
+        loadVueParser(),
         loadParser(),
       ])
-      const { descriptor } = parse(file.text, { filename: file.path, sourceMap: false, ignoreEmpty: false })
+      const sfc = parseSfc(baseParse, file.text)
       const template = new TemplateScan(parseJs, ctx.calls, ctx.config.extract.attributes)
-      for (const script of [descriptor.script, descriptor.scriptSetup]) {
-        if (!script)
-          continue
+      for (const script of sfc.scripts) {
         const lang = script.lang ?? 'js'
         merge(template.out, scanSource(parseJs, script.content, {
           calls: ctx.calls,
           ignoreCallees: ctx.config.extract.ignoreCallees,
           textAttributes: ctx.config.extract.attributes,
-          offset: script.loc.start.offset,
+          offset: script.offset,
           filename: `script.${lang === 'tsx' || lang === 'jsx'
             ? lang
             : lang === 'ts'
@@ -186,8 +186,11 @@ export function vue(): Plugin {
               : 'js'}`,
         }))
       }
-      if (descriptor.template?.ast)
-        template.node(descriptor.template.ast)
+      if (sfc.templateChildren) {
+        for (const child of sfc.templateChildren)
+          template.node(child)
+        template.flush()
+      }
       return template.out
     },
   }

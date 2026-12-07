@@ -8,18 +8,18 @@ import cac from 'cac'
 import { formatDiagnostic } from 'nostics'
 import { ansiFormatter } from 'nostics/formatters/ansi'
 import { version } from '../package.json' with { type: 'json' }
-import { apply, fill, format, remove, rename, set } from './commands/change'
-import { check } from './commands/check'
-import { extract } from './commands/extract'
-import { doctor, get, keys, locales, search, status, usages } from './commands/look'
-import { migrate } from './commands/migrate'
-import { prompt } from './commands/prompt'
-import { review } from './commands/review'
-import { eject, init, schema } from './commands/setup'
-import { translate, translators } from './commands/translate'
 import { exitCodeOf, printJson, stdinArg, useColor } from './context'
 
-// The UI commands pull in devframe; load them only when one runs, so other commands start fast.
+// Load command modules on demand so each invocation parses only the command it runs.
+const changeCommands = (): Promise<typeof import('./commands/change')> => import('./commands/change')
+const checkCommands = (): Promise<typeof import('./commands/check')> => import('./commands/check')
+const extractCommands = (): Promise<typeof import('./commands/extract')> => import('./commands/extract')
+const lookCommands = (): Promise<typeof import('./commands/look')> => import('./commands/look')
+const migrateCommands = (): Promise<typeof import('./commands/migrate')> => import('./commands/migrate')
+const promptCommands = (): Promise<typeof import('./commands/prompt')> => import('./commands/prompt')
+const reviewCommands = (): Promise<typeof import('./commands/review')> => import('./commands/review')
+const setupCommands = (): Promise<typeof import('./commands/setup')> => import('./commands/setup')
+const translateCommands = (): Promise<typeof import('./commands/translate')> => import('./commands/translate')
 const uiCommands = (): Promise<typeof import('./commands/ui')> => import('./commands/ui')
 
 type Action = (...args: never[]) => Promise<number | void>
@@ -74,11 +74,11 @@ export function createCli(): CAC {
     .option('--yes', 'Accept default answers for decisions')
 
   cli.command('', 'Show the status and the main commands').action(run('status', async (options: GlobalOptions) => {
-    await status(options)
+    await (await lookCommands()).status(options)
     if (!options.json)
       process.stdout.write('\nCommands: check, keys, search, get, usages, set, apply, rename, delete, fill, prompt translate, prompt setup, prompt check, ui. Run `x18n --help` for all.\n')
   }))
-  cli.command('status', 'Locales with coverage, resources, keys and diagnostics').action(run('status', status))
+  cli.command('status', 'Locales with coverage, resources, keys and diagnostics').action(run('status', async (options: GlobalOptions) => (await lookCommands()).status(options)))
   cli.command('keys [glob]', 'List keys')
     .option('--missing <locale>', 'Only keys missing or empty in a locale')
     .option('--unused', 'Only keys without usages')
@@ -86,20 +86,20 @@ export function createCli(): CAC {
     .option('--values', 'Include the value per locale')
     .option('--limit <n>', 'Page size')
     .option('--cursor <cursor>', 'Start of the page (from `nextCursor`)')
-    .action(run('keys', keys))
+    .action(run('keys', async (glob: string | undefined, options: never) => (await lookCommands()).keys(glob, options)))
   cli.command('search <query>', 'Find keys by their value in any locale, with their usages')
     .option('--exact', 'Only values containing the query, instead of a fuzzy match')
     .option('--limit <n>', 'Page size')
     .option('--cursor <cursor>', 'Start of the page')
-    .action(run('search', search))
-  cli.command('get <key>', 'Values, resources, usages and diagnostics of one key').action(run('get', get))
+    .action(run('search', async (query: string, options: never) => (await lookCommands()).search(query, options)))
+  cli.command('get <key>', 'Values, resources, usages and diagnostics of one key').action(run('get', async (key: string, options: never) => (await lookCommands()).get(key, options)))
   cli.command('usages [key]', 'Usages of a key, or all usages')
     .option('--file <path>', 'Only usages in a file')
     .option('--limit <n>', 'Page size')
     .option('--cursor <cursor>', 'Start of the page')
-    .action(run('usages', usages))
-  cli.command('locales', 'Locale codes as found, with display names and resources').action(run('locales', locales))
-  cli.command('doctor', 'How the project was understood: presets, finders, formats, scanners, config origins').action(run('doctor', doctor))
+    .action(run('usages', async (key: string | undefined, options: never) => (await lookCommands()).usages(key, options)))
+  cli.command('locales', 'Locale codes as found, with display names and resources').action(run('locales', async (options: GlobalOptions) => (await lookCommands()).locales(options)))
+  cli.command('doctor', 'How the project was understood: presets, finders, formats, scanners, config origins').action(run('doctor', async (options: GlobalOptions) => (await lookCommands()).doctor(options)))
 
   cli.command('check [...files]', 'Report invalid, untranslated and unused keys, like `tsc --noEmit`')
     .option('--watch', 'Re-check on change')
@@ -114,42 +114,42 @@ export function createCli(): CAC {
     .option('--update-baseline', 'Write the current diagnostics into the baseline')
     .option('--fix [level]', 'Apply the safe fixes of the reported diagnostics; --fix=unsafe also applies fixes that delete')
     .option('--dry-run', 'With --fix: print the fixes instead of writing them')
-    .action(run('check', check))
+    .action(run('check', async (files: readonly string[], options: never) => (await checkCommands()).check(files, options)))
 
   cli.command('set <key>', 'Set one value')
     .option('--locale <locale>', 'Locale (default: source locale)')
     .option('--value <value>', 'The value; `-` reads stdin')
     .option('--dry-run', 'Print the plan instead of writing')
-    .action(run('set', set))
+    .action(run('set', async (key: string, options: never) => (await changeCommands()).set(key, options)))
   cli.command('apply <file>', 'Batch set from JSON `{ "<locale>": { "<key>": "<value>" } }`; `-` reads stdin')
     .option('--force', 'Write values with placeholder problems')
     .option('--dry-run', 'Print the plan instead of writing')
-    .action(run('apply', apply))
+    .action(run('apply', async (file: string, options: never) => (await changeCommands()).apply(file, options)))
   cli.command('rename <from> <to>', 'Rename a key (or every key under a parent) in all locales and usages')
     .option('--no-usages', 'Keep code unchanged')
     .option('--dry-run', 'Print the plan instead of writing')
-    .action(run('rename', rename))
+    .action(run('rename', async (from: string, to: string, options: never) => (await changeCommands()).rename(from, to, options)))
   cli.command('delete [key]', 'Delete a key (or every key under a parent) in all locales; `delete --unused [glob]` deletes every unused key')
     .option('--locale <locale>', 'Only in these locales (repeatable)')
     .option('--unused', 'Delete every unused key (matching the glob), except keys dynamic usages may reach')
     .option('--namespace <ns>', 'With --unused: only keys of a namespace')
     .option('--dry-run', 'Print the plan instead of writing')
-    .action(run('delete', remove))
+    .action(run('delete', async (key: string | undefined, options: never) => (await changeCommands()).remove(key, options)))
   cli.command('fill', 'Add missing keys with empty values')
     .option('--locale <locale>', 'Only these locales (repeatable)')
     .option('--copy-source', 'Use the source value instead of an empty string')
     .option('--dry-run', 'Print the plan instead of writing')
-    .action(run('fill', fill))
+    .action(run('fill', async (options: never) => (await changeCommands()).fill(options)))
   cli.command('format', 'Re-write resources with the configured sort and indent')
     .option('--dry-run', 'Print the plan instead of writing')
-    .action(run('format', format))
+    .action(run('format', async (options: never) => (await changeCommands()).format(options)))
 
   cli.command('extract [...files]', 'Find hard-coded strings and turn them into keys')
     .option('--list', 'Print candidates and proposed keys')
     .option('--plan <file>', 'Write the extraction plan to a file to edit')
     .option('--apply <file>', 'Apply an (edited) extraction plan')
     .option('--dry-run', 'Print the plan instead of writing')
-    .action(run('extract', extract))
+    .action(run('extract', async (files: readonly string[], options: never) => (await extractCommands()).extract(files, options)))
 
   cli.command('prompt <kind>', 'Print a prompt for an agent or LLM: `prompt translate --to <locale>`, `prompt review --locale <locale>`, or the skills `prompt setup` and `prompt check`')
     .option('--to <locale>', 'Target locale (translate)')
@@ -164,7 +164,7 @@ export function createCli(): CAC {
     .option('--no-related', 'Leave out the values of related locales')
     .option('--stale', 'Also translate stale translations (needs git history)')
     .option('--check [ids]', 'Also translate values that checks report in the target locale, such as copies of the source (`identical-to-source`); optionally only these check ids (comma separated)')
-    .action(run('prompt', prompt))
+    .action(run('prompt', async (kind: string, options: never) => (await promptCommands()).prompt(kind, options)))
 
   cli.command('translate', 'Translate missing messages with the configured translators; values are marked as machine-translated')
     .option('--to <locales>', 'Target locales (comma separated, or `all`)')
@@ -180,8 +180,8 @@ export function createCli(): CAC {
     .option('--retry-rejected', 'Translate messages again that an earlier run rejected')
     .option('--estimate', 'Print what the run would translate, and with what, then exit')
     .option('--dry-run', 'Translate, then print the plan instead of writing')
-    .action(run('translate', translate))
-  cli.command('translators', 'The translators of the plugins and the chain per locale').action(run('translators', translators))
+    .action(run('translate', async (options: never) => (await translateCommands()).translate(options)))
+  cli.command('translators', 'The translators of the plugins and the chain per locale').action(run('translators', async (options: GlobalOptions) => (await translateCommands()).translators(options)))
 
   cli.command('review <action> [target]', 'Reviews: `list [key]`, `comment|approve|request-change|suggest <key>`, `approve <glob>` with filters, `resolve|apply-suggestion <id>`, `mark-fresh <key>`')
     .option('--locale <locale>', 'Locale of the message (repeatable for mark-fresh and batch approve; comma separated)')
@@ -198,7 +198,7 @@ export function createCli(): CAC {
     .option('--override-change-requests', 'Batch approve: also approve messages with an open change request')
     .option('--limit <n>', 'Batch approve: at most this many')
     .option('--dry-run', 'Print the plan instead of writing')
-    .action(run('review', review))
+    .action(run('review', async (action: string, target: string | undefined, options: never) => (await reviewCommands()).review(action, target, options)))
 
   cli.command('ui', 'Start the UI: browse and edit messages in the browser, with HTTP MCP at /__mcp')
     .option('--port <port>', 'Port (default: a free one from 9999)')
@@ -214,18 +214,18 @@ export function createCli(): CAC {
   cli.command('init', 'Detect the setup and write x18n.config.ts')
     .option('--format <format>', 'ts (default), yml or json')
     .option('--force', 'Replace an existing config')
-    .action(run('init', init))
+    .action(run('init', async (options: never) => (await setupCommands()).init(options)))
   cli.command('migrate <source>', 'Convert i18n-ally settings: `migrate i18n-ally`')
     .option('--format <format>', 'ts (default), yml or json')
     .option('--dry-run', 'Print the files instead of writing')
     .option('--force', 'Replace an existing config')
-    .action(run('migrate', migrate))
-  cli.command('schema [name]', 'Print a JSON Schema: config (default), plugin or reviews').action(run('schema', schema))
+    .action(run('migrate', async (source: string, options: never) => (await migrateCommands()).migrate(source, options)))
+  cli.command('schema [name]', 'Print a JSON Schema: config (default), plugin or reviews').action(run('schema', async (name: string | undefined, options: GlobalOptions) => (await setupCommands()).schema(name, options)))
   cli.command('plugin <action> <file>', 'Plugin tools: `plugin eject <file.yml>` prints the TS equivalent')
     .action(run('plugin eject', async (action: string, file: string, options: GlobalOptions) => {
       if (action !== 'eject')
         throw new Error(`unknown plugin action "${action}"`)
-      await eject(file, options)
+      await (await setupCommands()).eject(file, options)
     }))
 
   cli.help()
