@@ -150,7 +150,8 @@ export function svelte(): Plugin {
             scripts.push(script.content)
         }
       }
-      for (const content of scripts.sort((a, b) => a.start - b.start))
+      // Module script first: it is the outer scope, so instance bindings overwrite its own and win in the template.
+      for (const content of scripts)
         scan(file.text.slice(content.start, content.end), content.start, false)
       visit(ast, '', undefined)
       return { usages, keySlots, hardStrings }

@@ -287,6 +287,23 @@ describe('tier 1 presets', () => {
     expect(project.analyze().unused).toEqual(['unused'])
   })
 
+  it('svelte-i18n: the instance script wins over the module script', async () => {
+    // The template reads the instance `key`, wherever the module script sits in the file.
+    const component = `<script>\n  import { _ } from 'svelte-i18n'\n  const key = 'instance'\n</script>\n<p>{$_(key)}</p>\n<script context="module">\n  const key = 'module'\n</script>`
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n', 'svelte'),
+      'src/locales/en.json': json({ instance: 'I', module: 'M' }),
+      'src/App.svelte': component,
+    })
+    const usages = project.usages().map(m => [
+      m.usage.key,
+      component.slice(m.usage.range.start, m.usage.range.end),
+    ])
+    expect(usages).toEqual([
+      ['instance', 'instance'],
+    ])
+  })
+
   it('solid-primitives-i18n: t calls with double-brace placeholders', async () => {
     const { project } = await createTestProject({
       'package.json': pkg('@solid-primitives/i18n', 'solid-js'),
