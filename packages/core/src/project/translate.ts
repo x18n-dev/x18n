@@ -949,6 +949,27 @@ export function createTranslation(deps: TranslationDeps): Translation {
     return message !== undefined && project.resources.find(r => r.id === message.resource)?.readonly === true
   }
 
+  /** The first cached answer that still passes the checks, if any. */
+  function cachedHit(work: Work, answers: readonly (CachedAnswer | undefined)[]): Work | undefined {
+    for (const answer of answers) {
+      if (answer?.value === undefined || answer.translator === undefined)
+        continue
+      const issues = verify(work, answer.value)
+      if (!issues.some(issue => issue.severity === 'error')) {
+        return {
+          ...work,
+          kind: 'cached',
+          cached: {
+            value: answer.value,
+            translator: answer.translator,
+            model: answer.model,
+            issues,
+          },
+        }
+      }
+    }
+  }
+
   /** The work for one message, or why it is skipped. */
   async function planItem(item: PromptItem, locale: LocaleCode, chain: readonly Translator[], options: TranslationOptions): Promise<Work | 'cached-rejection'> {
     const requested = options.write ?? 'value'
@@ -979,31 +1000,22 @@ export function createTranslation(deps: TranslationDeps): Translation {
       readCache(messageCacheKey),
       readCache(cacheKey),
     ])
-    if ((specific ?? shared)?.rejected) {
-      if (!options.retryRejected)
-        return 'cached-rejection'
+    if ((specific ?? shared)?.rejected && options.retryRejected) {
       return specific
         ? { ...work, cacheKey: messageCacheKey }
         : work
     }
 
-    for (const answer of [specific, shared]) {
-      if (answer?.value === undefined || answer.translator === undefined)
-        continue
-      const issues = verify(work, answer.value)
-      if (!issues.some(issue => issue.severity === 'error')) {
-        return {
-          ...work,
-          kind: 'cached',
-          cached: {
-            value: answer.value,
-            translator: answer.translator,
-            model: answer.model,
-            issues,
-          },
-        }
-      }
-    }
+    // A usable answer comes first: a rejection for this key must not hide a sibling's.
+    const cached = cachedHit(work, [
+      specific,
+      shared,
+    ])
+    if (cached)
+      return cached
+
+    if ((specific ?? shared)?.rejected)
+      return 'cached-rejection'
 
     // Keep a replacement or rejection for this key separate from a sibling's usable answer.
     if (specific || shared?.value !== undefined)

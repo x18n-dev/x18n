@@ -398,6 +398,65 @@ describe('translation runs', () => {
     }
   })
 
+  it('reuses a sibling\'s cached answer after this key\'s rejection was lifted', async () => {
+    const translator = fake('fake', () => 'Speichern')
+    let requiredWording = 'Sichern'
+    const { project } = await setup([translator], {
+      plugins: [
+        {
+          name: 'key-specific-translation',
+          translators: [translator],
+          checks: [
+            {
+              id: 'button-wording',
+              defaultSeverity: 'error',
+              run: () => [],
+              message: ({ key, value }) => key === 'again' && value !== requiredWording
+                ? [
+                    { message: `Use ${requiredWording}` },
+                  ]
+                : [],
+            },
+          ],
+        },
+      ],
+    })
+    await translate(project, {
+      to: ['de'],
+      keys: ['save'],
+    })
+    const first = await translate(project, {
+      to: ['de'],
+      keys: ['again'],
+    })
+    expect(first.result.rejected).toHaveLength(1)
+
+    // The check now accepts the answer the sibling key kept all along.
+    requiredWording = 'Speichern'
+    const calls = translator.batches.length
+    const job = await project.planTranslation({
+      to: ['de'],
+      keys: ['again'],
+    })
+    expect(job.estimate).toEqual([])
+    expect(job.skipped).toEqual([])
+    expect(job.items[0]).toMatchObject({
+      key: 'again',
+      kind: 'cached',
+    })
+
+    const reused = await translate(project, {
+      to: ['de'],
+      keys: ['again'],
+    })
+    expect(translator.batches).toHaveLength(calls)
+    expect(reused.result.candidates[0]).toMatchObject({
+      key: 'again',
+      value: 'Speichern',
+      cached: true,
+    })
+  })
+
   it('masks placeholders for services with tag handling, and restores them', async () => {
     const xml = fake('xml', text => text.replace('Hello', 'Hallo'), {
       features: { ...features, placeholders: 'xml', context: false },
