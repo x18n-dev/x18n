@@ -344,7 +344,7 @@ async function createDetectContext(host: Host, readers: readonly ManifestReader[
     dependencies,
     hasDependency: name => dependencies.has(name),
     hasAnyDependency: names => names.some(name => dependencies.has(name)),
-    fileExists: async pattern => (await host.glob([pattern], { gitignore: true })).length > 0,
+    fileExists: async pattern => (await host.glob([pattern], { ignore: defaultExclude, gitignore: true })).length > 0,
   }
 }
 

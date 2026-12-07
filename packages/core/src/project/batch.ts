@@ -53,10 +53,21 @@ export function createPlaceholderComparer(
   const references = new Set(syntaxes.filter(s => s.reference).map(s => s.id))
   const implicit = new Set(syntaxes.flatMap(s => s.implicit ?? []))
   const seen = new Map<string, Set<string>>()
+  const emptySet = new Set<string>()
   const names = (text: string): Set<string> => {
     let found = seen.get(text)
     if (!found) {
-      found = new Set(find(text).filter(p => !references.has(p.syntax) && !implicit.has(p.name)).map(p => p.name))
+      const list = find(text)
+      if (list.length === 0) {
+        found = emptySet
+      }
+      else {
+        found = new Set<string>()
+        for (const p of list) {
+          if (!references.has(p.syntax) && !implicit.has(p.name))
+            found.add(p.name)
+        }
+      }
       seen.set(text, found)
     }
     return found
@@ -64,9 +75,25 @@ export function createPlaceholderComparer(
   return (source, target) => {
     const expected = names(source)
     const actual = names(target)
+    if (expected.size === 0 && actual.size === 0)
+      return { missing: [], extra: [] }
+    let missing: string[] | undefined
+    for (const name of expected) {
+      if (!actual.has(name))
+        (missing ??= []).push(name)
+    }
+    let extra: string[] | undefined
+    for (const name of actual) {
+      if (!expected.has(name))
+        (extra ??= []).push(name)
+    }
+    if (missing && missing.length > 1)
+      missing.sort()
+    if (extra && extra.length > 1)
+      extra.sort()
     return {
-      missing: [...expected].filter(name => !actual.has(name)).sort(),
-      extra: [...actual].filter(name => !expected.has(name)).sort(),
+      missing: missing ?? [],
+      extra: extra ?? [],
     }
   }
 }
