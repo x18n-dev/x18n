@@ -45,6 +45,15 @@ describe('every i18n-ally framework is detected and understood', () => {
     expect(project.analyze().unused).toEqual([])
   })
 
+  it('transloco attribute directive, plain and bound', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('@jsverse/transloco'),
+      'src/assets/i18n/en.json': json({ intro: 'I', outro: 'O' }),
+      'src/app/a.html': '<p transloco="intro"></p>\n<p [transloco]="\'outro\'"></p>',
+    })
+    expect(usedKeys(project)).toEqual(['intro', 'outro'])
+  })
+
   it('next-international with scoped factories and TS locale files', async () => {
     const { project } = await createTestProject({
       'package.json': pkg('next-international'),
