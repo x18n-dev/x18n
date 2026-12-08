@@ -32,6 +32,7 @@ export const uiLocales = [
   'pt-BR',
   'ru',
   'tr',
+  'ar',
 ] as const
 type UiLocale = typeof uiLocales[number]
 

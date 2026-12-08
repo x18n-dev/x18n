@@ -9,6 +9,7 @@ import { reviewItems, usageReportItems } from '../src/model/tree'
 const root = fileURLToPath(new URL('../', import.meta.url))
 /** VS Code display languages the extension ships, matching the languages of the x18n UI. */
 const locales = [
+  'ar',
   'de',
   'es',
   'fr',
