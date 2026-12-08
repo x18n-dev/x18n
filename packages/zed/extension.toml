@@ -1,6 +1,6 @@
 id = "x18n-language-server"
 name = "x18n"
-version = "0.1.15"
+version = "0.2.0"
 schema_version = 1
 authors = ["froQ <https://github.com/0froq>"]
 description = "x18n language server for i18n keys, diagnostics, hovers, rename, and extract actions in Zed."
