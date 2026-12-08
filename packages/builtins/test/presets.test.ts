@@ -156,6 +156,51 @@ describe('tier 1 presets', () => {
     expect(project.usages().map(m => m.usage.key).sort()).toEqual(['a', 'b', 'c', 'd'])
   })
 
+  it('svelte-i18n: a store re-exported from a wrapper module', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n', 'svelte'),
+      'src/locales/en.json': json({ a: 'A', b: 'B', unused: 'U' }),
+      'src/lib/i18n.ts': `export { _ as i18n } from 'svelte-i18n'`,
+      'src/C.svelte': [
+        `<script>`,
+        `  import { get } from 'svelte/store'`,
+        `  import { i18n } from './lib/i18n'`,
+        `  const tr = get(i18n)`,
+        `</script>`,
+        `<p>{tr('a')}</p><p>{$i18n('b')}</p>`,
+      ].join('\n'),
+    })
+    expect(project.usages().map(m => m.usage.key).sort()).toEqual(['a', 'b'])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'unused-key').map(d => d.key)).toEqual(['unused'])
+  })
+
+  it('svelte-i18n: a wrapper that imports and exports the store in two statements', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n'),
+      'src/locales/en.json': json({ a: 'A' }),
+      'src/lib/translate.ts': [
+        `import { _ } from 'svelte-i18n'`,
+        `export { _ as tr }`,
+      ].join('\n'),
+      'src/app.ts': [
+        `import { get } from 'svelte/store'`,
+        `import { tr } from './lib/translate'`,
+        `export const a = get(tr)('a')`,
+      ].join('\n'),
+    })
+    expect(project.usages().map(m => m.usage.key)).toEqual(['a'])
+  })
+
+  it('svelte-i18n: a wrapper re-exporting another library is not a store', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n'),
+      'src/locales/en.json': json({ a: 'A' }),
+      'src/lib/i18n.ts': `export { t as tr } from 'i18next'`,
+      'src/app.ts': `import { tr } from './lib/i18n'\nexport const a = tr('a')`,
+    })
+    expect(project.usages()).toEqual([])
+  })
+
   it('svelte-i18n: message params come from values', async () => {
     const { project } = await createTestProject({
       'package.json': pkg('svelte-i18n', 'svelte'),

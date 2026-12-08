@@ -1,7 +1,14 @@
-import type { ConfigContext, ConfigDraft, Preset } from '@x18n/core'
+import type { CallSpec, ConfigContext, ConfigDraft, Preset } from '@x18n/core'
 import { createLibraryPlugin } from '@x18n/core'
 // Detection and syntax adapted from i18n-ally (MIT), src/frameworks/*
 import { icu, icuSyntax } from '../../placeholders'
+import { findStoreAliases } from './wrappers'
+
+function calleeNames(spec: CallSpec): readonly string[] {
+  return typeof spec.callee === 'string'
+    ? [spec.callee]
+    : spec.callee
+}
 
 export function svelteI18n(): Preset {
   return {
@@ -51,27 +58,51 @@ export function svelteI18n(): Preset {
         placeholders: [icu],
         // `$t` and `t` are svelte-i18n's aliases of `$_` and sveltekit-i18n's own store and instance method, where the
         // params are a plain object. The detected dependencies say which library a project has.
-        extra: (draft: ConfigDraft, ctx: ConfigContext) => {
+        extra: async (draft: ConfigDraft, ctx: ConfigContext) => {
           const shared = ['$t', 't']
-          const declared = draft.usage.calls.flatMap(call => (typeof call.callee === 'string'
-            ? [call.callee]
-            : call.callee))
-          if (shared.every(name => declared.includes(name)))
-            return
-          const params = ctx.hasDependency('svelte-i18n')
-            ? { arg: 1, property: 'values' } as const
-            : { arg: 1 }
-          draft.usage = {
-            ...draft.usage,
-            calls: [
-              ...draft.usage.calls,
-              {
-                callee: shared.filter(name => !declared.includes(name)),
-                params,
-                // `t` is svelte-i18n's store alias as well, read with `get(t)`.
-                unwrap: ['get'],
-              },
-            ],
+          const declared = new Set(draft.usage.calls.flatMap(calleeNames))
+          if (!shared.every(name => declared.has(name))) {
+            const params = ctx.hasDependency('svelte-i18n')
+              ? { arg: 1, property: 'values' } as const
+              : { arg: 1 }
+            draft.usage = {
+              ...draft.usage,
+              calls: [
+                ...draft.usage.calls,
+                {
+                  callee: shared.filter(name => !declared.has(name)),
+                  params,
+                  // `t` is svelte-i18n's store alias as well, read with `get(t)`.
+                  unwrap: ['get'],
+                },
+              ],
+            }
+          }
+          const specs = new Map<string, CallSpec>()
+          for (const call of draft.usage.calls) {
+            for (const name of calleeNames(call)) {
+              if (!specs.has(name))
+                specs.set(name, call)
+            }
+          }
+          // A local wrapper re-exports a store under another name, and the project imports that name.
+          const added: CallSpec[] = []
+          for (const alias of await findStoreAliases(ctx.host)) {
+            const spec = specs.get(alias.callee)
+            if (!spec || specs.has(alias.exported))
+              continue
+            const call: CallSpec = { ...spec, callee: alias.exported }
+            specs.set(alias.exported, call)
+            added.push(call)
+          }
+          if (added.length) {
+            draft.usage = {
+              ...draft.usage,
+              calls: [
+                ...draft.usage.calls,
+                ...added,
+              ],
+            }
           }
         },
         messageSyntax: icuSyntax,
