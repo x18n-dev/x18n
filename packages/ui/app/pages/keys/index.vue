@@ -14,6 +14,7 @@ import UiSegmented from '../../components/ui/UiSegmented.vue'
 import UiToggle from '../../components/ui/UiToggle.vue'
 import { applyEdit, describeProblem, setMessage } from '../../edit'
 import { t } from '../../i18n'
+import { isComposing } from '../../keyboard'
 import { translatePrompt } from '../../prompt'
 import { messageStates, reviewStates } from '../../review'
 import { backend, currentProject, projectName, useLive, visibleLocales } from '../../state'
@@ -282,6 +283,8 @@ function onKey(event: KeyboardEvent): void {
 function onEditorKey(event: KeyboardEvent): void {
   // The grid's own keymap must not see keys typed into the editor.
   event.stopPropagation()
+  if (isComposing(event))
+    return
   if (event.key === 'Escape') {
     event.preventDefault()
     cancel()
@@ -648,8 +651,15 @@ async function commitRename(): Promise<void> {
     follow = undefined
 }
 
+function onSearchKey(event: KeyboardEvent): void {
+  if (!isComposing(event))
+    containerProps.ref.value?.focus()
+}
+
 function onRenameKey(event: KeyboardEvent): void {
   event.stopPropagation()
+  if (isComposing(event))
+    return
   if (event.key === 'Escape') {
     event.preventDefault()
     renaming.value = undefined
@@ -689,7 +699,7 @@ function closeReview(): void {
     <div class="shrink-0 flex flex-wrap items-center gap-3 border-b border-base px-4 py-2">
       <label class="input w-80 flex items-center gap-2 focus-within:border-inverse">
         <span class="i-ph-magnifying-glass-duotone color-faint" />
-        <input ref="searchInput" v-model="search" class="flex-auto bg-transparent outline-none" :placeholder="t('keys.search')" :aria-label="t('keys.search')" @keydown.escape="containerProps.ref.value?.focus()" @keydown.enter="containerProps.ref.value?.focus()">
+        <input ref="searchInput" v-model="search" class="flex-auto bg-transparent outline-none" :placeholder="t('keys.search')" :aria-label="t('keys.search')" @keydown.escape="onSearchKey" @keydown.enter="onSearchKey">
         <kbd class="badge">/</kbd>
       </label>
       <select v-if="namespaces.length" v-model="namespace" class="input text-xs" :aria-label="t('keys.namespace')">
