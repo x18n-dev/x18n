@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, useTemplateRef } from 'vue'
 import { t } from '../i18n'
+import { isComposing } from '../keyboard'
 
 defineProps<{
   label: string
@@ -10,6 +11,13 @@ defineProps<{
 const emit = defineEmits<{ save: [force: boolean], cancel: [] }>()
 const draft = defineModel<string>({ required: true })
 const field = useTemplateRef<HTMLTextAreaElement>('field')
+
+function onKey(event: KeyboardEvent, action: () => void): void {
+  if (isComposing(event))
+    return
+  event.preventDefault()
+  action()
+}
 
 onMounted(() => {
   const el = field.value!
@@ -26,8 +34,8 @@ onMounted(() => {
       class="block min-h-16 w-full resize-none bg-transparent px-3 py-2 font-mono text-sm outline-none [field-sizing:content]"
       rows="2"
       :aria-label="label"
-      @keydown.enter.exact.prevent="emit('save', false)"
-      @keydown.escape.prevent="emit('cancel')"
+      @keydown.enter.exact="onKey($event, () => emit('save', false))"
+      @keydown.escape="onKey($event, () => emit('cancel'))"
     />
     <div v-if="problem" class="flex items-center gap-2 border-t border-base px-3 py-1.5 text-xs color-warn" role="alert">
       <span class="i-ph-warning-duotone shrink-0" />
