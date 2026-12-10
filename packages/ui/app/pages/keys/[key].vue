@@ -79,13 +79,13 @@ function openUsage(usage: UsageView): void {
 
 <template>
   <div class="mx-auto h-full w-full flex max-w-6xl border-x border-base xl:max-w-[90rem]">
-    <aside class="hidden w-72 shrink-0 flex-col border-r border-base xl:flex">
+    <aside class="hidden w-72 shrink-0 flex-col border-e border-base xl:flex">
       <KeySidebar />
     </aside>
     <div class="min-w-0 flex-auto of-y-auto">
       <header class="flex items-center gap-3 border-b border-base px-4 py-4">
         <NuxtLink to="/keys" class="btn-icon" :aria-label="t('detail.back')">
-          <span class="i-ph-arrow-left-duotone" />
+          <span class="i-ph-arrow-left-duotone rtl:-scale-x-100" />
         </NuxtLink>
         <div class="grid gap-1">
           <span class="label">{{ t('detail.label') }}</span>
@@ -128,7 +128,7 @@ function openUsage(usage: UsageView): void {
               <p v-if="row.message?.description" class="flex items-start gap-1.5 whitespace-pre-line text-xs color-muted">
                 <span class="i-ph-note-duotone mt-0.5 shrink-0" :title="t('detail.description')" /><span class="sr-only">{{ t('detail.description') }}</span>{{ row.message.description }}
               </p>
-              <dl v-if="row.message?.sourceThen !== undefined" class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 border-l-2 border-[var(--x-warn)] py-0.5 pl-3 text-xs">
+              <dl v-if="row.message?.sourceThen !== undefined" class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 border-s-2 border-[var(--x-warn)] py-0.5 ps-3 text-xs">
                 <dt class="label">
                   {{ t('history.sourceThen') }}
                 </dt>

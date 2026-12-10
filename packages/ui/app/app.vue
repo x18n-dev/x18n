@@ -114,7 +114,7 @@ onMounted(async () => {
             exact-active-class="!color-base"
           >
             {{ item.label }}
-            <span v-if="item.count" class="ml-1 tabular-nums color-warn">{{ item.count }}</span>
+            <span v-if="item.count" class="ms-1 tabular-nums color-warn">{{ item.count }}</span>
           </NuxtLink>
         </nav>
         <div class="flex-auto" />

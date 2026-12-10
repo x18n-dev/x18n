@@ -94,13 +94,14 @@ async function send(): Promise<void> {
     <textarea
       ref="textField"
       v-model="text"
+      dir="auto"
       class="block min-h-14 w-full resize-none bg-transparent px-3 py-2 text-sm outline-none placeholder:color-faint [field-sizing:content]"
       rows="2"
       :placeholder="t('review.textPlaceholder')"
       :aria-label="t('review.textPlaceholder')"
       @keydown.enter.exact.prevent="send"
     />
-    <div class="flex items-center gap-2 border-t border-base py-1 pl-3 pr-1">
+    <div class="flex items-center gap-2 border-t border-base py-1 ps-3 pe-1">
       <span class="flex-auto font-mono text-[11px] color-faint">{{ t('review.hint') }}</span>
       <button type="button" class="btn-ghost h-7" @click="emit('close')">
         <span class="i-ph-x" /> {{ t('edit.cancel') }}

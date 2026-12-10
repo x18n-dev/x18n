@@ -60,7 +60,7 @@ const origins = computed(() => Object.entries(explain.value?.config.origins ?? {
         :key="stat.label"
         :label="stat.label"
         :value="stat.value"
-        class="border-r border-base last:border-r-0 max-md:nth-[2n]:border-r-0"
+        class="border-e border-base last:border-e-0 max-md:nth-[2n]:border-e-0"
         :class="stat.label === t('project.problems') && stat.value > 0 && 'color-error'"
       />
     </div>
@@ -103,11 +103,11 @@ const origins = computed(() => Object.entries(explain.value?.config.origins ?? {
     <UiSection :title="t('project.finders')">
       <details v-for="finder in explain.finders" :key="finder.id" class="group border-b border-base last:border-b-0">
         <summary class="flex cursor-pointer list-none items-center gap-2 px-4 py-2 hover:bg-hover">
-          <span class="i-ph-caret-right-duotone text-xs color-muted transition-transform group-open:rotate-90" />
+          <span class="i-ph-caret-right-duotone text-xs color-muted transition-transform rtl:rotate-180 group-open:rotate-90 group-open:rtl:rotate-90" />
           <span class="flex-auto font-mono text-xs">{{ finder.id }}</span>
           <span class="label">{{ t('project.resources', { count: finder.resources.length }) }}</span>
         </summary>
-        <div class="grid gap-1 pb-3 pl-10 pr-4">
+        <div class="grid gap-1 pb-3 ps-10 pe-4">
           <FilePath v-for="path in finder.resources" :key="path" :path="path" />
         </div>
       </details>
@@ -116,10 +116,10 @@ const origins = computed(() => Object.entries(explain.value?.config.origins ?? {
       </div>
       <details v-if="explain.duplicates.length" class="group border-t border-base">
         <summary class="flex cursor-pointer list-none items-center gap-2 px-4 py-2 hover:bg-hover">
-          <span class="i-ph-caret-right-duotone text-xs color-muted transition-transform group-open:rotate-90" />
+          <span class="i-ph-caret-right-duotone text-xs color-muted transition-transform rtl:rotate-180 group-open:rotate-90 group-open:rtl:rotate-90" />
           <span class="flex-auto text-xs color-muted">{{ t('project.duplicates', { count: explain.duplicates.length }) }}</span>
         </summary>
-        <div v-for="d in explain.duplicates" :key="`${d.finder}:${d.path}`" class="flex flex-wrap items-center gap-2 pb-2 pl-10 pr-4 text-xs color-muted">
+        <div v-for="d in explain.duplicates" :key="`${d.finder}:${d.path}`" class="flex flex-wrap items-center gap-2 pb-2 ps-10 pe-4 text-xs color-muted">
           <FilePath :path="d.path" />
           <span class="font-mono">{{ d.finder }} → {{ d.keptFrom }}</span>
         </div>
@@ -127,7 +127,7 @@ const origins = computed(() => Object.entries(explain.value?.config.origins ?? {
     </UiSection>
 
     <div class="grid md:grid-cols-2">
-      <UiSection :title="t('project.formats')" class="md:border-r">
+      <UiSection :title="t('project.formats')" class="md:border-e">
         <div v-for="format in formats" :key="format.id" class="grid gap-1.5 border-b border-base px-4 py-2 last:border-b-0">
           <div class="flex items-baseline gap-2 font-mono text-xs">
             <span class="flex-auto">{{ format.id }} <span class="color-faint">{{ format.extensions.join(', ') }}</span></span>
@@ -167,7 +167,7 @@ const origins = computed(() => Object.entries(explain.value?.config.origins ?? {
       </div>
       <details class="group">
         <summary class="flex cursor-pointer list-none items-center gap-2 px-4 py-2 hover:bg-hover">
-          <span class="i-ph-caret-right-duotone text-xs color-muted transition-transform group-open:rotate-90" />
+          <span class="i-ph-caret-right-duotone text-xs color-muted transition-transform rtl:rotate-180 group-open:rotate-90 group-open:rtl:rotate-90" />
           <span class="label">{{ t('project.rawConfig') }}</span>
         </summary>
         <pre class="of-x-auto border-t border-base p-4 font-mono text-xs leading-5 color-muted">{{ JSON.stringify(explain.config, null, 2) }}</pre>
