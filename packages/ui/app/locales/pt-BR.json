@@ -56,6 +56,12 @@
     "uncertain": "Pareado por ordem: o mesmo texto apareceu ou desapareceu em outro lugar, verifique esta chave antes de extrair."
   },
   "keys": {
+    "sourceFile": "Arquivo de origem",
+    "searchFiles": "Buscar arquivos de origem",
+    "clearFile": "Limpar filtro de arquivo",
+    "noFiles": "Nenhum arquivo correspondente.",
+    "dynamicFile": "Este arquivo contém usos dinâmicos cujas chaves não podem ser determinadas.",
+    "fileGone": "Não há mais chamadas de tradução neste arquivo.",
     "allNamespaces": "Todos os namespaces",
     "anyLocale": "Qualquer idioma",
     "count": "{shown} de {total} chaves",

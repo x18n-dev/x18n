@@ -171,39 +171,61 @@ export function keyTable({ name, project }: UiProject): KeyTable {
       })
     }
   }
+  const files = new Map<string, { keys: Set<KeyString>, dynamic: boolean }>()
+  for (const { usage } of project.usages()) {
+    let file = files.get(usage.path)
+    if (!file) {
+      file = {
+        keys: new Set(),
+        dynamic: false,
+      }
+      files.set(usage.path, file)
+    }
+    file.dynamic ||= usage.dynamic !== false
+  }
   const now = Date.now()
+  const rows = project.keys().map((key) => {
+    const info = project.get(key)
+    for (const { usage, possible } of info?.usages ?? []) {
+      if (!possible)
+        files.get(usage.path)!.keys.add(key)
+    }
+    // A plain loop: no arrays per key, and no `Math.max(...spread)` on large projects.
+    let changedAt: number | undefined
+    for (const locale of project.locales) {
+      const at = project.history(key, locale)?.updatedAt
+      if (at !== undefined)
+        changedAt = Math.max(changedAt ?? -Infinity, Math.min(at, now))
+    }
+    const states: Record<LocaleCode, MessageState> = {}
+    for (const m of info?.messages ?? []) {
+      if (m.state)
+        states[m.locale] = m.state
+    }
+    return {
+      key,
+      namespace: info?.namespace,
+      label: info?.label,
+      values: Object.fromEntries((info?.messages ?? []).map(m => [m.locale, m.value])),
+      missing: missing.get(key) ?? [],
+      unused: unused.has(key),
+      diagnostics: diagnostics.get(key) ?? 0,
+      outdated: outdated.get(key) ?? [],
+      changedAt,
+      reviews: reviews.get(key) ?? {},
+      states,
+    }
+  })
   return {
     project: name,
     sourceLocale: project.sourceLocale,
     locales: project.locales,
-    rows: project.keys().map((key) => {
-      const info = project.get(key)
-      // A plain loop: no arrays per key, and no `Math.max(...spread)` on large projects.
-      let changedAt: number | undefined
-      for (const locale of project.locales) {
-        const at = project.history(key, locale)?.updatedAt
-        if (at !== undefined)
-          changedAt = Math.max(changedAt ?? -Infinity, Math.min(at, now))
-      }
-      const states: Record<LocaleCode, MessageState> = {}
-      for (const m of info?.messages ?? []) {
-        if (m.state)
-          states[m.locale] = m.state
-      }
-      return {
-        key,
-        namespace: info?.namespace,
-        label: info?.label,
-        values: Object.fromEntries((info?.messages ?? []).map(m => [m.locale, m.value])),
-        missing: missing.get(key) ?? [],
-        unused: unused.has(key),
-        diagnostics: diagnostics.get(key) ?? 0,
-        outdated: outdated.get(key) ?? [],
-        changedAt,
-        reviews: reviews.get(key) ?? {},
-        states,
-      }
-    }),
+    rows,
+    sourceFiles: [...files].sort(([a], [b]) => a.localeCompare(b)).map(([path, file]) => ({
+      path,
+      keys: [...file.keys],
+      dynamic: file.dynamic,
+    })),
   }
 }
 

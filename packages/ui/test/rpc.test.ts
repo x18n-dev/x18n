@@ -18,22 +18,27 @@ let project: string
 /** What the client receives: JSON drops `undefined` fields. */
 const wire = (value: unknown): unknown => JSON.parse(JSON.stringify(value))
 
+async function uiContext(ws: Workspace): Promise<DevframeNodeContext> {
+  const context = await createHostContext({
+    cwd: ws.root,
+    mode: 'dev',
+    host: {
+      mountStatic: () => {},
+      resolveOrigin: () => 'http://localhost',
+      getStorageDir: () => join(ws.root, '.devframe'),
+    },
+  })
+  await createX18nDevframe(ws.projects).setup(context)
+  return context
+}
+
 beforeAll(async () => {
   // A fixed directory name keeps the project name (and the snapshots) stable.
   root = join(await mkdtemp(join(tmpdir(), 'x18n-ui-')), 'vue-i18n')
   await cp(join(fixtures, 'vue-i18n'), root, { recursive: true })
   workspace = await loadWorkspace({ cwd: root, cache: false })
   project = workspace.projects[0]!.name
-  ctx = await createHostContext({
-    cwd: root,
-    mode: 'dev',
-    host: {
-      mountStatic: () => {},
-      resolveOrigin: () => 'http://localhost',
-      getStorageDir: () => join(root, '.devframe'),
-    },
-  })
-  await createX18nDevframe(workspace.projects).setup(ctx)
+  ctx = await uiContext(workspace)
 })
 
 afterAll(async () => {
@@ -48,6 +53,38 @@ describe('rpc functions', () => {
 
   it('lists keys with values and flags', async () => {
     expect(wire(await ctx.rpc.invokeLocal('x18n:keys', { project }))).toMatchSnapshot()
+  })
+
+  it('groups definite keys by source file, including plural forms and files without a definite match', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'x18n-source-files-'))
+    await cp(join(fixtures, 'i18next'), dir, { recursive: true })
+    await writeFile(join(dir, 'src/App.tsx'), [
+      'i18next.t("common:item", { count: 1 })',
+      'i18next.t("common:item", { count: 2 })',
+      'i18next.t("common:save")',
+      'i18next.t(key)',
+    ].join('\n'))
+    // eslint-disable-next-line no-template-curly-in-string -- the fixture contains a dynamic key
+    await writeFile(join(dir, 'src/Dynamic.ts'), 'i18next.t(`common:item_${suffix}`)')
+    await writeFile(join(dir, 'src/Undefined.ts'), 'i18next.t("common:absent")')
+    const ws = await loadWorkspace({ cwd: dir, cache: false })
+    try {
+      const context = await uiContext(ws)
+      const table = await context.rpc.invokeLocal('x18n:keys', {})
+      expect(table.sourceFiles).toEqual([
+        {
+          path: 'src/App.tsx',
+          keys: ['common:item_one', 'common:item_other', 'common:save'],
+          dynamic: true,
+        },
+        { path: 'src/Dynamic.ts', keys: [], dynamic: true },
+        { path: 'src/Undefined.ts', keys: [], dynamic: false },
+      ])
+    }
+    finally {
+      ws.projects.forEach(p => p.project.dispose())
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 
   it('details one key with usages and diagnostics', async () => {
@@ -304,17 +341,8 @@ describe('generated extraction RPC', () => {
       ],
     }))
     const ws = await loadWorkspace({ cwd: dir, cache: false })
-    const context = await createHostContext({
-      cwd: dir,
-      mode: 'dev',
-      host: {
-        mountStatic: () => {},
-        resolveOrigin: () => 'http://localhost',
-        getStorageDir: () => join(dir, '.devframe'),
-      },
-    })
     try {
-      await createX18nDevframe(ws.projects).setup(context)
+      const context = await uiContext(ws)
       const candidates = await context.rpc.invokeLocal('x18n:extract-selections', {})
       expect(wire(candidates)).toMatchSnapshot()
       expect(candidates).toHaveLength(2)

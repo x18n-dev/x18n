@@ -135,6 +135,11 @@ export interface KeyTable {
   readonly sourceLocale: LocaleCode;
   readonly locales: readonly LocaleCode[];
   readonly rows: readonly KeyRow[];
+  readonly sourceFiles: readonly {
+    readonly path: string;
+    readonly keys: readonly KeyString[];
+    readonly dynamic: boolean;
+  }[];
 }
 export interface LocaleSummary {
   readonly code: LocaleCode;

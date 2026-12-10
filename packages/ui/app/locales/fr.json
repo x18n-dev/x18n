@@ -56,6 +56,12 @@
     "uncertain": "Associé par ordre : le même texte est apparu ou a disparu ailleurs, vérifiez cette clé avant d'extraire."
   },
   "keys": {
+    "sourceFile": "Fichier source",
+    "searchFiles": "Rechercher des fichiers source",
+    "clearFile": "Effacer le filtre de fichier",
+    "noFiles": "Aucun fichier correspondant.",
+    "dynamicFile": "Ce fichier contient des appels dynamiques dont les clés sont indéterminées.",
+    "fileGone": "Ce fichier ne contient plus aucun appel de traduction.",
     "allNamespaces": "Tous les espaces de noms",
     "anyLocale": "Toute langue",
     "count": "{shown} clés sur {total}",

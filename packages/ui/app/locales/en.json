@@ -56,6 +56,12 @@
     "reviewedCount": "{count} reviewed"
   },
   "keys": {
+    "sourceFile": "Source file",
+    "searchFiles": "Search source files",
+    "clearFile": "Clear source file",
+    "noFiles": "No matching files.",
+    "dynamicFile": "This file contains dynamic usages whose keys cannot be determined.",
+    "fileGone": "No translation usages remain in this file.",
     "search": "Search keys and values",
     "namespace": "Namespace",
     "allNamespaces": "All namespaces",

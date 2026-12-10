@@ -4,6 +4,58 @@ import process from 'node:process'
 import { expect, test } from '@playwright/test'
 import { buildReport, fixture, project, serveStatic, startUi } from './workspace'
 
+test('fills the German gap in the selected source file and keeps unrelated gaps on clearing it', async ({ page }) => {
+  const checkout = 'src/checkout/Page.vue'
+  const admin = 'src/admin/Page.vue'
+  const { root, dispose } = await project({
+    'x18n.config.json': JSON.stringify({
+      presets: ['vue-i18n'],
+      resources: [
+        { pattern: 'locales/{locale}.json' },
+      ],
+    }),
+    'locales/en.json': JSON.stringify({ checkout: 'Checkout', admin: 'Admin', shared: 'Back' }),
+    'locales/de.json': JSON.stringify({ shared: 'Zurück' }),
+    [checkout]: `<script setup>import Admin from '../admin/Page.vue'</script>
+<template><Admin />{{ $t('checkout') }} {{ $t('shared') }}</template>`,
+    [admin]: `<template>{{ $t('admin') }} {{ $t('shared') }}</template>`,
+  })
+  const { info, child } = await startUi(root)
+  try {
+    await page.goto(info.link!)
+    await page.getByRole('link', { name: 'Keys', exact: true }).click()
+    await page.getByRole('button', { name: 'Source file', exact: true }).click()
+    await expect(page.getByRole('button', { name: admin, exact: true })).toBeVisible()
+    await page.getByRole('textbox', { name: 'Search source files' }).fill('checkout/')
+    await expect(page.getByRole('button', { name: admin, exact: true })).toHaveCount(0)
+    await page.getByRole('button', { name: checkout, exact: true }).click()
+    const rows = page.locator('[data-key]')
+    await expect(rows).toHaveCount(2)
+    await expect(page.locator('[data-key="shared"]')).toBeVisible()
+    const missing = page.getByRole('combobox', { name: 'Missing in', exact: true })
+    await missing.selectOption('de')
+    await expect(rows).toHaveCount(1)
+    await page.locator('[data-key="checkout"] [data-locale="de"]').dblclick()
+    const editor = page.getByLabel('Value of checkout in de')
+    await editor.fill('Zur Kasse')
+    await editor.press('Enter')
+    await expect.poll(async () => JSON.parse(await readFile(join(root, 'locales/de.json'), 'utf8')).checkout).toBe('Zur Kasse')
+    await expect(rows).toHaveCount(0)
+
+    await writeFile(join(root, checkout), '<template><p>Done</p></template>')
+    await expect(page.getByText('No translation usages remain in this file.')).toBeVisible()
+    await expect(page.getByText(checkout, { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Clear source file' }).click()
+    await expect(missing).toHaveValue('de')
+    await expect(rows).toHaveCount(1)
+    await expect(page.locator('[data-key="admin"]')).toBeVisible()
+  }
+  finally {
+    child.kill()
+    await dispose()
+  }
+})
+
 test('edits a value in the grid and writes the locale file', async ({ page }) => {
   const { root, dispose } = await fixture()
   const { info, child } = await startUi(root)
@@ -223,6 +275,49 @@ test('the static report renders keys without edit controls', async ({ page }) =>
     await expect(page.locator('main').getByText('has different placeholders')).toHaveCount(0)
     await page.goto(`${server.url}#/locales/de`)
     await expect(page.getByText(/placeholder-mismatch/).first()).toBeVisible()
+  }
+  finally {
+    server.close()
+    await dispose()
+  }
+})
+
+test('the static report explains dynamic-only files and clears the source file on project switch', async ({ page }) => {
+  const { root, dispose } = await project({
+    'x18n.config.json': JSON.stringify({
+      projects: ['apps/*'],
+      presets: ['vue-i18n'],
+      resources: [
+        { pattern: 'locales/{locale}.json' },
+      ],
+    }),
+    'apps/shop/locales/en.json': JSON.stringify({ item: 'Item', spare: 'Spare' }),
+    'apps/shop/src/Cart.vue': '<template>{{ $t("item") }}</template>',
+    'apps/shop/src/Item.vue': '<template>{{ $t(key) }}</template>',
+    'apps/support/locales/en.json': JSON.stringify({ help: 'Help' }),
+  })
+  const outDir = join(root, '.x18n/report')
+  await buildReport(root, outDir)
+  const server = await serveStatic(outDir)
+  try {
+    await page.goto(`${server.url}#/keys`)
+    const projects = page.getByRole('combobox', { name: 'Project', exact: true })
+    await projects.selectOption('apps/shop')
+    await expect(page.locator('[data-key="spare"]')).toBeVisible()
+    await page.getByRole('button', { name: 'Source file', exact: true }).click()
+    await page.getByRole('button', { name: 'src/Cart.vue', exact: true }).click()
+    await expect(page.locator('[data-key="item"]')).toBeVisible()
+    await expect(page.locator('[data-key="spare"]')).toHaveCount(0)
+    await page.getByRole('button', { name: 'src/Cart.vue', exact: true }).click()
+    await page.getByRole('button', { name: 'src/Item.vue', exact: true }).click()
+    const notice = page.getByText('This file contains dynamic usages whose keys cannot be determined.')
+    await expect(notice).toBeVisible()
+    await expect(page.locator('[data-key]')).toHaveCount(0)
+
+    await projects.selectOption('apps/support')
+    await expect(page.locator('[data-key="help"]')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Clear source file' })).toHaveCount(0)
+    await expect(notice).toHaveCount(0)
   }
   finally {
     server.close()
