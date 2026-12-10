@@ -183,7 +183,7 @@ const stats = computed(() => project.value && [
             :to="`/keys/${encodeURIComponent(entry.key)}`"
             class="focus-ring grid grid-cols-[minmax(0,20rem)_1fr] items-center gap-4 border-b border-base py-1.5 ps-10 pe-4 transition-colors last:border-b-0 hover:bg-hover"
           >
-            <span class="truncate font-mono text-xs">{{ entry.key }}</span>
+            <span dir="ltr" class="truncate font-mono text-xs">{{ entry.key }}</span>
             <ChangedValues :project="project.name" :key-name="entry.key" :locales="entry.locales" />
           </NuxtLink>
           <p v-if="change.total > change.keys.length" class="py-1.5 ps-10 pe-4 text-xs color-muted">

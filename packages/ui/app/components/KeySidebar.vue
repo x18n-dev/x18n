@@ -113,8 +113,8 @@ watch([
           v-for="{ data: row } in list"
           :key="row.id"
           class="h-7 flex items-center pe-2 font-mono text-xs transition-colors hover:bg-hover"
-          :class="row.key === activeKey ? 'bg-hover color-base shadow-[inset_2px_0_var(--x-fg)]' : 'color-muted'"
-          :style="{ paddingLeft: `${8 + row.depth * 12}px` }"
+          :class="row.key === activeKey ? 'bg-hover color-base shadow-[inset_2px_0_var(--x-fg)] rtl:shadow-[inset_-2px_0_var(--x-fg)]' : 'color-muted'"
+          :style="{ paddingInlineStart: `${8 + row.depth * 12}px` }"
         >
           <template v-if="view === 'tree'">
             <button v-if="row.branch" type="button" class="focus-ring size-4 flex shrink-0 items-center justify-center" :aria-expanded="row.open" :aria-label="row.label" @click="toggle(row)">
@@ -122,7 +122,7 @@ watch([
             </button>
             <span v-else class="size-4 shrink-0" />
           </template>
-          <NuxtLink v-if="row.key" :to="`/keys/${encodeURIComponent(row.key)}`" class="focus-ring ms-1 min-w-0 flex-auto truncate" :aria-current="row.key === activeKey ? 'page' : undefined" :title="row.key">
+          <NuxtLink v-if="row.key" :to="`/keys/${encodeURIComponent(row.key)}`" dir="ltr" class="focus-ring ms-1 min-w-0 flex-auto truncate text-start" :aria-current="row.key === activeKey ? 'page' : undefined" :title="row.key">
             {{ row.label }}
           </NuxtLink>
           <button v-else type="button" class="focus-ring ms-1 min-w-0 flex-auto truncate text-start" @click="toggle(row)">

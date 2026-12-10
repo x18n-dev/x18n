@@ -806,7 +806,7 @@ function closeReview(): void {
               @dblclick.stop
             >
             <template v-else>
-              <span class="truncate">{{ nameOf(row) }}</span>
+              <span dir="ltr" class="truncate text-start">{{ nameOf(row) }}</span>
               <span v-if="row.unused" class="i-ph-ghost-duotone shrink-0 color-faint" :title="t('keys.unusedHint')" />
               <span v-if="row.diagnostics" class="badge shrink-0 border-current color-error" :title="t('keys.diagnosticsHint')">{{ row.diagnostics }}</span>
             </template>

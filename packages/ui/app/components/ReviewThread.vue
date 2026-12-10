@@ -30,7 +30,7 @@ function author(comment: ReviewThread['comments'][number]): string {
   <div class="grid gap-2" :data-review-locale="thread.locale">
     <ol v-if="shown.length" class="grid gap-3 border-s border-base">
       <li v-for="comment in shown" :key="comment.id" class="group relative grid gap-1.5 ps-5" :class="comment.resolved && 'opacity-55'" :data-review="comment.id">
-        <span class="absolute -left-[9px] top-0 size-[18px] flex items-center justify-center border border-base bg-base">
+        <span class="absolute -start-[9px] top-0 size-[18px] flex items-center justify-center border border-base bg-base">
           <span class="text-[11px]" :class="[reviewTypes[comment.type].icon, reviewTypes[comment.type].color]" />
         </span>
         <div class="flex min-h-[18px] flex-wrap items-center gap-x-1.5 text-xs">

@@ -25,7 +25,7 @@ function split(text: string): { before: string, hit: string, after: string } {
 </script>
 
 <template>
-  <pre class="of-x-auto border border-base py-1 font-mono text-xs leading-5"><code><span
+  <pre dir="ltr" class="of-x-auto border border-base py-1 font-mono text-xs leading-5"><code><span
     v-for="(text, i) in usage.snippet.lines"
     :key="i"
     class="block pe-3"
