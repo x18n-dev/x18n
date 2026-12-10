@@ -1,6 +1,7 @@
 import type { LiteralSyntax, Placeholder, PlaceholderSyntax } from '@x18n/core'
 import { renderMessageText, resolveStaticText } from '@x18n/core'
 import { describe, expect, it } from 'vitest'
+import { createTemplateScorer } from '../src/static-text'
 
 /** A quoted literal, shaped like the vue-i18n one, so the rules stay readable here. */
 const quoted: LiteralSyntax = {
@@ -190,5 +191,80 @@ describe('resolveStaticText', () => {
       },
       placeholders,
     })).toEqual({ value: '{name} tail' })
+  })
+})
+
+describe('createTemplateScorer', () => {
+  const named: PlaceholderSyntax = {
+    ...placeholders[0]!,
+    canMatchTemplate: () => true,
+  }
+  const score = (value: string, query: string, rules = [named]): number =>
+    createTemplateScorer(query, syntax, rules)(value)
+
+  it('matches the whole query, preserving fixed punctuation, whitespace and letter case comparisons', () => {
+    expect(score('你好{name}!', '你好世界!')).toBe(3)
+    expect(score('你好{name}!', '你好!')).toBe(-1)
+    expect(score('Hi {name}!', 'hi \n!')).toBe(3)
+    expect(score('Hi {name}!', ' hI Ada!')).toBe(-1)
+    expect(score('Hi {name}!', 'hiAda!')).toBe(-1)
+    expect(score('Hi {name}!', 'hi Ada!\n')).toBe(-1)
+    expect(score('{a}x{b}x{c}', 'axbxxc')).toBe(2)
+    expect(score('{a}x{b}x{c}', 'axxb')).toBe(-1)
+  })
+
+  it('consumes at least one original code point for each independent slot', () => {
+    expect(score('第{name}{name}页', '第😀🚀页')).toBe(2)
+    expect(score('第{name}{name}页', '第😀页')).toBe(-1)
+    expect(score('第{name}{name}页', '第İ页')).toBe(-1)
+    expect(score('i{name}', 'İ')).toBe(-1)
+    expect(score('i\u0307{name}', 'İ😀')).toBe(2)
+    expect(score('{a}İ{b}', '1i\u03072')).toBe(1)
+    expect(score('ΟΣ{name}', 'ΟΣA')).toBe(2)
+  })
+
+  it('scores decoded non-whitespace code points and requires fixed text as well as a slot', () => {
+    expect(score('{\'😀\'} {a}', '😀 1')).toBe(1)
+    expect(score('{\'{hidden}\'}{a}', '{hidden}1')).toBe(8)
+    expect(score('{\'{hidden}\'}{a}', 'substitute1')).toBe(-1)
+    expect(score('{a} \n{b}', 'x \ny')).toBe(-1)
+    expect(score('{\'x\'}', 'x')).toBe(-1)
+  })
+
+  it('skips a message with unclaimed reserved syntax, references, or an unsupported occurrence', () => {
+    expect(score('a@{x}', 'a@1')).toBe(-1)
+    expect(score('a{x}@', 'a1@')).toBe(-1)
+    expect(score('a{x}', 'a1', [
+      { ...named, reference: true },
+    ])).toBe(-1)
+    expect(score('a{x}', 'a1', [placeholders[0]!])).toBe(-1)
+    expect(score('a{x}{y}', 'a12', [
+      {
+        ...named,
+        canMatchTemplate: (_, occurrences) => occurrences.every(p => p.name === 'x'),
+      },
+    ])).toBe(-1)
+    expect(score('a{x}', 'a1', [
+      {
+        ...named,
+        validate: () => ['invalid'],
+      },
+    ])).toBe(-1)
+  })
+
+  it('declines overlapping runtime spans and partially overlapping literals', () => {
+    expect(score('a{x}', 'a1', [named, named])).toBe(1)
+    const crossLiteral: PlaceholderSyntax = {
+      ...named,
+      find: () => [
+        {
+          syntax: 'braces',
+          text: 'x\'}!',
+          name: 'x',
+          range: { start: 3, end: 7 },
+        },
+      ],
+    }
+    expect(score('a{\'x\'}!', 'a1', [crossLiteral])).toBe(-1)
   })
 })

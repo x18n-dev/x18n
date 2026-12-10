@@ -188,7 +188,8 @@ export const AgentKeysSchema: v.GenericSchema<AgentKeysQuery> = v.object({
 export const AgentSearchSchema: v.GenericSchema<AgentSearchQuery> = v.object({
   project,
   query: text('Text of the message, as seen in the app, in any locale.'),
-  exact: v.optional(v.pipe(v.boolean(), v.description('Only values containing the query. By default a fuzzy match also counts.'))),
+  exact: v.optional(v.pipe(v.boolean(), v.description('Turn off fuzzy matching.'))),
+  matchTemplates: v.optional(v.pipe(v.boolean(), v.description('Also match the full query against messages with filled-in placeholders.'))),
   limit: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.description('Page size. Default 100.'))),
   cursor: v.optional(text('`nextCursor` of the previous page.')),
 })

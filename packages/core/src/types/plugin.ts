@@ -455,6 +455,11 @@ export interface Reporter {
 export interface PlaceholderSyntax {
   readonly id: string
   readonly find: (value: string) => readonly Placeholder[]
+  /**
+   * Opt these occurrences into whole-message search. Literal spans are blanked, preserving offsets.
+   * Called once per message, even with no occurrences, so a rule can reject unsupported syntax.
+   */
+  readonly canMatchTemplate?: ((syntaxText: string, occurrences: readonly Placeholder[]) => boolean) | undefined
   /** Syntax errors in a value, for the `invalid-syntax` check. */
   readonly validate?: ((value: string) => readonly string[]) | undefined
   /** Text used in prompts, for example `{name}`. */

@@ -110,6 +110,44 @@ describe('project read path', () => {
     expect(found('')).toEqual([])
   })
 
+  it('ranks whole values, templates by fixed text, substrings and fuzzy matches across locales', async () => {
+    const query = 'Hello Anna!'
+    const { project } = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'locales/en.json': json({
+        literal: 'Hello {name}!',
+        specific: 'hello {name}!',
+        broad: 'hello {rest}',
+        substring: 'Note: Hello Anna!',
+        fuzzy: 'Hello Aunt Anna!',
+        placeholderOnly: '{name}',
+      }),
+      'locales/fr.json': json({ literal: query, specific: 'HELLO {who}!' }),
+    }, {
+      resources: [
+        { pattern: 'locales/{locale}.json' },
+      ],
+    })
+
+    expect(project.search(query, { matchTemplates: true }).map(m => [m.key, m.locale, m.value])).toEqual([
+      ['literal', 'fr', query],
+      ['specific', 'en', 'hello {name}!'],
+      ['broad', 'en', 'hello {rest}'],
+      ['substring', 'en', 'Note: Hello Anna!'],
+      ['fuzzy', 'en', 'Hello Aunt Anna!'],
+    ])
+    expect(project.search(query, { matchTemplates: true, exact: true }).map(m => m.key))
+      .toEqual([
+        'literal',
+        'specific',
+        'broad',
+        'substring',
+      ])
+    expect(project.search(query).map(m => m.key)).toEqual(['literal', 'substring', 'fuzzy'])
+  })
+
   it('treats locales with a fallback as overrides', async () => {
     const { project } = await createTestProject({
       'locales/en.json': json({ color: 'Color', save: 'Save' }),

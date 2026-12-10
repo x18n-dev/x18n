@@ -582,6 +582,7 @@ export interface PlaceholderProblem {
 export interface PlaceholderSyntax {
   readonly id: string;
   readonly find: (_: string) => readonly Placeholder[];
+  readonly canMatchTemplate?: ((_: string, _: readonly Placeholder[]) => boolean) | undefined;
   readonly validate?: ((_: string) => readonly string[]) | undefined;
   readonly example?: string | undefined;
   readonly reference?: boolean | undefined;
@@ -1158,6 +1159,7 @@ export interface SearchMatch {
 }
 export interface SearchOptions {
   readonly exact?: boolean | undefined;
+  readonly matchTemplates?: boolean | undefined;
 }
 export interface SerializableConfig {
   readonly $schema?: string | undefined;

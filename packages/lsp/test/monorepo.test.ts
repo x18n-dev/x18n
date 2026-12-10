@@ -1,5 +1,5 @@
 import type { Location } from 'vscode-languageserver/node'
-import type { ProjectInfo } from '../src'
+import type { ProjectInfo, SearchMatch } from '../src'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -11,6 +11,7 @@ import { createConnection, InitializeRequest } from 'vscode-languageserver/node'
 import { methods, setupServer } from '../src'
 
 const config = JSON.stringify({
+  presets: ['vue-i18n'],
   resources: [
     { pattern: 'locales/{locale}.json' },
   ],
@@ -23,10 +24,10 @@ const config = JSON.stringify({
 })
 const files = {
   'apps/web/x18n.config.json': config,
-  'apps/web/locales/en.json': '{"title":"Web"}',
+  'apps/web/locales/en.json': '{"title":"Web","greeting":"Hello Ada"}',
   'apps/web/src/a.ts': 't(\'title\')',
   'apps/docs/x18n.config.json': config,
-  'apps/docs/locales/en.json': '{"title":"Docs"}',
+  'apps/docs/locales/en.json': '{"title":"Docs","greeting":"Hello {name}"}',
   'apps/docs/src/a.ts': 't(\'title\')',
 }
 
@@ -94,4 +95,23 @@ it.each(['web', 'docs'])('resolves the project of a file in apps/%s', async (app
     uri: uri(`apps/${app}/src/a.ts`),
     position,
   })).toMatchObject({ project: `apps/${app}`, key: 'title' })
+})
+
+it('ranks whole values before matching templates across projects', async () => {
+  const params = { query: 'Hello Ada', exact: true }
+  const plain: SearchMatch[] = await client.sendRequest(methods.search, params)
+  expect(plain.map(m => m.project)).toEqual(['apps/web'])
+  const matches: SearchMatch[] = await client.sendRequest(methods.search, { ...params, matchTemplates: true })
+  expect(matches.map(m => [m.project, m.value, m.definition?.uri])).toEqual([
+    [
+      'apps/web',
+      'Hello Ada',
+      uri('apps/web/locales/en.json'),
+    ],
+    [
+      'apps/docs',
+      'Hello {name}',
+      uri('apps/docs/locales/en.json'),
+    ],
+  ])
 })

@@ -38,6 +38,7 @@ Use these names in code, docs and UI. Avoid the "not" column.
 | **Decision** | A question in a plan that a surface must answer before apply. | prompt (that word is for LLM prompts) |
 | **In-place annotation** | Editor decoration that hides a key and shows its display-locale value. | inline translation |
 | **Placeholder** | A part of a message that reads a param at runtime (`{name}`). | variable, token |
+| **Template match** | A message whose fixed text and placeholders can account for the complete text seen in the app. For example, `你好{name}!` matches `你好世界!`. | |
 | **Literal** | A part of a message that the syntax decodes to fixed text (`{'@'}` is `@`). A message with a placeholder, a plural list or a linked message is not fixed text. | escape sequence (that is one form of it) |
 | **Static text** | The text a message renders when nothing in it needs runtime input. `Project.staticText` returns it, or nothing. | resolved value, rendered message |
 | **Surface** | A user-facing layer on the core: CLI, LSP, extension, UI, MCP. | client, frontend |

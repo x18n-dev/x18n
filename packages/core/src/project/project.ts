@@ -17,7 +17,7 @@ import { isKeyUnder, joinKey, keyJoiner, keyMatcher, keySeparatorOf, pathMatcher
 import { parseLocaleInfo, resolveFallbacks } from '../locale'
 import { isMessageLeaf, isMessageTree, pathId, walkLeaves } from '../message-tree'
 import { extensionOf } from '../plugins'
-import { resolveStaticText } from '../static-text'
+import { createTemplateScorer, resolveStaticText } from '../static-text'
 import { hashText, rangeContains } from '../text'
 import { createAnalyzer } from './analysis'
 import { planApprovals } from './approvals'
@@ -1473,9 +1473,30 @@ export function createProject(options: CreateProjectOptions): Project {
     if (!query)
       return []
     const lower = query.toLowerCase()
-    const score = (value: string): number => !options.exact || value.toLowerCase().includes(lower)
-      ? fuzzyScore(query, value)
-      : -1
+    // A substring scores at most 2000 and a subsequence at most twice the query length.
+    // All projects use the same bands for this query when a surface merges their results.
+    const band = Math.max(2001, 2 * lower.length + 1)
+    const templateScore = options.matchTemplates
+      ? createTemplateScorer(query, registry.messageSyntax, registry.placeholders)
+      : undefined
+    function score(value: string): number {
+      if (!templateScore) {
+        return !options.exact || value.toLowerCase().includes(lower)
+          ? fuzzyScore(query, value)
+          : -1
+      }
+      const stored = value.toLowerCase()
+      if (stored === lower)
+        return 3 * band
+      const fixed = templateScore(value)
+      if (fixed >= 0)
+        return 2 * band + fixed
+      if (stored.includes(lower))
+        return band + fuzzyScore(query, value)
+      return options.exact
+        ? -1
+        : fuzzyScore(query, value)
+    }
     const found: SearchMatch[] = []
     for (const key of resIdx().messages.keys()) {
       let best: SearchMatch | undefined

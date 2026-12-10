@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { icu } from '../src/placeholders'
+import { createTestProject, json } from './_utils'
 
 const names = (value: string): string[] => icu.find(value).map(p => p.name)
 
@@ -64,5 +65,75 @@ describe('icu validate', () => {
 
   it('reports a plural without an other case', () => {
     expect(validate('{n, plural, one {x}}')).toEqual(['"n" plural has no "other" case'])
+  })
+})
+
+describe('template search with builtin presets', () => {
+  async function search(preset: string, value: string, query: string): Promise<string[]> {
+    const { project } = await createTestProject({
+      'locales/en.json': json({ example: value }),
+    }, {
+      presets: [preset],
+      resources: [
+        { pattern: 'locales/{locale}.json' },
+      ],
+    })
+    return project.search(query, { matchTemplates: true, exact: true }).map(hit => hit.key)
+  }
+
+  it.each([
+    ['vue-i18n', 'Hi {name}{\'!\'}', 'Hi Alice!'],
+    ['vue-i18n', 'Hi {0} < 5', 'Hi Alice < 5'],
+    ['easy-localization', 'From {} to {}', 'From Paris to Rome'],
+    ['i18next', 'Hi {{- user.name}}', 'Hi Alice'],
+    ['i18next', 'Hi {{name}}', 'Hi Alice'],
+    ['react-intl', 'Use \'{name}\' with {name}', 'Use {name} with Alice'],
+    ['react-intl', 'Use \'<b>\' with {name}', 'Use <b> with Alice'],
+    ['react-intl', 'Hi {name}', 'Hi Alice'],
+    ['react-intl', 'Type \'{n, plural, one {x}}\' then {name}', 'Type {n, plural, one {x}} then Ada'],
+    ['react-intl', 'Use \'<tag {\' with {name}', 'Use <tag { with Ada'],
+    ['typesafe-i18n', 'Hi {name}', 'Hi Alice'],
+    ['typesafe-i18n', 'Hi {name:string}!', 'Hi Ada!'],
+    ['dotnet-resx', 'Hi {0}', 'Hi Alice'],
+    ['php-gettext', '%s / %s', 'Paris / Rome'],
+    ['php-gettext', 'Hi %1$s', 'Hi Alice'],
+    ['php-gettext', 'Use <b> with %s', 'Use <b> with Alice'],
+    ['python-gettext', 'Hi %(name)s', 'Hi Alice'],
+  ])('%s matches %s against %s', async (preset, value, query) => {
+    expect(await search(preset, value, query)).toEqual(['example'])
+  })
+
+  it('uses the shared ICU syntax once when two detected presets register it', async () => {
+    const { project } = await createTestProject({
+      'package.json': json({
+        dependencies: { 'next-intl': '*', '@formatjs/cli': '*' },
+      }),
+      'messages/en.json': json({ greeting: 'Use \'{name}\' with {name}!' }),
+    })
+    expect(project.search('Use {name} with Ada!', { matchTemplates: true, exact: true }).map(m => m.key))
+      .toEqual(['greeting'])
+  })
+
+  // These queries would match if a runtime construct became fixed text or an ordinary parameter.
+  it.each([
+    ['vue-i18n', 'Hi {name} @:greeting', 'Hi Alice @:greeting'],
+    ['vue-i18n', 'Hi {name} | Hi everyone', 'Hi Alice | Hi everyone'],
+    ['i18next', 'Hi {{name}}, {{n, number}}', 'Hi Alice, 3'],
+    ['i18next', 'Hi {{name}} $t({{key}})', 'Hi Alice $t(other)'],
+    ['i18next-shopify', 'Hi {name} $t({key})', 'Hi Alice $t(other)'],
+    ['i18next', '<0>Hi {{name}}</0>', '<0>Hi Alice</0>'],
+    ['react-intl', 'Hi {name} {n, plural, other {members}}', 'Hi Alice members'],
+    ['react-intl', 'Hi {n, number}', 'Hi 42'],
+    ['react-intl', 'Hi {name} {名字}', 'Hi Alice {名字}'],
+    ['react-intl', 'Hi <b>{name}</b>', 'Hi <b>Alice</b>'],
+    ['typesafe-i18n', 'Hi {name} {{member|members}}', 'Hi Alice {{member|members}}'],
+    ['typesafe-i18n', 'Hi {date|weekday}', 'Hi Monday'],
+    ['dotnet-resx', 'Hi {0,-10} {1:C}', 'Hi Alice 42'],
+    ['dotnet-resx', 'Hi {0}, use {{braces}}', 'Hi Alice, use {{braces}}'],
+    ['php-gettext', 'ID %s costs %02d', 'ID A costs 42'],
+    ['php-gettext', '%s uses %%s', 'Alice uses %name'],
+    ['python-gettext', 'Hi %s, try %.1f', 'Hi Alice, try 7.1'],
+  ])('%s excludes %s from template matches for %s', async (preset, value, query) => {
+    expect(await search(preset, value, query)).toEqual([])
   })
 })
