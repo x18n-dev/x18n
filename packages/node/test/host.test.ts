@@ -53,6 +53,64 @@ describe('createNodeHost', () => {
     expect(await createNodeHost(root).cache!.get('k')).toBe('v')
   })
 
+  it('keeps entries the session never read', async () => {
+    const seed = createNodeHost(root)
+    await seed.cache!.set('scan', 'old')
+    await seed.cache!.set('translation', 'Speichern')
+    await seed.flush()
+
+    const host = createNodeHost(root)
+    expect(await host.cache!.get('scan')).toBe('old')
+    await host.cache!.set('scan', 'new')
+    await host.flush()
+
+    const next = createNodeHost(root)
+    expect(await next.cache!.get('scan')).toBe('new')
+    expect(await next.cache!.get('translation')).toBe('Speichern')
+  })
+
+  it('prunes only the namespace a run rebuilt', async () => {
+    const seed = createNodeHost(root)
+    await seed.cache!.set('scan:stale', 'old')
+    await seed.cache!.set('scan:fresh', 'old')
+    await seed.cache!.set('translate:a', 'Speichern')
+    await seed.flush()
+
+    const host = createNodeHost(root)
+    expect(await host.cache!.get('scan:fresh')).toBe('old')
+    await host.cache!.set('scan:fresh', 'new')
+    await host.cache!.prune!('scan:')
+    await host.flush()
+
+    const next = createNodeHost(root)
+    expect(await next.cache!.get('scan:fresh')).toBe('new')
+    expect(await next.cache!.get('scan:stale')).toBeUndefined()
+    expect(await next.cache!.get('translate:a')).toBe('Speichern')
+  })
+
+  it('spends a prune on the flush that applies it', async () => {
+    const seed = createNodeHost(root)
+    await seed.cache!.set('scan:old', 'old')
+    await seed.flush()
+
+    const first = createNodeHost(root)
+    await first.cache!.prune!('scan:')
+    await first.flush()
+
+    // Another command writes a scan entry while the first process is still running.
+    const second = createNodeHost(root)
+    await second.cache!.set('scan:other', 'new')
+    await second.flush()
+
+    await first.cache!.set('translate:a', 'Speichern')
+    await first.flush()
+
+    const next = createNodeHost(root)
+    expect(await next.cache!.get('scan:old')).toBeUndefined()
+    expect(await next.cache!.get('scan:other')).toBe('new')
+    expect(await next.cache!.get('translate:a')).toBe('Speichern')
+  })
+
   it('reads the review identity from git config', async () => {
     await rm(join(root, '.git'), { recursive: true })
     execFileSync('git', ['init', '-q'], { cwd: root })
@@ -88,6 +146,25 @@ describe('loadWorkspace', () => {
     })
     expect(workspace.configFile).toBe(join(root, file))
     expect(workspace.projects[0]!.project.sourceLocale).toBe('de')
+  })
+
+  it('keeps translated answers while a scan rewrites the cache', async () => {
+    const seed = createNodeHost(root)
+    await seed.cache!.set('translate:seed', 'Speichern')
+    await seed.cache!.set('scan:stale', 'old')
+    await seed.flush()
+
+    await write({
+      'x18n.config.json': '{ "sourceLocale": "en" }',
+      'locales/en.json': '{"a":"A"}',
+      'src/a.ts': 't(\'a\')',
+    })
+    const [loaded] = (await loadWorkspace({ cwd: root })).projects
+    await loaded!.host.flush()
+
+    const next = createNodeHost(root)
+    expect(await next.cache!.get('translate:seed')).toBe('Speichern')
+    expect(await next.cache!.get('scan:stale')).toBeUndefined()
   })
 
   it('resolves preset factories in a TS config without a project install', async () => {

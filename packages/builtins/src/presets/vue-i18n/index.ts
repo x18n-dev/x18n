@@ -1,8 +1,85 @@
-import type { CallSpec, Preset } from '@x18n/core'
+import type { CallSpec, KeyContext, Preset } from '@x18n/core'
 import { createLibraryPlugin } from '@x18n/core'
 // Detection and syntax adapted from i18n-ally (MIT), src/frameworks/*
 import { sfcBlocks } from '../../finders/sfc-blocks'
-import { braces, linked } from '../../placeholders'
+import { braces, linked, messageLiteral } from '../../placeholders'
+
+type Piece = { segment: string, end: number } | undefined
+
+const blank = /\s/
+
+/** The segment in the bracket that starts at `start` and the index after its `]`, or undefined when vue-i18n would not read it. */
+function bracket(raw: string, start: number): Piece {
+  let i = start + 1
+  while (blank.test(raw[i] ?? ''))
+    i++
+  let segment: string
+  const quote = raw[i]
+  if (quote === '"' || quote === '\'') {
+    // No escapes: the key ends at the next quote of the same kind.
+    const close = raw.indexOf(quote, i + 1)
+    if (close < 0)
+      return undefined
+    segment = raw.slice(i + 1, close)
+    i = close + 1
+  }
+  else {
+    const from = i
+    while (/\d/.test(raw[i] ?? ''))
+      i++
+    segment = raw.slice(from, i)
+  }
+  if (!segment)
+    return undefined
+  while (blank.test(raw[i] ?? ''))
+    i++
+  return raw[i] === ']'
+    ? { segment, end: i + 1 }
+    : undefined
+}
+
+/** The plain name that starts at `start` and runs up to a `.` or a `[`. */
+function plain(raw: string, start: number): Piece {
+  let end = start
+  while (end < raw.length && raw[end] !== '.' && raw[end] !== '[')
+    end++
+  const segment = raw.slice(start, end)
+  // vue-i18n stops reading at a blank or a stray bracket inside a plain name.
+  return segment && !/[\s\]]/.test(segment)
+    ? { segment, end }
+    : undefined
+}
+
+/**
+ * Rewrites the bracket segments of a vue-i18n path (`list[0].title`) to the project's key separator (`list.0.title`).
+ * Returns undefined for a path without brackets or one vue-i18n does not read, and for literal keys, where a bracket
+ * is part of the key.
+ */
+function vueI18nKey(raw: string, ctx: KeyContext): string | undefined {
+  if (!raw.includes('[') || ctx.keySeparator === false)
+    return undefined
+  const segments: string[] = []
+  let i = 0
+  while (i < raw.length) {
+    const piece = raw[i] === '['
+      ? bracket(raw, i)
+      : plain(raw, i)
+    if (!piece)
+      return undefined
+    segments.push(piece.segment)
+    i = piece.end
+    if (raw[i] === '.') {
+      // A dot is followed by a plain name, never by a bracket or the end.
+      i++
+      if (i === raw.length || raw[i] === '[')
+        return undefined
+    }
+    else if (i < raw.length && raw[i] !== '[') {
+      return undefined
+    }
+  }
+  return segments.join(ctx.keySeparator)
+}
 
 const vueI18nParams: NonNullable<CallSpec['params']> = {
   arg: [1, 2],
@@ -23,23 +100,56 @@ const vueI18nCalls: CallSpec[] = [
       't',
       'tc',
       '$tc',
-      'te',
-      '$te',
-      'tm',
-      '$tm',
       'i18n.t',
       'i18n.global.t',
       '$i18n.t',
       'i18n.tc',
-      'i18n.te',
     ],
+    params: vueI18nParams,
+  },
+  {
+    // `te` answers whether a key exists, so it renders nothing and takes no message params.
+    callee: [
+      'te',
+      '$te',
+      'i18n.te',
+      'i18n.global.te',
+      '$i18n.te',
+    ],
+    text: false,
+  },
+  {
+    // `tm` returns the messages under the key, such as a list: they count as used, and none of them is the text.
+    callee: [
+      'tm',
+      '$tm',
+      'i18n.tm',
+      'i18n.global.tm',
+      '$i18n.tm',
+    ],
+    params: vueI18nParams,
+    subtree: true,
+    text: false,
+  },
+  {
+    callee: 'useI18n',
+    factory: true,
+    returns: ['t', 'tc'],
     params: vueI18nParams,
   },
   {
     callee: 'useI18n',
     factory: true,
-    returns: ['t', 'tc', 'te', 'tm'],
+    returns: ['te'],
+    text: false,
+  },
+  {
+    callee: 'useI18n',
+    factory: true,
+    returns: ['tm'],
     params: vueI18nParams,
+    subtree: true,
+    text: false,
   },
 ]
 
@@ -50,6 +160,7 @@ export function vueI18n(): Preset {
       createLibraryPlugin({
         name: 'x18n:vue-i18n',
         calls: vueI18nCalls,
+        normalizeKey: vueI18nKey,
         templates: [
           {
             template: '{{ $t(\'{key}\'{args}) }}',
@@ -73,6 +184,11 @@ export function vueI18n(): Preset {
           },
           linked,
         ],
+        // A bare `@` starts a linked message, a bare brace a placeholder or a literal, and a bare `|` a plural list, so each of them is syntax.
+        messageSyntax: {
+          literals: [messageLiteral],
+          reserved: '@{}|',
+        },
       }),
       // vue-i18n passes `n` and `count` to plural messages.
       sfcBlocks(),

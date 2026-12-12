@@ -134,6 +134,221 @@ describe('tier 1 presets', () => {
     expect(project.usages().map(m => m.usage.key)).toEqual(['page.body', 'page.title'])
   })
 
+  it('svelte-i18n: get(_), its aliases and renamed stores', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n', 'svelte'),
+      'src/locales/en.json': json({
+        a: 'A',
+        b: 'B',
+        c: 'C',
+        d: 'D',
+        unused: 'U',
+      }),
+      'src/lib/i18n.ts': [
+        `import { get } from 'svelte/store'`,
+        `import { _ } from 'svelte-i18n'`,
+        `export const greet = () => get(_)('a')`,
+        `const translate = get(_)`,
+        `export const bye = () => translate('b')`,
+      ].join('\n'),
+      'src/App.svelte': `<script>\n  import { get } from 'svelte/store'\n  import { _ as i18n } from 'svelte-i18n'\n  const tr = get(i18n)\n</script>\n<p>{$i18n('c')}</p><p>{tr('d')}</p>`,
+    })
+    expect(project.usages().map(m => m.usage.key).sort()).toEqual(['a', 'b', 'c', 'd'])
+  })
+
+  it('svelte-i18n: a store re-exported from a wrapper module', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n', 'svelte'),
+      'src/locales/en.json': json({ a: 'A', b: 'B', unused: 'U' }),
+      'src/lib/i18n.ts': `export { _ as i18n } from 'svelte-i18n'`,
+      'src/C.svelte': [
+        `<script>`,
+        `  import { get } from 'svelte/store'`,
+        `  import { i18n } from './lib/i18n'`,
+        `  const tr = get(i18n)`,
+        `</script>`,
+        `<p>{tr('a')}</p><p>{$i18n('b')}</p>`,
+      ].join('\n'),
+    })
+    expect(project.usages().map(m => m.usage.key).sort()).toEqual(['a', 'b'])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'unused-key').map(d => d.key)).toEqual(['unused'])
+  })
+
+  it('svelte-i18n: a wrapper that imports and exports the store in two statements', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n'),
+      'src/locales/en.json': json({ a: 'A' }),
+      'src/lib/translate.ts': [
+        `import { _ } from 'svelte-i18n'`,
+        `export { _ as tr }`,
+      ].join('\n'),
+      'src/app.ts': [
+        `import { get } from 'svelte/store'`,
+        `import { tr } from './lib/translate'`,
+        `export const a = get(tr)('a')`,
+      ].join('\n'),
+    })
+    expect(project.usages().map(m => m.usage.key)).toEqual(['a'])
+  })
+
+  it('svelte-i18n: a wrapper re-exporting another library is not a store', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n'),
+      'src/locales/en.json': json({ a: 'A' }),
+      'src/lib/i18n.ts': `export { t as tr } from 'i18next'`,
+      'src/app.ts': `import { tr } from './lib/i18n'\nexport const a = tr('a')`,
+    })
+    expect(project.usages()).toEqual([])
+  })
+
+  it('svelte-i18n: message params come from values', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n', 'svelte'),
+      'src/locales/en.json': json({
+        greeting: 'Hello',
+        welcome: 'Hello {name}',
+      }),
+      'src/App.svelte': [
+        `<script>`,
+        `  import { _ } from 'svelte-i18n'`,
+        `</script>`,
+        `<p>{$_('welcome', { values: { who: 'Alice', unused: 'Bob' } })}</p>`,
+        `<p>{$_('greeting', { values })}</p>`,
+        // `format` is the same formatter as `$_` upstream, so its params are read the same way.
+        `<p>{format('welcome', { values: { name: 'Ada' } })}</p>`,
+      ].join('\n'),
+    })
+    const problems = project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')
+    expect(problems.map(d => [d.key, d.message])).toEqual([
+      ['welcome', 'The params of "welcome" differ from its placeholders in en: missing name; unused who, unused.'],
+    ])
+    expect(project.usages().map(m => m.usage.params)).toEqual([
+      ['who', 'unused'],
+      undefined,
+      ['name'],
+    ])
+  })
+
+  it('sveltekit-i18n: the t instance method takes the params as a plain object', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('sveltekit-i18n', '@sveltekit-i18n/base'),
+      'src/locales/en.json': json({
+        welcome: 'Hello {name}',
+      }),
+      'src/app.ts': [
+        `import { I18n } from '@sveltekit-i18n/base'`,
+        `const i18n = new I18n()`,
+        `const { t } = i18n`,
+        `export const x = t('welcome', { name: 'Ada' })`,
+      ].join('\n'),
+    })
+    expect(project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')).toEqual([])
+    expect(project.usages().map(m => m.usage.params)).toEqual([
+      ['name'],
+    ])
+  })
+
+  it('svelte-i18n: $t reads params from values, as its $_ alias does', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n', 'svelte'),
+      'src/locales/en.json': json({
+        welcome: 'Hello {name}',
+      }),
+      'src/App.svelte': `<p>{$t('welcome', { values: { who: 'Ada' } })}</p>`,
+    })
+    expect(project.analyze().diagnostics.filter(d => d.code === 'param-mismatch').map(d => d.message)).toEqual([
+      'The params of "welcome" differ from its placeholders in en: missing name; unused who.',
+    ])
+  })
+
+  it('sveltekit-i18n: $t takes the params as a plain object', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('sveltekit-i18n', '@sveltekit-i18n/base'),
+      'src/locales/en.json': json({
+        welcome: 'Hello {name}',
+      }),
+      'src/App.svelte': `<p>{$t('welcome', { name: 'Ada' })}</p>`,
+    })
+    expect(project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')).toEqual([])
+    expect(project.usages().map(m => m.usage.params)).toEqual([
+      ['name'],
+    ])
+  })
+
+  it('svelte-i18n: a values property written beside a spread is still read', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n', 'svelte'),
+      'src/locales/en.json': json({
+        welcome: 'Hello {name}',
+      }),
+      'src/App.svelte': [
+        `<script>`,
+        `  import { _ } from 'svelte-i18n'`,
+        `  const extra = {}`,
+        `</script>`,
+        `<p>{$_('welcome', { values: { name: 'Ada' }, ...extra })}</p>`,
+      ].join('\n'),
+    })
+    expect(project.usages().map(m => m.usage.params)).toEqual([
+      ['name'],
+    ])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')).toEqual([])
+  })
+
+  it('svelte-i18n: an options object with a spread keeps the params unknown', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n', 'svelte'),
+      'src/locales/en.json': json({
+        welcome: 'Hello {name}',
+      }),
+      'src/App.svelte': [
+        `<script>`,
+        `  import { _ } from 'svelte-i18n'`,
+        `  const options = {}`,
+        `</script>`,
+        `<p>{$_('welcome', { ...options })}</p>`,
+      ].join('\n'),
+    })
+    expect(project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')).toEqual([])
+    expect(project.usages().map(m => m.usage.params)).toEqual([undefined])
+  })
+
+  it('svelte-i18n: template expressions read constants of the script', async () => {
+    const component = `<script>\n  import { _ } from 'svelte-i18n'\n  const key = 'greeting'\n  const keys = { title: 'welcome' }\n</script>\n<h1>{$_(key)}</h1><p>{$_(keys.title)}</p>`
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n', 'svelte'),
+      'src/locales/en.json': json({ greeting: 'Hello', welcome: 'Welcome', unused: 'U' }),
+      'src/App.svelte': component,
+    })
+    const usages = project.usages().map(m => m.usage)
+    expect(usages.map(u => [
+      u.key,
+      u.dynamic,
+      component.slice(u.range.start, u.range.end),
+    ])).toEqual([
+      ['greeting', false, 'greeting'],
+      ['welcome', false, 'welcome'],
+    ])
+    expect(project.analyze().unused).toEqual(['unused'])
+  })
+
+  it('svelte-i18n: the instance script wins over the module script', async () => {
+    // The template reads the instance `key`, wherever the module script sits in the file.
+    const component = `<script>\n  import { _ } from 'svelte-i18n'\n  const key = 'instance'\n</script>\n<p>{$_(key)}</p>\n<script context="module">\n  const key = 'module'\n</script>`
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n', 'svelte'),
+      'src/locales/en.json': json({ instance: 'I', module: 'M' }),
+      'src/App.svelte': component,
+    })
+    const usages = project.usages().map(m => [
+      m.usage.key,
+      component.slice(m.usage.range.start, m.usage.range.end),
+    ])
+    expect(usages).toEqual([
+      ['instance', 'instance'],
+    ])
+  })
+
   it('solid-primitives-i18n: t calls with double-brace placeholders', async () => {
     const { project } = await createTestProject({
       'package.json': pkg('@solid-primitives/i18n', 'solid-js'),
@@ -372,6 +587,90 @@ describe('tier 1 presets', () => {
       { type: 'change', path: 'i18n/pages/pageA/en.json' },
     ])
     expect(project.usages({ path: 'app/pages/pageA.vue' }).map(m => m.usage.key)).toEqual(['pages.pageA.link.back', 'pages.pageA.title'])
+  })
+
+  it('vue-i18n: a factory te binds and does not carry the text', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n', 'vue'),
+      'src/locales/en.json': json({
+        plain: 'Plain',
+      }),
+      'src/App.vue': [
+        `<script setup>`,
+        `const { t, te, te: has } = useI18n()`,
+        `const a = t('plain')`,
+        `const b = te('plain')`,
+        `const c = has('plain')`,
+        `</script>`,
+      ].join('\n'),
+    })
+    expect(project.usages().map(m => [m.usage.raw, m.usage.text])).toEqual([
+      ['plain', undefined],
+      ['plain', false],
+      ['plain', false],
+    ])
+  })
+
+  it('svelte-i18n: $json takes the raw value, not the text', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n', 'svelte'),
+      'src/locales/en.json': json({
+        page: { title: 'T' },
+      }),
+      'src/App.svelte': `<script>\n  import { json } from 'svelte-i18n'\n  const page = json('page')\n</script>`,
+    })
+    expect(project.usages().map(m => [m.usage.raw, m.usage.text])).toEqual([
+      ['page', false],
+    ])
+  })
+
+  it('next-intl: the t members that answer do not carry the text', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('next-intl', 'next'),
+      'messages/en.json': json({
+        plain: 'Plain',
+      }),
+      'src/a.tsx': [
+        `import { useTranslations } from 'next-intl'`,
+        `const t = useTranslations('ns')`,
+        `const a = t('plain')`,
+        `const b = t.raw('plain')`,
+        `const c = t.has('plain')`,
+        `const d = t.rich('plain', {})`,
+        `const e = t.markup('plain', {})`,
+      ].join('\n'),
+    })
+    expect(project.usages().map(m => [m.usage.raw, m.usage.text])).toEqual([
+      ['plain', undefined],
+      ['plain', false],
+      ['plain', false],
+      ['plain', false],
+      ['plain', false],
+    ])
+  })
+
+  it('svelte-i18n: ICU quoting is decoded to the text it renders', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n', 'svelte'),
+      'src/locales/en.json': json({
+        apos: 'Don\'\'t stop',
+        quoted: 'Use \'{name}\' here',
+      }),
+      'src/App.svelte': `<p>{$_('apos')}</p>`,
+    })
+    expect(project.staticText('apos', 'en')?.value).toBe('Don\'t stop')
+    expect(project.staticText('quoted', 'en')?.value).toBe('Use {name} here')
+  })
+
+  it('next-intl: ICU quoting is decoded to the text it renders', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('next-intl', 'next'),
+      'messages/en.json': json({
+        apos: 'Don\'\'t stop',
+      }),
+      'src/a.tsx': `const t = useTranslations()`,
+    })
+    expect(project.staticText('apos', 'en')?.value).toBe('Don\'t stop')
   })
 
   it('vue-i18n: static call params are recorded', async () => {

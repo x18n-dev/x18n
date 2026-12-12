@@ -665,6 +665,9 @@ exports[`schemas > config schema 1`] = `
                     },
                     "type": "array",
                   },
+                  "property": {
+                    "type": "string",
+                  },
                 },
                 "required": [
                   "arg",
@@ -677,7 +680,35 @@ exports[`schemas > config schema 1`] = `
                 },
                 "type": "array",
               },
+              "subtree": {
+                "anyOf": [
+                  {
+                    "type": "boolean",
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "option": {
+                        "type": "string",
+                      },
+                    },
+                    "required": [
+                      "option",
+                    ],
+                    "type": "object",
+                  },
+                ],
+              },
+              "text": {
+                "type": "boolean",
+              },
               "types": {
+                "items": {
+                  "type": "string",
+                },
+                "type": "array",
+              },
+              "unwrap": {
                 "items": {
                   "type": "string",
                 },
@@ -1196,6 +1227,9 @@ exports[`schemas > plugin schema 1`] = `
                     },
                     "type": "array",
                   },
+                  "property": {
+                    "type": "string",
+                  },
                 },
                 "required": [
                   "arg",
@@ -1208,7 +1242,35 @@ exports[`schemas > plugin schema 1`] = `
                 },
                 "type": "array",
               },
+              "subtree": {
+                "anyOf": [
+                  {
+                    "type": "boolean",
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "option": {
+                        "type": "string",
+                      },
+                    },
+                    "required": [
+                      "option",
+                    ],
+                    "type": "object",
+                  },
+                ],
+              },
+              "text": {
+                "type": "boolean",
+              },
               "types": {
+                "items": {
+                  "type": "string",
+                },
+                "type": "array",
+              },
+              "unwrap": {
                 "items": {
                   "type": "string",
                 },

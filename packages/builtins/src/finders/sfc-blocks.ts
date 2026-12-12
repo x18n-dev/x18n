@@ -1,9 +1,28 @@
 import type { Format, MessageTree, NodeRange, Plugin, ResourceBlock, ResourceCandidate } from '@x18n/core'
-import { isMessageLeaf, pathId } from '@x18n/core'
+import { isMessageObject, pathId } from '@x18n/core'
 import { json } from '../formats/json'
 import { json5 } from '../formats/json5'
 import { yaml } from '../formats/yaml'
-import { loadVueCompiler } from '../scanners/shared/vue-compiler'
+import { loadVueParser, parseSfc } from '../scanners/shared/vue-compiler'
+
+function compareByPath(a: { readonly path: string }, b: { readonly path: string }): number {
+  if (a.path < b.path)
+    return -1
+  if (a.path > b.path)
+    return 1
+  return 0
+}
+
+async function forEachLimit<T>(items: readonly T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
+  let next = 0
+  const worker = async (): Promise<void> => {
+    while (next < items.length)
+      await fn(items[next++]!)
+  }
+  await Promise.all(Array.from({
+    length: Math.min(limit, items.length),
+  }, worker))
+}
 
 const formatOfLang: Readonly<Record<string, string>> = {
   json: 'json',
@@ -20,7 +39,7 @@ function localeRoot(base: Format): Format {
     parse(text, ctx) {
       const parsed = base.parse(text, ctx)
       const subtree = parsed.tree[ctx.locale]
-      const tree: MessageTree = subtree && !isMessageLeaf(subtree)
+      const tree: MessageTree = subtree !== undefined && isMessageObject(subtree)
         ? subtree
         : {}
       const ranges = new Map<string, NodeRange>()
@@ -141,15 +160,21 @@ export function sfcBlocks(): Plugin {
         id: 'sfc-blocks',
         async find(ctx) {
           const files = await ctx.host.glob(['**/*.vue'], { ignore: ctx.config.usage.exclude, gitignore: true })
-          const { parse } = await loadVueCompiler()
+          const matched: { readonly path: string, readonly text: string }[] = []
+          await forEachLimit(files, 64, async (path) => {
+            const text = await ctx.host.readFile(path)
+            if (text?.includes('<i18n'))
+              matched.push({ path, text })
+          })
+          if (matched.length === 0)
+            return []
+          matched.sort(compareByPath)
+          const baseParse = await loadVueParser()
           const out: ResourceCandidate[] = []
           const sources = new Set<string>()
-          for (const path of files) {
-            const text = await ctx.host.readFile(path)
-            if (!text?.includes('<i18n'))
-              continue
-            const { descriptor } = parse(text, { filename: path, sourceMap: false })
-            for (const [index, { type, attrs, content, loc }] of descriptor.customBlocks.entries()) {
+          for (const { path, text } of matched) {
+            const { customBlocks } = parseSfc(baseParse, text)
+            for (const [index, { type, attrs, content, range }] of customBlocks.entries()) {
               if (type !== 'i18n')
                 continue
               const lang = typeof attrs.lang === 'string'
@@ -165,7 +190,7 @@ export function sfcBlocks(): Plugin {
                   locale,
                   block: {
                     index,
-                    range: { start: loc.start.offset, end: loc.end.offset },
+                    range,
                     lang: lang ?? 'json',
                   },
                   src: false,
@@ -210,21 +235,26 @@ export function sfcFluentBlocks(): Plugin {
         id: 'sfc-fluent-blocks',
         async find(ctx) {
           const files = await ctx.host.glob(['**/*.vue'], { ignore: ctx.config.usage.exclude, gitignore: true })
-          const { parse } = await loadVueCompiler()
-          const out: ResourceCandidate[] = []
-          for (const path of files) {
+          const matched: { readonly path: string, readonly text: string }[] = []
+          await forEachLimit(files, 64, async (path) => {
             const text = await ctx.host.readFile(path)
-            if (!text?.includes('<fluent'))
-              continue
-            parse(text, { filename: path, sourceMap: false }).descriptor.customBlocks.forEach((block, index) => {
+            if (text?.includes('<fluent'))
+              matched.push({ path, text })
+          })
+          if (matched.length === 0)
+            return []
+          matched.sort(compareByPath)
+          const baseParse = await loadVueParser()
+          const out: ResourceCandidate[] = []
+          for (const { path, text } of matched) {
+            parseSfc(baseParse, text).customBlocks.forEach((block, index) => {
               if (block.type === 'fluent' && typeof block.attrs.locale === 'string') {
-                const range = { start: block.loc.start.offset, end: block.loc.end.offset }
                 out.push({
                   path,
                   locale: block.attrs.locale,
                   namespace: undefined,
                   format: 'ftl',
-                  block: { index, range, lang: 'ftl' },
+                  block: { index, range: block.range, lang: 'ftl' },
                 })
               }
             })

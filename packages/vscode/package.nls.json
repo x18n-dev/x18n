@@ -32,7 +32,7 @@
   "view.keys": "Keys",
   "view.usageReport": "Usage Report",
   "view.reviews": "Reviews",
-  "config.enabled": "Run the x18n language server in this workspace.",
+  "config.enabled": "Run the x18n language server in this workspace. In a multi-root workspace, set it per folder. Restart the server after changing this.",
   "config.useLocalServer": "Run the `@x18n/lsp` installed in the workspace's `node_modules` instead of the bundled server, when there is one. Restart the server after changing this.",
   "config.annotations": "Show translated values next to or in place of keys in code.",
   "config.annotationInPlace": "Replace keys in code with their display-locale value. The raw key shows on the cursor line and inside selections.",

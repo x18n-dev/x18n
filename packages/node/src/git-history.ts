@@ -438,6 +438,8 @@ export function gitHistory(): Plugin {
         ? mergeChanges(fresh, fromWalked(base))
         : fresh
       await cache?.set(cacheKey, JSON.stringify(toWalked(head, changes)))
+      // The walk covers every resource, so a walk cached under another signature is stale.
+      await cache?.prune?.('git-history:')
     }
     return toHistory(changes, await headValues(ctx, top, resources))
   }

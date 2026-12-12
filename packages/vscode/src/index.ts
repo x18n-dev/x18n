@@ -15,6 +15,7 @@ import { useLanguage } from './language'
 import { createLog, useLog } from './log'
 import { migratableFolders, migrate } from './migrate'
 import { projectFor } from './model/client'
+import { loadFolders } from './model/folders'
 import { l10n } from './model/l10n'
 import { useUiPanel } from './panel'
 import { useReviews } from './reviews'
@@ -75,12 +76,21 @@ const { activate, deactivate } = defineExtension((context): X18nExtensionApi => 
     dispose: () => void client.stop(),
   })
 
-  watch(() => config.enabled, async (enabled) => {
-    if (!enabled) {
+  // Read once per start. A folder change applies on the next manual restart, which runs `initializationOptions` again.
+  const enabledFolders = (): string[] => loadFolders(workspace.workspaceFolders, uri => workspace.getConfiguration('x18n', uri).get('enabled', true))
+  watch(() => config.enabled, async () => {
+    const run = workspace.workspaceFolders === undefined
+      ? config.enabled
+      : enabledFolders().length > 0
+    if (!run) {
+      if (!client.isRunning())
+        return
       log('Disabled by the `x18n.enabled` setting; stopping the language server.')
       await client.stop()
       return
     }
+    if (client.isRunning())
+      return
     try {
       await client.start()
     }

@@ -2,7 +2,7 @@ import type { X18nError } from '../errors'
 import type { Setup } from '../resolve'
 import type { KeySeparator } from '../types/config'
 import type { FileEvent, Host } from '../types/host'
-import type { Diagnostic, KeyString, LocaleCode, LocaleInfo, Message, MessageLeaf, MessageTree, Resource, TextRange, Usage } from '../types/model'
+import type { Diagnostic, KeyString, LocaleCode, LocaleInfo, Message, MessageLeaf, MessageNode, MessageTree, Resource, TextRange, Usage } from '../types/model'
 import type { FinderContext, HardString, HistoryContext, KeyFile, ParseResult, ScanResult, SourceFile } from '../types/plugin'
 import type { Analysis, KeyInfo, KeyTarget, Project, ProjectChange, ProjectExplanation, ResourceNode, SearchMatch, SearchOptions, UsageMatch } from '../types/project'
 import type { MachineRecord, ReviewData, ReviewFilter, ReviewThread } from '../types/review'
@@ -17,6 +17,7 @@ import { isKeyUnder, joinKey, keyJoiner, keyMatcher, keySeparatorOf, pathMatcher
 import { parseLocaleInfo, resolveFallbacks } from '../locale'
 import { isMessageLeaf, isMessageTree, pathId, walkLeaves } from '../message-tree'
 import { extensionOf } from '../plugins'
+import { resolveStaticText } from '../static-text'
 import { hashText, rangeContains } from '../text'
 import { createAnalyzer } from './analysis'
 import { planApprovals } from './approvals'
@@ -74,7 +75,122 @@ interface ResourceIndex {
   readonly keyPaths: Map<KeyString, { namespace: string | undefined, path: string[] }>
   readonly nodes: Map<string, ResourceNode[]>
   readonly parents: Set<KeyString>
+  /** The keys of the nodes that are arrays, a subset of `parents`. */
+  readonly arrays: Set<KeyString>
   readonly derived: Map<KeyString, KeyString[]>
+  readonly hasSourceKeys: boolean
+}
+
+interface UsageIndex {
+  readonly usagesByFile: Map<string, Usage[]>
+  readonly usagesByKey: Map<KeyString, Usage[]>
+  readonly prefixByFile: Map<string, Usage[]>
+  readonly prefixKeyCount: Map<KeyString, number>
+  readonly unknownByFile: Map<string, Usage[]>
+  readonly subtreeCount: Map<KeyString, number>
+  readonly undefinedByFile: Map<string, Usage[]>
+  readonly dirtyUsageKeys: Set<KeyString>
+  structuralUsageChange: boolean
+  prefixVersion: number
+  unknownVersion: number
+  subtreeVersion: number
+  undefinedVersion: number
+  cachedAllUsages: Usage[] | undefined
+  cachedPrefixUsages: Usage[] | undefined
+  cachedUnknownUsages: Usage[] | undefined
+  cachedUndefinedUsages: Usage[] | undefined
+}
+
+function shiftNodeRange(raw: { readonly key: TextRange, readonly value: TextRange } | undefined, offset: number): { readonly key: TextRange, readonly value: TextRange } | undefined {
+  if (!raw || offset === 0)
+    return raw
+  return {
+    key: { start: raw.key.start + offset, end: raw.key.end + offset },
+    value: { start: raw.value.start + offset, end: raw.value.end + offset },
+  }
+}
+
+function buildLeafMessage(
+  state: ResourceState,
+  key: KeyString,
+  child: MessageLeaf,
+  storedPath: string[],
+  id: string,
+  range: { readonly key: TextRange, readonly value: TextRange } | undefined,
+): Message {
+  const description = state.descriptions.get(id)
+  const translation = state.states.get(id)
+  const label = state.labels.get(id)
+  const msg: { -readonly [K in keyof Message]: Message[K] } = {
+    key,
+    locale: state.resource.locale,
+    value: child,
+    resource: state.resource.id,
+    storedPath,
+    range,
+  }
+  if (description !== undefined)
+    msg.description = description
+  if (translation !== undefined)
+    msg.state = translation
+  if (label !== undefined)
+    msg.label = label
+  return msg
+}
+
+function decrementCount(map: Map<KeyString, number>, key: KeyString): boolean {
+  const count = (map.get(key) ?? 1) - 1
+  if (count <= 0) {
+    map.delete(key)
+    return true
+  }
+  map.set(key, count)
+  return false
+}
+
+function incrementCount(map: Map<KeyString, number>, key: KeyString): boolean {
+  const prev = map.get(key) ?? 0
+  map.set(key, prev + 1)
+  return prev === 0
+}
+
+function addUsageKeys(target: Set<KeyString>, list: readonly Usage[] | undefined): void {
+  if (!list)
+    return
+  for (const u of list) {
+    if (u.key !== undefined)
+      target.add(u.key)
+  }
+}
+
+function comparePath(a: string, b: string): number {
+  return a < b
+    ? -1
+    : a > b
+      ? 1
+      : 0
+}
+
+function insertSortedUsage(list: Usage[], usage: Usage): void {
+  const path = usage.path
+  const start = usage.range.start
+  // Fast path: appended at the end (common during initial build or last path).
+  const last = list.at(-1)
+  if (!last || last.path < path || (last.path === path && last.range.start <= start)) {
+    list.push(usage)
+    return
+  }
+  let lo = 0
+  let hi = list.length
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1
+    const item = list[mid]!
+    if (item.path < path || (item.path === path && item.range.start <= start))
+      lo = mid + 1
+    else
+      hi = mid
+  }
+  list.splice(lo, 0, usage)
 }
 
 export function createProject(options: CreateProjectOptions): Project {
@@ -83,11 +199,23 @@ export function createProject(options: CreateProjectOptions): Project {
   const listeners = new Set<(change: ProjectChange) => void>()
   const fileTexts = new Map<string, string>()
   const resourceStates = new Map<string, ResourceState>()
+  const resourcePathsSet = new Set<string>()
+  const blockPathsSet = new Set<string>()
   const files = new Map<string, FileState>()
+  const scanErrorPaths = new Set<string>()
+  const hardStringPaths = new Set<string>()
+  let sortedFilePaths: string[] | undefined
   const discoveryErrors: { error: X18nError, path: string }[] = []
   let duplicates: { path: string, finder: string, keptFrom: string }[] = []
   let finderResults: { id: string, resources: string[] }[] = []
   let revision = 0
+  let resourceRevision = 0
+  let reviewRevision = 0
+  let historyRevision = 0
+  let usageRevision = 0
+  let hardStringsRevision = 0
+  let scanErrorRevision = 0
+  let textRevision = 0
   let namespaced = false
   let locales: LocaleCode[] = []
   let fallbacks: Readonly<Record<LocaleCode, LocaleCode>> = {}
@@ -97,11 +225,33 @@ export function createProject(options: CreateProjectOptions): Project {
   let usageEligible: (path: string) => boolean = () => false
   // Rebuilt only when resources change, so a source edit re-indexes just its usages.
   let resourceIndex: ResourceIndex | undefined
+  let usageIndex: UsageIndex | undefined
   let resolved = new WeakMap<FileState, Usage[]>()
   const reviewFile = config.review.file
   let reviewText: string | undefined
   let reviewData: ReviewData = noReviews
   let reviewError: X18nError | undefined
+  // Short-lived read cache populated during `discover()` and consumed during `loadResources()`/`scanAll()`
+  // so files read by finders (such as SFC blocks) are not read from disk twice.
+  let discoverReadCache: Map<string, string | undefined> | undefined
+  let cachingDiscoverReads = false
+  const readHostFile = async (path: string): Promise<string | undefined> => {
+    if (discoverReadCache) {
+      if (discoverReadCache.has(path)) {
+        const cached = discoverReadCache.get(path)
+        if (!cachingDiscoverReads)
+          discoverReadCache.delete(path)
+        return cached
+      }
+      if (cachingDiscoverReads) {
+        const text = await host.readFile(path)
+        discoverReadCache.set(path, text)
+        return text
+      }
+    }
+    return host.readFile(path)
+  }
+  const activeCalls = config.usage.calls.filter(spec => ![spec.callee].flat().some(name => config.usage.ignoreCallees.includes(name)))
 
   const normalizers = registry.plugins.flatMap(plugin => plugin.normalizeKey
     ? [plugin.normalizeKey]
@@ -161,9 +311,10 @@ export function createProject(options: CreateProjectOptions): Project {
   async function loadReviews(): Promise<void> {
     if (!reviewStore)
       return
-    reviewText = await host.readFile(reviewFile)
+    reviewText = await readHostFile(reviewFile)
     reviewError = undefined
     reviewData = noReviews
+    reviewRevision++
     if (reviewText === undefined)
       return
     try {
@@ -213,7 +364,9 @@ export function createProject(options: CreateProjectOptions): Project {
 
   function finderContext(): FinderContext {
     return {
-      host,
+      host: discoverReadCache
+        ? { ...host, readFile: readHostFile }
+        : host,
       config,
       extensions: [
         ...new Set(registry.formats.flatMap(format => format.extensions)),
@@ -478,7 +631,7 @@ export function createProject(options: CreateProjectOptions): Project {
     ]
     await forEachLimit(paths, ioConcurrency, async (path) => {
       if (reread === 'all' || reread.has(path) || !fileTexts.has(path)) {
-        const text = await host.readFile(path)
+        const text = await readHostFile(path)
         if (text === undefined)
           fileTexts.delete(path)
         else
@@ -525,8 +678,14 @@ export function createProject(options: CreateProjectOptions): Project {
     for (const { id, previous } of order)
       next.set(id, previous ?? parsed.get(id)!)
     resourceStates.clear()
-    for (const [id, state] of next)
+    resourcePathsSet.clear()
+    blockPathsSet.clear()
+    for (const [id, state] of next) {
       resourceStates.set(id, state)
+      resourcePathsSet.add(state.resource.path)
+      if (state.resource.block)
+        blockPathsSet.add(state.resource.path)
+    }
 
     const found = [
       ...new Set([
@@ -546,6 +705,9 @@ export function createProject(options: CreateProjectOptions): Project {
     resolver = createUsageResolver(config, namespaced, normalizers)
     resolved = new WeakMap()
     resourceIndex = undefined
+    usageIndex = undefined
+    resourceRevision++
+    textRevision++
     // The planner is synchronous: a new file's format has to be loaded before it asks for it.
     const namespaces = new Set([
       undefined,
@@ -563,29 +725,96 @@ export function createProject(options: CreateProjectOptions): Project {
 
   // ---- Scanning ----
 
+  function setFileState(path: string, state: FileState): void {
+    const existed = files.has(path)
+    files.set(path, state)
+    if (!existed)
+      sortedFilePaths = undefined
+    textRevision++
+    const hadError = scanErrorPaths.has(path)
+    const hasError = state.error !== undefined
+    if (hasError !== hadError) {
+      if (hasError)
+        scanErrorPaths.add(path)
+      else
+        scanErrorPaths.delete(path)
+      scanErrorRevision++
+    }
+    const hadHard = hardStringPaths.has(path)
+    const hasHard = (state.result.hardStrings?.length ?? 0) > 0
+    if (hasHard)
+      hardStringPaths.add(path)
+    else if (hadHard)
+      hardStringPaths.delete(path)
+    if (hasHard || hadHard)
+      hardStringsRevision++
+  }
+
+  function deleteFileState(path: string): boolean {
+    if (!files.delete(path))
+      return false
+    sortedFilePaths = undefined
+    textRevision++
+    if (scanErrorPaths.delete(path))
+      scanErrorRevision++
+    if (hardStringPaths.delete(path))
+      hardStringsRevision++
+    return true
+  }
+
   async function scanOne(file: SourceFile): Promise<ScanResult> {
-    const usages: ScanResult['usages'][number][] = []
-    const scopes: NonNullable<ScanResult['scopes']>[number][] = []
-    const keySlots: TextRange[] = []
-    const hardStrings: HardString[] = []
-    const calls = config.usage.calls.filter(spec => ![spec.callee].flat().some(name => config.usage.ignoreCallees.includes(name)))
-    for (const scanner of await registry.loadScannersFor(file.path)) {
-      const result = await scanner.scan(file, { config, calls })
-      usages.push(...result.usages)
-      scopes.push(...result.scopes ?? [])
-      keySlots.push(...result.keySlots ?? [])
-      hardStrings.push(...result.hardStrings ?? [])
+    const scanners = await registry.loadScannersFor(file.path)
+    let usages: ScanResult['usages'][number][]
+    let scopes: NonNullable<ScanResult['scopes']>[number][]
+    let keySlots: TextRange[]
+    let hardStrings: HardString[]
+    if (scanners.length === 1) {
+      const result = await scanners[0]!.scan(file, { config, calls: activeCalls })
+      usages = [...result.usages]
+      scopes = result.scopes
+        ? [...result.scopes]
+        : []
+      keySlots = result.keySlots
+        ? [...result.keySlots]
+        : []
+      hardStrings = result.hardStrings
+        ? [...result.hardStrings]
+        : []
+    }
+    else {
+      usages = []
+      scopes = []
+      keySlots = []
+      hardStrings = []
+      for (const scanner of scanners) {
+        const result = await scanner.scan(file, { config, calls: activeCalls })
+        usages.push(...result.usages)
+        if (result.scopes)
+          scopes.push(...result.scopes)
+        if (result.keySlots)
+          keySlots.push(...result.keySlots)
+        if (result.hardStrings)
+          hardStrings.push(...result.hardStrings)
+      }
     }
     const suppressed = suppressedRanges(file.text)
-    const seen = new Set<string>()
-    const kept = usages.filter((usage) => {
-      const id = `${usage.range.start}:${usage.range.end}`
-      if (seen.has(id))
-        return false
-      seen.add(id)
-      return !suppressed.some(range => usage.range.start >= range.start && usage.range.end <= range.end)
-    })
-    kept.sort((a, b) => a.range.start - b.range.start)
+    const hasSuppressed = suppressed.length > 0
+    let kept: ScanResult['usages'][number][]
+    if (usages.length <= 1 && !hasSuppressed) {
+      kept = usages
+    }
+    else {
+      const seen = new Set<string>()
+      kept = usages.filter((usage) => {
+        const id = `${usage.range.start}:${usage.range.end}`
+        if (seen.has(id))
+          return false
+        seen.add(id)
+        return !hasSuppressed || !suppressed.some(range => usage.range.start >= range.start && usage.range.end <= range.end)
+      })
+      if (kept.length > 1)
+        kept.sort((a, b) => a.range.start - b.range.start)
+    }
     return {
       usages: kept,
       scopes,
@@ -594,13 +823,15 @@ export function createProject(options: CreateProjectOptions): Project {
     }
   }
 
-  async function scanPaths(paths: readonly string[]): Promise<void> {
-    const pending: SourceFile[] = []
+  async function scanPaths(paths: readonly string[]): Promise<string[]> {
+    const pending: { readonly file: SourceFile, readonly hash: string }[] = []
     const cacheKeys = new Map<string, string>()
+    const changed: string[] = []
     await forEachLimit(paths, ioConcurrency, async (path) => {
-      const text = await host.readFile(path)
+      const text = await readHostFile(path)
       if (text === undefined) {
-        files.delete(path)
+        if (deleteFileState(path))
+          changed.push(path)
         return
       }
       const hash = hashText(text)
@@ -612,40 +843,45 @@ export function createProject(options: CreateProjectOptions): Project {
         cacheKeys.set(path, cacheKey)
         const cached = await host.cache.get(cacheKey)
         if (cached !== undefined) {
-          files.set(path, {
+          setFileState(path, {
             hash,
             text,
             result: JSON.parse(cached) as ScanResult,
             error: undefined,
           }) // written by this function below
+          changed.push(path)
           return
         }
       }
       pending.push({
-        path,
-        text,
-        extension: extensionOf(path),
+        file: {
+          path,
+          text,
+          extension: extensionOf(path),
+        },
+        hash,
       })
     })
 
-    const store = (file: SourceFile, result: ScanResult | undefined, error?: X18nError): void => {
-      files.set(file.path, {
-        hash: hashText(file.text),
+    const store = (file: SourceFile, hash: string, result: ScanResult | undefined, error?: X18nError): void => {
+      setFileState(file.path, {
+        hash,
         text: file.text,
         result: result ?? { usages: [] },
         error,
       })
+      changed.push(file.path)
       const cacheKey = cacheKeys.get(file.path)
       if (result && cacheKey && host.cache)
         void host.cache.set(cacheKey, JSON.stringify(result))
     }
 
-    await forEachLimit(pending, ioConcurrency, async (file) => {
+    await forEachLimit(pending, ioConcurrency, async ({ file, hash }) => {
       try {
-        store(file, await scanOne(file))
+        store(file, hash, await scanOne(file))
       }
       catch (error) {
-        store(file, undefined, errors.X18N3001({
+        store(file, hash, undefined, errors.X18N3001({
           path: file.path,
           reason: error instanceof Error
             ? error.message
@@ -654,6 +890,7 @@ export function createProject(options: CreateProjectOptions): Project {
         }))
       }
     })
+    return changed
   }
 
   async function scanAll(): Promise<void> {
@@ -665,102 +902,148 @@ export function createProject(options: CreateProjectOptions): Project {
     const paths = (await host.glob(config.usage.include, { ignore: config.usage.exclude, gitignore: config.usage.gitignore }))
       .filter(path => registry.scannersFor(path).length > 0)
     await scanPaths(paths)
+    // A full scan rewrites every entry this config can use, so the ones it did not read are stale.
+    void host.cache?.prune?.('scan:')
   }
 
-  // ---- Indexes (rebuilt lazily per revision) ----
+  // ---- Indexes (rebuilt lazily; source edits update the usage index incrementally) ----
 
-  interface Index {
-    readonly revision: number
-    readonly messages: Map<KeyString, Map<LocaleCode, Message[]>>
-    readonly keyPaths: Map<KeyString, { namespace: string | undefined, path: string[] }>
-    readonly nodes: Map<string, ResourceNode[]>
-    readonly parents: Set<KeyString>
-    readonly usages: Usage[]
-    readonly usagesByKey: Map<KeyString, Usage[]>
-    readonly prefixUsages: Usage[]
-    readonly derived: Map<KeyString, KeyString[]>
+  function getSortedFilePaths(): readonly string[] {
+    sortedFilePaths ??= [
+      ...files.keys(),
+    ].sort(comparePath)
+    return sortedFilePaths
   }
-  let index: Index | undefined
+
+  function indexResourceState(
+    state: ResourceState,
+    messages: Map<KeyString, Map<LocaleCode, Message[]>>,
+    keyPaths: Map<KeyString, { namespace: string | undefined, path: string[] }>,
+    nodes: Map<string, ResourceNode[]>,
+    parents: Set<KeyString>,
+    arrays: Set<KeyString>,
+    hasTransforms: boolean,
+    configJoiner: string,
+  ): { hasSourceKeys: boolean, needsExtraParents: boolean } {
+    const { resource } = state
+    const fileNodes = nodes.get(resource.path) ?? []
+    nodes.set(resource.path, fileNodes)
+    const offset = state.offset
+    const separator = keySeparatorOf(resource, config.keySeparator)
+    const ns = namespaced
+      ? resource.namespace ?? config.namespace.default
+      : undefined
+    const nsPrefixSegments = !namespaced && resource.namespace
+      ? resource.namespace.split('.')
+      : undefined
+    let hasSourceKeys = false
+    let needsExtraParents = Boolean(nsPrefixSegments && nsPrefixSegments.length > 0)
+    const basePrefix = namespaced
+      ? (ns === undefined
+          ? ''
+          : `${ns}:`)
+      : (nsPrefixSegments
+          ? `${nsPrefixSegments.join(configJoiner)}${configJoiner}`
+          : '')
+    const isSource = resource.locale === sourceLocale
+    const recordLeaf = (key: KeyString, child: MessageLeaf, storedPath: string[], id: string, range: { readonly key: TextRange, readonly value: TextRange } | undefined, path: string[], splitHere: boolean): void => {
+      if (isSource)
+        hasSourceKeys = true
+      let byLocale = messages.get(key)
+      if (!byLocale) {
+        byLocale = new Map<LocaleCode, Message[]>()
+        messages.set(key, byLocale)
+      }
+      let list = byLocale.get(resource.locale)
+      if (!list) {
+        list = []
+        byLocale.set(resource.locale, list)
+      }
+      list.push(buildLeafMessage(state, key, child, storedPath, id, range))
+      if (!keyPaths.has(key)) {
+        keyPaths.set(key, !splitHere && !nsPrefixSegments
+          ? { namespace: ns, path }
+          : keyIdFor(resource, path))
+      }
+    }
+    const visit = (tree: MessageTree | readonly MessageNode[], stored: string[], keyPrefix: string, idPrefix: string, hasSplit: boolean): void => {
+      for (const [segment, child] of Object.entries(tree)) {
+        const path = [...stored, segment]
+        const segSplits = separator !== false && segment.includes(separator)
+        const splitHere = hasSplit || segSplits
+        if (segSplits)
+          needsExtraParents = true
+        const key = !splitHere && separator === config.keySeparator
+          ? (keyPrefix
+              ? `${keyPrefix}${configJoiner}${segment}`
+              : `${basePrefix}${segment}`)
+          : keyFor(resource, path)
+        const storedPath = hasTransforms
+          ? state.toStored(path)
+          : path
+        const id = hasTransforms
+          ? pathId(storedPath)
+          : (idPrefix
+              ? `${idPrefix}\u0000${segment}`
+              : segment)
+        const range = shiftNodeRange(state.ranges.get(id), offset)
+        if (range) {
+          fileNodes.push({
+            key,
+            range,
+            leaf: isMessageLeaf(child),
+            locale: resource.locale,
+            path: resource.path,
+          })
+        }
+        if (isMessageLeaf(child)) {
+          recordLeaf(key, child, storedPath, id, range, path, splitHere)
+        }
+        else {
+          parents.add(key)
+          if (Array.isArray(child))
+            arrays.add(key)
+          visit(child, path, key, id, splitHere)
+        }
+      }
+    }
+    visit(state.tree, [], '', '', false)
+    return { hasSourceKeys, needsExtraParents }
+  }
 
   function buildResourceIndex(): ResourceIndex {
     const messages = new Map<KeyString, Map<LocaleCode, Message[]>>()
     const keyPaths = new Map<KeyString, { namespace: string | undefined, path: string[] }>()
     const nodes = new Map<string, ResourceNode[]>()
     const parents = new Set<KeyString>()
+    const arrays = new Set<KeyString>()
+    const hasTransforms = transforms.length > 0
+    const configJoiner = keyJoiner(config.keySeparator)
+    let hasSourceKeys = false
+    let needsExtraParents = false
     for (const state of resourceStates.values()) {
-      const { resource } = state
-      const fileNodes = nodes.get(resource.path) ?? []
-      nodes.set(resource.path, fileNodes)
-      const shift = (range: TextRange): TextRange => ({ start: range.start + state.offset, end: range.end + state.offset })
-      const visit = (tree: MessageTree, stored: string[]): void => {
-        for (const [segment, child] of Object.entries(tree)) {
-          const path = [...stored, segment]
-          const key = keyFor(resource, path)
-          const storedPath = state.toStored(path)
-          const id = pathId(storedPath)
-          const raw = state.ranges.get(id)
-          const range = raw
-            ? {
-                key: shift(raw.key),
-                value: shift(raw.value),
-              }
-            : undefined
-          if (range) {
-            fileNodes.push({
-              key,
-              range,
-              leaf: isMessageLeaf(child),
-              locale: resource.locale,
-              path: resource.path,
-            })
-          }
-          if (isMessageLeaf(child)) {
-            const byLocale = messages.get(key) ?? new Map<LocaleCode, Message[]>()
-            messages.set(key, byLocale)
-            const list = byLocale.get(resource.locale) ?? []
-            byLocale.set(resource.locale, list)
-            const description = state.descriptions.get(id)
-            const translation = state.states.get(id)
-            const label = state.labels.get(id)
-            list.push({
-              key,
-              locale: resource.locale,
-              value: child,
-              resource: resource.id,
-              storedPath,
-              range,
-              ...description === undefined
-                ? {}
-                : { description },
-              ...translation === undefined
-                ? {}
-                : { state: translation },
-              ...label === undefined
-                ? {}
-                : { label },
-            })
-            if (!keyPaths.has(key))
-              keyPaths.set(key, keyIdFor(resource, path))
-          }
-          else {
-            parents.add(key)
-            visit(child, path)
-          }
-        }
-      }
-      visit(state.tree, [])
+      const flags = indexResourceState(state, messages, keyPaths, nodes, parents, arrays, hasTransforms, configJoiner)
+      if (flags.hasSourceKeys)
+        hasSourceKeys = true
+      if (flags.needsExtraParents)
+        needsExtraParents = true
     }
-    // Parent keys of every leaf, so `t('a')` on an object is known.
-    for (const { namespace, path } of keyPaths.values()) {
-      for (let i = 1; i < path.length; i++)
-        parents.add(joinKey(namespace, path.slice(0, i), config.keySeparator))
+    // Parent keys of every leaf, so `t('a')` on an object is known when flat keys contain separators.
+    if (needsExtraParents) {
+      for (const { namespace, path } of keyPaths.values()) {
+        for (let i = 1; i < path.length; i++)
+          parents.add(joinKey(namespace, path.slice(0, i), config.keySeparator))
+      }
     }
     const derived = new Map<KeyString, KeyString[]>()
     if (config.usage.derivedKeys.length > 0) {
       for (const key of messages.keys()) {
         for (const base of basesOf(key)) {
-          const list = derived.get(base) ?? []
-          derived.set(base, list)
+          let list = derived.get(base)
+          if (!list) {
+            list = []
+            derived.set(base, list)
+          }
           list.push(key)
         }
       }
@@ -770,61 +1053,245 @@ export function createProject(options: CreateProjectOptions): Project {
       keyPaths,
       nodes,
       parents,
+      arrays,
       derived,
+      hasSourceKeys,
     }
+  }
+
+  function resIdx(): ResourceIndex {
+    return resourceIndex ??= buildResourceIndex()
   }
 
   function hasIndexedKey(key: KeyString): boolean {
-    const { messages, parents, derived } = resourceIndex ??= buildResourceIndex()
+    const { messages, parents, derived } = resIdx()
     return messages.has(key) || parents.has(key) || derived.has(key)
   }
 
-  function buildIndex(): Index {
-    resourceIndex ??= buildResourceIndex()
-    const usages: Usage[] = []
-    // Files are read concurrently; sort so results do not depend on I/O timing.
-    for (const [path, state] of [...files].sort(([a], [b]) => (a < b
-      ? -1
-      : a > b
-        ? 1
-        : 0))) {
-      let list = resolved.get(state)
-      if (!list) {
-        list = state.result.usages.map(candidate => resolver.resolve(candidate, state.result.scopes ?? [], path, 'scanner', hasIndexedKey))
-        resolved.set(state, list)
-      }
-      usages.push(...list)
+  function isKeyDefined(r: ResourceIndex, key: KeyString): boolean {
+    return r.messages.get(key)?.has(sourceLocale) === true
+      || r.parents.has(key)
+      || (r.derived.get(key)?.length ?? 0) > 0
+      || (!r.hasSourceKeys && r.messages.has(key))
+  }
+
+  function resolveFileUsages(path: string, state: FileState): Usage[] {
+    let list = resolved.get(state)
+    if (!list) {
+      const scopes = state.result.scopes ?? []
+      list = state.result.usages.map(candidate => resolver.resolve(candidate, scopes, path, 'scanner', hasIndexedKey))
+      resolved.set(state, list)
     }
-    const usagesByKey = new Map<KeyString, Usage[]>()
-    const prefixUsages: Usage[] = []
-    for (const usage of usages) {
+    return list
+  }
+
+  function removeStaticUsage(ui: UsageIndex, r: ResourceIndex, usage: Usage, path: string): void {
+    const key = usage.key!
+    const keyList = ui.usagesByKey.get(key)
+    if (keyList) {
+      const filtered = keyList.filter(u => u.path !== path)
+      if (filtered.length === 0) {
+        ui.usagesByKey.delete(key)
+        ui.dirtyUsageKeys.add(key)
+      }
+      else if (filtered.length !== keyList.length) {
+        ui.usagesByKey.set(key, filtered)
+      }
+    }
+    if ((usage.subtree || r.arrays.has(key)) && decrementCount(ui.subtreeCount, key)) {
+      ui.structuralUsageChange = true
+      ui.subtreeVersion++
+    }
+  }
+
+  function removeFileFromUsageIndex(ui: UsageIndex, path: string): Usage[] | undefined {
+    const oldList = ui.usagesByFile.get(path)
+    if (!oldList)
+      return undefined
+    ui.usagesByFile.delete(path)
+    ui.cachedAllUsages = undefined
+    const r = resIdx()
+    for (const usage of oldList) {
+      if (usage.dynamic === 'unknown' || usage.key === undefined)
+        continue
+      if (usage.dynamic === 'prefix') {
+        if (decrementCount(ui.prefixKeyCount, usage.key)) {
+          ui.structuralUsageChange = true
+          ui.prefixVersion++
+        }
+        continue
+      }
+      removeStaticUsage(ui, r, usage, path)
+    }
+    if (ui.prefixByFile.delete(path))
+      ui.cachedPrefixUsages = undefined
+    if (ui.unknownByFile.delete(path)) {
+      ui.unknownVersion++
+      ui.cachedUnknownUsages = undefined
+    }
+    if (ui.undefinedByFile.delete(path)) {
+      ui.undefinedVersion++
+      ui.cachedUndefinedUsages = undefined
+    }
+    return oldList
+  }
+
+  function indexStaticUsage(ui: UsageIndex, r: ResourceIndex, usage: Usage, incremental: boolean): void {
+    const key = usage.key!
+    const keyList = ui.usagesByKey.get(key)
+    if (!keyList) {
+      ui.usagesByKey.set(key, [usage])
+      if (incremental)
+        ui.dirtyUsageKeys.add(key)
+    }
+    else if (incremental) {
+      insertSortedUsage(keyList, usage)
+    }
+    else {
+      keyList.push(usage)
+    }
+    if ((usage.subtree || r.arrays.has(key)) && incrementCount(ui.subtreeCount, key) && incremental) {
+      ui.structuralUsageChange = true
+      ui.subtreeVersion++
+    }
+  }
+
+  function addFileToUsageIndex(ui: UsageIndex, path: string, state: FileState, incremental: boolean): Usage[] {
+    const r = resIdx()
+    const list = resolveFileUsages(path, state)
+    ui.usagesByFile.set(path, list)
+    if (incremental)
+      ui.cachedAllUsages = undefined
+    let filePrefix: Usage[] | undefined
+    let fileUnknown: Usage[] | undefined
+    let fileUndefined: Usage[] | undefined
+    for (const usage of list) {
+      if (usage.dynamic === 'unknown') {
+        fileUnknown ??= []
+        fileUnknown.push(usage)
+        continue
+      }
       if (usage.key === undefined)
         continue
       if (usage.dynamic === 'prefix') {
-        prefixUsages.push(usage)
+        filePrefix ??= []
+        filePrefix.push(usage)
+        if (incrementCount(ui.prefixKeyCount, usage.key) && incremental) {
+          ui.structuralUsageChange = true
+          ui.prefixVersion++
+        }
         continue
       }
-      const list = usagesByKey.get(usage.key) ?? []
-      usagesByKey.set(usage.key, list)
-      list.push(usage)
+      indexStaticUsage(ui, r, usage, incremental)
+      if (!isKeyDefined(r, usage.key)) {
+        fileUndefined ??= []
+        fileUndefined.push(usage)
+      }
     }
-    return {
-      revision,
-      ...resourceIndex,
-      usages,
-      usagesByKey,
-      prefixUsages,
+    if (filePrefix) {
+      ui.prefixByFile.set(path, filePrefix)
+      if (incremental)
+        ui.cachedPrefixUsages = undefined
     }
+    if (fileUnknown) {
+      ui.unknownByFile.set(path, fileUnknown)
+      if (incremental) {
+        ui.unknownVersion++
+        ui.cachedUnknownUsages = undefined
+      }
+    }
+    if (fileUndefined) {
+      ui.undefinedByFile.set(path, fileUndefined)
+      if (incremental) {
+        ui.undefinedVersion++
+        ui.cachedUndefinedUsages = undefined
+      }
+    }
+    return list
   }
 
-  function idx(): Index {
-    if (!index || index.revision !== revision)
-      index = buildIndex()
-    return index
+  function ensureUsageIndex(): UsageIndex {
+    if (usageIndex)
+      return usageIndex
+    resIdx()
+    const ui: UsageIndex = {
+      usagesByFile: new Map(),
+      usagesByKey: new Map(),
+      prefixByFile: new Map(),
+      prefixKeyCount: new Map(),
+      unknownByFile: new Map(),
+      subtreeCount: new Map(),
+      undefinedByFile: new Map(),
+      dirtyUsageKeys: new Set(),
+      structuralUsageChange: true,
+      prefixVersion: 1,
+      unknownVersion: 1,
+      subtreeVersion: 1,
+      undefinedVersion: 1,
+      cachedAllUsages: undefined,
+      cachedPrefixUsages: undefined,
+      cachedUnknownUsages: undefined,
+      cachedUndefinedUsages: undefined,
+    }
+    for (const path of getSortedFilePaths()) {
+      const state = files.get(path)
+      if (state)
+        addFileToUsageIndex(ui, path, state, false)
+    }
+    usageIndex = ui
+    return ui
+  }
+
+  function collectByFile(byFile: ReadonlyMap<string, Usage[]>): Usage[] {
+    if (byFile.size === 0)
+      return []
+    const out: Usage[] = []
+    if (byFile.size <= 32) {
+      const paths = [
+        ...byFile.keys(),
+      ].sort(comparePath)
+      for (const path of paths) {
+        for (const u of byFile.get(path)!)
+          out.push(u)
+      }
+      return out
+    }
+    for (const path of getSortedFilePaths()) {
+      const list = byFile.get(path)
+      if (list) {
+        for (const u of list)
+          out.push(u)
+      }
+    }
+    return out
+  }
+
+  function getAllUsages(ui: UsageIndex): Usage[] {
+    if (!ui.cachedAllUsages)
+      ui.cachedAllUsages = collectByFile(ui.usagesByFile)
+    return ui.cachedAllUsages
+  }
+
+  function getPrefixUsages(ui: UsageIndex): Usage[] {
+    if (!ui.cachedPrefixUsages)
+      ui.cachedPrefixUsages = collectByFile(ui.prefixByFile)
+    return ui.cachedPrefixUsages
+  }
+
+  function getUnknownUsages(ui: UsageIndex): Usage[] {
+    if (!ui.cachedUnknownUsages)
+      ui.cachedUnknownUsages = collectByFile(ui.unknownByFile)
+    return ui.cachedUnknownUsages
+  }
+
+  function getUndefinedUsages(ui: UsageIndex): Usage[] {
+    if (!ui.cachedUndefinedUsages)
+      ui.cachedUndefinedUsages = collectByFile(ui.undefinedByFile)
+    return ui.cachedUndefinedUsages
   }
 
   function message(key: KeyString, locale: LocaleCode): Message | undefined {
-    return idx().messages.get(key)?.get(locale)?.[0]
+    return resIdx().messages.get(key)?.get(locale)?.[0]
   }
 
   const history = createHistory({
@@ -844,6 +1311,7 @@ export function createProject(options: CreateProjectOptions): Project {
     }),
     current: (key, locale) => message(key, locale)?.value,
     onLoad() {
+      historyRevision++
       revision++
       emit({ revision, paths: [], keys: [] })
     },
@@ -851,71 +1319,114 @@ export function createProject(options: CreateProjectOptions): Project {
   })
 
   function usageMatches(query: { key?: KeyString | undefined, prefix?: KeyString | undefined, path?: string | undefined } = {}): UsageMatch[] {
-    const { usages, usagesByKey, prefixUsages } = idx()
+    const ui = ensureUsageIndex()
     const inPath = (usage: Usage): boolean => query.path === undefined || usage.path === query.path
     if (query.key !== undefined) {
       const key = query.key
       const direct = [
         key,
         ...basesOf(key),
-      ].flatMap(k => usagesByKey.get(k) ?? [])
+      ].flatMap(k => ui.usagesByKey.get(k) ?? [])
+      const prefixes = query.path !== undefined
+        ? (ui.prefixByFile.get(query.path) ?? [])
+        : getPrefixUsages(ui)
       return [
         ...direct.filter(inPath).map(usage => ({ usage, possible: false })),
-        ...prefixUsages.filter(usage => inPath(usage) && prefixMatches(usage, key)).map(usage => ({ usage, possible: true })),
+        ...prefixes.filter(usage => prefixMatches(usage, key)).map(usage => ({ usage, possible: true })),
       ]
     }
     if (query.prefix !== undefined) {
       const prefix = query.prefix
+      const list = query.path !== undefined
+        ? (ui.usagesByFile.get(query.path) ?? [])
+        : getAllUsages(ui)
+      const prefixes = query.path !== undefined
+        ? (ui.prefixByFile.get(query.path) ?? [])
+        : getPrefixUsages(ui)
       return [
-        ...usages.filter(usage => inPath(usage) && usage.dynamic === false && usage.key !== undefined && isKeyUnder(usage.key, prefix, config.keySeparator)).map(usage => ({ usage, possible: false })),
-        ...prefixUsages.filter(usage => inPath(usage) && usage.key !== undefined && (usage.key.startsWith(prefix) || prefix.startsWith(usage.key))).map(usage => ({ usage, possible: true })),
+        ...list.filter(usage => usage.dynamic === false && usage.key !== undefined && isKeyUnder(usage.key, prefix, config.keySeparator)).map(usage => ({ usage, possible: false })),
+        ...prefixes.filter(usage => usage.key !== undefined && (usage.key.startsWith(prefix) || prefix.startsWith(usage.key))).map(usage => ({ usage, possible: true })),
       ]
     }
-    return usages.filter(inPath).map(usage => ({ usage, possible: usage.dynamic !== false }))
+    const list = query.path !== undefined
+      ? (ui.usagesByFile.get(query.path) ?? [])
+      : getAllUsages(ui)
+    return list.map(usage => ({ usage, possible: usage.dynamic !== false }))
   }
 
   const analyzer = createAnalyzer({
     config,
     registry,
-    state: () => ({
-      revision,
-      sourceLocale,
-      locales,
-      fallbacks,
-      resources: [
-        ...resourceStates.values(),
-      ],
-      resourceErrors: [
-        ...resourceStates.values(),
-      ].flatMap(s => s.error
-        ? [
-            { error: s.error, path: s.resource.path },
-          ]
-        : []),
-      scanErrors: [...files].flatMap(([path, s]) => s.error
-        ? [
-            { error: s.error, path },
-          ]
-        : []),
-      discoveryErrors: [
-        ...discoveryErrors,
-        ...reviewError
+    state: () => {
+      const r = resIdx()
+      const ui = ensureUsageIndex()
+      const scanErrors: { error: X18nError, path: string }[] = []
+      for (const path of scanErrorPaths) {
+        const err = files.get(path)?.error
+        if (err)
+          scanErrors.push({ error: err, path })
+      }
+      return {
+        revision,
+        resourceRevision,
+        reviewRevision,
+        historyRevision,
+        usageRevision,
+        hardStringsRevision,
+        scanErrorRevision,
+        textRevision,
+        sourceLocale,
+        locales,
+        fallbacks,
+        resources: [
+          ...resourceStates.values(),
+        ],
+        resourceErrors: [
+          ...resourceStates.values(),
+        ].flatMap(s => s.error
           ? [
-              { error: reviewError, path: reviewFile },
+              { error: s.error, path: s.resource.path },
             ]
-          : [],
-      ],
-      messages: idx().messages,
-      parents: idx().parents,
-      usages: idx().usages,
-      usagesByKey: idx().usagesByKey,
-      prefixUsages: idx().prefixUsages,
-      derived: idx().derived,
-      files,
-      history: history.get,
-      fresh,
-      reviews,
-    }),
+          : []),
+        scanErrors,
+        discoveryErrors: [
+          ...discoveryErrors,
+          ...reviewError
+            ? [
+                { error: reviewError, path: reviewFile },
+              ]
+            : [],
+        ],
+        messages: r.messages,
+        parents: r.parents,
+        arrays: r.arrays,
+        usages: () => getAllUsages(ui),
+        usagesByKey: ui.usagesByKey,
+        prefixKeys: ui.prefixKeyCount,
+        unknownUsages: getUnknownUsages(ui),
+        subtreeKeys: ui.subtreeCount,
+        undefinedUsages: getUndefinedUsages(ui),
+        dirtyUsageKeys: ui.dirtyUsageKeys,
+        structuralUsageChange: ui.structuralUsageChange,
+        usageChangeVersions: {
+          prefix: ui.prefixVersion,
+          unknown: ui.unknownVersion,
+          subtree: ui.subtreeVersion,
+          undefined: ui.undefinedVersion,
+        },
+        derived: r.derived,
+        hasScanners: files.size > 0,
+        files,
+        hardStringPaths,
+        history: history.get,
+        fresh,
+        reviews,
+        clearDirtyUsageKeys() {
+          ui.dirtyUsageKeys.clear()
+          ui.structuralUsageChange = false
+        },
+      }
+    },
     basesOf,
     formOf,
     localeInfo,
@@ -933,7 +1444,7 @@ export function createProject(options: CreateProjectOptions): Project {
   }
 
   function keys(query: Parameters<Project['keys']>[0] = {}): KeyString[] {
-    const { messages, keyPaths } = idx()
+    const { messages, keyPaths } = resIdx()
     const match = query.glob
       ? keyMatcher([query.glob], config.keySeparator)
       : undefined
@@ -966,7 +1477,7 @@ export function createProject(options: CreateProjectOptions): Project {
       ? fuzzyScore(query, value)
       : -1
     const found: SearchMatch[] = []
-    for (const key of idx().messages.keys()) {
+    for (const key of resIdx().messages.keys()) {
       let best: SearchMatch | undefined
       for (const locale of locales) {
         const leaf = message(key, locale)?.value
@@ -1006,7 +1517,7 @@ export function createProject(options: CreateProjectOptions): Project {
   }
 
   function get(key: KeyString): KeyInfo | undefined {
-    const { messages, keyPaths } = idx()
+    const { messages, keyPaths } = resIdx()
     const byLocale = messages.get(key)
     if (!byLocale)
       return undefined
@@ -1026,7 +1537,7 @@ export function createProject(options: CreateProjectOptions): Project {
   }
 
   function keyAt(path: string, offset: number): KeyTarget | undefined {
-    const fileNodes = idx().nodes.get(path)
+    const fileNodes = resIdx().nodes.get(path)
     if (fileNodes) {
       let best: ResourceNode | undefined
       for (const node of fileNodes) {
@@ -1052,7 +1563,7 @@ export function createProject(options: CreateProjectOptions): Project {
     }
     const state = files.get(path)
     if (state) {
-      const usage = idx().usages.find(u => u.path === path && u.key !== undefined && rangeContains(u.range, offset))
+      const usage = ensureUsageIndex().usagesByFile.get(path)?.find(u => u.key !== undefined && rangeContains(u.range, offset))
       if (usage?.key !== undefined) {
         return {
           type: 'key',
@@ -1121,25 +1632,6 @@ export function createProject(options: CreateProjectOptions): Project {
       listener(change)
   }
 
-  function touchedKeys(paths: ReadonlySet<string>, before: Index | undefined): KeyString[] {
-    const out = new Set<KeyString>()
-    const collect = (from: Index | undefined): void => {
-      if (!from)
-        return
-      for (const path of paths) {
-        for (const node of from.nodes.get(path) ?? [])
-          out.add(node.key)
-      }
-      for (const usage of from.usages) {
-        if (usage.key !== undefined && paths.has(usage.path))
-          out.add(usage.key)
-      }
-    }
-    collect(before)
-    collect(idx())
-    return [...out]
-  }
-
   /** Reloads the review file and returns the keys whose reviews or records it had or has. */
   async function reloadReviews(): Promise<KeyString[]> {
     const keysOf = (data: ReviewData): string[] => [
@@ -1155,57 +1647,117 @@ export function createProject(options: CreateProjectOptions): Project {
     ]
   }
 
+  function collectResourceTouched(paths: Iterable<string>, touched: Set<KeyString>): void {
+    const r = resIdx()
+    for (const path of paths) {
+      for (const node of r.nodes.get(path) ?? [])
+        touched.add(node.key)
+    }
+  }
+
+  function applySourceUpdateToIndex(
+    deletedPaths: readonly string[],
+    changedSourcePaths: readonly string[],
+    oldUnindexed: ReadonlyMap<string, FileState> | undefined,
+    touched: Set<KeyString>,
+  ): void {
+    const ui = usageIndex
+    if (ui) {
+      for (const path of deletedPaths)
+        addUsageKeys(touched, removeFileFromUsageIndex(ui, path))
+      for (const path of changedSourcePaths) {
+        addUsageKeys(touched, removeFileFromUsageIndex(ui, path))
+        const nextState = files.get(path)
+        if (nextState)
+          addUsageKeys(touched, addFileToUsageIndex(ui, path, nextState, true))
+      }
+      if (deletedPaths.length > 0 || changedSourcePaths.length > 0)
+        usageRevision++
+      return
+    }
+    if (deletedPaths.length === 0 && changedSourcePaths.length === 0)
+      return
+    usageRevision++
+    if (oldUnindexed) {
+      for (const [path, state] of oldUnindexed)
+        addUsageKeys(touched, resolveFileUsages(path, state))
+    }
+    for (const path of changedSourcePaths) {
+      const state = files.get(path)
+      if (state)
+        addUsageKeys(touched, resolveFileUsages(path, state))
+    }
+  }
+
+  async function reloadTouchedResources(structural: boolean, paths: ReadonlySet<string>, touched: Set<KeyString>): Promise<void> {
+    collectResourceTouched(paths, touched)
+    const ui = usageIndex
+    if (ui) {
+      for (const path of paths)
+        addUsageKeys(touched, ui.usagesByFile.get(path))
+    }
+    const candidates = structural
+      ? await discover()
+      : [
+          ...resourceStates.values(),
+        ].map(state => ({
+          ...state.resource,
+          execute: state.execute,
+          format: state.resource.format === 'unknown'
+            ? undefined
+            : state.resource.format,
+        }))
+    await loadResources(candidates, paths)
+  }
+
   let current = Promise.resolve()
   async function update(events: readonly FileEvent[]): Promise<ProjectChange | undefined> {
     const run = current.then(async () => {
       if (events.length === 0)
         return undefined
-      const before = idx()
       const paths = new Set(events.map(event => event.path))
       const reviewKeys = paths.has(reviewFile)
         ? await reloadReviews()
         : []
-      const resourcePaths = new Set([
-        ...resourceStates.values(),
-      ].map(state => state.resource.path))
       // An edited source file stays a source file; only other files with a format may have become resources.
-      const maybeResource = (path: string): boolean => path !== reviewFile && !resourcePaths.has(path) && registry.formatIdFor(path) !== undefined && !usageEligible(path)
+      const maybeResource = (path: string): boolean => path !== reviewFile && !resourcePathsSet.has(path) && registry.formatIdFor(path) !== undefined && !usageEligible(path)
       // Block ranges move when their file changes; only the finders know the new ones.
-      const blockPaths = new Set([
-        ...resourceStates.values(),
-      ].filter(state => state.resource.block).map(state => state.resource.path))
-      const structural = events.some(event => event.type !== 'change' || maybeResource(event.path) || blockPaths.has(event.path))
-      const touchesResources = structural || [...paths].some(path => resourcePaths.has(path))
-      if (touchesResources) {
-        const candidates = structural
-          ? await discover()
-          : [
-              ...resourceStates.values(),
-            ].map(state => ({
-              ...state.resource,
-              execute: state.execute,
-              format: state.resource.format === 'unknown'
-                ? undefined
-                : state.resource.format,
-            }))
-        await loadResources(candidates, paths)
-      }
+      const structural = events.some(event => event.type !== 'change' || maybeResource(event.path) || blockPathsSet.has(event.path))
+      const touchesResources = structural || [...paths].some(path => resourcePathsSet.has(path))
+      const touched = new Set<KeyString>(reviewKeys)
+      if (touchesResources)
+        await reloadTouchedResources(structural, paths, touched)
       const scanTargets = [...paths].filter(path => usageEligible(path) || files.has(path))
-      for (const event of events) {
-        if (event.type === 'delete')
-          files.delete(event.path)
+      const oldUnindexed = !touchesResources && !usageIndex && scanTargets.length > 0
+        ? new Map(scanTargets.flatMap((path) => {
+            const state = files.get(path)
+            return state
+              ? [
+                  [path, state] as const,
+                ]
+              : []
+          }))
+        : undefined
+      const deletedPaths = events.filter(event => event.type === 'delete' && deleteFileState(event.path)).map(event => event.path)
+      const toScan = scanTargets.filter(path => events.some(event => event.path === path && event.type !== 'delete'))
+      const changedSourcePaths = await scanPaths(toScan)
+      if (!touchesResources) {
+        applySourceUpdateToIndex(deletedPaths, changedSourcePaths, oldUnindexed, touched)
       }
-      await scanPaths(scanTargets.filter(path => events.some(event => event.path === path && event.type !== 'delete')))
+      else {
+        collectResourceTouched(paths, touched)
+        if (scanTargets.length > 0) {
+          const built = ensureUsageIndex()
+          for (const path of scanTargets)
+            addUsageKeys(touched, built.usagesByFile.get(path))
+        }
+        usageRevision++
+      }
       revision++
       const change: ProjectChange = {
         revision,
         paths: [...paths],
-        keys: [
-          ...new Set([
-            ...touchedKeys(paths, before),
-            ...reviewKeys,
-          ]),
-        ],
+        keys: [...touched],
       }
       emit(change)
       return change
@@ -1232,11 +1784,11 @@ export function createProject(options: CreateProjectOptions): Project {
       reviewProblem: reviewProblem(),
     }),
     message: (key, locale) => message(key, locale),
-    messages: key => idx().messages.get(key),
+    messages: key => resIdx().messages.get(key),
     allKeys: () => [
-      ...idx().messages.keys(),
+      ...resIdx().messages.keys(),
     ],
-    parents: () => idx().parents,
+    parents: () => resIdx().parents,
     keyIdFor,
     readTree: (target, raw) => transforms.reduce((tree, transform) =>
       transform.applies?.(target) === false
@@ -1252,13 +1804,22 @@ export function createProject(options: CreateProjectOptions): Project {
   })
 
   const ready = (async () => {
-    const candidates = await discover()
-    await Promise.all([
-      loadResources(candidates, 'all'),
-      loadReviews(),
-    ])
-    await scanAll()
-    revision++
+    discoverReadCache = new Map()
+    cachingDiscoverReads = true
+    try {
+      const candidates = await discover()
+      cachingDiscoverReads = false
+      await Promise.all([
+        loadResources(candidates, 'all'),
+        loadReviews(),
+      ])
+      await scanAll()
+      revision++
+    }
+    finally {
+      cachingDiscoverReads = false
+      discoverReadCache = undefined
+    }
   })()
 
   const machine = (key: KeyString, locale: LocaleCode): MachineRecord | undefined => machineOf(reviewData, key, locale, message(key, locale)?.value)
@@ -1328,6 +1889,7 @@ export function createProject(options: CreateProjectOptions): Project {
     },
     reporters: registry.reporters,
     placeholderSyntaxes: registry.placeholders,
+    messageSyntax: registry.messageSyntax,
     extractTemplates: [
       ...(config.extract.templates ?? []).map(template => typeof template === 'string'
         ? { template }
@@ -1338,6 +1900,16 @@ export function createProject(options: CreateProjectOptions): Project {
     search,
     get,
     message,
+    staticText(key, locale) {
+      const found = message(key, locale)
+      if (typeof found?.value !== 'string')
+        return undefined
+      return resolveStaticText({
+        value: found.value,
+        syntax: registry.messageSyntax,
+        placeholders: registry.placeholders,
+      })
+    },
     parseKey(input) {
       const separator = config.namespace.separator
       if (!namespaced)
@@ -1360,16 +1932,17 @@ export function createProject(options: CreateProjectOptions): Project {
     },
     usages: usageMatches,
     keyAt,
-    nodes: path => idx().nodes.get(path) ?? [],
+    nodes: path => resIdx().nodes.get(path) ?? [],
     locations(key) {
       const order = new Map(locales.map((locale, i) => [locale, i]))
+      const r = resIdx()
       const all = [
-        ...idx().nodes.values(),
+        ...r.nodes.values(),
       ].flat()
       let found = all.filter(node => node.key === key)
       // A base key used with plural or context suffixes lives in its derived keys.
       if (found.length === 0) {
-        const derived = new Set(idx().derived.get(key) ?? [])
+        const derived = new Set(r.derived.get(key) ?? [])
         found = all.filter(node => derived.has(node.key))
       }
       return found.sort((a, b) => (order.get(a.locale) ?? 0) - (order.get(b.locale) ?? 0))
@@ -1379,7 +1952,7 @@ export function createProject(options: CreateProjectOptions): Project {
       if (exact)
         return exact
       // The nearest derived key the locale has wins: `item_other` over `item_male_other`.
-      const derived = (idx().derived.get(key) ?? [])
+      const derived = (resIdx().derived.get(key) ?? [])
         .filter(k => message(k, locale) !== undefined)
         .sort((a, b) => a.length - b.length || a.localeCompare(b))
       const other = derived.find(k => /[._-]other$/.test(k)) ?? derived[0]
@@ -1408,11 +1981,12 @@ export function createProject(options: CreateProjectOptions): Project {
       return selections.map(({ path, range, key }) => sourceKeyAt(path, range, key, pendingKeys).raw)
     },
     keySlots: path => files.get(path)?.result.keySlots ?? [],
-    hardStrings: path => [...files].sort(([a], [b]) => (a < b
-      ? -1
-      : a > b
-        ? 1
-        : 0)).filter(([p]) => path === undefined || p === path).flatMap(([p, state]) => (state.result.hardStrings ?? []).map(h => ({ ...h, path: p }))),
+    hardStrings(path) {
+      if (path !== undefined) {
+        return (files.get(path)?.result.hardStrings ?? []).map(h => ({ ...h, path }))
+      }
+      return [...hardStringPaths].sort(comparePath).flatMap(p => (files.get(p)?.result.hardStrings ?? []).map(h => ({ ...h, path: p })))
+    },
     analyze,
     async loadHistory(historyOptions = {}) {
       await ready
@@ -1446,14 +2020,14 @@ export function createProject(options: CreateProjectOptions): Project {
     plan: (ops, options) => planner.plan(ops, options?.answers),
     planUnused: query => planUnusedDeletion({
       unused: analyze().unused,
-      usages: idx().usages,
+      usages: getAllUsages(ensureUsageIndex()),
       namespaced,
       ignoreKeys: config.ignoreKeys,
       locations: key => project.locations(key),
       plan: ops => planner.plan(ops),
     }, query),
     planFixes: (diagnostics, query) => planFixes(diagnostics, {
-      usages: idx().usages,
+      usages: getAllUsages(ensureUsageIndex()),
       namespaced,
       plan: ops => planner.plan(ops),
     }, query),

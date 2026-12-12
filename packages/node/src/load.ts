@@ -7,7 +7,7 @@ import { createProject, errors, resolveConfig } from '@x18n/core'
 import { glob } from 'tinyglobby'
 import { createPluginLoader, findConfigFile, findConfigsBelow, findConfigUpward, loadConfigFile, manifestRootsOf } from './config'
 import { gitHistory } from './git-history'
-import { createNodeHost, findGitRoot } from './host'
+import { beginWorkspaceLoad, createNodeHost, endWorkspaceLoad, findGitRoot } from './host'
 import { readI18nAllyConfig } from './migrate'
 import { compileYamlPlugin } from './yaml-plugin'
 
@@ -271,20 +271,27 @@ export async function loadWorkspace(options: LoadOptions): Promise<Workspace> {
       logger: options.logger,
     })
     const projectHost = options.wrapHost?.(host) ?? host
-    const setup = await resolveConfig({
-      host: projectHost,
-      config: spec.config,
-      parent: spec.parent,
-      builtins,
-      name,
-      runtime: 'node',
-      loadPlugin: createPluginLoader(spec.configFile
-        ? dirname(spec.configFile)
-        : spec.root),
-      manifestRoots: await manifestRootsOf(spec.root, gitRoot),
-    })
-    const project = createProject({ host: projectHost, setup })
-    await project.ready
+    beginWorkspaceLoad(host)
+    let project: Project
+    try {
+      const setup = await resolveConfig({
+        host: projectHost,
+        config: spec.config,
+        parent: spec.parent,
+        builtins,
+        name,
+        runtime: 'node',
+        loadPlugin: createPluginLoader(spec.configFile
+          ? dirname(spec.configFile)
+          : spec.root),
+        manifestRoots: await manifestRootsOf(spec.root, gitRoot),
+      })
+      project = createProject({ host: projectHost, setup })
+      await project.ready
+    }
+    finally {
+      endWorkspaceLoad(host)
+    }
     await host.flush()
     loaded.push({
       name,

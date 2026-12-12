@@ -2,8 +2,44 @@ import type { ArgSource, CallSpec, HardString, ParamsSource, ScanResult, TextRan
 import type { CallExpression, Comment, JSXElement, JSXOpeningElement, Node, ObjectExpression, Program, TSSignature } from 'oxc-parser'
 
 /** Where a callee name came from: a declared spec, or a factory binding with its namespace and prefix. */
+/** A `const` holding a string or object literal; `offset` places its node in the file. */
+interface Constant {
+  readonly node: Node
+  readonly offset: number
+}
+
+/**
+ * Top-level bindings of one component, shared by the scans of its parts: a Svelte `<script>` and the template
+ * expressions that use what it imports and declares.
+ */
+export interface ScanScope {
+  readonly bindings: Map<string, Binding>
+  /** String and object constants, with the offset of the scan that declared them. */
+  readonly constants: Map<string, Constant>
+  /** Local names of store readers (`import { get as read }`) to the names in `CallSpec.unwrap`. */
+  readonly readers: Map<string, string>
+}
+
+export function createScanScope(): ScanScope {
+  return {
+    bindings: new Map(),
+    constants: new Map(),
+    readers: new Map(),
+  }
+}
+
+/** A store binding as the value it holds: the translate function, no longer a store. */
+function storeValue(binding: Binding): Binding {
+  return {
+    ...binding,
+    spec: { ...binding.spec, unwrap: undefined },
+  }
+}
+
 interface Binding {
   readonly spec: CallSpec
+  /** Every spec the factory declares: a member such as `t.raw` can answer on its own (`CallSpec.text`). */
+  readonly specs?: readonly CallSpec[] | undefined
   readonly namespace?: string | undefined
   readonly keyPrefix?: string | undefined
   /** The factory call passes a namespace the scanner cannot read (`useTranslation(ns)`). */
@@ -27,6 +63,8 @@ interface CallDetails {
   readonly params?: readonly string[]
   readonly paramValues?: Readonly<Record<string, string>>
   readonly defaultValue?: string
+  readonly subtree?: boolean
+  readonly text?: boolean
 }
 
 /** A value read from call arguments: an AST node, or the props of a JSX element seen as one object argument. */
@@ -143,43 +181,228 @@ function objectProperty(object: ObjectExpression, name: string): Node | undefine
   return undefined
 }
 
+let astVisitorKeys: Readonly<Record<string, readonly string[]>> | undefined
+
+function visitNodeChild(child: unknown, key: string, cb: (node: Node, key: string) => void): void {
+  if (!child || typeof child !== 'object')
+    return
+  if (Array.isArray(child)) {
+    for (let j = 0; j < child.length; j++) {
+      const item: unknown = child[j]
+      if (isNode(item))
+        cb(item, key)
+    }
+  }
+  else if (isNode(child)) {
+    cb(child, key)
+  }
+}
+
+function forEachChild(node: Node, cb: (child: Node, key: string) => void): void {
+  const keys = astVisitorKeys?.[node.type]
+  if (keys) {
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i]!
+      visitNodeChild(Reflect.get(node, key), key, cb)
+    }
+    return
+  }
+  for (const key in node) {
+    if (key === 'parent' || key === 'type' || key === 'start' || key === 'end')
+      continue
+    visitNodeChild(Reflect.get(node, key), key, cb)
+  }
+}
+
+function attachCallDetails(
+  usage: { -readonly [K in keyof UsageCandidate]: UsageCandidate[K] },
+  offset: number,
+  expression: TextRange | undefined,
+  details: CallDetails | undefined,
+): UsageCandidate {
+  if (!expression)
+    return usage
+  usage.expression = { start: expression.start + offset, end: expression.end + offset }
+  if (!details)
+    return usage
+  if (details.params !== undefined)
+    usage.params = details.params
+  if (details.paramValues !== undefined)
+    usage.paramValues = details.paramValues
+  if (details.defaultValue !== undefined)
+    usage.defaultValue = details.defaultValue
+  if (details.subtree)
+    usage.subtree = true
+  if (details.text !== undefined)
+    usage.text = details.text
+  return usage
+}
+
+function createKeyUsage(
+  raw: string,
+  range: TextRange,
+  dynamic: UsageCandidate['dynamic'],
+  base: KeyBase,
+  offset: number,
+  expression: TextRange | undefined,
+  details: CallDetails | undefined,
+): UsageCandidate {
+  const usage: { -readonly [K in keyof UsageCandidate]: UsageCandidate[K] } = {
+    raw,
+    range,
+    kind: 'call',
+    dynamic,
+    namespace: base.namespace,
+    keyPrefix: base.keyPrefix,
+    unreadableNamespace: base.unreadableNamespace,
+    unreadableKeyPrefix: base.unreadableKeyPrefix,
+  }
+  if (base.description !== undefined)
+    usage.description = base.description
+  return attachCallDetails(usage, offset, expression, details)
+}
+
+interface CompiledCalls {
+  /** Several specs may share a callee, for example lingui `t('id')` and `t({ id })`. */
+  readonly declared: ReadonlyMap<string, readonly CallSpec[]>
+  /** Pre-wrapped bindings for `declared` specs, avoiding per-call `{ spec }` allocations. */
+  readonly declaredBindings: ReadonlyMap<string, readonly Binding[]>
+  readonly factories: ReadonlyMap<string, readonly CallSpec[]>
+  readonly typed: ReadonlyMap<string, CallSpec>
+  /** Names in `CallSpec.unwrap` that read a store callee (`get`). */
+  readonly readers: ReadonlySet<string>
+  /** Fast pre-filter for expression-only scans (never false negatives). */
+  readonly mayMatch: (text: string) => boolean
+}
+
+const compiledCallsCache = new WeakMap<readonly CallSpec[], CompiledCalls>()
+const ignoredCalleesCache = new WeakMap<readonly string[], ReadonlySet<string>>()
+const emptySet: ReadonlySet<string> = new Set()
+const emptyBindings: readonly Binding[] = []
+
+function getIgnoredCallees(list: readonly string[] | undefined): ReadonlySet<string> {
+  if (!list || list.length === 0)
+    return emptySet
+  let cached = ignoredCalleesCache.get(list)
+  if (!cached) {
+    cached = new Set(list)
+    ignoredCalleesCache.set(list, cached)
+  }
+  return cached
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function compileCalls(calls: readonly CallSpec[]): CompiledCalls {
+  let cached = compiledCallsCache.get(calls)
+  if (cached)
+    return cached
+  const declared = new Map<string, CallSpec[]>()
+  const declaredBindings = new Map<string, Binding[]>()
+  const factories = new Map<string, CallSpec[]>()
+  const typed = new Map<string, CallSpec>()
+  const readers = new Set<string>()
+  const needles = new Set<string>(['@x18n-key'])
+  const addDeclared = (name: string, spec: CallSpec): void => {
+    let list = declared.get(name)
+    let bindings = declaredBindings.get(name)
+    if (!list || !bindings) {
+      list = []
+      bindings = []
+      declared.set(name, list)
+      declaredBindings.set(name, bindings)
+    }
+    list.push(spec)
+    bindings.push({ spec })
+    needles.add(name)
+    const dot = name.lastIndexOf('.')
+    if (dot !== -1)
+      needles.add(name.slice(dot + 1))
+  }
+  for (const spec of calls) {
+    for (const reader of spec.unwrap ?? []) {
+      readers.add(reader)
+      needles.add(reader)
+      // `$name` reads a store bound to `name`, whatever the store is called.
+      needles.add('$')
+    }
+    const names = Array.isArray(spec.callee)
+      ? spec.callee
+      : [spec.callee]
+    for (const name of names) {
+      if (spec.factory) {
+        let list = factories.get(name)
+        if (!list) {
+          list = []
+          factories.set(name, list)
+        }
+        list.push(spec)
+        needles.add(name)
+        const dot = name.lastIndexOf('.')
+        if (dot !== -1)
+          needles.add(name.slice(dot + 1))
+      }
+      else if (spec.types?.length) {
+        for (const type of spec.types) {
+          typed.set(type, spec)
+          needles.add(type)
+        }
+        addDeclared(name, spec)
+      }
+      else {
+        addDeclared(name, spec)
+      }
+    }
+  }
+  const pattern = new RegExp([...needles].map(escapeRegExp).join('|'))
+  cached = {
+    declared,
+    declaredBindings,
+    factories,
+    typed,
+    readers,
+    mayMatch: text => pattern.test(text),
+  }
+  compiledCallsCache.set(calls, cached)
+  return cached
+}
+
 class FileScan {
   readonly usages: UsageCandidate[] = []
   readonly keySlots: TextRange[] = []
   readonly hardStrings: HardString[] = []
   decorators = 0
-  readonly frames: Map<string, Binding>[] = [
-    new Map(),
-  ]
+  readonly frames: (Map<string, Binding> | undefined)[]
+  hasBindings = false
 
-  readonly constants = new Map<string, Node>()
-  /** Several specs may share a callee, for example lingui `t('id')` and `t({ id })`. */
-  readonly declared = new Map<string, CallSpec[]>()
-  readonly factories = new Map<string, CallSpec[]>()
-  readonly typed = new Map<string, CallSpec>()
+  readonly constants: Map<string, Constant>
+  readonly readers: Map<string, string>
+  readonly declared: ReadonlyMap<string, readonly CallSpec[]>
+  readonly declaredBindings: ReadonlyMap<string, readonly Binding[]>
+  readonly factories: ReadonlyMap<string, readonly CallSpec[]>
+  readonly typed: ReadonlyMap<string, CallSpec>
   /** Members of the file's top-level interfaces and object type aliases, for typed props (`({ t }: Props)`). */
   readonly typeMembers = new Map<string, readonly TSSignature[]>()
   readonly consumed = new Set<number>()
   /** Render-prop functions of factory components (`<Translation>{t => ...}</Translation>`), by start offset. */
   readonly renderProps = new Map<number, Binding>()
 
-  constructor(readonly text: string, readonly offset: number, calls: readonly CallSpec[], readonly collectHardStrings: boolean, readonly ignoredCallees: ReadonlySet<string> = new Set(), readonly textAttributes: readonly string[] = []) {
-    for (const spec of calls) {
-      for (const name of [spec.callee].flat()) {
-        if (spec.factory) {
-          const list = this.factories.get(name) ?? []
-          this.factories.set(name, list)
-          list.push(spec)
-        }
-        else if (spec.types?.length) {
-          for (const type of spec.types)
-            this.typed.set(type, spec)
-          this.declare(name, spec)
-        }
-        else {
-          this.declare(name, spec)
-        }
-      }
+  constructor(readonly text: string, public offset: number, compiled: CompiledCalls, readonly collectHardStrings: boolean, readonly ignoredCallees: ReadonlySet<string> = emptySet, readonly textAttributes: readonly string[] = [], scope: ScanScope = createScanScope()) {
+    this.declared = compiled.declared
+    this.declaredBindings = compiled.declaredBindings
+    this.factories = compiled.factories
+    this.typed = compiled.typed
+    this.frames = [
+      scope.bindings,
+    ]
+    this.hasBindings = scope.bindings.size > 0
+    this.constants = scope.constants
+    this.readers = scope.readers
+    for (const reader of compiled.readers) {
+      if (!this.readers.has(reader))
+        this.readers.set(reader, reader)
     }
   }
 
@@ -187,37 +410,57 @@ class FileScan {
     return { start: range.start + this.offset, end: range.end + this.offset }
   }
 
-  declare(name: string, spec: CallSpec): void {
-    const list = this.declared.get(name) ?? []
-    this.declared.set(name, list)
-    list.push(spec)
-  }
-
   lookup(name: string): Binding | undefined {
     return this.lookupAll(name)[0]
   }
 
-  lookupAll(name: string): Binding[] {
-    for (let i = this.frames.length - 1; i >= 0; i--) {
-      const binding = this.frames[i]!.get(name)
-      if (binding)
-        return [binding]
+  lookupAll(name: string): readonly Binding[] {
+    if (this.hasBindings) {
+      for (let i = this.frames.length - 1; i >= 0; i--) {
+        const binding = this.frames[i]?.get(name)
+        if (binding)
+          return [binding]
+      }
     }
-    const specs = this.declared.get(name)
-    if (specs)
-      return specs.map(spec => ({ spec }))
+    const bindings = this.declaredBindings.get(name)
+    if (bindings)
+      return bindings
+    // `$i18n` reads the store bound to `i18n`, for example `import { _ as i18n }`.
+    if (name.length > 1 && name.startsWith('$')) {
+      const stores = this.lookupAll(name.slice(1)).filter(binding => binding.spec.unwrap?.length)
+      if (stores.length)
+        return stores.map(storeValue)
+    }
     // `t.rich` from a factory that returns `t.rich`, bound as `t`.
     const dot = name.indexOf('.')
     if (dot > 0) {
+      const member = name.slice(dot)
       const root = this.lookup(name.slice(0, dot))
-      if (root?.spec.returns?.some(ret => ret.endsWith(name.slice(dot))))
-        return [root]
+      if (root?.spec.returns?.some(ret => ret.endsWith(member))) {
+        // The member can answer instead of rendering, even when the function it hangs off renders (`t.raw`).
+        const named = root.specs?.find(spec => spec.text === false && (spec.returns ?? []).some(ret => ret.endsWith(member)))
+        return [
+          named
+            ? {
+                ...root,
+                spec: { ...root.spec, text: false },
+              }
+            : root,
+        ]
+      }
     }
-    return []
+    return emptyBindings
   }
 
   bind(name: string, binding: Binding): void {
-    this.frames.at(-1)!.set(name, binding)
+    const idx = this.frames.length - 1
+    let frame = this.frames[idx]
+    if (!frame) {
+      frame = new Map()
+      this.frames[idx] = frame
+    }
+    frame.set(name, binding)
+    this.hasBindings = true
   }
 
   /** ---- Reading arguments ---- */
@@ -234,7 +477,7 @@ class FileScan {
     if (node.type === 'JSXExpressionContainer' && node.expression.type !== 'JSXEmptyExpression')
       return this.stringArg(node.expression)
     if (node.type === 'Identifier') {
-      const constant = this.constants.get(node.name)
+      const constant = this.constants.get(node.name)?.node
       return constant && isStringLiteral(constant)
         ? constant.value
         : undefined
@@ -322,39 +565,64 @@ class FileScan {
     return found
   }
 
-  /** The keys of the first object literal at the params positions; `[]` when there is none, undefined when unknown. */
-  paramNames(args: readonly ArgValue[], source: ParamsSource): string[] | undefined {
-    for (const index of [source.arg].flat()) {
+  /** The params object at the first params position that holds one; `null` when the call passes none, undefined when it cannot be read. */
+  paramObject(args: readonly ArgValue[], source: ParamsSource): ObjectExpression | null | undefined {
+    const indices = source.arg
+    const count = Array.isArray(indices)
+      ? indices.length
+      : 1
+    for (let i = 0; i < count; i++) {
+      const index = Array.isArray(indices)
+        ? indices[i]!
+        : indices as number
       const value = args[index]
       if (!value)
-        return []
+        continue
       if ('props' in value)
         return undefined
       const node = unwrap(value)
-      if (node.type === 'ObjectExpression')
-        return this.staticKeys(node)
-      if (node.type !== 'Literal' && node.type !== 'TemplateLiteral')
+      if (node.type === 'Literal' || node.type === 'TemplateLiteral')
+        continue
+      if (node.type !== 'ObjectExpression')
         return undefined
+      if (source.property === undefined)
+        return node
+      const holder = this.argValues(args, { arg: index, property: source.property }, index)[0]
+      // A spread or a computed key can carry the property, so an object this cannot read completely says nothing. A
+      // property written out beside them is still the property.
+      if (!holder) {
+        if (this.staticKeys(node) === undefined)
+          return undefined
+        continue
+      }
+      if ('props' in holder)
+        return undefined
+      const target = unwrap(holder)
+      return target.type === 'ObjectExpression'
+        ? target
+        : undefined
     }
-    return []
+    return null
+  }
+
+  /** The keys of the params object; `[]` when there is none, undefined when unknown. */
+  paramNames(args: readonly ArgValue[], source: ParamsSource): string[] | undefined {
+    const object = this.paramObject(args, source)
+    if (object === undefined)
+      return undefined
+    return object === null
+      ? []
+      : this.staticKeys(object)
   }
 
   /** The static string values of the params object, by name. */
   paramValues(args: readonly ArgValue[], source: ParamsSource): Readonly<Record<string, string>> | undefined {
-    for (const index of [source.arg].flat()) {
-      const value = args[index]
-      if (!value)
-        return {}
-      if ('props' in value)
-        return undefined
-      const node = unwrap(value)
-      if (node.type === 'ObjectExpression')
-        return this.objectValues(node)
-      if (node.type === 'Literal' || node.type === 'TemplateLiteral')
-        continue
+    const object = this.paramObject(args, source)
+    if (object === undefined)
       return undefined
-    }
-    return {}
+    return object === null
+      ? {}
+      : this.objectValues(object)
   }
 
   /**
@@ -368,7 +636,7 @@ class FileScan {
     if (isStringLiteral(node))
       return node.value
     if (node.type === 'Identifier') {
-      const constant = this.constants.get(node.name)
+      const constant = this.constants.get(node.name)?.node
       return constant && isStringLiteral(constant)
         ? constant.value
         : undefined
@@ -406,27 +674,72 @@ class FileScan {
     return names
   }
 
-  callDetails(args: readonly ArgValue[], spec: CallSpec): CallDetails {
-    const params = spec.params
-      ? this.paramNames(args, spec.params)
-      : undefined
-    const paramValues = spec.params
-      ? this.paramValues(args, spec.params)
-      : undefined
-    const defaultValue = spec.defaultValue
-      ?.map(source => this.stringArg(this.argValues(args, source, 0)[0]))
-      .find(value => value !== undefined)
-    return {
-      ...params
-        ? { params }
-        : {},
-      ...paramValues
-        ? { paramValues }
-        : {},
-      ...defaultValue === undefined
-        ? {}
-        : { defaultValue },
+  /**
+   * True when the options object of the call names the option, unless its value is plainly false. A value the scanner cannot
+   * read (a variable, an expression) may be true: a key that is kept is safer than one that is deleted.
+   */
+  optionMayBeTrue(args: readonly ArgValue[], source: ParamsSource, name: string): boolean {
+    const indices = source.arg
+    const count = Array.isArray(indices)
+      ? indices.length
+      : 1
+    for (let i = 0; i < count; i++) {
+      const index = Array.isArray(indices)
+        ? indices[i]!
+        : indices as number
+      const value = args[index]
+      const node = value && !('props' in value)
+        ? unwrap(value)
+        : undefined
+      if (node?.type === 'ObjectExpression' && node.properties.some(property => property.type === 'Property'
+        && !property.computed
+        && propertyName(property.key) === name
+        && !(property.value.type === 'Literal'
+          ? !property.value.value
+          : property.value.type === 'Identifier' && property.value.name === 'undefined'))) {
+        return true
+      }
     }
+    return false
+  }
+
+  /** The call takes the subtree under its key: always, or when the option the spec names may be `true`. */
+  takesSubtree(args: readonly ArgValue[], spec: CallSpec): boolean {
+    const { subtree } = spec
+    return typeof subtree === 'object'
+      ? spec.params !== undefined && this.optionMayBeTrue(args, spec.params, subtree.option)
+      : subtree === true
+  }
+
+  callDetails(args: readonly ArgValue[], spec: CallSpec): CallDetails {
+    const out: { -readonly [K in keyof CallDetails]: CallDetails[K] } = {}
+    if (spec.params) {
+      const obj = this.paramObject(args, spec.params)
+      if (obj === null) {
+        out.params = []
+        out.paramValues = {}
+      }
+      else if (obj !== undefined) {
+        const names = this.staticKeys(obj)
+        if (names)
+          out.params = names
+        out.paramValues = this.objectValues(obj)
+      }
+    }
+    if (spec.text === false)
+      out.text = false
+    if (spec.defaultValue) {
+      for (const source of spec.defaultValue) {
+        const value = this.stringArg(this.argValues(args, source, 0)[0])
+        if (value !== undefined) {
+          out.defaultValue = value
+          break
+        }
+      }
+    }
+    if (this.takesSubtree(args, spec))
+      out.subtree = true
+    return out
   }
 
   allValues(object: ObjectExpression): Node[] {
@@ -441,23 +754,11 @@ class FileScan {
     if ('props' in value)
       return
     const node = unwrap(value)
-    const call = expression
-      ? {
-          expression: this.range(expression),
-          ...details,
-        }
-      : {}
     if (isStringLiteral(node)) {
       this.consumed.add(node.start)
-      this.keySlots.push(this.range(innerRange(node)))
-      this.usages.push({
-        ...base,
-        ...call,
-        raw: node.value,
-        range: this.range(innerRange(node)),
-        kind: 'call',
-        dynamic: false,
-      })
+      const range: TextRange = { start: node.start + 1 + this.offset, end: node.end - 1 + this.offset }
+      this.keySlots.push(range)
+      this.usages.push(createKeyUsage(node.value, range, false, base, this.offset, expression, details))
       return
     }
     if (node.type === 'JSXExpressionContainer') {
@@ -469,17 +770,11 @@ class FileScan {
       const first = node.quasis[0]!
       const raw = first.value.cooked ?? first.value.raw
       this.consumed.add(node.start)
-      const range = this.range({ start: node.start + 1, end: node.start + 1 + raw.length })
-      this.usages.push({
-        ...base,
-        ...call,
-        raw,
-        range,
-        kind: 'call',
-        dynamic: node.expressions.length === 0
-          ? false
-          : raw ? 'prefix' : 'unknown',
-      })
+      const range: TextRange = { start: node.start + 1 + this.offset, end: node.start + 1 + raw.length + this.offset }
+      const dynamic: UsageCandidate['dynamic'] = node.expressions.length === 0
+        ? false
+        : raw ? 'prefix' : 'unknown'
+      this.usages.push(createKeyUsage(raw, range, dynamic, base, this.offset, expression, details))
       return
     }
     if (node.type === 'ConditionalExpression') {
@@ -489,22 +784,42 @@ class FileScan {
     }
     if (node.type === 'ArrowFunctionExpression' && node.params[0]?.type === 'Identifier')
       return this.addSelector(node.params[0].name, node.body, base)
-    const constant = node.type === 'Identifier'
-      ? this.constants.get(node.name)
-      : node.type === 'MemberExpression'
-        ? this.memberConstant(node)
-        : undefined
-    if (constant && isStringLiteral(constant)) {
+    this.addConstantOrUnknown(node, base)
+  }
+
+  addConstantOrUnknown(node: Node, base: KeyBase): void {
+    const constant = this.stringConstant(node)
+    if (constant) {
+      const range = innerRange(constant.node)
       this.usages.push({
         ...base,
         raw: constant.value,
-        range: this.range(innerRange(constant)),
+        range: { start: range.start + constant.offset, end: range.end + constant.offset },
         kind: 'constant',
         dynamic: false,
       })
       return
     }
     this.addUnknown(node, base)
+  }
+
+  /**
+   * The string literal a constant `name` or `name.prop` holds, with the offset of the scan that declared it: a Svelte
+   * template reads constants of the `<script>`.
+   */
+  stringConstant(node: Node): (Constant & { readonly value: string }) | undefined {
+    const root = node.type === 'Identifier'
+      ? node
+      : node.type === 'MemberExpression' && node.object.type === 'Identifier'
+        ? node.object
+        : undefined
+    const entry = root && this.constants.get(root.name)
+    const literal = node.type === 'MemberExpression'
+      ? this.memberConstant(node)
+      : entry?.node
+    return entry && isStringLiteral(literal)
+      ? { node: literal, offset: entry.offset, value: literal.value }
+      : undefined
   }
 
   addUnknown(node: Node, base: KeyBase): void {
@@ -544,53 +859,96 @@ class FileScan {
   memberConstant(node: Extract<Node, { type: 'MemberExpression' }>): Node | undefined {
     if (node.computed || node.property.type !== 'Identifier' || node.object.type !== 'Identifier')
       return undefined
-    const object = this.constants.get(node.object.name)
+    const object = this.constants.get(node.object.name)?.node
     return object && object.type === 'ObjectExpression'
       ? objectProperty(object, node.property.name)
       : undefined
   }
 
-  handleCall(name: string, args: readonly ArgValue[], expression?: TextRange): boolean {
-    const bindings = this.lookupAll(name).filter(binding => !binding.spec.factory)
-    for (const binding of bindings) {
-      const namespace = this.namespaceArg(args, binding.spec.namespace, 1)
-      const keyPrefix = binding.spec.keyPrefix
-        ? this.stringArg(this.argValues(args, binding.spec.keyPrefix, 1)[0])
-        : undefined
-      const base = {
-        namespace: namespace ?? binding.namespace,
-        keyPrefix: keyPrefix ?? binding.keyPrefix,
-        unreadableNamespace: binding.unreadableNamespace,
-        unreadableKeyPrefix: binding.unreadableKeyPrefix,
+  applyBinding(binding: Binding, args: readonly ArgValue[], expression: TextRange | undefined, multiple: boolean): void {
+    const namespace = this.namespaceArg(args, binding.spec.namespace, 1)
+    const keyPrefix = binding.spec.keyPrefix
+      ? this.stringArg(this.argValues(args, binding.spec.keyPrefix, 1)[0])
+      : undefined
+    const base: KeyBase = {
+      namespace: namespace ?? binding.namespace,
+      keyPrefix: keyPrefix ?? binding.keyPrefix,
+      unreadableNamespace: binding.unreadableNamespace,
+      unreadableKeyPrefix: binding.unreadableKeyPrefix,
+    }
+    const descriptions = binding.spec.description === undefined
+      ? undefined
+      : this.descriptions(args, binding.spec.key, binding.spec.description)
+    const keyValues = this.argValues(args, binding.spec.key, 0)
+    const details = expression && keyValues.length > 0
+      ? this.callDetails(args, binding.spec)
+      : undefined
+    for (const value of keyValues) {
+      if ('props' in value)
+        continue
+      // With several specs per callee, only the one whose key position holds a key counts.
+      if (multiple && unwrap(value).type === 'ObjectExpression')
+        continue
+      // Without its prefix argument (`t(getPrefix(), 'title')`) the key would read as another key.
+      if (binding.spec.keyPrefix && keyPrefix === undefined) {
+        this.addUnknown(unwrap(value), base)
       }
-      const descriptions = binding.spec.description === undefined
-        ? undefined
-        : this.descriptions(args, binding.spec.key, binding.spec.description)
-      for (const value of this.argValues(args, binding.spec.key, 0)) {
-        if ('props' in value)
-          continue
-        // With several specs per callee, only the one whose key position holds a key counts.
-        if (bindings.length > 1 && unwrap(value).type === 'ObjectExpression')
-          continue
-        // Without its prefix argument (`t(getPrefix(), 'title')`) the key would read as another key.
-        if (binding.spec.keyPrefix && keyPrefix === undefined) {
-          this.addUnknown(unwrap(value), base)
-        }
-        else {
-          const description = descriptions?.get(value)
-          this.addKey(value, description === undefined
-            ? base
-            : { ...base, description }, expression, expression && this.callDetails(args, binding.spec))
-        }
+      else {
+        const description = descriptions?.get(value)
+        this.addKey(value, description === undefined
+          ? base
+          : { ...base, description }, expression, details)
       }
     }
-    return bindings.length > 0
+  }
+
+  /** The binding of `get(store)` when `get` reads that store, as the translate function it holds. */
+  storeRead(node: Node): Binding | undefined {
+    const value = unwrap(node)
+    if (value.type !== 'CallExpression' || value.arguments.length !== 1)
+      return undefined
+    const reader = calleeName(value.callee)
+    const read = reader === undefined
+      ? undefined
+      : this.readers.get(reader)
+    const store = calleeName(value.arguments[0]!)
+    if (read === undefined || store === undefined)
+      return undefined
+    const binding = this.lookupAll(store).find(b => !b.spec.factory && b.spec.unwrap?.includes(read))
+    return binding && storeValue(binding)
+  }
+
+  handleCall(name: string, args: readonly ArgValue[], expression?: TextRange): boolean {
+    const allBindings = this.lookupAll(name)
+    if (allBindings.length === 0)
+      return false
+    let nonFactoryCount = 0
+    for (let i = 0; i < allBindings.length; i++) {
+      if (!allBindings[i]!.spec.factory)
+        nonFactoryCount++
+    }
+    if (nonFactoryCount === 0)
+      return false
+    const multiple = nonFactoryCount > 1
+    for (let i = 0; i < allBindings.length; i++) {
+      const binding = allBindings[i]!
+      if (!binding.spec.factory)
+        this.applyBinding(binding, args, expression, multiple)
+    }
+    return true
   }
 
   call(node: CallExpression): void {
     const name = calleeName(node.callee)
-    if (name !== undefined)
-      this.handleCall(name, node.arguments, { start: node.start, end: node.end })
+    const range = { start: node.start, end: node.end }
+    if (name !== undefined) {
+      this.handleCall(name, node.arguments, range)
+      return
+    }
+    // `get(_)('key')`
+    const store = this.storeRead(node.callee)
+    if (store)
+      this.applyBinding(store, node.arguments, range, false)
   }
 
   jsxProps(node: JSXOpeningElement): ArgValue {
@@ -636,14 +994,20 @@ class FileScan {
       return
     const value = unwrap(init)
     if (id.type === 'Identifier' && (isStringLiteral(value) || value.type === 'ObjectExpression'))
-      this.constants.set(id.name, value)
+      this.constants.set(id.name, { node: value, offset: this.offset })
     if (value.type === 'CallExpression') {
       const factory = calleeName(value.callee)
       const specs = factory
         ? this.factories.get(factory)
         : undefined
-      if (specs)
+      if (specs) {
         this.bindFactory(id, value.arguments, specs)
+        return
+      }
+      // `const translate = get(_)`
+      const store = this.storeRead(value)
+      if (store && id.type === 'Identifier')
+        this.bind(id.name, store)
       return
     }
     // `const tt = t`
@@ -675,7 +1039,10 @@ class FileScan {
             params: spec.params,
             defaultValue: spec.defaultValue,
             description: spec.description,
+            subtree: spec.subtree,
+            text: spec.text,
           },
+          specs,
           namespace,
           keyPrefix,
           unreadableNamespace,
@@ -689,7 +1056,9 @@ class FileScan {
 
   bindFactory(id: Node, args: readonly ArgValue[], specs: readonly CallSpec[]): void {
     const binding = this.pickFactory(args, specs)
-    const returns = (binding.spec.returns ?? ['t']).filter(name => !name.includes('.'))
+    const returns = [
+      ...new Set(specs.flatMap(spec => spec.returns ?? ['t'])),
+    ].filter(name => !name.includes('.'))
     if (id.type === 'Identifier') {
       this.bind(id.name, binding)
       return
@@ -701,11 +1070,32 @@ class FileScan {
         continue
       const key = propertyName(property.key)
       const local = unwrap(property.value)
+      // The factory can return functions that answer a question about the key instead of rendering it (`te`, `tm`).
+      // A returned name can answer instead of rendering (`te`, `tm`) or count a subtree, so it takes its own spec's
+      // answer and keeps the namespace and prefix of the call.
+      const named = specs.find(spec => (spec.returns ?? ['t']).includes(key ?? ''))
+      const bound = named === undefined
+        ? binding
+        : {
+            ...binding,
+            spec: {
+              ...binding.spec,
+              ...named.text === undefined
+                ? {}
+                : { text: named.text },
+              ...named.subtree === undefined
+                ? {}
+                : { subtree: named.subtree },
+              ...named.params === undefined
+                ? {}
+                : { params: named.params },
+            },
+          }
       if (key && returns.includes(key) && local.type === 'Identifier')
-        this.bind(local.name, binding)
+        this.bind(local.name, bound)
       // `const { i18n } = useTranslation()` gives `i18n.t`.
       if (key && local.type === 'Identifier' && this.declared.has(`${key}.t`))
-        this.bind(`${local.name}.t`, binding)
+        this.bind(`${local.name}.t`, bound)
     }
   }
 
@@ -784,9 +1174,15 @@ class FileScan {
     const imported = node.imported.type === 'Identifier'
       ? node.imported.name
       : node.imported.value
+    if (imported === node.local.name)
+      return
     const spec = this.declared.get(imported)?.[0]
-    if (spec && imported !== node.local.name)
+    if (spec)
       this.bind(node.local.name, { spec })
+    // `import { get as read } from 'svelte/store'`
+    const reader = this.readers.get(imported)
+    if (reader !== undefined && imported === reader)
+      this.readers.set(node.local.name, reader)
   }
 
   /** ---- Hard strings ---- */
@@ -809,28 +1205,17 @@ class FileScan {
 
   /** ---- Walk ---- */
   walk(node: Node, parent: Node | undefined, parentKey: string): void {
-    if (node.type === 'Decorator')
+    const type = node.type
+    if (type === 'Decorator')
       this.decorators++
-    const scoped = node.type === 'FunctionDeclaration' || node.type === 'FunctionExpression' || node.type === 'ArrowFunctionExpression' || node.type === 'BlockStatement'
+    const scoped = type === 'FunctionDeclaration' || type === 'FunctionExpression' || type === 'ArrowFunctionExpression' || type === 'BlockStatement'
     if (scoped)
-      this.frames.push(new Map())
+      this.frames.push(undefined)
     this.visit(node, parent, parentKey)
-    for (const [key, child] of Object.entries(node)) {
-      if (key === 'parent')
-        continue
-      if (Array.isArray(child)) {
-        for (const item of child) {
-          if (isNode(item))
-            this.walk(item, node, key)
-        }
-      }
-      else if (isNode(child)) {
-        this.walk(child, node, key)
-      }
-    }
+    forEachChild(node, (child, key) => this.walk(child, node, key))
     if (scoped)
       this.frames.pop()
-    if (node.type === 'Decorator')
+    if (type === 'Decorator')
       this.decorators--
   }
 
@@ -928,6 +1313,8 @@ class FileScan {
   }
 
   markers(program: Program, comments: readonly Comment[]): void {
+    if (comments.length === 0)
+      return
     for (const comment of comments) {
       const marker = /@x18n-keys?\b/.exec(comment.value)?.[0]
       if (!marker)
@@ -963,14 +1350,7 @@ class FileScan {
           best = node
         return
       }
-      for (const [key, child] of Object.entries(node)) {
-        if (key === 'parent')
-          continue
-        for (const item of [child].flat()) {
-          if (isNode(item))
-            visit(item)
-        }
-      }
+      forEachChild(node, child => visit(child))
     }
     visit(root)
     return best
@@ -996,10 +1376,14 @@ class FileScan {
 
 type ParseSync = typeof import('oxc-parser').parseSync
 let parser: Promise<ParseSync> | undefined
+const emptyScanResult: ScanResult = { usages: [], keySlots: [], hardStrings: [] }
 
 /** Loads oxc lazily: native in Node, WASM through the package's browser export. */
 export function loadParser(): Promise<ParseSync> {
-  parser ??= import('oxc-parser').then(mod => mod.parseSync)
+  parser ??= import('oxc-parser').then((mod) => {
+    astVisitorKeys = mod.visitorKeys
+    return mod.parseSync
+  })
   return parser
 }
 
@@ -1018,9 +1402,15 @@ export interface ScanSourceOptions {
   readonly textAttributes?: readonly string[] | undefined
   /** Receives the parse, for callers that need more of it than the scan result. */
   readonly onParse?: ((program: Program, comments: readonly Comment[]) => void) | undefined
+  /** Bindings shared with other scans of the same file; top-level bindings of this scan are added to it. */
+  readonly scope?: ScanScope | undefined
 }
 
 export function scanSource(parse: ParseSync, text: string, options: ScanSourceOptions): ScanResult {
+  const compiled = compileCalls(options.calls)
+  const collectHardStrings = options.hardStrings !== false
+  if (!collectHardStrings && !options.onParse && !compiled.mayMatch(text))
+    return emptyScanResult
   const source = options.expression
     ? `(${text})`
     : text
@@ -1028,10 +1418,98 @@ export function scanSource(parse: ParseSync, text: string, options: ScanSourceOp
     ? -1
     : 0
   const result = parse(options.filename, source, { sourceType: 'module', range: false })
-  const scan = new FileScan(source, (options.offset ?? 0) + shift, options.calls, options.hardStrings !== false, new Set(options.ignoreCallees), options.textAttributes)
-  scan.types(result.program)
+  const scan = new FileScan(source, (options.offset ?? 0) + shift, compiled, collectHardStrings, getIgnoredCallees(options.ignoreCallees), options.textAttributes, options.scope)
+  if (compiled.typed.size > 0)
+    scan.types(result.program)
   scan.walk(result.program, undefined, '')
   scan.markers(result.program, result.comments)
   options.onParse?.(result.program, result.comments)
   return scan.result()
+}
+
+export interface ExpressionSpan {
+  readonly content: string
+  readonly offset: number
+}
+
+/**
+ * Scans several template expressions (`hardStrings: false`) in a single `oxc-parser` call when possible,
+ * falling back to per-expression parsing if any expression is not valid JS (such as `v-for` / `v-slot`).
+ */
+export function scanExpressions(
+  parse: ParseSync,
+  expressions: readonly ExpressionSpan[],
+  options: {
+    readonly calls: readonly CallSpec[]
+    readonly filename: string
+  },
+): ScanResult {
+  if (expressions.length === 0)
+    return emptyScanResult
+  const compiled = compileCalls(options.calls)
+  const candidates: ExpressionSpan[] = []
+  for (const expr of expressions) {
+    if (expr.content.trim() && compiled.mayMatch(expr.content))
+      candidates.push(expr)
+  }
+  if (candidates.length === 0)
+    return emptyScanResult
+  if (candidates.length === 1) {
+    const only = candidates[0]!
+    try {
+      return scanSource(parse, only.content, {
+        calls: options.calls,
+        offset: only.offset,
+        filename: options.filename,
+        expression: true,
+        hardStrings: false,
+      })
+    }
+    catch {
+      return emptyScanResult
+    }
+  }
+  const parts: string[] = []
+  const deltas: number[] = []
+  let pos = 0
+  for (let i = 0; i < candidates.length; i++) {
+    const expr = candidates[i]!
+    const wrapped = i === 0
+      ? `(${expr.content})`
+      : `;(${expr.content})`
+    const exprStart = i === 0
+      ? pos + 1
+      : pos + 2
+    deltas.push(expr.offset - exprStart)
+    parts.push(wrapped)
+    pos += wrapped.length
+  }
+  const batch = parts.join('')
+  const parsed = parse(options.filename, batch, { sourceType: 'module', range: false })
+  if (parsed.errors.length === 0 && parsed.program.body.length === candidates.length && parsed.comments.length === 0) {
+    const scan = new FileScan(batch, 0, compiled, false)
+    for (let i = 0; i < candidates.length; i++) {
+      scan.offset = deltas[i]!
+      scan.walk(parsed.program.body[i]!, parsed.program, 'body')
+    }
+    return scan.result()
+  }
+  const usages: UsageCandidate[] = []
+  const keySlots: TextRange[] = []
+  for (const expr of candidates) {
+    try {
+      const res = scanSource(parse, expr.content, {
+        calls: options.calls,
+        offset: expr.offset,
+        filename: options.filename,
+        expression: true,
+        hardStrings: false,
+      })
+      usages.push(...res.usages)
+      if (res.keySlots)
+        keySlots.push(...res.keySlots)
+    }
+    catch {}
+  }
+  return { usages, keySlots, hardStrings: [] }
 }

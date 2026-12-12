@@ -2,14 +2,14 @@ import type { MutableTree } from '../message-tree'
 import type { PluginRegistry } from '../plugins'
 import type { KeySeparator, ResolvedConfig } from '../types/config'
 import type { FileEvent, Host } from '../types/host'
-import type { EditOp, ExtractItem, KeyId, KeyString, LocaleCode, Message, MessageLeaf, MessageTree, Resource, TextEdit, Usage } from '../types/model'
+import type { EditOp, ExtractItem, KeyId, KeyString, LocaleCode, Message, MessageLeaf, MessageNode, MessageTree, Resource, TextEdit, Usage } from '../types/model'
 import type { Format, KeyFile, MessageOp, ReviewEdit } from '../types/plugin'
 import type { Answers, ApplyResult, Decision, FileChange, Plan, ProjectChange, UsageMatch } from '../types/project'
 import type { ReviewData, ReviewStore } from '../types/review'
 import type { ResourceState } from './analysis'
 import { errors, isX18nError } from '../errors'
 import { isKeyUnder, joinKey, keyJoiner, keySeparatorOf, replaceKeyPrefix, splitKey, splitKeyPath, splitNamespace } from '../keys'
-import { applyMessageOpsInPlace, cloneTree, isMessageLeaf, pathId, sortTree, walkLeaves } from '../message-tree'
+import { applyMessageOpsInPlace, childOf, cloneTree, indexName, isEmptyNode, isMessageLeaf, pathId, sortTree, walkLeaves } from '../message-tree'
 import { applyTextEdits, diffText, hashText } from '../text'
 import { findReview, noReviews, ReviewDraft, reviewId, sortReviews, sourceHash, valueHash, valueText } from './reviews'
 
@@ -111,14 +111,73 @@ function overlappingPaths(a: readonly string[], b: readonly string[]): boolean {
   return commonPrefix(a, b) === Math.min(a.length, b.length)
 }
 
-function nodeAt(tree: MessageTree, path: readonly string[]): MessageLeaf | MessageTree | undefined {
-  let node: MessageLeaf | MessageTree | undefined = tree
+function nodeAt(tree: MessageTree, path: readonly string[]): MessageNode | undefined {
+  let node: MessageNode | undefined = tree
   for (const segment of path) {
     if (node === undefined || isMessageLeaf(node))
       return undefined
-    node = node[segment]
+    node = childOf(node, segment)
   }
   return node
+}
+
+type Shape = readonly ('array' | 'object')[]
+
+/** What each parent on `path` is in `tree`: the `shape` of a `set` that rebuilds the path. Undefined when no parent is an array. */
+function shapeOf(tree: MessageTree, path: readonly string[]): Shape | undefined {
+  const shape = path.slice(0, -1).map((_, i) => Array.isArray(nodeAt(tree, path.slice(0, i + 1)))
+    ? 'array' as const
+    : 'object' as const)
+  return shape.includes('array')
+    ? shape
+    : undefined
+}
+
+/**
+ * Why setting `path` would damage an array in `tree`: `gap` for an item past the end, which an array that is new in the file
+ * counts as well (its first item comes first), and `name` for a name that is not an index, which would replace the whole array.
+ * A typo such as `list[99999999]` must not fill the gap with empty messages, and `list.foo` must not delete the items.
+ */
+function arrayConflict(tree: MessageTree, path: readonly string[], shape: Shape | undefined): 'gap' | 'name' | undefined {
+  let node: MessageNode | undefined = tree
+  for (const [depth, segment] of path.entries()) {
+    const container: MessageTree | readonly MessageNode[] | undefined = node === undefined || isMessageLeaf(node)
+      ? undefined
+      : node
+    // A parent that is not there is built as the shape says, and an array starts empty.
+    const length = container === undefined
+      ? shape?.[depth - 1] === 'array'
+        ? 0
+        : undefined
+      : Array.isArray(container)
+        ? container.length
+        : undefined
+    if (length !== undefined) {
+      if (!indexName.test(segment) && (container !== undefined || shape?.[depth - 1] === 'array'))
+        return 'name'
+      if (indexName.test(segment) && Number(segment) > length)
+        return 'gap'
+    }
+    node = container && childOf(container, segment)
+  }
+  return undefined
+}
+
+/** The shape a moved node had, for its new path: the node and everything below it keep theirs, new parents are objects. */
+function movedShape(source: MessageTree, from: readonly string[], to: readonly string[], below: number): Shape | undefined {
+  const offset = from.length - to.length
+  const shape = to.slice(0, -1).map((_, i) => i >= to.length - 1 - below && i + offset >= 0 && Array.isArray(nodeAt(source, from.slice(0, i + offset + 1)))
+    ? 'array' as const
+    : 'object' as const)
+  return shape.includes('array')
+    ? shape
+    : undefined
+}
+
+function withShape(shape: Shape | undefined): { readonly shape?: Shape } {
+  return shape
+    ? { shape }
+    : {}
 }
 
 function leafAt(tree: MessageTree, path: readonly string[]): MessageLeaf | undefined {
@@ -130,18 +189,18 @@ function leafAt(tree: MessageTree, path: readonly string[]): MessageLeaf | undef
 
 /** The first message a write would cross, or the node it would replace. */
 function occupiedPath(tree: MessageTree, path: readonly string[]): readonly string[] | undefined {
-  let node: MessageTree | MessageLeaf | undefined = tree
+  let node: MessageNode | undefined = tree
   for (let i = 0; i < path.length; i++) {
     if (isMessageLeaf(node))
       return path.slice(0, i)
-    node = node[path[i]!]
+    node = childOf(node, path[i]!)
     if (node === undefined)
       return undefined
   }
   return path
 }
 
-function* messagePaths(tree: MessageTree, prefix: readonly string[] = []): Generator<string[]> {
+function* messagePaths(tree: MessageTree | readonly MessageNode[], prefix: readonly string[] = []): Generator<string[]> {
   for (const [name, child] of Object.entries(tree)) {
     const path = [...prefix, name]
     if (isMessageLeaf(child) || Object.keys(child).length === 0)
@@ -164,7 +223,7 @@ function isFlatTree(tree: MessageTree, separator: string): boolean | undefined {
 }
 
 /** The longest key prefix a tree shares with `path`. */
-function longestPrefix(tree: MessageTree, prefix: readonly string[], path: readonly string[], separator: KeySeparator): number {
+function longestPrefix(tree: MessageTree | readonly MessageNode[], prefix: readonly string[], path: readonly string[], separator: KeySeparator): number {
   let best = 0
   for (const [segment, child] of Object.entries(tree)) {
     const next = [
@@ -533,7 +592,15 @@ class PlanBuilder {
     const target = this.pickTarget(key, locale)
     if (target.state)
       this.writable(target.state.resource.id)
+    const fresh = !this.work.has(target.id)
     const entry = this.workFor(target)
+    // A skipped set leaves the file as it is: an entry nothing was planned in would still re-write it, and sort it.
+    const skip = (warning: string): undefined => {
+      this.warnings.push(warning)
+      if (fresh)
+        this.work.delete(target.id)
+      return undefined
+    }
     const stored = this.storedPathFor(entry, this.relativePath(key, target)!)
     const occupied = nodeAt(entry.tree, stored)
     const parent = occupied !== undefined && !isMessageLeaf(occupied)
@@ -544,19 +611,27 @@ class PlanBuilder {
       })
       if (leaf !== -1) {
         const message = stored.slice(0, leaf + 1).join(keyJoiner(this.separatorOf(target)))
-        this.warnings.push(`"${key}" is not added: "${message}" is a message in ${target.path}, and adding "${key}" would replace it.`)
-        return undefined
+        return skip(`"${key}" is not added: "${message}" is a message in ${target.path}, and adding "${key}" would replace it.`)
       }
-      if (parent) {
-        this.warnings.push(`"${key}" is not added: it is a parent of other keys in ${target.path}, and adding it would replace them.`)
-        return undefined
-      }
+      if (parent)
+        return skip(`"${key}" is not added: it is a parent of other keys in ${target.path}, and adding it would replace them.`)
     }
     else if (parent) {
       this.warnings.push(`"${key}" is a parent of other keys in ${target.path}; they are replaced.`)
     }
+    const shape = this.shapeFromSource(key, stored.length)
+    const conflict = arrayConflict(entry.tree, stored, shape)
+    if (conflict === 'gap')
+      return skip(`"${key}" is not added: it would leave a gap in an array in ${target.path}. An item is added right after the last one.`)
+    if (conflict === 'name')
+      return skip(`"${key}" is not added: it would replace an array in ${target.path}, as a name that is not an index cannot be an item.`)
     this.touched.add(key)
-    this.pushOp(entry, { type: 'set', path: stored, value })
+    this.pushOp(entry, {
+      type: 'set',
+      path: stored,
+      value,
+      ...withShape(shape),
+    })
     return {
       before: isMessageLeaf(occupied)
         ? occupied
@@ -571,6 +646,48 @@ class PlanBuilder {
     return this.workFor(this.targetOf(this.writable(m.resource)))
   }
 
+  /** A parent that is new in a locale is built like the one the source locale has: an array there is an array here. */
+  private shapeFromSource(key: KeyString, length: number): Shape | undefined {
+    const source = this.options.message(key, this.state.sourceLocale) ?? this.sourceItem(key)
+    const state = source && this.state.resources.find(s => s.resource.id === source.resource)
+    return state && source.storedPath.length === length
+      ? shapeOf(state.rawTree, source.storedPath)
+      : undefined
+  }
+
+  /**
+   * The source message of the first item of the array the key names. The source has no message for the key itself when
+   * an item is added past the end or under a name that is not an index, and the first item still says the parent is an
+   * array, so the gap and the name are refused instead of building an object.
+   */
+  private sourceItem(key: KeyString): Message | undefined {
+    const { namespace, path } = splitKey(key, this.state.namespaced, this.config.keySeparator)
+    if (path.length === 0 || path.at(-1) === '0')
+      return undefined
+    const first = joinKey(namespace, [
+      ...path.slice(0, -1),
+      '0',
+    ], this.config.keySeparator)
+    return this.options.message(first, this.state.sourceLocale)
+  }
+
+  /**
+   * True when a call reads the item of the array at `path` with that index. The item is empty, so a caller that reads it
+   * is waiting for the translation: cutting the array off there would delete a key it uses.
+   */
+  private readAt(m: Message, path: readonly string[], index: number): boolean {
+    const { namespace, path: keyPath } = splitKey(m.key, this.state.namespaced, this.config.keySeparator)
+    // A resource transform can add segments to the stored path (`{ locale: { ... } }`), so the two lengths differ.
+    const segments = path.length - 1 - (m.storedPath.length - keyPath.length)
+    if (segments < 0)
+      return false
+    const key = joinKey(namespace, [
+      ...keyPath.slice(0, segments),
+      String(index),
+    ], this.config.keySeparator)
+    return this.options.usageMatches({ key }).length > 0
+  }
+
   deleteMessage(m: Message): void {
     const entry = this.messageWork(m)
     if (leafAt(entry.tree, m.storedPath) === undefined)
@@ -578,12 +695,34 @@ class PlanBuilder {
     if (!entry.target.state?.resource.block && this.options.resolveKey(m.key, m.locale)?.path === entry.target.path)
       this.keyFilesLeft.add(m.resource)
     // Delete the highest ancestor left empty, so formats that drop one property leave no `{}`.
+    // An array is left empty when every other item is empty already: deleting the last message of it removes it.
     let path = [...m.storedPath]
     while (path.length > 1) {
       const parent = nodeAt(entry.tree, path.slice(0, -1))
-      if (parent === undefined || isMessageLeaf(parent) || Object.keys(parent).length > 1)
+      if (parent === undefined || isMessageLeaf(parent))
+        break
+      // An empty item a call reads still holds a place: cutting the array off there would delete a used key.
+      const alone = Array.isArray(parent)
+        ? parent.every((item, index) => String(index) === path.at(-1) || (isEmptyNode(item) && !this.readAt(m, path, index)))
+        : Object.keys(parent).length <= 1
+      if (!alone)
         break
       path = path.slice(0, -1)
+    }
+    // Cutting an array off repeats the run of empty items back from the item, and one of them can be a key a call
+    // reads: empty the item instead, so every used key keeps its place.
+    const parent = nodeAt(entry.tree, path.slice(0, -1))
+    if (Array.isArray(parent)) {
+      const index = Number(path.at(-1))
+      const empty = parent.map(isEmptyNode)
+      // The cut reaches back over every empty item next to the one deleted, so the used key can sit before it.
+      let from = index
+      while (from > 0 && (empty[from - 1] || from - 1 === index))
+        from--
+      if (parent.some((item, i) => i >= from && isEmptyNode(item) && this.readAt(m, path, i))) {
+        this.pushOp(entry, { type: 'set', path, value: '' })
+        return
+      }
     }
     this.pushOp(entry, { type: 'delete', path })
   }
@@ -608,7 +747,8 @@ class PlanBuilder {
       const range = s.ranges.get(pathId(stored))
       const last = next.at(-1)!
       const sameParent = next.length === stored.length && next.slice(0, -1).every((segment, i) => segment === stored[i])
-      if (node === undefined || isMessageLeaf(node) || !range || !sameParent || !safeSegment.test(last) || nodeAt(tree, next) !== undefined)
+      // An item of an array is moved, not renamed in place: its range is its value.
+      if (node === undefined || isMessageLeaf(node) || !range || !sameParent || !safeSegment.test(last) || nodeAt(tree, next) !== undefined || Array.isArray(nodeAt(tree, stored.slice(0, -1))))
         continue
       const entry = this.workFor(this.targetOf(s))
       if (entry.ops.some(op => overlappingPaths(op.path, stored)))
@@ -622,14 +762,23 @@ class PlanBuilder {
       ]
       this.applyOps(entry, [
         { type: 'delete', path: stored },
-        ...leaves.map(leaf => ({
-          type: 'set' as const,
-          path: [
-            ...next,
-            ...leaf.path.slice(stored.length),
-          ],
-          value: leaf.value,
-        })),
+        ...leaves.map((leaf) => {
+          const tail = leaf.path.slice(stored.length)
+          // The node keeps its shape under the new name, and so does everything in it.
+          const inner = shapeOf({ [last]: node }, [last, ...tail])
+          return {
+            type: 'set' as const,
+            path: [
+              ...next,
+              ...tail,
+            ],
+            value: leaf.value,
+            ...withShape(inner && [
+              ...next.slice(0, -1).map(() => 'object' as const),
+              ...inner,
+            ]),
+          }
+        }),
       ])
       this.movePlacements(s.resource.id, stored, entry.target, next)
       handled.add(s.resource.id)
@@ -637,7 +786,7 @@ class PlanBuilder {
     return handled
   }
 
-  moveKey(from: KeyString, to: KeyString, messages: MessagesByLocale, renamed: ReadonlySet<string>, detached: boolean): void {
+  moveKey(from: KeyString, to: KeyString, messages: MessagesByLocale, renamed: ReadonlySet<string>, detached: boolean, root: KeyString): void {
     this.touched.add(from)
     this.touched.add(to)
     for (const list of messages.values()) {
@@ -647,7 +796,7 @@ class PlanBuilder {
       for (const m of [...list].reverse()) {
         if (renamed.has(m.resource))
           continue
-        const replaced = this.moveMessage(m, to, copies, detached)
+        const replaced = this.moveMessage(m, to, copies, detached, root)
         if (replaced !== undefined && replaced !== m.value) {
           const path = this.stateById.get(m.resource)?.resource.path ?? m.resource
           this.warnings.push(`Copies of "${from}" in ${m.locale} have different values; "${to}" keeps the one from ${path}.`)
@@ -697,10 +846,12 @@ class PlanBuilder {
     }
   }
 
-  moveMessage(m: Message, to: KeyString, copies: Map<string, readonly string[]>, detached: boolean): MessageLeaf | undefined {
+  moveMessage(m: Message, to: KeyString, copies: Map<string, readonly string[]>, detached: boolean, root: KeyString): MessageLeaf | undefined {
     const entry = this.messageWork(m)
     const { target } = entry
     const { value } = m
+    const below = Math.max(0, this.keyId(m.key).path.length - this.keyId(root).path.length)
+    const shapeFor = (path: readonly string[]): Shape | undefined => movedShape(target.state?.rawTree ?? entry.tree, m.storedPath, path, below)
     const relative = this.relativePath(to, target)
     const own = this.options.resolveKey(to, m.locale)
     if (!relative || (own && own.path !== target.path)) {
@@ -714,8 +865,12 @@ class PlanBuilder {
         this.writable(target.id)
       const dest = this.workFor(target)
       const path = pathFor(target)
+      const shape = shapeFor(path)
+      const invalid = arrayConflict(dest.tree, path, shape)
+      if (invalid)
+        throw errors.X18N4008({ reason: `"${to}" cannot be added to the array in ${target.path}.` })
       const before = leafAt(dest.tree, path)
-      this.pushOp(dest, { type: 'set', path, value })
+      this.pushOp(dest, { type: 'set', path, value, ...withShape(shape) })
       copies.set(target.id, path)
       this.movePlacements(m.resource, m.storedPath, target, path)
       return before
@@ -730,7 +885,9 @@ class PlanBuilder {
       : this.options.toStored(target, relative))
     const sameParent = next.length === m.storedPath.length && next.slice(0, -1).every((segment, i) => segment === m.storedPath[i])
     const last = next.at(-1)!
-    if (!detached && sameParent && (flat ? safeFlat : safeSegment).test(last)) {
+    // An item of an array has no key text: its range is the value, so it is moved, not renamed in place.
+    const item = Array.isArray(nodeAt(entry.tree, m.storedPath.slice(0, -1)))
+    if (!detached && !item && sameParent && (flat ? safeFlat : safeSegment).test(last)) {
       const conflict = this.renameConflict(to, entry.target, next, copies)
       if (conflict) {
         this.conflicts.push(conflict)
@@ -752,15 +909,23 @@ class PlanBuilder {
     const path = previous ?? (flat
       ? next
       : this.storedPathFor(entry, relative))
+    const shape = shapeFor(path)
     if (!detached)
       this.deleteMessage(m)
+    // Checked after the delete, which may cut the array: an item goes right after the last one that is left.
+    const invalid = arrayConflict(entry.tree, path, shape)
+    if (invalid) {
+      throw errors.X18N4008({ reason: `"${to}" cannot be added in ${m.locale}: it would ${invalid === 'gap'
+        ? 'leave a gap in'
+        : 'replace'} an array. An item is added right after the last one.` })
+    }
     const conflict = this.renameConflict(to, entry.target, path, copies)
     if (conflict) {
       this.conflicts.push(conflict)
       return undefined
     }
     const replaced = leafAt(entry.tree, path)
-    this.pushOp(entry, { type: 'set', path, value })
+    this.pushOp(entry, { type: 'set', path, value, ...withShape(shape) })
     copies.set(target.id, path)
     this.movePlacements(m.resource, m.storedPath, target, path)
     return replaced
@@ -839,6 +1004,19 @@ class PlanBuilder {
     // A subtree moves as one operation. Its new keys are visible to the next rename.
     for (const usage of moved)
       this.usagesAt(usage.key).push(usage)
+  }
+
+  /** A call that takes a whole subtree (`tm('home.list')`) names a node, not a message, so it is not found by the keys of the messages. */
+  rewriteSubtreeUsages(from: KeyString, to: KeyString): void {
+    for (const { usage, possible } of this.options.usageMatches({ prefix: from })) {
+      if (possible || !usage.subtree || usage.key === undefined || usage.key === from)
+        continue
+      const raw = this.rawFor(usage, replaceKeyPrefix(usage.key, from, to))
+      if (raw === undefined)
+        this.warnings.push(`${usage.path}: usage of "${usage.key}" is under the key prefix "${usage.scopePrefix}" and was not updated.`)
+      else
+        this.editSource(usage.path, { range: usage.range, text: raw })
+    }
   }
 
   /** Rewrites the static part of prefix usages under `from`, and warns about the ones it cannot follow. */
@@ -1017,7 +1195,7 @@ class PlanBuilder {
       ? new Set<string>()
       : this.renameNode(op.from, op.to, routed)
     for (const { from, to, messages } of moves) {
-      this.moveKey(from, to, messages, renamed, detached)
+      this.moveKey(from, to, messages, renamed, detached, op.from)
       this.reviewDraft()?.move(from, to)
     }
     this.reportConflicts(op.to)
@@ -1027,6 +1205,7 @@ class PlanBuilder {
       ? moves
       : [...moves, op])
     this.rewritePrefixUsages(op.from, op.to, keys)
+    this.rewriteSubtreeUsages(op.from, op.to)
   }
 
   /** A single property rename can only move children that share its stored path and stay in that file. */

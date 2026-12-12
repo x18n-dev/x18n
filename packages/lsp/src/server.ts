@@ -1,5 +1,5 @@
 import type { ExtractCandidate } from '@x18n/builtins/extractors'
-import type { EditOp, ErrorInfo, FileChange, KeyString, KeyTarget, MessageChange, OverlayHost, Plan, Project, ResourceNode, ReviewType, TextRange, Usage, UsageMatch, Diagnostic as X18nDiagnostic } from '@x18n/core'
+import type { EditOp, ErrorInfo, FileChange, KeyString, KeyTarget, MessageChange, MessageLeaf, OverlayHost, Plan, Project, ResourceNode, ReviewType, TextRange, Usage, UsageMatch, Diagnostic as X18nDiagnostic } from '@x18n/core'
 import type { NodeHost } from '@x18n/node'
 import type {
   CodeAction,
@@ -23,7 +23,7 @@ import type { UiServers } from './ui'
 import { relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { extractItems, findCandidates } from '@x18n/builtins/extractors'
-import { createLineIndex, createOverlayHost, isX18nError, joinKey, renderExplanation, renderPrompt, splitKey, toErrorInfo } from '@x18n/core'
+import { createLineIndex, createOverlayHost, isX18nError, joinKey, renderExplanation, renderMessageText, renderPrompt, splitKey, toErrorInfo } from '@x18n/core'
 import { loadWorkspace, migrateI18nAlly } from '@x18n/node'
 import {
   CodeActionKind,
@@ -38,7 +38,8 @@ import {
 } from 'vscode-languageserver'
 import { TextDocument } from 'vscode-languageserver-textdocument'
 import { version } from '../package.json' with { type: 'json' }
-import { fillParams } from './fill'
+import { paramText } from './fill'
+import { inlineContext, inlineReplacement } from './inline'
 import { commands, methods } from './protocol'
 
 export interface ServerProject {
@@ -97,13 +98,33 @@ function display(value: unknown): string | undefined {
       : JSON.stringify(value)
 }
 
+/**
+ * The text a message value shows in an annotation: its literals decoded, and the params the call
+ * passes filled in. Undefined only for a missing value.
+ */
+function valueText(project: Project, value: MessageLeaf | undefined, params: Readonly<Record<string, string>> | undefined): string | undefined {
+  const raw = display(value)
+  return raw === undefined
+    ? undefined
+    : renderMessageText({
+        value: raw,
+        syntax: project.messageSyntax,
+        placeholders: project.placeholderSyntaxes,
+        placeholder: paramText(params, project.placeholderSyntaxes),
+      })
+}
+
 /** One locale's value as it appears in completion documentation. */
-function localeValueText(value: string | undefined): string {
+function localeValueText(project: Project, value: string | undefined): string {
   return value === undefined
     ? '_missing_'
     : value === ''
       ? '_empty_'
-      : value.replace(/\r?\n/g, ' ')
+      : renderMessageText({
+          value,
+          syntax: project.messageSyntax,
+          placeholders: project.placeholderSyntaxes,
+        }).replace(/\r?\n/g, ' ')
 }
 
 /** The innermost call expression containing `offset`, when the scanner knows it. */
@@ -352,7 +373,19 @@ class Server {
       folders.push(fileURLToPath(params.rootUri))
     this.folders = folders
     this.watchRegistration = params.capabilities.workspace?.didChangeWatchedFiles?.dynamicRegistration === true
-    const settings = params.initializationOptions as Partial<Record<keyof Settings, unknown>> | undefined // free-form client data; read field by field
+    const options = params.initializationOptions as Record<string, unknown> | undefined // free-form client data; read field by field
+    // `loadFolders` names the folders to load. Absent loads every folder. An empty list loads none.
+    // A path that is not a workspace folder is dropped, so the option cannot widen the workspace.
+    const loadFolders = options?.loadFolders
+    if (Array.isArray(loadFolders)) {
+      const wanted = new Set<string>()
+      for (const entry of loadFolders) {
+        if (typeof entry === 'string')
+          wanted.add(resolve(entry))
+      }
+      this.folders = this.folders.filter(folder => wanted.has(resolve(folder)))
+    }
+    const settings = options as Partial<Record<keyof Settings, unknown>> | undefined
     if (typeof settings?.displayLocale === 'string')
       this.settings.displayLocale = settings.displayLocale
     if (typeof settings?.annotationMaxLength === 'number')
@@ -378,7 +411,7 @@ class Server {
           resolveProvider: true,
         },
         codeActionProvider: {
-          codeActionKinds: [CodeActionKind.QuickFix, CodeActionKind.RefactorExtract],
+          codeActionKinds: [CodeActionKind.QuickFix, CodeActionKind.RefactorExtract, CodeActionKind.RefactorInline],
         },
         documentSymbolProvider: true,
         workspaceSymbolProvider: true,
@@ -758,11 +791,7 @@ class Server {
         const flag = this.settings.showFlags
           ? project.localeInfo(locale).flag
           : undefined
-        lines.push(`| ${flag ?? ''} ${locale} | ${value === undefined
-          ? '_missing_'
-          : value === ''
-            ? '_empty_'
-            : value.replace(/\|/g, '\\|').replace(/\n/g, ' ')}${state} |${changed}`)
+        lines.push(`| ${flag ?? ''} ${locale} | ${localeValueText(project, value).replace(/\|/g, '\\|')}${state} |${changed}`)
       })
       const threads = project.reviews({ key: target.key, open: true })
       if (threads.length > 0)
@@ -800,10 +829,7 @@ class Server {
     for (const { usage } of entry.project.usages({ path })) {
       if (usage.key === undefined || usage.dynamic !== false || usage.range.start < start || usage.range.end > end)
         continue
-      const raw = display(entry.project.lookup(usage.key, locale)?.value)
-      const value = raw === undefined
-        ? undefined
-        : fillParams(raw, usage.paramValues, entry.project.placeholderSyntaxes)
+      const value = valueText(entry.project, entry.project.lookup(usage.key, locale)?.value, usage.paramValues)
       hints.push({
         // After the closing quote, when the key has one: `<p translate>key</p>` has none.
         position: index.position(usage.range.end + (/['"`]/.test(text[usage.range.end] ?? '')
@@ -911,7 +937,7 @@ class Server {
       const flag = this.settings.showFlags
         ? entry.project.localeInfo(locale).flag
         : undefined
-      lines.push(`- ${flag ?? ''} **${locale}** ${localeValueText(value)}`)
+      lines.push(`- ${flag ?? ''} **${locale}** ${localeValueText(entry.project, value)}`)
     }
     item.documentation = {
       kind: 'markdown',
@@ -920,8 +946,9 @@ class Server {
     return item
   }
 
-  async codeActions(params: { textDocument: { uri: string }, range: Range, context: { diagnostics: Diagnostic[] } }): Promise<CodeAction[]> {
+  async codeActions(params: { textDocument: { uri: string }, range: Range, context: { diagnostics: Diagnostic[], only?: readonly string[] } }): Promise<CodeAction[]> {
     await this.ready
+    await this.flush(params.textDocument.uri)
     const found = this.locate(params.textDocument.uri)
     if (!found)
       return []
@@ -936,19 +963,80 @@ class Server {
         continue
       for (const fix of d.fixes) {
         try {
-          actions.push({
-            title: fix.title,
-            kind: CodeActionKind.QuickFix,
-            edit: this.workspaceEdit(entry, entry.project.plan(fix.ops)),
-          })
+          const plan = entry.project.plan(fix.ops)
+          // A fix that the plan skips, with a warning, changes nothing: offering it would be a click that does nothing.
+          if (plan.changes.length > 0) {
+            actions.push({
+              title: fix.title,
+              kind: CodeActionKind.QuickFix,
+              edit: this.workspaceEdit(entry, plan),
+            })
+          }
         }
-        catch {}
+        catch {
+          // A fix that cannot be planned is not offered. The others still show.
+        }
       }
     }
-    return [
+    const all = [
       ...actions,
       ...this.extractActions(entry, path, start, end),
+      ...this.inlineActions(entry, path, start, end),
     ]
+    // A client that asks for one kind gets that kind only: `refactor` covers `refactor.inline`, not `quickfix`.
+    const only = params.context.only
+    return only === undefined || only.length === 0
+      ? all
+      : all.filter(action => action.kind !== undefined && only.some(kind => action.kind === kind || action.kind!.startsWith(`${kind}.`)))
+  }
+
+  /** Inline a static call that passes no argument as its display-locale text, when the context can hold a plain string. */
+  inlineActions(entry: ServerProject, path: string, start: number, end: number): CodeAction[] {
+    const { project } = entry
+    const text = this.text(entry, path)
+    const locale = this.displayLocale(entry)
+    const actions: CodeAction[] = []
+    const seen = new Set<string>()
+    for (const { usage } of project.usages({ path })) {
+      const expression = usage.expression
+      // `te` answers a boolean and `tm` returns the subtree, so their value cannot replace the call.
+      if (expression === undefined || usage.key === undefined || usage.dynamic !== false || usage.text === false)
+        continue
+      if (expression.start > end || expression.end < start)
+        continue
+      // The key, then only an optional trailing comma: any other argument can pick the locale or carry
+      // params, and inlining the whole call would drop it.
+      if (!/^['"`][\s,]*\)$/.test(text.slice(usage.range.end, expression.end)))
+        continue
+      const id = `${expression.start}:${expression.end}`
+      if (seen.has(id))
+        continue
+      const value = project.staticText(usage.key, locale)?.value
+      const context = value === undefined
+        ? undefined
+        : inlineContext(text, path, expression)
+      const newText = value === undefined || context === undefined
+        ? undefined
+        : inlineReplacement(value, context)
+      if (value === undefined || newText === undefined)
+        continue
+      seen.add(id)
+      actions.push({
+        title: `Inline "${truncate(value.replace(/\s+/g, ' '), 30)}" (${locale})`,
+        kind: CodeActionKind.RefactorInline,
+        edit: {
+          changes: {
+            [this.uriOf(entry, path)]: [
+              {
+                range: this.range(entry, path, expression),
+                newText,
+              },
+            ],
+          },
+        },
+      })
+    }
+    return actions
   }
 
   extractActions(entry: ServerProject, path: string, start: number, end: number): CodeAction[] {
@@ -1504,10 +1592,8 @@ class Server {
       decorations: entry.project.usages({ path }).flatMap(({ usage }) => {
         if (usage.key === undefined)
           return []
-        const raw = display(entry.project.lookup(usage.key, locale)?.value)
-        const value = raw === undefined
-          ? undefined
-          : fillParams(raw, usage.paramValues, entry.project.placeholderSyntaxes)
+        const stored = entry.project.lookup(usage.key, locale)?.value
+        const value = valueText(entry.project, stored, usage.paramValues)
         const state = usage.dynamic !== false
           ? 'dynamic' as const
           : value === undefined

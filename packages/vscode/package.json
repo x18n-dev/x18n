@@ -3,7 +3,7 @@
   "name": "x18n-vscode",
   "displayName": "x18n",
   "type": "module",
-  "version": "0.1.14",
+  "version": "0.2.0",
   "private": true,
   "description": "%description%",
   "author": "Anthony Fu <anthonyfu117@hotmail.com>",
@@ -363,6 +363,7 @@
         "x18n.enabled": {
           "type": "boolean",
           "default": true,
+          "scope": "resource",
           "description": "%config.enabled%"
         },
         "x18n.useLocalServer": {

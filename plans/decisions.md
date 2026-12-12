@@ -301,3 +301,8 @@ Each entry: what was decided, what else was considered, and why. New decisions g
 - Considered: review suggestions for every machine value; an `approve-all` without filters; letting agents approve through MCP.
 - Why: suggestions leave missing messages empty until someone clicks each one, so the app ships the source text meanwhile; a marked value is useful at once and stays visibly unreviewed. Bulk approval is only safe when it approves what a person saw, so surfaces pass the values on screen. An agent approving machine output would turn review into a rubber stamp.
 
+## D48 - The cache merges on flush and prunes per namespace
+
+- Decided: the node host's flush merges this session's entries into the file as it is on disk, so an entry no command read survives. `CacheStore.prune(prefix)` drops a namespace a run rebuilt from scratch: a full scan prunes `scan:`, a full git walk prunes `git-history:`, and translation answers are never pruned.
+- Considered: one file per namespace, as the issue suggested. That keeps `check` off the translation entries but still drops the ones a `translate --keys` or single-locale run never reads, since that run rewrites its own bucket from what it touched.
+- Why: flush used to write back only the entries the command read, so any source edit made the next `x18n check` delete every cached translation and the next translate paid the provider again. Merging fixes the scoped runs too; pruning only where a run rebuilds a whole namespace keeps the file bounded.

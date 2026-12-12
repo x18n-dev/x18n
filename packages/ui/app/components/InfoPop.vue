@@ -32,7 +32,8 @@ function onClick(): void {
 </script>
 
 <template>
-  <span ref="root" class="relative inline-flex" @mouseenter="hovered = true" @mouseleave="hovered = false" @keydown.escape="pinned = false">
+  <!-- Focus opens the panel too, so a trigger of any shape is readable without a mouse. -->
+  <span ref="root" class="relative inline-flex" @mouseenter="hovered = true" @mouseleave="hovered = false" @focusin="hovered = true" @focusout="hovered = false" @keydown.escape="pinned = false">
     <slot name="trigger">
       <button type="button" class="btn-icon h-6 w-6 text-sm" :class="pinned && 'bg-hover color-base'" :aria-label="label" :aria-expanded="hovered || pinned" @click="onClick" @focus="hovered = true" @blur="hovered = false">
         <span :class="icon" />

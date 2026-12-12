@@ -1,8 +1,10 @@
 import type { CallSpec, ScanResult } from '@x18n/core'
+import { createLineIndex } from '@x18n/core'
 import { describe, expect, it } from 'vitest'
 import { i18next } from '../src/presets/i18next'
 import { reactI18next } from '../src/presets/react-i18next'
 import { reactIntl } from '../src/presets/react-intl'
+import { svelteI18n } from '../src/presets/svelte-i18n'
 import { vueI18n } from '../src/presets/vue-i18n'
 import { loadParser, scanSource } from '../src/scanners/shared/js'
 import { createTestProject, json } from './_utils'
@@ -177,6 +179,65 @@ describe('js scanner', () => {
     ])
   })
 
+  it('reads translate functions out of stores, not other stores', async () => {
+    const storeCalls: CallSpec[] = [
+      { callee: '$_' },
+      {
+        callee: '_',
+        unwrap: ['get'],
+      },
+    ]
+    const code = [
+      `import { get as read, writable } from 'svelte/store'`,
+      `import { _ as i18n } from 'svelte-i18n'`,
+      `const other = writable(() => '')`,
+      `get(_)('a')`,
+      `const translate = get(_)`,
+      `translate('b')`,
+      `read(i18n)('c')`,
+      `const tr = read(i18n)`,
+      `tr('d')`,
+      `$i18n('e')`,
+      `get(other)('not-a-key')`,
+      `const notTranslate = get(other)`,
+      `notTranslate('not-a-key')`,
+      `$tr('not-a-key')`,
+      `get(_, 'not-a-key')`,
+    ].join('\n')
+    const result = scanSource(await loadParser(), code, { calls: storeCalls, filename: 'a.ts' })
+    expect(result.usages.map(u => u.raw)).toEqual(['a', 'b', 'c', 'd', 'e'])
+  })
+
+  it('reads the params object from a property of the argument', async () => {
+    const spec: CallSpec = {
+      callee: 'tx',
+      params: {
+        arg: [1, 2],
+        property: 'values',
+      },
+    }
+    const code = `tx('a'); tx('b', { values: { n, 'm': 1 } }); tx('c', { locale: 'en' }); tx('d', { values: opts }); tx('e', opts); tx('f', { values: { ...opts } }); tx('g', 'G', { values: { n } })`
+    const result = scanSource(await loadParser(), code, {
+      calls: [spec],
+      filename: 'a.ts',
+    })
+    expect(result.usages.map(u => [u.raw, u.params])).toEqual([
+      ['a', []],
+      [
+        'b',
+        ['n', 'm'],
+      ],
+      ['c', []],
+      ['d', undefined],
+      ['e', undefined],
+      ['f', undefined],
+      [
+        'g',
+        ['n'],
+      ],
+    ])
+  })
+
   it('collects hard strings outside translate calls', async () => {
     const code = `import x from 'mod'; console.log('debug'); const a = <p title="Hover me">Hello world</p>; const b = 'Some text'; t('key')`
     const hard = (await scan(code)).hardStrings!.map(h => `${h.kind}:${h.text}`)
@@ -334,6 +395,99 @@ describe('project usages', () => {
       ],
     })
     expect(project.usages().map(m => m.usage.key)).toEqual(expected)
+  })
+
+  it('scans Svelte components whose style block is SCSS, at the source positions', async () => {
+    const { project } = await createTestProject({
+      'locales/en.json': json({ title: 'T', greeting: 'Hello', footer: 'Bye' }),
+      'src/App.svelte': [
+        '<script>',
+        '  import { _ } from \'svelte-i18n\'',
+        '  const title = $_(\'title\')',
+        '</script>',
+        '',
+        '<p>{$_(\'greeting\')}</p>',
+        '',
+        '<style lang="scss">',
+        '  $accent: #c00;',
+        '  @mixin muted { opacity: 0.5; }',
+        '  // nested rules',
+        '  p {',
+        '    color: $accent;',
+        '    &:hover { @include muted; }',
+        '  }',
+        '</style>',
+        '',
+        '<footer>{$_(\'footer\')}</footer>',
+      ].join('\n'),
+    }, {
+      presets: [
+        svelteI18n(),
+      ],
+      resources: [
+        { pattern: 'locales/{locale}.json' },
+      ],
+    })
+    const text = project.text('src/App.svelte')!
+    const lines = createLineIndex(text)
+    expect(project.usages().map(({ usage: { key, range } }) => {
+      const { line, character } = lines.position(range.start)
+      return `${key}|${text.slice(range.start, range.end)}|${line}:${character}`
+    })).toEqual([
+      'title|title|2:20',
+      'greeting|greeting|5:8',
+      'footer|footer|17:13',
+    ])
+  })
+
+  it('scans a Svelte component whose style block holds a closing tag in a CSS string', async () => {
+    const { project } = await createTestProject({
+      'locales/en.json': json({ greeting: 'Hello', footer: 'Bye' }),
+      'src/App.svelte': [
+        '<script>',
+        '  import { _ } from \'svelte-i18n\'',
+        '</script>',
+        '<p>{$_(\'greeting\')}</p>',
+        '<style>',
+        '  p::after { content: "</style>" }',
+        '</style>',
+        '<footer>{$_(\'footer\')}</footer>',
+      ].join('\n'),
+    }, {
+      presets: [
+        svelteI18n(),
+      ],
+      resources: [
+        { pattern: 'locales/{locale}.json' },
+      ],
+    })
+    expect(project.usages().map(m => m.usage.key)).toEqual(['greeting', 'footer'])
+  })
+
+  it.each([
+    ['an attribute-less style block', '<style>'],
+    ['a style block typed text/scss', '<style type="text/scss">'],
+  ])('scans a Svelte component whose style block is SCSS with %s', async (_, open) => {
+    const { project } = await createTestProject({
+      'locales/en.json': json({ greeting: 'Hello' }),
+      'src/App.svelte': [
+        '<script>',
+        '  import { _ } from \'svelte-i18n\'',
+        '</script>',
+        '<p>{$_(\'greeting\')}</p>',
+        open,
+        '  $accent: #c00;',
+        '</style>',
+      ].join('\n'),
+    }, {
+      presets: [
+        svelteI18n(),
+      ],
+      resources: [
+        { pattern: 'locales/{locale}.json' },
+      ],
+    })
+    expect(project.usages().map(m => m.usage.key)).toEqual(['greeting'])
   })
 
   it('applies namespaces, key prefixes and derived keys with i18next', async () => {

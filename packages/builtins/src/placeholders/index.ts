@@ -1,18 +1,27 @@
-import type { Placeholder, PlaceholderSyntax, Plugin } from '@x18n/core'
+import type { LiteralSyntax, MessageLiteral, MessageSyntax, Placeholder, PlaceholderSyntax, Plugin } from '@x18n/core'
 
-function byRegex(id: string, regex: RegExp, example: string): PlaceholderSyntax {
+const emptyPlaceholders: readonly Placeholder[] = []
+
+function byRegex(id: string, regex: RegExp, example: string, needle?: string): PlaceholderSyntax {
   return {
     id,
     example,
     find(value) {
+      if (needle !== undefined && !value.includes(needle))
+        return emptyPlaceholders
+      regex.lastIndex = 0
+      let match = regex.exec(value)
+      if (!match)
+        return emptyPlaceholders
       const out: Placeholder[] = []
-      for (const match of value.matchAll(regex)) {
+      while (match) {
         out.push({
           syntax: id,
           text: match[0],
           name: match[1] ?? match[0],
           range: { start: match.index, end: match.index + match[0].length },
         })
+        match = regex.exec(value)
       }
       return out
     },
@@ -20,45 +29,51 @@ function byRegex(id: string, regex: RegExp, example: string): PlaceholderSyntax 
 }
 
 /** `{name}`: vue-i18n named interpolation and similar. */
-export const braces: PlaceholderSyntax = byRegex('braces', /(?<![{$])\{\s*([\w.-]+)\s*\}(?!\})/g, '{name}')
+export const braces: PlaceholderSyntax = byRegex('braces', /(?<![{$])\{\s*([\w.-]+)\s*\}(?!\})/g, '{name}', '{')
 /** `{}`: easy_localization positional arguments. */
-export const positionalBraces: PlaceholderSyntax = byRegex('positional-braces', /\{\}/g, '{}')
+export const positionalBraces: PlaceholderSyntax = byRegex('positional-braces', /\{\}/g, '{}', '{}')
 /** `{name}` with an optional type, formatters or switch-case: `{name:string}`, `{date|weekday}`, `{gender|{male: his, *: their}}`. `{{a|b}}` plurals are not placeholders. */
-export const typedBraces: PlaceholderSyntax = byRegex('typed-braces', /(?<![{$])\{\s*(\w+)\??\s*(?::[^{}|]*)?(?:\|(?:\{[^{}]*\}|[^{}]*))?\}(?!\})/g, '{name}')
+export const typedBraces: PlaceholderSyntax = byRegex('typed-braces', /(?<![{$])\{\s*(\w+)\??\s*(?::[^{}|]*)?(?:\|(?:\{[^{}]*\}|[^{}]*))?\}(?!\})/g, '{name}', '{')
 /** `{{name}}`: i18next interpolation, including `{{name, format}}` and `{{- raw}}`. */
-export const doubleBraces: PlaceholderSyntax = byRegex('double-braces', /\{\{-?\s*([\w.]+)\s*(?:,[^}]*)?\}\}/g, '{{name}}')
+export const doubleBraces: PlaceholderSyntax = byRegex('double-braces', /\{\{-?\s*([\w.]+)\s*(?:,[^}]*)?\}\}/g, '{{name}}', '{{')
 /** `%{name}`: Rails, Polyglot. */
-export const percentBraces: PlaceholderSyntax = byRegex('percent-braces', /%\{(\w+)\}/g, '%{name}')
+export const percentBraces: PlaceholderSyntax = byRegex('percent-braces', /%\{(\w+)\}/g, '%{name}', '%{')
 /** `%s`, `%d`, `%1$s`: printf. */
-export const printf: PlaceholderSyntax = byRegex('printf', /%(?:(\d+)\$)?[-+ 0#]*(?:[1-9]\d*)?(?:\.\d+)?[sdifoxXeEgGc@]/g, '%s')
+export const printf: PlaceholderSyntax = byRegex('printf', /%(?:(\d+)\$)?[-+ 0#]*(?:[1-9]\d*)?(?:\.\d+)?[sdifoxXeEgGc@]/g, '%s', '%')
 /**
  * `%(name)s`, `%s`, `%d`: Python percent formatting, as in gettext catalogs. No space flag, so `50% of` is text.
  * URL escapes are text too: those with an uppercase hex letter (`%2F`), and any `%XX` after `://` in the same word (`%20a`).
  */
-export const pythonPercent: PlaceholderSyntax = byRegex('python-percent', /(?<!%)%(?![\dA-F][A-F])(?!(?<=:\/\/\S*%)[\dA-Fa-f]{2})(?:\((\w+)\))?[-#0+]*(?:[1-9]\d*|\*)?(?:\.\d+)?[c-giouxXEFGrsa]/g, '%(name)s')
+export const pythonPercent: PlaceholderSyntax = byRegex('python-percent', /(?<!%)%(?![\dA-F][A-F])(?!(?<=:\/\/\S*%)[\dA-Fa-f]{2})(?:\((\w+)\))?[-#0+]*(?:[1-9]\d*|\*)?(?:\.\d+)?[c-giouxXEFGrsa]/g, '%(name)s', '%')
 /** `@:key` and `@.modifier:key`: vue-i18n linked messages. */
 export const linked: PlaceholderSyntax = {
-  ...byRegex('linked', /@(?:\.\w+)?:\(?([\w.-]+)\)?/g, '@:key'),
+  ...byRegex('linked', /@(?:\.\w+)?:\(?([\w.-]+)\)?/g, '@:key', '@'),
   reference: true,
 }
 /** `{ $name }`: Fluent variables. */
-export const fluent: PlaceholderSyntax = byRegex('fluent', /\{\s*\$([\w-]+)(?:\s[^}]*)?\}/g, '{ $name }')
+export const fluent: PlaceholderSyntax = byRegex('fluent', /\{\s*\$([\w-]+)(?:\s[^}]*)?\}/g, '{ $name }', '{')
 /** `:name`: Laravel. */
-export const colon: PlaceholderSyntax = byRegex('colon', /(?<![\w:]):([a-z_]\w*)/gi, ':name')
+export const colon: PlaceholderSyntax = byRegex('colon', /(?<![\w:]):([a-z_]\w*)/gi, ':name', ':')
 /** `$name$`: Chrome extension messages. */
-export const dollars: PlaceholderSyntax = byRegex('dollars', /\$(\w+)\$/g, '$name$')
+export const dollars: PlaceholderSyntax = byRegex('dollars', /\$(\w+)\$/g, '$name$', '$')
 /** `{$INTERPOLATION}`, `{$START_LINK}`: Angular `$localize` placeholders in translation files. */
-export const angular: PlaceholderSyntax = byRegex('angular', /\{\$([A-Z][A-Z0-9_]*)\}/g, '{$NAME}')
+export const angular: PlaceholderSyntax = byRegex('angular', /\{\$([A-Z][A-Z0-9_]*)\}/g, '{$NAME}', '{$')
 /** `{$0}`, `{$1}`: the numbered `<x>` elements of a `lit-localize` XLIFF file. */
-export const litXliff: PlaceholderSyntax = byRegex('lit-xliff', /\{\$(\d+)\}/g, '{$0}')
+export const litXliff: PlaceholderSyntax = byRegex('lit-xliff', /\{\$(\d+)\}/g, '{$0}', '{$')
+
+const dotnetRe = /\{\{|\}\}|\{\s*(\w+)\s*(?:,\s*-?\d+\s*)?(?::[^{}]*)?\}/g
 
 /** `{0}`, `{0:C}`, `{0,-10}`, `{name}`: .NET composite format items. `{{` and `}}` are literal braces. */
 export const dotnet: PlaceholderSyntax = {
   id: 'dotnet',
   example: '{0}',
   find(value) {
+    if (!value.includes('{'))
+      return emptyPlaceholders
+    dotnetRe.lastIndex = 0
     const out: Placeholder[] = []
-    for (const match of value.matchAll(/\{\{|\}\}|\{\s*(\w+)\s*(?:,\s*-?\d+\s*)?(?::[^{}]*)?\}/g)) {
+    let match = dotnetRe.exec(value)
+    while (match) {
       if (match[1] !== undefined) {
         out.push({
           syntax: 'dotnet',
@@ -67,6 +82,7 @@ export const dotnet: PlaceholderSyntax = {
           range: { start: match.index, end: match.index + match[0].length },
         })
       }
+      match = dotnetRe.exec(value)
     }
     return out
   },
@@ -74,7 +90,7 @@ export const dotnet: PlaceholderSyntax = {
 
 /** `$t(key)` nesting in i18next. */
 export const nesting: PlaceholderSyntax = {
-  ...byRegex('nesting', /\$t\(([\w.:-]+)(?:,[^)]*)?\)/g, '$t(key)'),
+  ...byRegex('nesting', /\$t\(([\w.:-]+)(?:,[^)]*)?\)/g, '$t(key)', '$t('),
   reference: true,
 }
 
@@ -117,11 +133,78 @@ function closingBrace(value: string, start: number, to: number): number {
     : j
 }
 
+/** Characters where ICU starts a quoted literal after an apostrophe: the syntax this preset family reads. */
+const icuQuotes = new Set(['{', '}', '<', '>'])
+
+/**
+ * ICU quoting, the text a message renders as written: `''` is one apostrophe, and an apostrophe before syntax quotes
+ * it, so `Use '{name}' here` renders `Use {name} here`. Declared by the ICU presets so an inline writes what renders.
+ */
+export const icuSyntax: MessageSyntax = {
+  literals: [
+    {
+      id: 'icu-quote',
+      find(value) {
+        const out: MessageLiteral[] = []
+        let i = 0
+        while (i < value.length) {
+          if (value[i] !== '\'') {
+            i++
+            continue
+          }
+          if (value[i + 1] === '\'') {
+            out.push({
+              syntax: 'icu-quote',
+              text: '\'\'',
+              value: '\'',
+              range: { start: i, end: i + 2 },
+            })
+            i += 2
+            continue
+          }
+          if (!icuQuotes.has(value[i + 1] ?? '')) {
+            i++
+            continue
+          }
+          // The quoted text runs to the next apostrophe, where a doubled one stays inside. A quote left open runs to
+          // the end, as the parser reads it.
+          let close = -1
+          for (let j = i + 1; j < value.length; j++) {
+            if (value[j] !== '\'')
+              continue
+            if (value[j + 1] === '\'') {
+              j++
+              continue
+            }
+            close = j
+            break
+          }
+          const end = close === -1
+            ? value.length
+            : close + 1
+          out.push({
+            syntax: 'icu-quote',
+            text: value.slice(i, end),
+            value: value.slice(i + 1, close === -1
+              ? value.length
+              : close).replace(/''/g, '\''),
+            range: { start: i, end },
+          })
+          i = end
+        }
+        return out
+      },
+    },
+  ],
+}
+
 /** ICU MessageFormat arguments: `{name}`, `{count, plural, ...}`. Nested sub-messages are scanned too. */
 export const icu: PlaceholderSyntax = {
   id: 'icu',
   example: '{name}',
   find(value) {
+    if (!value.includes('{'))
+      return emptyPlaceholders
     const out: Placeholder[] = []
     const scan = (from: number, to: number): void => {
       let i = from
@@ -164,6 +247,8 @@ export const icu: PlaceholderSyntax = {
     return out
   },
   validate(value) {
+    if (!value.includes('{') && !value.includes('}'))
+      return []
     let depth = 0
     let i = 0
     while (i < value.length) {
@@ -201,4 +286,118 @@ export function placeholderFromShape(shape: string): PlaceholderSyntax {
   const [before, after] = shape.split('name')
   const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   return byRegex(`shape:${shape}`, new RegExp(`${escape(before ?? '')}\\s*([\\w.-]+)\\s*${escape(after ?? '')}`, 'g'), shape)
+}
+
+/** Text the message syntax reads as text: a space or a line feed, which is all it skips inside a literal. */
+function isSkip(char: string | undefined): boolean {
+  return char === ' ' || char === '\n'
+}
+
+/** Offset after the spaces at `at`. */
+function skipSpaces(value: string, at: number): number {
+  let i = at
+  while (isSkip(value[i]))
+    i++
+  return i
+}
+
+/** The text of one `\` escape in a literal: `\\`, `\'`, `\uXXXX`, `\UXXXXXX`. Undefined for an unknown one, which the compiler rejects. */
+function literalEscape(value: string, at: number): { readonly value: string, readonly end: number } | undefined {
+  const next = value[at + 1]
+  if (next === '\\' || next === '\'')
+    return { value: next, end: at + 2 }
+  if (next !== 'u' && next !== 'U')
+    return undefined
+  const digits = next === 'u'
+    ? 4
+    : 6
+  const hex = value.slice(at + 2, at + 2 + digits)
+  if (!/^[0-9a-f]+$/i.test(hex) || hex.length !== digits)
+    return undefined
+  const codePoint = Number.parseInt(hex, 16)
+  if (codePoint > 0x10FFFF)
+    return undefined
+  // A surrogate is not a code point: the compiler writes a replacement character.
+  return {
+    value: codePoint <= 0xD7FF || codePoint >= 0xE000
+      ? String.fromCodePoint(codePoint)
+      : '\uFFFD',
+    end: at + 2 + digits,
+  }
+}
+
+/** The `{'...'}` literal that starts at `at`, when the syntax closes it. */
+function quotedLiteralAt(value: string, at: number): MessageLiteral | undefined {
+  let i = skipSpaces(value, at + 1)
+  if (value[i] !== '\'')
+    return undefined
+  let text = ''
+  let closed = false
+  i++
+  while (i < value.length) {
+    const char = value[i]!
+    // A line feed ends the body unterminated, which the compiler rejects.
+    if (char === '\n')
+      return undefined
+    if (char === '\'') {
+      closed = true
+      i++
+      break
+    }
+    if (char === '\\') {
+      const escape = literalEscape(value, i)
+      if (!escape)
+        return undefined
+      text += escape.value
+      i = escape.end
+      continue
+    }
+    text += char
+    i++
+  }
+  if (!closed)
+    return undefined
+  const end = skipSpaces(value, i)
+  if (value[end] !== '}')
+    return undefined
+  return {
+    syntax: 'literal',
+    text: value.slice(at, end + 1),
+    value: text,
+    range: { start: at, end: end + 1 },
+  }
+}
+
+/**
+ * `{'@'}` and `\@`: text the syntax decodes instead of reading it as syntax. The escape covers
+ * `\@`, `\{`, `\}`, `\|` and `\\`; any other `\` stays text, as the syntax reads it.
+ */
+export const messageLiteral: LiteralSyntax = {
+  id: 'literal',
+  find(value) {
+    const out: MessageLiteral[] = []
+    let i = 0
+    while (i < value.length) {
+      if (value[i] === '{') {
+        const literal = quotedLiteralAt(value, i)
+        if (literal) {
+          out.push(literal)
+          i = literal.range.end
+          continue
+        }
+      }
+      else if (value[i] === '\\' && /[\\@{}|]/.test(value[i + 1] ?? '')) {
+        out.push({
+          syntax: 'literal',
+          text: value.slice(i, i + 2),
+          value: value[i + 1]!,
+          range: { start: i, end: i + 2 },
+        })
+        i += 2
+        continue
+      }
+      i++
+    }
+    return out
+  },
 }

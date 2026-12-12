@@ -48,6 +48,7 @@ const paramsSource = v.strictObject({
     v.number(),
     v.array(v.number()),
   ]),
+  property: v.optional(v.string()),
   options: v.optional(strings),
 }) satisfies v.GenericSchema<ParamsSource>
 
@@ -71,7 +72,15 @@ const callSpec = v.strictObject({
   description: v.optional(v.string()),
   factory: v.optional(v.boolean()),
   returns: v.optional(strings),
+  text: v.optional(v.boolean()),
   types: v.optional(strings),
+  subtree: v.optional(v.union([
+    v.boolean(),
+    v.strictObject({
+      option: v.string(),
+    }),
+  ])),
+  unwrap: v.optional(strings),
 }) satisfies v.GenericSchema<CallSpec>
 
 const regexSpec = v.strictObject({

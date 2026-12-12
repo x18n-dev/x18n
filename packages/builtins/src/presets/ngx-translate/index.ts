@@ -15,14 +15,21 @@ export function ngxTranslate(): Preset {
             callee: [
               'translate',
               'translate.instant',
-              'translate.get',
-              'translate.stream',
               'translateService.instant',
-              'translateService.get',
-              'translateService.stream',
             ],
             // Interpolation params only; ngx-translate reads no option of its own from them.
             params: { arg: 1 },
+          },
+          {
+            // `get` and `stream` return an observable of the message, not the message.
+            callee: [
+              'translate.get',
+              'translate.stream',
+              'translateService.get',
+              'translateService.stream',
+            ],
+            params: { arg: 1 },
+            text: false,
           },
           // The marker takes the key alone.
           { callee: '_' },

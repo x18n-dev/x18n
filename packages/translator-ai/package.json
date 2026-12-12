@@ -1,7 +1,7 @@
 {
   "name": "@x18n/translator-ai",
   "type": "module",
-  "version": "0.1.14",
+  "version": "0.2.0",
   "description": "x18n translator on the AI SDK: machine translation with any LLM",
   "author": "Anthony Fu <anthonyfu117@hotmail.com>",
   "license": "MIT",

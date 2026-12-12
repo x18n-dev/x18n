@@ -30,6 +30,9 @@ export interface ConfigContext {
   readonly host: Host
   /** The user config as written, before presets ran. */
   readonly user: SerializableConfig
+  /** Dependency names of the project manifests, the same set detection reads. */
+  readonly dependencies: ReadonlySet<string>
+  readonly hasDependency: (name: string) => boolean
 }
 
 export interface ManifestReader {
@@ -113,8 +116,17 @@ export interface ParseResult {
 }
 
 export type MessageOp
-  = | { readonly type: 'set', readonly path: readonly string[], readonly value: MessageLeaf }
-    | { readonly type: 'delete', readonly path: readonly string[] }
+  = | {
+    readonly type: 'set'
+    readonly path: readonly string[]
+    readonly value: MessageLeaf
+    /**
+     * What each parent on the path is when it does not exist yet: `shape[i]` is the node at `path.slice(0, i + 1)`.
+     * A parent that exists keeps its own shape. Without a shape a new parent is an object.
+     */
+    readonly shape?: readonly ('array' | 'object')[] | undefined
+  }
+  | { readonly type: 'delete', readonly path: readonly string[] }
 
 /** A built-in format known by its extensions only: the module behind `load` is imported when a file of that format is read. */
 export interface FormatEntry {
@@ -179,6 +191,10 @@ export interface UsageCandidate {
   readonly defaultValue?: string | undefined
   /** A description of the message written next to the key in code. */
   readonly description?: string | undefined
+  /** The call takes the whole subtree under the key (`CallSpec.subtree`). */
+  readonly subtree?: boolean | undefined
+  /** `false` when the call does not return the message text. */
+  readonly text?: boolean | undefined
   readonly kind: UsageKind
   readonly dynamic: false | 'prefix' | 'unknown'
   readonly namespace?: string | undefined
@@ -323,6 +339,8 @@ export interface CheckContext {
   readonly usages: () => Iterable<Usage>
   readonly coverage: () => readonly LocaleCoverage[]
   readonly unused: () => readonly KeyString[]
+  /** True for an array item that a delete emptied: it keeps its index, and it is not a message to report. */
+  readonly removed: (key: KeyString) => boolean
   /** Fully dynamic usages in a scope (`keyPrefix`, namespace) that may reach the key. `planUnused` keeps a key they reach. */
   readonly dynamicUsages: (key: KeyString) => readonly Usage[]
   /** Usages whose key is not defined in the source locale. */
@@ -447,8 +465,38 @@ export interface PlaceholderSyntax {
   readonly implicit?: readonly string[] | undefined
 }
 
+/** A span of a message value that the message syntax decodes to fixed text, such as a quoted character. */
+export interface MessageLiteral {
+  readonly syntax: string
+  /** Text as written, for example `{'@'}`. */
+  readonly text: string
+  /** The text it stands for, for example `@`. */
+  readonly value: string
+  readonly range: TextRange
+}
+
+/** Text that a message syntax decodes to fixed text. A plugin registers the forms its library has. */
+export interface LiteralSyntax {
+  readonly id: string
+  /** Every literal span of a value, in value order. */
+  readonly find: (value: string) => readonly MessageLiteral[]
+}
+
+/**
+ * How a message's text becomes the text it renders, when no runtime input is involved. Merged from
+ * every plugin, so a project with two libraries fails closed on both.
+ */
+export interface MessageSyntax {
+  /** Text the syntax decodes to fixed text: an escaped character, a quoted literal. */
+  readonly literals?: readonly LiteralSyntax[] | undefined
+  /** Characters that start syntax whose text is not the character itself, such as a linked message. */
+  readonly reserved?: string | undefined
+}
+
 export interface KeyContext {
   readonly path: string
+  /** The resolved key separator, so a key written with brackets splits the way the project reads keys. */
+  readonly keySeparator: KeySeparator
 }
 
 export interface ResourceTransformContext {
@@ -531,6 +579,7 @@ export interface Plugin {
   readonly checks?: readonly Check[] | undefined
   readonly reporters?: readonly Reporter[] | undefined
   readonly placeholders?: readonly PlaceholderSyntax[] | undefined
+  readonly messageSyntax?: MessageSyntax | undefined
   readonly histories?: readonly HistoryProvider[] | undefined
   /** Only one store is active: the last one, so a plugin's store replaces the built-in one. */
   readonly reviewStores?: readonly ReviewStore[] | undefined

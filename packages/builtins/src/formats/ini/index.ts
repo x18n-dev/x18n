@@ -1,6 +1,6 @@
-import type { MessageLeaf, MessageOp, MessageTree, NodeRange, Plugin, TextRange } from '@x18n/core'
+import type { MessageLeaf, MessageNode, MessageOp, MessageTree, NodeRange, Plugin, TextRange } from '@x18n/core'
 import type { TextLine } from '../shared'
-import { buildTree, diffText, errors, isMessageLeaf, pathId } from '@x18n/core'
+import { buildTree, diffText, errors, isMessageLeaf, isMessageObject, pathId } from '@x18n/core'
 import { appendLines, detectEol, leafText, splice, splitLines } from '../shared'
 
 interface Entry {
@@ -149,7 +149,28 @@ function applyOp(text: string, op: MessageOp, path: string): string {
     : '\n'}[${section}]\n${line}\n`)
 }
 
+/**
+ * INI has no array. An item is written as a key of its index, a `[list]` section with `0 = A`, so the messages survive a
+ * full rewrite and read back as `list.0`, which is the key the tree gives them.
+ */
+function plain(node: MessageNode): MessageNode {
+  if (Array.isArray(node)) {
+    return Object.fromEntries(node.map((item, index) => [
+      String(index),
+      plain(item),
+    ]))
+  }
+  if (isMessageObject(node)) {
+    return Object.fromEntries(Object.entries(node).map(([key, child]) => [
+      key,
+      plain(child),
+    ]))
+  }
+  return node
+}
+
 function serialize(tree: MessageTree): string {
+  tree = plain(tree) as MessageTree
   const blocks: string[] = []
   const visit = (node: MessageTree, path: readonly string[]): void => {
     const children = Object.entries(node)
@@ -160,7 +181,7 @@ function serialize(tree: MessageTree): string {
         : ''}${leaves.map(([key, value]) => `${key} = ${encode(leafText(value), undefined)}\n`).join('')}`)
     }
     for (const [key, child] of children) {
-      if (!isMessageLeaf(child))
+      if (isMessageObject(child))
         visit(child, [...path, key])
     }
   }

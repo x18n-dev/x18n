@@ -5,8 +5,8 @@ use std::{env, fs};
 use server_resolve::{
     build_initialization_options, choose_server_source, join_path, local_server_path_from_root,
     merge_initialization_options, package_json_lists_x18n_lsp, pinned_server_version,
-    should_install_npm, use_local_server, use_npx_fallback, with_worktree_root, ServerSource,
-    DEFAULT_SERVER_VERSION, LOCAL_PACKAGE_JSON_REL, LOCAL_SERVER_REL, PACKAGE_NAME,
+    should_install_npm, use_local_server, use_npx_fallback, with_worktree_root, worktree_enabled,
+    ServerSource, DEFAULT_SERVER_VERSION, LOCAL_PACKAGE_JSON_REL, LOCAL_SERVER_REL, PACKAGE_NAME,
 };
 use zed_extension_api::serde_json::Value;
 use zed_extension_api::{self as zed, settings::LspSettings, Result};
@@ -147,6 +147,10 @@ impl zed::Extension for X18nExtension {
     ) -> Result<zed::Command> {
         let lsp_settings = LspSettings::for_worktree(language_server_id.as_ref(), worktree)?;
         let user_settings = lsp_settings.settings.clone().unwrap_or(Value::Null);
+        // One server per worktree, so a worktree can turn x18n off without touching the others.
+        if !worktree_enabled(&user_settings) {
+            return Err("x18n is disabled for this worktree".into());
+        }
         let version = pinned_server_version(&user_settings);
         let npx_path = if use_npx_fallback(&user_settings) {
             worktree.which("npx")

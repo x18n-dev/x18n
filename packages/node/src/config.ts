@@ -1,14 +1,13 @@
 import type { JsonObject, Plugin, Preset, UserConfig } from '@x18n/core'
-import { existsSync } from 'node:fs'
+import type { Jiti } from 'jiti'
+import { existsSync, readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { presets } from '@x18n/builtins/presets'
 import { errors, isX18nError, PluginFileSchema, validate } from '@x18n/core'
-import { createJiti } from 'jiti'
 import { glob } from 'tinyglobby'
-import { parse as parseYaml } from 'yaml'
 import { compileYamlPlugin } from './yaml-plugin'
 
 export const configFileNames: readonly string[] = [
@@ -68,28 +67,41 @@ function resolveOwn(specifier: string): string | undefined {
   catch {}
 }
 
-// Configs and plugins import x18n's own packages; resolve them to the copies x18n runs from,
-// so a project needs no install of its own (`npx @x18n/cli`, a config written by `x18n init`).
-// jiti matches aliases by prefix, so each preset subpath gets its own exact alias.
-const ownSpecifiers = [
-  '@x18n/core',
-  ...Object.keys(presets).map(name => `@x18n/builtins/presets/${name}`),
-]
-const alias: Record<string, string> = {}
-for (const specifier of ownSpecifiers) {
-  const file = resolveOwn(specifier)
-  if (file)
-    alias[specifier] = file
+let jitiPromise: Promise<Jiti> | undefined
+
+/** Lazily loads `jiti` and resolves x18n aliases only when a JS/TS config, plugin or executed resource is imported. */
+function getJiti(): Promise<Jiti> {
+  jitiPromise ??= import('jiti').then(({ createJiti }) => {
+    // Configs and plugins import x18n's own packages; resolve them to the copies x18n runs from,
+    // so a project needs no install of its own (`npx @x18n/cli`, a config written by `x18n init`).
+    // jiti matches aliases by prefix, so each preset subpath gets its own exact alias.
+    const ownSpecifiers = [
+      '@x18n/core',
+      ...Object.keys(presets).map(name => `@x18n/builtins/presets/${name}`),
+    ]
+    const alias: Record<string, string> = {}
+    for (const specifier of ownSpecifiers) {
+      const file = resolveOwn(specifier)
+      if (file)
+        alias[specifier] = file
+    }
+    return createJiti(import.meta.url ?? pathToFileURL(__filename).href, {
+      moduleCache: false,
+      interopDefault: true,
+      alias,
+    })
+  })
+  return jitiPromise
 }
 
-const jiti = createJiti(import.meta.url ?? pathToFileURL(__filename).href, {
-  moduleCache: false,
-  interopDefault: true,
-  alias,
-})
+async function parseYaml(text: string): Promise<unknown> {
+  const { parse } = await import('yaml')
+  return parse(text)
+}
 
 /** Imports a JS or TS module (config, plugin). */
 export async function importModule(file: string): Promise<unknown> {
+  const jiti = await getJiti()
   return jiti.import(pathToFileURL(file).href, { default: true })
 }
 
@@ -98,7 +110,11 @@ export async function importModule(file: string): Promise<unknown> {
  * Evaluated from its text, since Node caches a native `.mjs` import for the life of the process.
  */
 export async function executeFile(file: string): Promise<unknown> {
-  const exports: unknown = await jiti.evalModule(await readFile(file, 'utf8'), {
+  const [jiti, source] = await Promise.all([
+    getJiti(),
+    readFile(file, 'utf8'),
+  ])
+  const exports: unknown = await jiti.evalModule(source, {
     filename: file,
     async: true,
     forceTranspile: true,
@@ -115,11 +131,11 @@ function isObject(value: unknown): value is object {
 export async function loadConfigFile(file: string): Promise<UserConfig> {
   try {
     if (/\.ya?ml$/.test(file)) {
-      const data: unknown = parseYaml(await readFile(file, 'utf8'))
+      const data: unknown = await parseYaml(readFileSync(file, 'utf8'))
       return (data ?? {}) as UserConfig // validated by `resolveConfig` against `ConfigSchema`
     }
     if (file.endsWith('.json'))
-      return JSON.parse(await readFile(file, 'utf8')) as UserConfig // validated by `resolveConfig`
+      return JSON.parse(readFileSync(file, 'utf8')) as UserConfig // validated by `resolveConfig`
     const loaded = await importModule(file)
     const config = typeof loaded === 'function'
       ? await (loaded as () => unknown)()
@@ -143,7 +159,7 @@ export async function loadConfigFile(file: string): Promise<UserConfig> {
 
 /** Loads a YAML plugin file (`*.x18n-plugin.yml`). */
 export async function loadYamlPlugin(file: string): Promise<Plugin | Preset> {
-  const data: unknown = parseYaml(await readFile(file, 'utf8'))
+  const data: unknown = await parseYaml(readFileSync(file, 'utf8'))
   const result = validate(PluginFileSchema, data)
   if (!result.success) {
     throw errors.X18N1004({
@@ -192,8 +208,14 @@ export function createPluginLoader(dir: string): (specifier: string, options: Js
 
 /** Workspace package directories of `root`, from `pnpm-workspace.yaml` or the `workspaces` field of `package.json`. */
 async function workspacePackages(root: string): Promise<string[]> {
-  const pnpm: unknown = parseYaml(await readFile(join(root, 'pnpm-workspace.yaml'), 'utf8').catch(() => '') || '{}')
-  const manifest: unknown = JSON.parse(await readFile(join(root, 'package.json'), 'utf8').catch(() => '{}'))
+  const pnpmFile = join(root, 'pnpm-workspace.yaml')
+  const pkgFile = join(root, 'package.json')
+  const pnpm: unknown = existsSync(pnpmFile)
+    ? await parseYaml(readFileSync(pnpmFile, 'utf8') || '{}')
+    : {}
+  const manifest: unknown = existsSync(pkgFile)
+    ? JSON.parse(readFileSync(pkgFile, 'utf8') || '{}')
+    : {}
   const field = (value: unknown, key: string): unknown => typeof value === 'object' && value !== null && key in value
     ? new Map(Object.entries(value)).get(key)
     : undefined

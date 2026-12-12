@@ -26,14 +26,22 @@ export function angularI18next(): Preset {
               'i18NextService.t',
               'i18nextService.t',
               'translationService.t',
-              'i18NextService.exists',
-              'i18nextService.exists',
-              'translationService.exists',
               'i18NextPipe.transform',
               'i18nextPipe.transform',
             ],
             namespace: { arg: 1, property: 'ns' },
             ...i18nextArgs,
+          },
+          {
+            // `exists` answers whether the key has a translation.
+            callee: [
+              'i18NextService.exists',
+              'i18nextService.exists',
+              'translationService.exists',
+            ],
+            namespace: { arg: 1, property: 'ns' },
+            ...i18nextArgs,
+            text: false,
           },
           {
             callee: ['i18NextService.getFixedT', 'i18nextService.getFixedT', 'translationService.getFixedT'],

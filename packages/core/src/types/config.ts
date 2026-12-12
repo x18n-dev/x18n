@@ -12,6 +12,8 @@ export interface ArgSource {
 export interface ParamsSource {
   /** Arguments that may hold the params object, in order; string arguments are skipped (`t(key, 'Default', { n })`). */
   readonly arg: number | readonly number[]
+  /** Property of the argument that holds the params object, dot-separated (`'values'` for `t(key, { values: { n } })`). */
+  readonly property?: string | undefined
   /** Option names the library reads itself, which a message need not use (`ns`, `defaultValue`). */
   readonly options?: readonly string[] | undefined
 }
@@ -38,8 +40,14 @@ export interface CallSpec {
   readonly factory?: boolean | undefined
   /** For factories: the names of the returned translate functions. Default `['t']`. */
   readonly returns?: readonly string[] | undefined
+  /** The call returns the message text, so its value can replace the call. `false` for a call that answers a question about the key instead: `te` returns a boolean, `tm` the subtree, `selectTranslate` an observable. Default true. */
+  readonly text?: boolean | undefined
   /** Type names that mark a parameter or prop as a translate function: ['TFunction']. */
   readonly types?: readonly string[] | undefined
+  /** The call returns the whole subtree under its key, such as vue-i18n `tm('list')` for an array, so the messages below the key count as used. `{ option }` does so only when the call passes that option with a value that is not plainly false (i18next `t('list', { returnObjects: true })`); a value that cannot be read counts as true, since a kept key is safer than a deleted one. */
+  readonly subtree?: boolean | { readonly option: string } | undefined
+  /** The callee is a store that holds the translate function, and these functions read its value: with `['get']`, `get(t)('key')` and `const tr = get(t)` are usages too, also for `import { _ as i18n }` and `import { get as read }`. `$name('key')` reads a store bound to `name`, as in Svelte components. */
+  readonly unwrap?: readonly string[] | undefined
 }
 
 export interface RegexScannerSpec {

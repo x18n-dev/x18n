@@ -89,7 +89,7 @@ allowBuilds:
 catalogs:
   agentic:
     '@antfu/skills': ^0.1.0
-    skills: ^1.7.4
+    skills: ^1.10.1
   build:
     nuxt: ^4.6.2
     tsdown: ^0.23.1

@@ -22,7 +22,7 @@ Tiers decide the release: tier 1 ships in 1.0 with full parity tests, tier 2 in 
 
 | Id | Extensions | Read | Write | Library | Tier |
 | --- | --- | --- | --- | --- | --- |
-| `json` | json | yes | in place | `jsonc-parser` to read, shared literal editor to write | 1 |
+| `json` | json | yes | in place | `jsonc-parser` to read, shared literal editor to write. An array stays an array in the tree and the file. Its items have the keys `list.0`, `list.1`. | 1 |
 | `jsonc` | jsonc | yes | in place | `jsonc-parser` | 1 |
 | `json5` | json5 | yes | in place | `json5` to read, shared literal editor to write | 1 |
 | `yaml` | yml, yaml | yes | in place, keeps comments | `yaml` v2 Document API | 1 |
@@ -74,17 +74,16 @@ Detection uses the dependencies listed. "Parity" means the i18n-ally framework w
 
 | Preset | Detect | Adds | Tier |
 | --- | --- | --- | --- |
-| `vue-i18n` | vue-i18n, vuex-i18n, @intlify/*, petite-vue-i18n | `$t`, `t`, `tc`, `te`, `d`, `n`, `v-t`, `<i18n-t>`, `useI18n` factory, linked messages `@:key`, `sfc-blocks` | 1 |
+| `vue-i18n` | vue-i18n, vuex-i18n, @intlify/*, petite-vue-i18n | `$t`, `t`, `tc`, `te`, `d`, `n`, `v-t`, `<i18n-t>`, `useI18n` factory, linked messages `@:key`, literal interpolation `{'@'}` and `\@`, `sfc-blocks` | 1 |
 | `nuxt-i18n` | @nuxtjs/i18n | `vue-i18n` + Nuxt `langDir` from `nuxt.config` when static, `i18n/locales` default | 1 |
 | `nuxt-i18n-micro` | nuxt-i18n-micro | `$t`, `$ts`, `$tc`, `$has`, `useI18n` / `useNuxtApp` factories, `translationDir` from `nuxt.config` (`locales` default), page files as `pages.{route}` keys that a page component's usages prefer over global keys | 2 |
 | `i18next` | i18next | `t`, the selector form `t($ => $.a.b)`, namespaces `ns:key` (folder namespaces keep `/`), plural and context suffixes, `{{x}}` placeholders; reads an i18next-cli `i18next.config.*` statically (locales, output pattern, namespaces, extra calls, ignore) | 1 |
 | `react-i18next` | react-i18next, next-i18next | `i18next` + `useTranslation(ns)` factory, `<Trans i18nKey>`, `<Translation>` render prop, `withTranslation(ns)` for the whole file, `keyPrefix` on all three factories | 1 |
 | `next-intl` | next-intl | `useTranslations(ns)` / `getTranslations` factories, `t.rich`, `t.markup`, `t.raw`, ICU placeholders | 1 |
 | `react-intl` | react-intl, @formatjs/* | `formatMessage({ id })`, `<FormattedMessage id>`, `defineMessages`, ICU | 1 |
-| `svelte-i18n` | svelte-i18n | `$_`, `$t`, `$format` | 1 |
+| `svelte-i18n` | svelte-i18n, sveltekit-i18n | `$_`, `$t`, `$format`, `_`, `t`, `format` read params from `options.values`; `$t` reads a plain object when only sveltekit-i18n is installed; `$json`, `json` take a locale; the stores `_`, `t`, `format`, `json` are read with `get`; a module named `*i18n*`, `i18n/index` or `translate`/`locale` adds the names it re-exports from the library as callees | 1 |
 | `vscode-extension` | vscode, @types/vscode | `nls` finder, `%key%` in `package.json`, `l10n.t` | 1 |
 | `general` | always last | hard-string extraction for JS/TS/HTML, no scanners | 1 |
-| `sveltekit-i18n` | sveltekit-i18n | `$t` | 2 |
 | `svelte-i18next` | svelte-i18next | `i18next` + `$i18n.t` store calls, Svelte templates | 2 |
 | `next-international` | next-international | `useI18n`, `useScopedI18n(scope)` | 2 |
 | `next-translate` | next-translate | `{locale}/{namespace}.json`, `ns:key` | 2 |
