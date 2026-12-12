@@ -119,7 +119,7 @@ function differs(draft: Draft): boolean {
     </p>
     <UiSection v-for="([path, list], i) in byFile" :key="path" :index="String(i + 1).padStart(2, '0')" :title="t('extract.strings', { count: list.length })">
       <template #aside>
-        <FilePath :path="path" class="ml-2 flex-auto" />
+        <FilePath :path="path" class="ms-2 flex-auto" />
         <button v-if="backend?.capabilities.write" class="btn-outline" :disabled="busy" @click="extract(list)">
           {{ t('extract.file') }}
         </button>
@@ -127,7 +127,7 @@ function differs(draft: Draft): boolean {
       <div v-for="draft in list" :key="draft.id" class="grid grid-cols-[auto_3rem_1fr_20rem_auto] items-center gap-3 border-b border-base px-4 py-1.5 last:border-b-0">
         <label class="contents">
           <input v-model="draft.picked" type="checkbox" class="accent-[var(--x-fg)]" :disabled="!backend?.capabilities.write">
-          <span class="text-right font-mono text-xs color-faint tabular-nums">{{ draft.candidate.line }}</span>
+          <span class="text-end font-mono text-xs color-faint tabular-nums">{{ draft.candidate.line }}</span>
           <span class="truncate" :title="draft.candidate.text">{{ draft.candidate.text }}</span>
         </label>
         <div class="flex items-center gap-2">

@@ -28,9 +28,9 @@ function author(comment: ReviewThread['comments'][number]): string {
 
 <template>
   <div class="grid gap-2" :data-review-locale="thread.locale">
-    <ol v-if="shown.length" class="grid gap-3 border-l border-base">
-      <li v-for="comment in shown" :key="comment.id" class="group relative grid gap-1.5 pl-5" :class="comment.resolved && 'opacity-55'" :data-review="comment.id">
-        <span class="absolute -left-[9px] top-0 size-[18px] flex items-center justify-center border border-base bg-base">
+    <ol v-if="shown.length" class="grid gap-3 border-s border-base">
+      <li v-for="comment in shown" :key="comment.id" class="group relative grid gap-1.5 ps-5" :class="comment.resolved && 'opacity-55'" :data-review="comment.id">
+        <span class="absolute -start-[9px] top-0 size-[18px] flex items-center justify-center border border-base bg-base">
           <span class="text-[11px]" :class="[reviewTypes[comment.type].icon, reviewTypes[comment.type].color]" />
         </span>
         <div class="flex min-h-[18px] flex-wrap items-center gap-x-1.5 text-xs">
@@ -38,8 +38,8 @@ function author(comment: ReviewThread['comments'][number]): string {
           <span class="color-muted">{{ t(reviewTypes[comment.type].done) }}</span>
           <span class="color-faint">·</span>
           <time class="color-faint" :datetime="comment.time" :title="new Date(comment.time).toLocaleString(uiLocale)">{{ formatAgo(Date.parse(comment.time)) }}</time>
-          <span v-if="comment.resolved" class="badge ml-1">{{ t('review.resolved') }}</span>
-          <span v-if="comment.stale" class="badge ml-1 border-current color-warn">{{ t('review.stale') }}</span>
+          <span v-if="comment.resolved" class="badge ms-1">{{ t('review.resolved') }}</span>
+          <span v-if="comment.stale" class="badge ms-1 border-current color-warn">{{ t('review.stale') }}</span>
           <span class="flex-auto" />
           <button
             v-if="write && !comment.resolved"

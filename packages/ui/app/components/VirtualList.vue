@@ -82,7 +82,7 @@ watch(() => rows.value.at(-1)?.index, (last) => {
       :key="String(row.key)"
       :ref="measure"
       :data-index="row.index"
-      class="absolute left-0 top-0 w-full"
+      class="absolute start-0 top-0 w-full"
       :style="{ transform: `translateY(${row.start - scrollMargin}px)` }"
     >
       <slot :item="items[row.index]!" :index="row.index" />

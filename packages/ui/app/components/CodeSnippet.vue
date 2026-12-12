@@ -25,12 +25,12 @@ function split(text: string): { before: string, hit: string, after: string } {
 </script>
 
 <template>
-  <pre class="of-x-auto border border-base py-1 font-mono text-xs leading-5"><code><span
+  <pre dir="ltr" class="of-x-auto border border-base py-1 font-mono text-xs leading-5"><code><span
     v-for="(text, i) in usage.snippet.lines"
     :key="i"
-    class="block pr-3"
+    class="block pe-3"
     :class="[usage.snippet.line + i === usage.line ? 'bg-hover color-base' : 'color-muted', canOpenInEditor && 'cursor-pointer hover:bg-hover']"
     :title="canOpenInEditor ? t('detail.openInEditor') : undefined"
     @click="open(usage.snippet.line + i, usage.snippet.line + i === usage.line ? usage.column : 1)"
-  ><span class="inline-block w-10 select-none pr-3 text-right tabular-nums color-faint" :class="usage.snippet.line + i === usage.line && 'shadow-[inset_2px_0_var(--x-fg)]'">{{ usage.snippet.line + i }}</span><template v-if="usage.snippet.line + i === usage.line">{{ split(text).before }}<mark class="bg-teal:10 px0.5 py0.1 rounded border border-teal:50 text-teal-700 dark:text-teal-200" data-usage-key>{{ split(text).hit }}</mark>{{ split(text).after }}</template><template v-else>{{ text }}</template></span></code></pre>
+  ><span class="inline-block w-10 select-none pe-3 text-end tabular-nums color-faint" :class="usage.snippet.line + i === usage.line && 'shadow-[inset_2px_0_var(--x-fg)]'">{{ usage.snippet.line + i }}</span><template v-if="usage.snippet.line + i === usage.line">{{ split(text).before }}<mark class="bg-teal:10 px0.5 py0.1 rounded border border-teal:50 text-teal-700 dark:text-teal-200" data-usage-key>{{ split(text).hit }}</mark>{{ split(text).after }}</template><template v-else>{{ text }}</template></span></code></pre>
 </template>
