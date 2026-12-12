@@ -126,10 +126,15 @@ function nodeAt(tree: MessageTree, path: readonly string[]): MessageNode | undef
 type Shape = readonly ('array' | 'object')[]
 
 /** What each parent on `path` is in `tree`: the `shape` of a `set` that rebuilds the path. Undefined when no parent is an array. */
-function shapeOf(tree: MessageTree, path: readonly string[]): Shape | undefined {
-  const shape = path.slice(0, -1).map((_, i) => Array.isArray(nodeAt(tree, path.slice(0, i + 1)))
-    ? 'array' as const
-    : 'object' as const)
+function shapeOf(tree: MessageTree, path: readonly string[], fallback?: Shape): Shape | undefined {
+  const shape = path.slice(0, -1).map((_, i) => {
+    const parent = nodeAt(tree, path.slice(0, i + 1))
+    if (parent === undefined && fallback)
+      return fallback[i]!
+    return Array.isArray(parent)
+      ? 'array' as const
+      : 'object' as const
+  })
   return shape.includes('array')
     ? shape
     : undefined
@@ -950,7 +955,7 @@ class PlanBuilder {
       : this.options.toStored(target, relative))
     const inPlace = !detached && this.canRenameKey(entry, m, next, flat)
     // Deleting the last message in an item can prune the array we are writing back into.
-    const parents = shapeOf(entry.tree, next)
+    const parents = shapeOf(entry.tree, next, this.shapeFromSource(to, next.length))
     if (!inPlace && !detached)
       this.deleteMessage(m)
     // Preserve each child's style in a subtree. A single move can leave only literal keys behind.
@@ -968,7 +973,7 @@ class PlanBuilder {
       ])
       return undefined
     }
-    const moved = movedShape(shape, path, below) ?? parents ?? this.shapeFromSource(to, path.length)
+    const moved = movedShape(shape, path, below) ?? parents
     const invalid = arrayConflict(entry.tree, path, moved)
     if (invalid) {
       throw errors.X18N4008({ reason: `"${to}" cannot be added in ${m.locale}: it would ${invalid === 'gap'

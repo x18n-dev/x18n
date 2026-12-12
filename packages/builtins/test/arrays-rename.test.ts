@@ -217,6 +217,47 @@ describe.each(modes)('adding and renaming around arrays, files %s', (_name, base
   })
 
   describe('renaming a key to a place in an array', () => {
+    it('inherits a missing inner array even when the outer array exists', async () => {
+      const { project, files } = await createTestProject({
+        'en.json': json({
+          groups: [
+            {
+              list: [
+                { title: 'A' },
+                { title: 'B' },
+              ],
+            },
+          ],
+        }),
+        'de.json': json({
+          groups: [
+            { note: 'Keep' },
+          ],
+          save: 'Speichern',
+        }),
+      }, {
+        ...base,
+        sourceLocale: 'en',
+        resources: [
+          { pattern: '{locale}.json' },
+        ],
+      })
+      expect(() => project.plan([
+        rename('save', 'groups.0.list.2.label'),
+      ])).toThrow(/array/)
+      await project.apply(project.plan([
+        rename('save', 'groups.0.list.0.label'),
+      ]))
+      expect(JSON.parse(files.get('de.json')!).groups).toEqual([
+        {
+          note: 'Keep',
+          list: [
+            { label: 'Speichern' },
+          ],
+        },
+      ])
+    })
+
     it('rejects a missing array prefix even when the move stays in one file', async () => {
       const { project } = await createTestProject({
         'en.json': json({
