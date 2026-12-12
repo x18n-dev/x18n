@@ -978,11 +978,9 @@ class PlanBuilder {
     return this.putMessage(m, entry, path, moved, copies, inPlace)
   }
 
-  /** A key range may name only part of a compound key. Array items have no key text. */
+  /** Array items have no key text. */
   canRenameKey(entry: Work, m: Message, next: readonly string[], flat: boolean): boolean {
     if (Array.isArray(nodeAt(entry.tree, m.storedPath.slice(0, -1))))
-      return false
-    if (entry.target.format.canRenameKey?.(m.storedPath.at(-1)!) === false)
       return false
     return next.length === m.storedPath.length
       && next.slice(0, -1).every((segment, i) => segment === m.storedPath[i])
@@ -1518,8 +1516,14 @@ class PlanBuilder {
       range: { start: e.range.start - s.offset, end: e.range.end - s.offset },
       text: e.text,
     })
-    if (entry.keyRenames)
-      return applyTextEdits(s.content, Array.from(entry.keyRenames.values(), local))
+    if (entry.keyRenames) {
+      const keys = Array.from(entry.keyRenames.values(), local)
+      const edits = target.format.editKeys
+        ? target.format.editKeys(s.content, keys, ctx)
+        : keys
+      if (edits)
+        return applyTextEdits(s.content, edits)
+    }
     return applyTextEdits(s.content, edit(s.content, entry.ops, ctx))
   }
 

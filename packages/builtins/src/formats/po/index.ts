@@ -7,6 +7,7 @@ const CONTEXT_SEPARATOR = '\u0004'
 
 interface Field {
   readonly name: string
+  readonly lines: { start: number, end: number }
   /** The quoted strings, quotes included. */
   readonly range: { start: number, end: number }
   value: string
@@ -14,6 +15,7 @@ interface Field {
 
 interface Entry {
   readonly key: string
+  readonly context: TextRange | undefined
   readonly value: string
   readonly range: NodeRange
   /** The msgstr (or msgstr[0]) strings, quotes included. */
@@ -92,6 +94,7 @@ function toEntry(text: string, draft: Draft, fail: (message: string) => never): 
     key: msgctxt
       ? `${msgctxt.value}${CONTEXT_SEPARATOR}${msgid.value}`
       : msgid.value,
+    context: msgctxt?.lines,
     value: msgstr.value,
     range: {
       key: inner(msgid),
@@ -161,6 +164,7 @@ function read(text: string, path: string): Entry[] {
     if (keyword) {
       field = {
         name: keyword[1]!,
+        lines: { start: line.start, end: line.next },
         range: { start: stringStart, end: string.end },
         value: string.value,
       }
@@ -168,6 +172,7 @@ function read(text: string, path: string): Entry[] {
     }
     else {
       field!.range.end = string.end
+      field!.lines.end = line.next
       field!.value += string.value
     }
   }
@@ -217,8 +222,16 @@ export function po(): Plugin {
       {
         id: 'po',
         flatKeys: true,
-        // A contextual key includes msgctxt, but its range covers only msgid.
-        canRenameKey: key => !key.includes(CONTEXT_SEPARATOR),
+        // A plain replacement drops msgctxt. Keep the entry, including comments and every plural.
+        editKeys(text, edits, ctx) {
+          const renamed = new Set(edits.map(e => e.range.start))
+          const result = [...edits]
+          for (const entry of read(text, ctx.path)) {
+            if (entry.context && renamed.has(entry.range.key.start))
+              result.push({ range: entry.context, text: '' })
+          }
+          return result
+        },
         extensions: ['po', 'pot'],
         parse(text, ctx) {
           const tree: Record<string, string> = Object.create(null)

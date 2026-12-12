@@ -117,8 +117,8 @@ interface Format {
   readonly id: string
   /** Set this when the format stores each key as a single name. */
   readonly flatKeys?: boolean
-  /** Return false if the key range contains only part of the stored name. */
-  readonly canRenameKey?: (key: string) => boolean
+  /** Adjust key replacements for compound names. Return undefined to use the ordinary edit operations. */
+  readonly editKeys?: (text: string, edits: readonly TextEdit[], ctx: FormatContext) => readonly TextEdit[] | undefined
   readonly extensions: readonly string[] // without dot: ['json']
   readonly parse: (text: string, ctx: FormatContext) => ParseResult
   /** Edits text in place. Preferred; keeps comments and layout. */

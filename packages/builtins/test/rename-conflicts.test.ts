@@ -77,8 +77,10 @@ describe('rename destination conflicts', () => {
   })
 
   it('moves a multiline key out of its context without replacing a translation in that context', async () => {
-    const { project } = await createTestProject({
-      'en.po': 'msgctxt "m"\nmsgid "send"\nmsgstr "Keep"\n\nmsgctxt "m"\nmsgid ""\n"sa"\n"ve"\nmsgstr "Save"\n',
+    const existing = 'msgctxt "m"\nmsgid "send"\nmsgstr "Keep"\n\n'
+    const translations = 'msgid_plural "saves"\nmsgstr[0] "Save"\nmsgstr[1] "Saves"\n'
+    const { project, files } = await createTestProject({
+      'en.po': `${existing}#, fuzzy\nmsgctxt "m"\nmsgid ""\n"sa"\n"ve"\n${translations}`,
     }, {
       keySeparator: false,
       resources: [
@@ -91,6 +93,7 @@ describe('rename destination conflicts', () => {
     ]))
     expect(project.message('m\u0004send', 'en')?.value).toBe('Keep')
     expect(project.message('send', 'en')?.value).toBe('Save')
+    expect(files.get('en.po')).toBe(`${existing}#, fuzzy\nmsgid "send"\n${translations}`)
   })
 
   it('recognizes a stored __proto__ property and preserves it through a sorted rename', async () => {
