@@ -219,7 +219,7 @@ export function po(): Plugin {
         flatKeys: true,
         extensions: ['po', 'pot'],
         parse(text, ctx) {
-          const tree: Record<string, string> = {}
+          const tree: Record<string, string> = Object.create(null)
           const ranges = new Map<string, NodeRange>()
           const descriptions = new Map<string, string>()
           const states = new Map<string, MessageState>()

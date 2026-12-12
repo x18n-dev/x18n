@@ -222,7 +222,7 @@ export function resx(): Plugin {
         flatKeys: true,
         extensions: ['resx'],
         parse(text, ctx) {
-          const tree: Record<string, string> = {}
+          const tree: Record<string, string> = Object.create(null)
           const ranges = new Map<string, NodeRange>()
           const descriptions = new Map<string, string>()
           for (const entry of read(text, ctx.path).entries) {

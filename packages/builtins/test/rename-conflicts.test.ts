@@ -73,6 +73,22 @@ describe('rename destination conflicts', () => {
     expect(project.message(to, 'en')?.value).toBe('Save')
   })
 
+  it.each([
+    ['properties', 'save=Save\n__proto__=Keep\n'],
+    ['yaml', 'save: Save\n__proto__: Keep\n'],
+    ['po', 'msgid "save"\nmsgstr "Save"\n\nmsgid "__proto__"\nmsgstr "Keep"\n'],
+  ])('refuses to replace an existing __proto__ message in %s', async (ext, text) => {
+    const path = `en.${ext}`
+    const { project } = await createTestProject({ [path]: text }, {
+      resources: [
+        { pattern: `{locale}.${ext}` },
+      ],
+    })
+    expect(conflictReason(() => project.plan([
+      { type: 'rename', from: 'save', to: '__proto__' },
+    ]))).toContain('__proto__')
+  })
+
   it('recognizes a stored __proto__ property and preserves it through a sorted rename', async () => {
     const { project } = await createTestProject({
       'locales/en.json': '{"save":"Save","__proto__":"Keep"}',

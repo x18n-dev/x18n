@@ -241,7 +241,7 @@ export function ftl(): Plugin {
         flatKeys: true,
         extensions: ['ftl'],
         parse(text, ctx) {
-          const tree: Record<string, string> = {}
+          const tree: Record<string, string> = Object.create(null)
           const ranges = new Map<string, NodeRange>()
           for (const message of read(text, ctx.path)) {
             const pattern = finishPattern(text, message.pattern)
