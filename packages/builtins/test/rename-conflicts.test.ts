@@ -23,6 +23,36 @@ const locales = {
 const crossRename = { type: 'rename', from: 'common:save', to: 'actions:undo.label' } as const
 
 describe('rename destination conflicts', () => {
+  it('recognizes a stored __proto__ property and preserves it through a sorted rename', async () => {
+    const { project } = await createTestProject({
+      'locales/en.json': '{"save":"Save","__proto__":"Keep"}',
+    }, {
+      ...locales,
+      write: { sort: 'binary' },
+    })
+    expect(conflictReason(() => project.plan([
+      { type: 'rename', from: 'save', to: '__proto__.label' },
+    ]))).toContain('"__proto__"')
+    await project.apply(project.plan([
+      { type: 'rename', from: 'save', to: 'menu.__proto__' },
+    ]))
+    expect(project.message('__proto__', 'en')?.value).toBe('Keep')
+    expect(project.message('menu.__proto__', 'en')?.value).toBe('Save')
+  })
+
+  it.each(['constructor', 'toString'])('allows %s only when the file has no such message', async (to) => {
+    const { project } = await createTestProject({
+      'locales/en.json': json({ save: 'Save', undo: 'Undo' }),
+    }, locales)
+    await project.apply(project.plan([
+      { type: 'rename', from: 'save', to },
+    ]))
+    expect(project.message(to, 'en')?.value).toBe('Save')
+    expect(conflictReason(() => project.plan([
+      { type: 'rename', from: 'undo', to },
+    ]))).toContain(to)
+  })
+
   it('reports an existing destination and a blocking parent in different locales together', async () => {
     const before = {
       'locales/en.json': json({
