@@ -162,7 +162,11 @@ function templateParts(ctx: StaticTextContext): string[] | undefined {
   const parts: string[] = []
   let fixed = ''
   let offset = 0
+  let lastSlot: TextRange | undefined
   for (const { range, text } of pieces) {
+    // Different rules can accept the same slot. Each rule must still get a chance to reject it above.
+    if (text === undefined && lastSlot?.start === range.start && lastSlot.end === range.end)
+      continue
     if (range.start < offset || range.end <= range.start || range.end > value.length)
       return undefined
     const raw = value.slice(offset, range.start)
@@ -170,6 +174,7 @@ function templateParts(ctx: StaticTextContext): string[] | undefined {
       return undefined
     fixed += raw
     if (text === undefined) {
+      lastSlot = range
       parts.push(fixed)
       fixed = ''
     }

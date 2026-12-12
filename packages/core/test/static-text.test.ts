@@ -252,8 +252,33 @@ describe('createTemplateScorer', () => {
     ])).toBe(-1)
   })
 
-  it('declines overlapping runtime spans and partially overlapping literals', () => {
+  it('counts the same slot once only when both rules accept it', () => {
+    const copy = { ...named }
+    const veto = {
+      ...named,
+      canMatchTemplate: () => false,
+    }
+    const reference = { ...named, reference: true }
     expect(score('a{x}', 'a1', [named, named])).toBe(1)
+    expect(score('a{x}', 'a1', [named, copy])).toBe(1)
+    expect(score('a{x}', 'a1', [named, veto])).toBe(-1)
+    expect(score('a{x}', 'a1', [named, reference])).toBe(-1)
+    expect(score('a{x}', 'a1', [named, placeholders[0]!])).toBe(-1)
+  })
+
+  it('declines overlapping runtime spans and partially overlapping literals', () => {
+    const wider: PlaceholderSyntax = {
+      ...named,
+      find: () => [
+        {
+          syntax: 'wide',
+          text: 'a{x}',
+          name: 'x',
+          range: { start: 0, end: 4 },
+        },
+      ],
+    }
+    expect(score('a{x}!', 'a1!', [named, wider])).toBe(-1)
     const crossLiteral: PlaceholderSyntax = {
       ...named,
       find: () => [

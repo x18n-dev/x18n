@@ -114,6 +114,27 @@ describe('template search with builtin presets', () => {
       .toEqual(['greeting'])
   })
 
+  it.each(['@formatjs/cli', '@types/vscode'])('keeps both keys when Vue and %s recognize the same placeholder', async (dependency) => {
+    const { project } = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+        devDependencies: { [dependency]: '*' },
+      }),
+      'locales/zh.json': json({ greeting: '你好{name}', literal: '你好世界' }),
+      'src/View.vue': '<template>{{ $t(\'greeting\', { name: \'世界\' }) }}</template>',
+    }, {
+      resources: [
+        { pattern: 'locales/{locale}.json' },
+      ],
+    })
+    const matches = project.search('你好世界', { matchTemplates: true, exact: true })
+    expect(matches.map(m => [m.key, m.value])).toEqual([
+      ['literal', '你好世界'],
+      ['greeting', '你好{name}'],
+    ])
+    expect(project.usages({ key: matches[1]!.key }).map(m => m.usage.path)).toEqual(['src/View.vue'])
+  })
+
   // These queries would match if a runtime construct became fixed text or an ordinary parameter.
   it.each([
     ['vue-i18n', 'Hi {name} @:greeting', 'Hi Alice @:greeting'],
