@@ -127,14 +127,10 @@ type Shape = readonly ('array' | 'object')[]
 
 /** What each parent on `path` is in `tree`: the `shape` of a `set` that rebuilds the path. Undefined when no parent is an array. */
 function shapeOf(tree: MessageTree, path: readonly string[], fallback?: Shape): Shape | undefined {
-  const shape = path.slice(0, -1).map((_, i) => {
-    const parent = nodeAt(tree, path.slice(0, i + 1))
-    if (parent === undefined && fallback)
-      return fallback[i]!
-    return Array.isArray(parent)
-      ? 'array' as const
-      : 'object' as const
-  })
+  // A delete may prune a parent. Only missing parents use this shape when the value is set.
+  const shape = path.slice(0, -1).map((_, i) => fallback?.[i] === 'array' || Array.isArray(nodeAt(tree, path.slice(0, i + 1)))
+    ? 'array' as const
+    : 'object' as const)
   return shape.includes('array')
     ? shape
     : undefined

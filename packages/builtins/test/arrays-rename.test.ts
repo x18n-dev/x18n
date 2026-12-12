@@ -258,15 +258,19 @@ describe.each(modes)('adding and renaming around arrays, files %s', (_name, base
       ])
     })
 
-    it('rejects a missing array prefix even when the move stays in one file', async () => {
-      const { project } = await createTestProject({
+    it.each(['save', 'list', 'list.save'])('inherits a missing array when moving %s within one file', async (from) => {
+      const { project, files } = await createTestProject({
         'en.json': json({
           list: [
             { title: 'A' },
             { title: 'B' },
           ],
         }),
-        'de.json': json({ save: 'Speichern' }),
+        'de.json': json(from === 'list.save'
+          ? {
+              list: { save: 'Speichern' },
+            }
+          : { [from]: 'Speichern' }),
       }, {
         ...base,
         sourceLocale: 'en',
@@ -275,8 +279,14 @@ describe.each(modes)('adding and renaming around arrays, files %s', (_name, base
         ],
       })
       expect(() => project.plan([
-        rename('save', 'list.2.label'),
+        rename(from, 'list.2.label'),
       ])).toThrow(/array/)
+      await project.apply(project.plan([
+        rename(from, 'list.0.label'),
+      ]))
+      expect(JSON.parse(files.get('de.json')!).list).toEqual([
+        { label: 'Speichern' },
+      ])
     })
 
     it.each([
