@@ -24,6 +24,76 @@ const crossRename = { type: 'rename', from: 'common:save', to: 'actions:undo.lab
 
 describe('rename destination conflicts', () => {
   it.each([
+    ['json', '{\n  "sa\\u0076e": "Save", // note\n  "other": "Other"\n}', 'sa\\u0076e'],
+    ['properties', '# note\nsa\\u0076e=Save\nother=Other\n', 'sa\\u0076e'],
+    ['po', '#, fuzzy\nmsgid ""\n"sa"\n"ve"\nmsgid_plural "saves"\nmsgstr[0] "Save"\nmsgstr[1] "Saves"\n', '"\n"sa"\n"ve'],
+  ])('preserves the rest of a %s entry when its key spans escapes or lines', async (ext, text, key) => {
+    const path = `en.${ext}`
+    const { project, files } = await createTestProject({ [path]: text }, {
+      resources: [
+        { pattern: `{locale}.${ext}` },
+      ],
+    })
+    await project.apply(project.plan([
+      { type: 'rename', from: 'save', to: 'staged' },
+      { type: 'rename', from: 'staged', to: 'send' },
+    ]))
+    expect(files.get(path)).toBe(text.replace(key, 'send'))
+    await project.apply(project.plan([
+      { type: 'rename', from: 'send', to: 'save' },
+    ]))
+    expect(files.get(path)).toBe(text.replace(key, 'save'))
+  })
+
+  it.each([
+    ['properties', 'save=Save\n__proto__=Keep\n'],
+    ['yaml', 'save: Save\n__proto__: Keep\n'],
+    ['po', 'msgid "save"\nmsgstr "Save"\n\nmsgid "__proto__"\nmsgstr "Keep"\n'],
+  ])('refuses to replace an existing __proto__ message in %s', async (ext, text) => {
+    const path = `en.${ext}`
+    const { project } = await createTestProject({ [path]: text }, {
+      resources: [
+        { pattern: `{locale}.${ext}` },
+      ],
+    })
+    expect(conflictReason(() => project.plan([
+      { type: 'rename', from: 'save', to: '__proto__' },
+    ]))).toContain('__proto__')
+  })
+
+  it('moves an attribute to another message without changing the first message', async () => {
+    const { project } = await createTestProject({
+      'en.ftl': 'button = Button\n    .title = Save\nother = Other\n',
+    }, {
+      resources: [
+        { pattern: '{locale}.ftl' },
+      ],
+    })
+    await project.apply(project.plan([
+      { type: 'rename', from: 'button.title', to: 'other.label' },
+    ]))
+    expect(project.message('button', 'en')?.value).toBe('Button')
+    expect(project.message('other.label', 'en')?.value).toBe('Save')
+  })
+
+  it('recognizes a stored __proto__ property and preserves it through a sorted rename', async () => {
+    const { project } = await createTestProject({
+      'locales/en.json': '{"save":"Save","__proto__":"Keep"}',
+    }, {
+      ...locales,
+      write: { sort: 'binary' },
+    })
+    expect(conflictReason(() => project.plan([
+      { type: 'rename', from: 'save', to: '__proto__.label' },
+    ]))).toContain('"__proto__"')
+    await project.apply(project.plan([
+      { type: 'rename', from: 'save', to: 'menu.__proto__' },
+    ]))
+    expect(project.message('__proto__', 'en')?.value).toBe('Keep')
+    expect(project.message('menu.__proto__', 'en')?.value).toBe('Save')
+  })
+
+  it.each([
     ['properties', 'save=Save\nundo=Keep\n'],
     ['ftl', 'save = Save\nundo = Keep\n'],
   ])('keeps a value next to its new dotted key in a %s file', async (ext, text) => {
@@ -73,37 +143,19 @@ describe('rename destination conflicts', () => {
     expect(project.message(to, 'en')?.value).toBe('Save')
   })
 
-  it.each([
-    ['properties', 'save=Save\n__proto__=Keep\n'],
-    ['yaml', 'save: Save\n__proto__: Keep\n'],
-    ['po', 'msgid "save"\nmsgstr "Save"\n\nmsgid "__proto__"\nmsgstr "Keep"\n'],
-  ])('refuses to replace an existing __proto__ message in %s', async (ext, text) => {
-    const path = `en.${ext}`
-    const { project } = await createTestProject({ [path]: text }, {
-      resources: [
-        { pattern: `{locale}.${ext}` },
-      ],
-    })
-    expect(conflictReason(() => project.plan([
-      { type: 'rename', from: 'save', to: '__proto__' },
-    ]))).toContain('__proto__')
-  })
-
-  it('recognizes a stored __proto__ property and preserves it through a sorted rename', async () => {
-    const { project } = await createTestProject({
-      'locales/en.json': '{"save":"Save","__proto__":"Keep"}',
-    }, {
-      ...locales,
-      write: { sort: 'binary' },
-    })
-    expect(conflictReason(() => project.plan([
-      { type: 'rename', from: 'save', to: '__proto__.label' },
-    ]))).toContain('"__proto__"')
+  it('follows the remaining flat keys after moving the only nested message', async () => {
+    const path = 'locales/en.json'
+    const { project, files } = await createTestProject({
+      [path]: json({
+        'menu': { save: 'Save' },
+        'undo': 'Keep',
+        'other.label': 'Other',
+      }),
+    }, locales)
     await project.apply(project.plan([
-      { type: 'rename', from: 'save', to: 'menu.__proto__' },
+      { type: 'rename', from: 'menu.save', to: 'undo.label' },
     ]))
-    expect(project.message('__proto__', 'en')?.value).toBe('Keep')
-    expect(project.message('menu.__proto__', 'en')?.value).toBe('Save')
+    expect(JSON.parse(files.get(path)!)).toEqual({ 'undo': 'Keep', 'other.label': 'Other', 'undo.label': 'Save' })
   })
 
   it.each(['constructor', 'toString'])('allows %s only when the file has no such message', async (to) => {
@@ -117,6 +169,28 @@ describe('rename destination conflicts', () => {
     expect(conflictReason(() => project.plan([
       { type: 'rename', from: 'undo', to },
     ]))).toContain(to)
+  })
+
+  it.each(['actions:group.tip', 'actions:group.tip.label'])('reports a conflict at %s even when another locale lacks a target file', async (to) => {
+    const { project } = await createTestProject({
+      'a.json': json({ hint: 'Tip' }),
+      'fr.json': json({ hint: 'Indice' }),
+      'b.json': json({
+        group: { tip: 'Keep' },
+      }),
+    }, {
+      namespace: { separator: ':' },
+      resources: [
+        { pattern: 'a.json', locale: 'en', namespace: 'common' },
+        { pattern: 'fr.json', locale: 'fr', namespace: 'common' },
+        { pattern: 'b.json', locale: 'fr', namespace: 'actions' },
+      ],
+    })
+    const reason = conflictReason(() => project.plan([
+      { type: 'rename', from: 'common:hint', to },
+    ]))
+    expect(reason).toContain('actions:group.tip')
+    expect(reason).toContain('b.json')
   })
 
   it('reports an existing destination and a blocking parent in different locales together', async () => {
@@ -472,6 +546,223 @@ describe('rename resource selection', () => {
   const a = 'actions/a.json'
   const b = 'actions/b.json'
   const calls = 'src/calls.ts'
+
+  it.each([
+    { intermediate: false, moveFirst: false },
+    { intermediate: true, moveFirst: false },
+    { intermediate: true, moveFirst: true },
+  ])('revisits a placement when a later rename needs its file ($intermediate, $moveFirst)', async ({ intermediate, moveFirst }) => {
+    const { project } = await createTestProject({
+      'common.json': json({ hint: 'Tip', another: 'Another' }),
+      [a]: json({
+        group: { a: 'A' },
+      }),
+      [b]: json({
+        group: { b: 'B' },
+        label: 'Keep',
+      }),
+    }, config)
+    const rename = (from: string, to: string) => ({ type: 'rename', from, to } as const)
+    const nested = 'actions:group.tip.extra'
+    const ops = [
+      rename('common:hint', 'actions:group.tip'),
+      ...intermediate
+        ? [
+            rename('common:another', 'actions:group.mid'),
+            rename('actions:group.mid', nested),
+          ]
+        : [
+            rename('common:another', nested),
+          ],
+      rename(moveFirst ? 'actions:group.tip' : nested, 'actions:label.something'),
+    ]
+    const preview = project.plan(ops)
+    const answers = Object.fromEntries(preview.decisions.map(d => [d.id, d.default]))
+    expect((await project.apply(preview, { answers })).changes).toEqual(preview.changes)
+    expect(project.message(moveFirst ? nested : 'actions:group.tip', 'en')?.resource).toBe(b)
+    expect(project.message('actions:label.something', 'en')?.resource).toBe(a)
+    expect(project.message('actions:label', 'en')?.value).toBe('Keep')
+  })
+
+  it('can change a previous choice when a later move would replace an array', async () => {
+    const { project } = await createTestProject({
+      'common.json': json({ hint: 'Tip' }),
+      [a]: json({
+        group: { a: 'A' },
+        list: ['Keep'],
+      }),
+      [b]: json({
+        group: { b: 'B' },
+        list: { other: 'Other' },
+      }),
+    }, config)
+    const plan = project.plan([
+      { type: 'rename', from: 'common:hint', to: 'actions:group.tip' },
+      { type: 'rename', from: 'actions:group.tip', to: 'actions:list.label' },
+    ])
+    expect(plan.decisions[0]?.default).toBe(b)
+  })
+
+  it('can free a candidate even when the other candidate is permanently blocked', async () => {
+    const { project } = await createTestProject({
+      'common.json': json({ hint: 'Tip', another: 'Another' }),
+      [a]: json({
+        group: { a: 'A' },
+        staging: { a: 'A' },
+      }),
+      [b]: json({
+        staging: { b: 'B' },
+      }),
+      'actions/c.json': json({ group: 'Keep' }),
+    }, config)
+    const plan = project.plan([
+      { type: 'rename', from: 'common:hint', to: 'actions:staging.tip' },
+      { type: 'rename', from: 'actions:staging.tip', to: 'actions:group.tip' },
+      { type: 'rename', from: 'common:another', to: 'actions:group.tip.extra' },
+    ])
+    expect(plan.decisions[0]?.default).toBe(b)
+  })
+
+  it('offers separate choices when two messages pass through the same key', async () => {
+    const before = {
+      'common.json': json({ hint: 'Tip', another: 'Another' }),
+      [a]: json({
+        group: { a: 'A' },
+        first: 'Keep A',
+      }),
+      [b]: json({
+        group: { b: 'B' },
+        second: 'Keep B',
+      }),
+    }
+    const { project, files } = await createTestProject(before, config)
+    const key = 'actions:group.tip'
+    const ops = [
+      { type: 'rename', from: 'common:hint', to: key },
+      { type: 'rename', from: key, to: 'actions:first.label' },
+      { type: 'rename', from: 'common:another', to: key },
+      { type: 'rename', from: key, to: 'actions:second.label' },
+    ] as const
+    const plan = project.plan(ops)
+    const [first, second] = plan.decisions
+    expect(first!.id).not.toBe(second!.id)
+    const answers = { [first!.id]: b, [second!.id]: a }
+    expect(conflictReason(() => project.plan(ops, {
+      answers: { [first!.id]: a },
+    }))).toContain('actions:first')
+    const preview = project.plan(ops, { answers })
+    expect(Object.fromEntries(files)).toEqual(before)
+    expect((await project.apply(plan, { answers })).changes).toEqual(preview.changes)
+    expect(JSON.parse(files.get(a)!)).toEqual({
+      group: { a: 'A' },
+      first: 'Keep A',
+      second: { label: 'Another' },
+    })
+    expect(JSON.parse(files.get(b)!)).toEqual({
+      group: { b: 'B' },
+      second: 'Keep B',
+      first: { label: 'Tip' },
+    })
+  })
+
+  it('stops on a fixed conflict regardless of how many file choices came before it', async () => {
+    const names = Array.from({ length: 10 }, (_, i) => `key${i}`)
+    const hint = Object.fromEntries(names.map(name => [name, 'Tip']))
+    const menu = Object.fromEntries(names.map(name => [
+      name,
+      { label: 'Label' },
+    ]))
+    let visits = 0
+    const { project } = await createTestProject({
+      'common.json': json({ hint }),
+      [a]: json({
+        group: { block: 'Keep' },
+        menu: {
+          ...menu,
+          block: { title: 'New' },
+        },
+      }),
+      [b]: json({
+        group: { b: 'B' },
+      }),
+      'actions/c.json': json({
+        group: { c: 'C' },
+      }),
+    }, {
+      ...config,
+      plugins: [
+        {
+          name: 'count-lookups',
+          localeFinders: [
+            {
+              id: 'count-lookups',
+              find: async () => [],
+              resolveKey({ key }) {
+                if (key === 'common:hint.key0')
+                  visits++
+                return undefined
+              },
+            },
+          ],
+        },
+      ],
+    })
+    const reason = conflictReason(() => project.plan([
+      { type: 'rename', from: 'common:hint', to: 'actions:group' },
+      { type: 'rename', from: 'actions:menu', to: 'actions:group' },
+    ]))
+    expect(reason).toContain('actions:group.block')
+    expect(visits).toBe(1)
+  })
+
+  it('checks each candidate before writing under an array item', async () => {
+    const { project, files } = await createTestProject({
+      'common.json': json({ save: 'Save' }),
+      [a]: json({
+        undo: ['Keep'],
+      }),
+      [b]: json({
+        undo: [
+          { title: 'Title' },
+        ],
+      }),
+    }, config)
+    const op = { ...crossRename, to: 'actions:undo.0.label' }
+    const plan = project.plan([op])
+    expect(plan.decisions).toEqual([])
+    expect(plan.changes.map(c => c.path)).toContain(b)
+    await project.apply(plan)
+    expect(JSON.parse(files.get(a)!)).toEqual({
+      undo: ['Keep'],
+    })
+    expect(JSON.parse(files.get(b)!)).toEqual({
+      undo: [
+        { title: 'Title', label: 'Save' },
+      ],
+    })
+  })
+
+  it('skips a tied array that cannot store the requested property', async () => {
+    const { project, files } = await createTestProject({
+      'common.json': json({ save: 'Save' }),
+      [a]: json({
+        undo: ['Keep'],
+      }),
+      [b]: json({
+        undo: { title: 'Title' },
+      }),
+    }, config)
+    const plan = project.plan([crossRename])
+    expect(plan.decisions).toEqual([])
+    expect(() => project.plan([crossRename], {
+      answers: { 'target:actions:undo.label:en': a },
+    })).toThrow(/array/)
+    await project.apply(plan)
+    expect(JSON.parse(files.get(a)!)).toEqual({
+      undo: ['Keep'],
+    })
+    expect(project.message(crossRename.to, 'en')?.resource).toBe(b)
+  })
 
   it('uses the writable resource when equally ranked files include a read-only one', async () => {
     const before = {

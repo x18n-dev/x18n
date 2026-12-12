@@ -122,6 +122,39 @@ it('returns the selected file from the MCP preview and confirm calls', async () 
   expect(JSON.parse(written['common.json']!)).toEqual({})
 })
 
+it('asks for a new preview if the selected file no longer qualifies', async () => {
+  const project = workspace.projects[0]!.project
+  async function refresh(path: string, data: object) {
+    await writeFile(join(root, path), JSON.stringify(data))
+    await project.update([
+      { type: 'change', path },
+    ])
+  }
+  await refresh('a.json', {
+    group: {
+      tip: { a: 'A' },
+    },
+  })
+  await refresh('b.json', {
+    group: {
+      tip: { b: 'B' },
+    },
+  })
+  const ops = [
+    { ...first, to: 'actions:group.tip.label' },
+  ]
+  const { decisions } = await ctx.rpc.invokeLocal('x18n:plan', { ops })
+  const answers = { [decisions[0]!.id]: 'b.json' }
+  const rename = { from: first.from, to: ops[0]!.to, answers }
+  const preview = await ctx.rpc.invokeLocal('x18n:plan', { ops, answers })
+  expect(preview.changes.map(c => c.path)).toContain('b.json')
+  await refresh('b.json', { group: 'Keep' })
+  const before = await readResources()
+  await expect(ctx.rpc.invokeLocal('x18n:apply', { ops, answers })).rejects.toMatchObject({ code: 'X18N4004' })
+  await expect(ctx.agent.invoke('x18n:rename_key', { ...rename, confirm: true })).rejects.toMatchObject({ code: 'X18N4004' })
+  expect(await readResources()).toEqual(before)
+})
+
 it('keeps the selected file when apply defaults a second decision', async () => {
   const ops = [
     first,
