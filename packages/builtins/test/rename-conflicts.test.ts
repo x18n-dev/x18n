@@ -604,7 +604,7 @@ describe('rename resource selection', () => {
     expect(project.message('actions:label', 'en')?.value).toBe('Keep')
   })
 
-  it('moves two messages to separate files when a later group rename blocks their first file', async () => {
+  it.each([false, true])('keeps the first placement available when the second changes (move group: %s)', async (group) => {
     const c = 'actions/c.json'
     const { project } = await createTestProject({
       'common.json': json({ hint: 'Tip', another: 'Another' }),
@@ -615,22 +615,28 @@ describe('rename resource selection', () => {
       [b]: json({
         group: { b: 'B' },
       }),
-      [c]: json({
-        group: { c: 'C' },
-      }),
+      ...group && {
+        [c]: json({
+          group: { c: 'C' },
+        }),
+      },
     }, config)
     const plan = project.plan([
       { type: 'rename', from: 'common:hint', to: 'actions:group.tip' },
       { type: 'rename', from: 'common:another', to: 'actions:group.mid' },
       { type: 'rename', from: 'actions:group.mid', to: 'actions:group.tip.extra' },
-      { type: 'rename-prefix', from: 'actions:group.tip', to: 'actions:label.something' },
+      group
+        ? { type: 'rename-prefix', from: 'actions:group.tip', to: 'actions:label.something' }
+        : { type: 'rename', from: 'actions:group.tip.extra', to: 'actions:label.something' },
     ])
     const answers = Object.fromEntries(plan.decisions.map(d => [d.id, d.default]))
-    expect(Object.values(answers).sort()).toEqual([b, c])
+    expect(Object.values(answers).sort()).toEqual(group
+      ? [b, c]
+      : [a, b])
     expect((await project.apply(plan, { answers })).changes).toEqual(plan.changes)
     expect(project.message('actions:label', 'en')?.value).toBe('Keep')
-    expect(project.message('actions:label.something', 'en')?.value).toBe('Tip')
-    expect(project.message('actions:label.something.extra', 'en')?.value).toBe('Another')
+    expect(project.message(group ? 'actions:label.something' : 'actions:group.tip', 'en')?.value).toBe('Tip')
+    expect(project.message(group ? 'actions:label.something.extra' : 'actions:label.something', 'en')?.value).toBe('Another')
   })
 
   it('can change a previous choice when a later move would replace an array', async () => {

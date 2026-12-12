@@ -1703,30 +1703,38 @@ export function createPlanner(options: PlannerOptions): Planner {
     })
   }
 
-  /** Try each alternative at most once, and only for decisions involved in a failed write. */
+  /** Retry only choices involved in a failed write. A collision can depend on either file. */
   function build(state: PlannerState, ops: readonly EditOp[], answers: Answers): PlanBuilder {
-    const tried = new Map<string, Set<string>>()
-    const pending: { defaults: Map<string, string>, id: string, option: string }[] = []
+    const tried = new Set<string>()
+    const pending: Map<string, string>[] = []
     let defaults = new Map<string, string>()
     function retry(choices: readonly Decision[]): boolean {
-      // Either side can move. Prefer a retry that keeps the choices already made.
       for (const decision of choices.toReversed()) {
-        const seen = tried.get(decision.id) ?? new Set<string>()
-        tried.set(decision.id, seen)
-        seen.add(decision.default)
+        const peers = choices.filter(other => other.id !== decision.id)
         for (const option of decision.options.toReversed()) {
-          if (!seen.has(option.id))
-            pending.push({ defaults, id: decision.id, option: option.id })
+          if (option.id === decision.default)
+            continue
+          // Trying B with another message in B says nothing about trying B with it in A.
+          // Remember pairs of involved placements, never combinations of the whole batch.
+          const pairs = (peers.length
+            ? peers
+            : [decision]).map(other =>
+            JSON.stringify([
+              decision.id,
+              option.id,
+              other.id,
+              other.default,
+            ]))
+          if (pairs.every(pair => tried.has(pair)))
+            continue
+          pairs.forEach(pair => tried.add(pair))
+          pending.push(new Map(defaults).set(decision.id, option.id))
         }
       }
-      // Mark a file tried only when used. A later collision can require two choices to move.
-      let next = pending.pop()
-      while (next && tried.get(next.id)!.has(next.option))
-        next = pending.pop()
+      const next = pending.pop()
       if (!next)
         return false
-      tried.get(next.id)!.add(next.option)
-      defaults = new Map(next.defaults).set(next.id, next.option)
+      defaults = next
       return true
     }
 
