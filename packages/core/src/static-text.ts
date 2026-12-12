@@ -129,3 +129,138 @@ export function resolveStaticText(ctx: StaticTextContext): StaticText | undefine
         value: render(value, pieces),
       }
 }
+
+/** Decoded fixed text before, between and after the slots. An empty part can separate two adjacent slots. */
+function templateParts(ctx: StaticTextContext): string[] | undefined {
+  const { value, syntax } = ctx
+  const literals = literalSpans(value, syntax)
+  if (!literals || (literals.at(-1)?.range.end ?? 0) > value.length)
+    return undefined
+  const syntaxText = render(value, literals.map(({ range }) => ({
+    range,
+    text: ' '.repeat(range.end - range.start),
+  })))
+  const pieces: Piece[] = literals.map(literal => ({ range: literal.range, text: literal.value }))
+  for (const rule of ctx.placeholders) {
+    if (rule.validate?.(syntaxText).length)
+      return undefined
+    const occurrences = rule.find(syntaxText).filter(({ range }) =>
+      !literals.some(literal => range.start >= literal.range.start && range.end <= literal.range.end))
+    if (rule.canMatchTemplate && !rule.canMatchTemplate(syntaxText, occurrences))
+      return undefined
+    if (occurrences.length && (rule.reference || !rule.canMatchTemplate))
+      return undefined
+    for (const { range } of occurrences)
+      pieces.push({ range, text: undefined })
+  }
+  if (pieces.length === literals.length)
+    return undefined
+  pieces.sort((a, b) => a.range.start - b.range.start)
+  const reserved = [
+    ...syntax.reserved ?? '',
+  ]
+  const parts: string[] = []
+  let fixed = ''
+  let offset = 0
+  let lastSlot: TextRange | undefined
+  for (const { range, text } of pieces) {
+    // Different rules can accept the same slot. Each rule must still get a chance to reject it above.
+    if (text === undefined && lastSlot?.start === range.start && lastSlot.end === range.end)
+      continue
+    if (range.start < offset || range.end <= range.start || range.end > value.length)
+      return undefined
+    const raw = value.slice(offset, range.start)
+    if (reserved.some(char => raw.includes(char)))
+      return undefined
+    fixed += raw
+    if (text === undefined) {
+      lastSlot = range
+      parts.push(fixed)
+      fixed = ''
+    }
+    else {
+      fixed += text
+    }
+    offset = range.end
+  }
+  const tail = value.slice(offset)
+  if (reserved.some(char => tail.includes(char)))
+    return undefined
+  parts.push(fixed + tail)
+  return parts
+}
+
+function foldTemplateText(text: string): string {
+  // A slot can split a word where lowercasing Σ depends on the letters on both sides.
+  return text.toLowerCase().replaceAll('ς', 'σ')
+}
+
+/** Only allow a slot to start or end at an original code point boundary. */
+function queryBoundaries(query: string): Set<number> {
+  // A code point can occupy two code units (😀), or gain a code unit when lowercased (İ).
+  const boundaries = new Set([0])
+  let folded = 0
+  for (const char of query) {
+    folded += char.toLowerCase().length
+    boundaries.add(folded)
+  }
+  return boundaries
+}
+
+function matchesTemplate(parts: readonly string[], query: string, boundaries: ReadonlySet<number>): boolean {
+  // Taking the earliest possible interior part leaves the most room for every later slot.
+  // Each start is visited at most once, even when many slots or fixed parts repeat.
+  const starts = boundaries.values()
+  let previousEnd = -1
+  for (const [index, part] of parts.entries()) {
+    const fixed = foldTemplateText(part)
+    let matched = false
+    for (const start of starts) {
+      if (start <= previousEnd)
+        continue
+      const end = start + fixed.length
+      if (boundaries.has(end) && (index < parts.length - 1 || end === query.length)
+        && query.startsWith(fixed, start)) {
+        previousEnd = end
+        matched = true
+        break
+      }
+      if (index === 0)
+        return false
+    }
+    if (!matched)
+      return false
+  }
+  return true
+}
+
+/** Score whole templates by their non-whitespace fixed code points. A negative score means no match. */
+export function createTemplateScorer(query: string, syntax: MessageSyntax, placeholders: readonly PlaceholderSyntax[]): (value: string) => number {
+  const boundaries = queryBoundaries(query)
+  const foldedQuery = foldTemplateText(query)
+  // Two presets can register the same rules for one project.
+  const rules = [
+    ...new Set(placeholders),
+  ]
+  const uniqueSyntax = {
+    ...syntax,
+    literals: [
+      ...new Set(syntax.literals),
+    ],
+  }
+  return (value) => {
+    const parts = templateParts({ value, syntax: uniqueSyntax, placeholders: rules })
+    if (!parts)
+      return -1
+    let specificity = 0
+    for (const fixed of parts) {
+      for (const char of fixed) {
+        if (/\S/.test(char))
+          specificity++
+      }
+    }
+    return specificity && matchesTemplate(parts, foldedQuery, boundaries)
+      ? specificity
+      : -1
+  }
+}

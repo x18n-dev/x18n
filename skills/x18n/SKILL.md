@@ -115,9 +115,10 @@ When the user names a text they see in the app, and not a key, search the values
 ```sh
 x18n search "Sign in" --json
 x18n search "Anmelden" --exact --json
+x18n search "Hello Ada!" --match-templates --exact --json
 ```
 
-The search covers every locale and ignores case. It is fuzzy by default, and values that contain the query rank first. `--exact` keeps only those. Each match in `data.projects[].matches` has `key`, `locale`, `value` and `usages` (`file`, `line`, `column`), so you can open the code that shows the text.
+Search covers every locale and ignores case. Use `--exact` to turn off fuzzy matching. When the app fills in a name, count or other value, pass the complete displayed text with `--match-templates`. Check the stored `value` (for example, `Hello {name}!`) and the `usages` (`file`, `line`, `column`) in `data.projects[].matches` to identify the key for the screen.
 
 ### Add a key while coding
 

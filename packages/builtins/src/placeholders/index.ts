@@ -2,10 +2,47 @@ import type { LiteralSyntax, MessageLiteral, MessageSyntax, Placeholder, Placeho
 
 const emptyPlaceholders: readonly Placeholder[] = []
 
-function byRegex(id: string, regex: RegExp, example: string, needle?: string): PlaceholderSyntax {
+// ICU rich text uses named tags, while i18next Trans also accepts numbered tags.
+const richTag = /<\/?\w[\w:.-]*(?:\s[^<>]*)?\/?>/
+// Every active opening brace in these syntaxes must start an argument that find() recognizes.
+const complexBracedParam = /\{(?!\s*\w+\s*\})/
+
+function canMatchDoubleBraces(value: string): boolean {
+  // An interpolation with a formatter may not have a span of its own.
+  return !/\{\{(?!-?\s*[\w.]+\s*\}\})/.test(value) && !richTag.test(value)
+}
+
+function canMatchPythonPercent(value: string): boolean {
+  if (value.includes('%%'))
+    return false
+  // Leave %s, %(name)s and the literal exceptions from find() alone.
+  for (const { index } of value.matchAll(/%(?! |[\dA-F][A-F]|(?<=:\/\/\S*%)[\dA-Fa-f]{2}|(?:\(\w+\))?s)/g)) {
+    let start = index + 1
+    // A mapping key can contain parentheses, as in %(cost (USD)).2f.
+    if (value[start] === '(') {
+      let depth = 1
+      start++
+      while (depth && start < value.length) {
+        const char = value[start++]
+        if (char === '(')
+          depth++
+        else if (char === ')')
+          depth--
+      }
+    }
+    // Reject complete conversions, even ones find() skips (%.*f), but keep
+    // ordinary punctuation such as the dash in {min}%-{max}%.
+    if (/^[-#0+ ]*(?:[1-9]\d*|\*)?(?:\.(?:\d*|\*))?[hlL]?[c-giouxXEFGrsa]/.test(value.slice(start)))
+      return false
+  }
+  return true
+}
+
+function byRegex(id: string, regex: RegExp, example: string, needle?: string, canMatchTemplate?: PlaceholderSyntax['canMatchTemplate']): PlaceholderSyntax {
   return {
     id,
     example,
+    canMatchTemplate,
     find(value) {
       if (needle !== undefined && !value.includes(needle))
         return emptyPlaceholders
@@ -29,22 +66,46 @@ function byRegex(id: string, regex: RegExp, example: string, needle?: string): P
 }
 
 /** `{name}`: vue-i18n named interpolation and similar. */
-export const braces: PlaceholderSyntax = byRegex('braces', /(?<![{$])\{\s*([\w.-]+)\s*\}(?!\})/g, '{name}', '{')
+export const braces: PlaceholderSyntax = byRegex('braces', /(?<![{$])\{\s*([\w.-]+)\s*\}(?!\})/g, '{name}', '{', () => true)
 /** `{}`: easy_localization positional arguments. */
-export const positionalBraces: PlaceholderSyntax = byRegex('positional-braces', /\{\}/g, '{}', '{}')
+export const positionalBraces: PlaceholderSyntax = byRegex('positional-braces', /\{\}/g, '{}', '{}', () => true)
 /** `{name}` with an optional type, formatters or switch-case: `{name:string}`, `{date|weekday}`, `{gender|{male: his, *: their}}`. `{{a|b}}` plurals are not placeholders. */
-export const typedBraces: PlaceholderSyntax = byRegex('typed-braces', /(?<![{$])\{\s*(\w+)\??\s*(?::[^{}|]*)?(?:\|(?:\{[^{}]*\}|[^{}]*))?\}(?!\})/g, '{name}', '{')
+export const typedBraces: PlaceholderSyntax = byRegex(
+  'typed-braces',
+  /(?<![{$])\{\s*(\w+)\??\s*(?::[^{}|]*)?(?:\|(?:\{[^{}]*\}|[^{}]*))?\}(?!\})/g,
+  '{name}',
+  '{',
+  value => !/\{(?!\s*\w+\s*(?::\s*string\s*)?\})/.test(value),
+)
 /** `{{name}}`: i18next interpolation, including `{{name, format}}` and `{{- raw}}`. */
-export const doubleBraces: PlaceholderSyntax = byRegex('double-braces', /\{\{-?\s*([\w.]+)\s*(?:,[^}]*)?\}\}/g, '{{name}}', '{{')
+export const doubleBraces: PlaceholderSyntax = byRegex(
+  'double-braces',
+  /\{\{-?\s*([\w.]+)\s*(?:,[^}]*)?\}\}/g,
+  '{{name}}',
+  '{{',
+  canMatchDoubleBraces,
+)
 /** `%{name}`: Rails, Polyglot. */
 export const percentBraces: PlaceholderSyntax = byRegex('percent-braces', /%\{(\w+)\}/g, '%{name}', '%{')
 /** `%s`, `%d`, `%1$s`: printf. */
-export const printf: PlaceholderSyntax = byRegex('printf', /%(?:(\d+)\$)?[-+ 0#]*(?:[1-9]\d*)?(?:\.\d+)?[sdifoxXeEgGc@]/g, '%s', '%')
+export const printf: PlaceholderSyntax = byRegex(
+  'printf',
+  /%(?:(\d+)\$)?[-+ 0#]*(?:[1-9]\d*)?(?:\.\d+)?[sdifoxXeEgGc@]/g,
+  '%s',
+  '%',
+  value => !/%(?!(?:[1-9]\d*\$)?s)/.test(value),
+)
 /**
  * `%(name)s`, `%s`, `%d`: Python percent formatting, as in gettext catalogs. No space flag, so `50% of` is text.
  * URL escapes are text too: those with an uppercase hex letter (`%2F`), and any `%XX` after `://` in the same word (`%20a`).
  */
-export const pythonPercent: PlaceholderSyntax = byRegex('python-percent', /(?<!%)%(?![\dA-F][A-F])(?!(?<=:\/\/\S*%)[\dA-Fa-f]{2})(?:\((\w+)\))?[-#0+]*(?:[1-9]\d*|\*)?(?:\.\d+)?[c-giouxXEFGrsa]/g, '%(name)s', '%')
+export const pythonPercent: PlaceholderSyntax = byRegex(
+  'python-percent',
+  /(?<!%)%(?![\dA-F][A-F])(?!(?<=:\/\/\S*%)[\dA-Fa-f]{2})(?:\((\w+)\))?[-#0+]*(?:[1-9]\d*|\*)?(?:\.\d+)?[c-giouxXEFGrsa]/g,
+  '%(name)s',
+  '%',
+  canMatchPythonPercent,
+)
 /** `@:key` and `@.modifier:key`: vue-i18n linked messages. */
 export const linked: PlaceholderSyntax = {
   ...byRegex('linked', /@(?:\.\w+)?:\(?([\w.-]+)\)?/g, '@:key', '@'),
@@ -67,6 +128,7 @@ const dotnetRe = /\{\{|\}\}|\{\s*(\w+)\s*(?:,\s*-?\d+\s*)?(?::[^{}]*)?\}/g
 export const dotnet: PlaceholderSyntax = {
   id: 'dotnet',
   example: '{0}',
+  canMatchTemplate: value => !complexBracedParam.test(value) && !value.includes('}}'),
   find(value) {
     if (!value.includes('{'))
       return emptyPlaceholders
@@ -90,7 +152,7 @@ export const dotnet: PlaceholderSyntax = {
 
 /** `$t(key)` nesting in i18next. */
 export const nesting: PlaceholderSyntax = {
-  ...byRegex('nesting', /\$t\(([\w.:-]+)(?:,[^)]*)?\)/g, '$t(key)', '$t('),
+  ...byRegex('nesting', /\$t\(([\w.:-]+)(?:,[^)]*)?\)/g, '$t(key)', '$t(', value => !value.includes('$t(')),
   reference: true,
 }
 
@@ -202,6 +264,7 @@ export const icuSyntax: MessageSyntax = {
 export const icu: PlaceholderSyntax = {
   id: 'icu',
   example: '{name}',
+  canMatchTemplate: value => !/\{(?!\s*[\w.-]+\s*\})/.test(value) && !richTag.test(value),
   find(value) {
     if (!value.includes('{'))
       return emptyPlaceholders

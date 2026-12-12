@@ -117,6 +117,7 @@ export interface AgentKeysQuery extends ProjectQuery, PageQuery {
 export interface AgentSearchQuery extends ProjectQuery, PageQuery {
   readonly query: string
   readonly exact?: boolean | undefined
+  readonly matchTemplates?: boolean | undefined
 }
 
 export interface AgentUsagesQuery extends UsageQuery, PageQuery {}

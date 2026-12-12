@@ -416,6 +416,27 @@ describe('x18n binary', { timeout: 30_000 }, () => {
     expect(locales.locales.map((l: any) => l.code)).toEqual(['en', 'de'])
   })
 
+  it('finds the stored message behind rendered text with --match-templates', async () => {
+    const dir = await fixture('vue-i18n')
+    const args = [
+      'search',
+      'Hello Ada',
+      '--exact',
+      '--json',
+    ]
+    expect(json(await x18n(dir, args)).data.projects[0].matches).toEqual([])
+    expect(json(await x18n(dir, [...args, '--match-templates'])).data.projects[0].matches).toMatchObject([
+      {
+        key: 'app.greeting',
+        locale: 'en',
+        value: 'Hello {name}',
+        usages: [
+          { file: 'src/App.vue' },
+        ],
+      },
+    ])
+  })
+
   it('review comments, suggests, applies and resolves', async () => {
     const dir = await fixture('i18next')
     const author = ['--author', 'Ada <ada@example.com>']

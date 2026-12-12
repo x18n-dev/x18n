@@ -84,9 +84,9 @@ export function registerAgentTools(ctx: DevframeNodeContext, projects: readonly 
     return detail
   })
 
-  tool('search', 'read', 'Find keys by their value, best match first: the key behind a text seen in the app. Searches every locale, ignoring case, and matches fuzzily unless `exact`. Each match has the matched locale and value, and the usages in code with file, line and column.', AgentSearchSchema, (query) => {
+  tool('search', 'read', 'Find keys by their value in any locale, best match first. Search ignores case and matches fuzzily unless `exact`. Use `matchTemplates` for text copied from the app with placeholders filled in. Each match has the locale, the stored value and its usages in code with file, line and column.', AgentSearchSchema, (query) => {
     const p = pick(query.project)
-    const { items, ...rest } = page(p.project.search(query.query, { exact: query.exact }), query)
+    const { items, ...rest } = page(p.project.search(query.query, query), query)
     return {
       ...rest,
       matches: items.map(m => ({

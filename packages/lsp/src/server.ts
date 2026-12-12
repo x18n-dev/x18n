@@ -1564,7 +1564,7 @@ class Server {
 
   /** Matches of every project, best first. */
   search(params: P.SearchParams): P.SearchMatch[] {
-    const found = this.projects.flatMap(entry => entry.project.search(params.query, { exact: params.exact }).map(match => ({ entry, match })))
+    const found = this.projects.flatMap(entry => entry.project.search(params.query, params).map(match => ({ entry, match })))
     return found.sort((a, b) => b.match.score - a.match.score).slice(0, 100).map(({ entry, match }) => {
       const { project } = entry
       const node = project.locations(match.key).find(node => node.locale === match.locale)
