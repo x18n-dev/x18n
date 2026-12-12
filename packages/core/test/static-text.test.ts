@@ -220,7 +220,12 @@ describe('createTemplateScorer', () => {
     expect(score('i{name}', 'İ')).toBe(-1)
     expect(score('i\u0307{name}', 'İ😀')).toBe(2)
     expect(score('{a}İ{b}', '1i\u03072')).toBe(1)
+  })
+
+  it('ignores case when a placeholder splits a Greek word at sigma', () => {
     expect(score('ΟΣ{name}', 'ΟΣA')).toBe(2)
+    expect(score('ΟΣ{name}', 'οσa')).toBe(2)
+    expect(score('{stem}ς!', 'ΚΌΣΜΟΣ!')).toBe(2)
   })
 
   it('scores decoded non-whitespace code points and requires fixed text as well as a slot', () => {

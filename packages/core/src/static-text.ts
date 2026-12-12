@@ -190,38 +190,37 @@ function templateParts(ctx: StaticTextContext): string[] | undefined {
   return parts
 }
 
-/** Map lowercase offsets to the corresponding code point boundaries in the original query. */
-function queryBoundaries(query: string): Map<number, number> {
+function foldTemplateText(text: string): string {
+  // A slot can split a word where lowercasing Σ depends on the letters on both sides.
+  return text.toLowerCase().replaceAll('ς', 'σ')
+}
+
+/** Only allow a slot to start or end at an original code point boundary. */
+function queryBoundaries(query: string): Set<number> {
   // A code point can occupy two code units (😀), or gain a code unit when lowercased (İ).
-  // Map lowercase offsets to original boundaries so a slot cannot consume half of either.
-  const boundaries = new Map<number, number>([
-    [0, 0],
-  ])
-  let source = 0
+  const boundaries = new Set([0])
   let folded = 0
   for (const char of query) {
-    source += char.length
     folded += char.toLowerCase().length
-    boundaries.set(folded, source)
+    boundaries.add(folded)
   }
   return boundaries
 }
 
-function matchesTemplate(parts: readonly string[], query: string, boundaries: ReadonlyMap<number, number>): boolean {
+function matchesTemplate(parts: readonly string[], query: string, boundaries: ReadonlySet<number>): boolean {
   // Taking the earliest possible interior part leaves the most room for every later slot.
   // Each start is visited at most once, even when many slots or fixed parts repeat.
-  const starts = boundaries.entries()
+  const starts = boundaries.values()
   let previousEnd = -1
   for (const [index, part] of parts.entries()) {
-    const fixed = part.toLowerCase()
+    const fixed = foldTemplateText(part)
     let matched = false
-    for (const [start, sourceStart] of starts) {
+    for (const start of starts) {
       if (start <= previousEnd)
         continue
       const end = start + fixed.length
-      const sourceEnd = boundaries.get(end)
-      if (sourceEnd !== undefined && (index < parts.length - 1 || sourceEnd === query.length)
-        && query.slice(sourceStart, sourceEnd).toLowerCase() === fixed) {
+      if (boundaries.has(end) && (index < parts.length - 1 || end === query.length)
+        && query.startsWith(fixed, start)) {
         previousEnd = end
         matched = true
         break
@@ -238,6 +237,7 @@ function matchesTemplate(parts: readonly string[], query: string, boundaries: Re
 /** Score whole templates by their non-whitespace fixed code points. A negative score means no match. */
 export function createTemplateScorer(query: string, syntax: MessageSyntax, placeholders: readonly PlaceholderSyntax[]): (value: string) => number {
   const boundaries = queryBoundaries(query)
+  const foldedQuery = foldTemplateText(query)
   // Two presets can register the same rules for one project.
   const rules = [
     ...new Set(placeholders),
@@ -259,7 +259,7 @@ export function createTemplateScorer(query: string, syntax: MessageSyntax, place
           specificity++
       }
     }
-    return specificity && matchesTemplate(parts, query, boundaries)
+    return specificity && matchesTemplate(parts, foldedQuery, boundaries)
       ? specificity
       : -1
   }
