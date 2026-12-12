@@ -1510,27 +1510,23 @@ class PlanBuilder {
       resourceEdits.set(target.path, list)
       list.push(...edits)
     }
-    for (const [path, edits] of resourceEdits) {
-      changes.push({ type: 'edit', path, edits })
-      texts.set(path, this.state.fileTexts.get(path))
-    }
+    // The resource and the calls can share a file. All ranges refer to its original text.
     for (const [path, edits] of this.sourceEdits) {
       const text = this.options.text(path)
       const imports = this.sourceImports.get(path)
       const extra = imports && text !== undefined
         ? importEdit(text, [...imports])
         : undefined
-      changes.push({
-        type: 'edit',
-        path,
-        edits: [
-          ...edits,
-          ...extra
-            ? [extra]
-            : [],
-        ].sort((a, b) => a.range.start - b.range.start),
-      })
-      texts.set(path, text)
+      const list = resourceEdits.get(path) ?? []
+      list.push(...edits)
+      if (extra)
+        list.push(extra)
+      resourceEdits.set(path, list)
+    }
+    for (const [path, edits] of resourceEdits) {
+      edits.sort((a, b) => a.range.start - b.range.start)
+      changes.push({ type: 'edit', path, edits })
+      texts.set(path, this.options.text(path))
     }
     this.reviewWrites(changes, texts)
     const review = this.reviewChange()

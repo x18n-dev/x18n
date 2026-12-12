@@ -576,6 +576,29 @@ describe('rename resource selection', () => {
   })
 })
 
+it('applies the resource and usage edits to the same original component', async () => {
+  const path = 'src/Card.vue'
+  const source = `<i18n locale="en">{"menu":{"save":"Save"},"actions":{"undo":"Keep"}}</i18n>
+<template><b>{{ $t('menu.save') }}</b></template>
+`
+  const { project, files } = await createTestProject({ [path]: source }, {
+    presets: ['vue-i18n'],
+  })
+  const plan = project.plan([
+    { type: 'rename', from: 'menu', to: 'actions' },
+  ])
+  expect(plan.changes).toHaveLength(1)
+  const change = plan.changes[0]!
+  if (change.type !== 'edit')
+    throw new Error('Expected a component edit')
+  const preview = applyTextEdits(source, change.edits)
+  await project.apply(plan)
+  expect(files.get(path)).toBe(preview)
+  expect(preview).toContain(`<template><b>{{ $t('actions.save') }}</b></template>`)
+  expect(project.message('actions.undo', 'en')?.value).toBe('Keep')
+  expect(project.message('actions.save', 'en')?.value).toBe('Save')
+})
+
 it('follows the current key of each usage when a batch reuses its original key', async () => {
   const calls = 'src/calls.ts'
   const source = 't(\'a\')\nt(\'b\')\nt(`a${suffix}`)\nt(`b${suffix}`)\n' // eslint-disable-line no-template-curly-in-string
