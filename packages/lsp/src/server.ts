@@ -603,9 +603,11 @@ class Server {
       return project.plan(ops)
     }
     catch (error) {
-      if (isX18nError(error))
+      if (isX18nError(error) && error.code === 'X18N4002')
         throw new ResponseError(1, `[${error.code}] ${error.message}. ${error.fix}`, toErrorInfo(error))
-      throw new ResponseError(1, String(error))
+      throw new ResponseError(1, isX18nError(error)
+        ? `${error.message}. ${error.fix}`
+        : String(error))
     }
   }
 
