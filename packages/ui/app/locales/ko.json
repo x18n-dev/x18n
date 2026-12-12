@@ -56,6 +56,12 @@
     "uncertain": "순서로 연결했습니다. 같은 텍스트가 다른 곳에서 늘거나 줄었으니 추출 전에 이 키를 확인하세요."
   },
   "keys": {
+    "sourceFile": "소스 파일",
+    "searchFiles": "소스 파일 검색",
+    "clearFile": "파일 선택 해제",
+    "noFiles": "일치하는 파일이 없습니다.",
+    "dynamicFile": "이 파일에는 키를 확인할 수 없는 동적 호출이 있습니다.",
+    "fileGone": "이 파일에는 더 이상 번역 호출이 없습니다.",
     "allNamespaces": "모든 네임스페이스",
     "anyLocale": "모든 로케일",
     "count": "키 {total}개 중 {shown}개",

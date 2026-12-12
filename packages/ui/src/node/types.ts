@@ -253,6 +253,12 @@ export interface KeyTable {
   readonly sourceLocale: LocaleCode
   readonly locales: readonly LocaleCode[]
   readonly rows: readonly KeyRow[]
+  /** Scanned files with at least one usage, including files with no definite key match. */
+  readonly sourceFiles: readonly {
+    readonly path: string
+    readonly keys: readonly KeyString[]
+    readonly dynamic: boolean
+  }[]
 }
 
 /** Lines of code around a position. */

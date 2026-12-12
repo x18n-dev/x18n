@@ -56,6 +56,12 @@
     "uncertain": "Emparejado por orden: el mismo texto apareció o desapareció en otro lugar, revisa esta clave antes de extraer."
   },
   "keys": {
+    "sourceFile": "Archivo de origen",
+    "searchFiles": "Buscar archivos de origen",
+    "clearFile": "Quitar el filtro de archivo",
+    "noFiles": "No hay archivos coincidentes.",
+    "dynamicFile": "Este archivo contiene usos dinámicos cuyas claves no se pueden determinar.",
+    "fileGone": "Ya no se usan traducciones en este archivo.",
     "allNamespaces": "Todos los espacios de nombres",
     "anyLocale": "Cualquier idioma",
     "count": "{shown} de {total} claves",

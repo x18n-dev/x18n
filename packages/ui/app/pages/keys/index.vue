@@ -10,6 +10,7 @@ import ContextMenu from '../../components/ContextMenu.vue'
 import LocaleFlag from '../../components/LocaleFlag.vue'
 import MessageText from '../../components/MessageText.vue'
 import ReviewComposer from '../../components/ReviewComposer.vue'
+import SourceFileFilter from '../../components/SourceFileFilter.vue'
 import UiSegmented from '../../components/ui/UiSegmented.vue'
 import UiToggle from '../../components/ui/UiToggle.vue'
 import { applyEdit, describeProblem, setMessage } from '../../edit'
@@ -23,6 +24,16 @@ const ROW_HEIGHT = 32
 const route = useRoute()
 const router = useRouter()
 const table = useLive((b, project) => b.keys(project))
+
+const sourcePath = ref('')
+watch(projectName, () => sourcePath.value = '')
+const sourceFiles = computed(() => table.value?.project === projectName.value
+  ? table.value?.sourceFiles ?? []
+  : [])
+const sourceFile = computed(() => sourceFiles.value.find(file => file.path === sourcePath.value))
+const sourceKeys = computed(() => sourcePath.value
+  ? new Set(sourceFile.value?.keys)
+  : undefined)
 
 const search = ref('')
 // Each keystroke would otherwise score every value of every locale.
@@ -92,7 +103,8 @@ const haystacks = computed(() => new Map((table.value?.rows ?? []).map(row => [
 ])))
 
 const filtered = computed<KeyRow[]>(() => (table.value?.rows ?? []).filter(row =>
-  (!namespace.value || row.namespace === namespace.value)
+  (!sourceKeys.value || sourceKeys.value.has(row.key))
+  && (!namespace.value || row.namespace === namespace.value)
   && (!missingIn.value || !locales.value.includes(missingIn.value) || row.missing.includes(missingIn.value))
   && (!unusedOnly.value || row.unused)
   && (!withDiagnostics.value || row.diagnostics > 0)
@@ -692,6 +704,12 @@ function closeReview(): void {
         <input ref="searchInput" v-model="search" class="flex-auto bg-transparent outline-none" :placeholder="t('keys.search')" :aria-label="t('keys.search')" @keydown.escape="containerProps.ref.value?.focus()" @keydown.enter="containerProps.ref.value?.focus()">
         <kbd class="badge">/</kbd>
       </label>
+      <SourceFileFilter
+        v-if="sourceFiles.length || sourcePath"
+        :key="projectName ?? ''"
+        v-model="sourcePath"
+        :files="sourceFiles"
+      />
       <select v-if="namespaces.length" v-model="namespace" class="input text-xs" :aria-label="t('keys.namespace')">
         <option value="">
           {{ t('keys.allNamespaces') }}
@@ -734,6 +752,10 @@ function closeReview(): void {
       <div class="flex-auto" />
       <span class="font-mono text-xs color-muted tabular-nums">{{ t('keys.count', { shown: rows.length, total: table?.rows.length ?? 0 }) }}</span>
     </div>
+
+    <p v-if="sourceFile?.dynamic" class="shrink-0 border-b border-base px-4 py-2 text-xs color-muted" role="status">
+      {{ t('keys.dynamicFile') }}
+    </p>
 
     <div v-if="problem" class="shrink-0 flex items-center gap-2 border-b border-base px-4 py-1.5 color-warn" role="alert">
       <span class="i-ph-warning-duotone" />
@@ -843,7 +865,7 @@ function closeReview(): void {
         </div>
       </div>
       <p v-if="table && !rows.length" class="p-4 color-muted">
-        {{ t('keys.empty') }}
+        {{ sourcePath && !sourceFile ? t('keys.fileGone') : t('keys.empty') }}
       </p>
     </div>
 

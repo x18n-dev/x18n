@@ -56,6 +56,12 @@
     "reviewedCount": "{count} incelendi"
   },
   "keys": {
+    "sourceFile": "Kaynak dosya",
+    "searchFiles": "Kaynak dosyalarda ara",
+    "clearFile": "Dosya filtresini temizle",
+    "noFiles": "Eşleşen dosya yok.",
+    "dynamicFile": "Bu dosyada anahtarları belirlenemeyen dinamik kullanımlar var.",
+    "fileGone": "Bu dosyada artık çeviri çağrısı yok.",
     "search": "Anahtarlarda ve değerlerde ara",
     "namespace": "Ad alanı",
     "allNamespaces": "Tüm ad alanları",

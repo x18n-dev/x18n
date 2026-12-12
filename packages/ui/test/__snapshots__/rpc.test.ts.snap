@@ -1869,6 +1869,18 @@ exports[`rpc functions > lists keys with values and flags 1`] = `
       },
     },
   ],
+  "sourceFiles": [
+    {
+      "dynamic": true,
+      "keys": [
+        "app.greeting",
+        "app.title",
+        "nav.about",
+        "nav.home",
+      ],
+      "path": "src/App.vue",
+    },
+  ],
   "sourceLocale": "en",
 }
 `;

@@ -56,6 +56,12 @@
     "uncertain": "Nach Reihenfolge zugeordnet: derselbe Text ist anderswo erschienen oder verschwunden, prüfe diesen Schlüssel vor dem Extrahieren."
   },
   "keys": {
+    "sourceFile": "Quelldatei",
+    "searchFiles": "Quelldateien durchsuchen",
+    "clearFile": "Dateifilter aufheben",
+    "noFiles": "Keine passenden Dateien.",
+    "dynamicFile": "Diese Datei enthält dynamische Aufrufe, deren Schlüssel sich nicht bestimmen lassen.",
+    "fileGone": "In dieser Datei gibt es keine Übersetzungsaufrufe mehr.",
     "allNamespaces": "Alle Namespaces",
     "anyLocale": "Beliebige Sprache",
     "count": "{shown} von {total} Schlüsseln",

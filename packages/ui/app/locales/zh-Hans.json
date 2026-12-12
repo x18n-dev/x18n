@@ -56,6 +56,12 @@
     "uncertain": "按顺序配对：相同文本在其他位置出现或消失，提取前请检查这个 key。"
   },
   "keys": {
+    "sourceFile": "源文件",
+    "searchFiles": "搜索源文件",
+    "clearFile": "清除文件筛选",
+    "noFiles": "没有匹配的文件。",
+    "dynamicFile": "此文件包含无法确定具体键的动态调用。",
+    "fileGone": "此文件已没有翻译调用。",
     "allNamespaces": "所有命名空间",
     "anyLocale": "任意语言",
     "count": "{shown} / {total} 个键",
