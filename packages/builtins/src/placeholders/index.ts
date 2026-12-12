@@ -12,6 +12,32 @@ function canMatchDoubleBraces(value: string): boolean {
   return !/\{\{(?!-?\s*[\w.]+\s*\}\})/.test(value) && !richTag.test(value)
 }
 
+function canMatchPythonPercent(value: string): boolean {
+  if (value.includes('%%'))
+    return false
+  // Leave %s, %(name)s and the literal exceptions from find() alone.
+  for (const { index } of value.matchAll(/%(?! |[\dA-F][A-F]|(?<=:\/\/\S*%)[\dA-Fa-f]{2}|(?:\(\w+\))?s)/g)) {
+    let start = index + 1
+    // A mapping key can contain parentheses, as in %(cost (USD)).2f.
+    if (value[start] === '(') {
+      let depth = 1
+      start++
+      while (depth && start < value.length) {
+        const char = value[start++]
+        if (char === '(')
+          depth++
+        else if (char === ')')
+          depth--
+      }
+    }
+    // Reject complete conversions, even ones find() skips (%.*f), but keep
+    // ordinary punctuation such as the dash in {min}%-{max}%.
+    if (/^[-#0+ ]*(?:[1-9]\d*|\*)?(?:\.(?:\d*|\*))?[hlL]?[c-giouxXEFGrsa]/.test(value.slice(start)))
+      return false
+  }
+  return true
+}
+
 function byRegex(id: string, regex: RegExp, example: string, needle?: string, canMatchTemplate?: PlaceholderSyntax['canMatchTemplate']): PlaceholderSyntax {
   return {
     id,
@@ -78,7 +104,7 @@ export const pythonPercent: PlaceholderSyntax = byRegex(
   /(?<!%)%(?![\dA-F][A-F])(?!(?<=:\/\/\S*%)[\dA-Fa-f]{2})(?:\((\w+)\))?[-#0+]*(?:[1-9]\d*|\*)?(?:\.\d+)?[c-giouxXEFGrsa]/g,
   '%(name)s',
   '%',
-  value => !/%(?!(?:\(\w+\))?s)/.test(value),
+  canMatchPythonPercent,
 )
 /** `@:key` and `@.modifier:key`: vue-i18n linked messages. */
 export const linked: PlaceholderSyntax = {

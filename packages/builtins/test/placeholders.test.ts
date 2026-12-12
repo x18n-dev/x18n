@@ -135,6 +135,39 @@ describe('template search with builtin presets', () => {
     expect(project.usages({ key: matches[1]!.key }).map(m => m.usage.path)).toEqual(['src/View.vue'])
   })
 
+  it('keeps literal percent signs in Vue messages when the project also uses Python gettext', async () => {
+    const { project } = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'requirements.txt': 'Django\n',
+      'locales/en.json': json({
+        share: '50% of {name}',
+        progress: 'Progress: {value}%',
+        discount: '折扣{rate}%起',
+        range: 'Save {min}%-{max}%',
+        link: 'Read a%2Fb at https://example.org/a%20b with {name}',
+        formatted: 'Hi {name} %d',
+        precision: 'Price {name} %.*f',
+        escaped: 'Save {amount}%%!',
+      }),
+    }, {
+      resources: [
+        { pattern: 'locales/{locale}.json' },
+      ],
+    })
+    const keys = (query: string) => project.search(query, { matchTemplates: true, exact: true }).map(m => m.key)
+    expect(keys('50% of Ada')).toEqual(['share'])
+    expect(keys('Progress: 50%')).toEqual(['progress'])
+    expect(keys('折扣80%起')).toEqual(['discount'])
+    expect(keys('Save 5%-10%')).toEqual(['range'])
+    expect(keys('Read a%2Fb at https://example.org/a%20b with Ada')).toEqual(['link'])
+    expect(keys('Hi Ada 3')).toEqual([])
+    expect(keys('Hi Ada %d')).toEqual([])
+    expect(keys('Price Ada %.*f')).toEqual([])
+    expect(keys('Save 25%%!')).toEqual([])
+  })
+
   // These queries would match if a runtime construct became fixed text or an ordinary parameter.
   it.each([
     ['vue-i18n', 'Hi {name} @:greeting', 'Hi Alice @:greeting'],
@@ -154,6 +187,9 @@ describe('template search with builtin presets', () => {
     ['php-gettext', 'ID %s costs %02d', 'ID A costs 42'],
     ['php-gettext', '%s uses %%s', 'Alice uses %name'],
     ['python-gettext', 'Hi %s, try %.1f', 'Hi Alice, try 7.1'],
+    ['python-gettext', '%(name)s: %(amount) .2f', 'Ada: %(amount) .2f'],
+    ['python-gettext', '%s: %+ d', 'Ada: %+ d'],
+    ['python-gettext', '%(name)s: %(cost (USD)).2f', 'Ada: %(cost (USD)).2f'],
   ])('%s excludes %s from template matches for %s', async (preset, value, query) => {
     expect(await search(preset, value, query)).toEqual([])
   })
