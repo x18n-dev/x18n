@@ -115,6 +115,8 @@ Reads and writes one file format.
 ```ts
 interface Format {
   readonly id: string
+  /** Set this when the format stores each key as a single name. */
+  readonly flatKeys?: boolean
   readonly extensions: readonly string[] // without dot: ['json']
   readonly parse: (text: string, ctx: FormatContext) => ParseResult
   /** Edits text in place. Preferred; keeps comments and layout. */

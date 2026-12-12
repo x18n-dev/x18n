@@ -219,6 +219,7 @@ export function resx(): Plugin {
     formats: [
       {
         id: 'resx',
+        flatKeys: true,
         extensions: ['resx'],
         parse(text, ctx) {
           const tree: Record<string, string> = {}

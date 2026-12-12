@@ -216,6 +216,7 @@ export function po(): Plugin {
     formats: [
       {
         id: 'po',
+        flatKeys: true,
         extensions: ['po', 'pot'],
         parse(text, ctx) {
           const tree: Record<string, string> = {}

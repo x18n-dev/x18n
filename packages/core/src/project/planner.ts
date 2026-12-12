@@ -381,6 +381,11 @@ class PlanBuilder {
     const separator = this.separatorOf(entry.target)
     if (separator === false)
       return stored
+    if (entry.target.format.flatKeys) {
+      return [
+        stored.join(separator),
+      ]
+    }
     // Transforms (Rails, Chrome) fix the nesting; otherwise follow the file's style.
     if (stored.length === relative.length)
       entry.flat ??= isFlatTree(entry.tree, separator)

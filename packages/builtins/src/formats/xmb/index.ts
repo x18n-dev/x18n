@@ -139,6 +139,7 @@ export function xmb(): Plugin {
     formats: [
       {
         id: 'xmb',
+        flatKeys: true,
         extensions: ['xmb', 'xtb'],
         parse(text) {
           const tree: Record<string, string> = {}

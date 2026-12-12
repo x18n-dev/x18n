@@ -125,6 +125,7 @@ export function properties(): Plugin {
     formats: [
       {
         id: 'properties',
+        flatKeys: true,
         extensions: ['properties'],
         parse(text, ctx) {
           const tree: Record<string, string> = {}

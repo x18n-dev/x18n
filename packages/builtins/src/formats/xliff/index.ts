@@ -265,6 +265,7 @@ export function xliff(): Plugin {
     formats: [
       {
         id: 'xliff',
+        flatKeys: true,
         extensions: ['xlf', 'xliff'],
         parse(text) {
           const doc = read(text)

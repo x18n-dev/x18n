@@ -23,6 +23,56 @@ const locales = {
 const crossRename = { type: 'rename', from: 'common:save', to: 'actions:undo.label' } as const
 
 describe('rename destination conflicts', () => {
+  it.each([
+    ['properties', 'save=Save\nundo=Keep\n'],
+    ['ftl', 'save = Save\nundo = Keep\n'],
+  ])('keeps a value next to its new dotted key in a %s file', async (ext, text) => {
+    const path = `en.${ext}`
+    const { project } = await createTestProject({ [path]: text }, {
+      resources: [
+        { pattern: `{locale}.${ext}` },
+      ],
+    })
+    await project.apply(project.plan([
+      { type: 'rename', from: 'save', to: 'undo.label' },
+    ]))
+    expect(project.message('undo', 'en')?.value).toBe('Keep')
+    expect(project.message('undo.label', 'en')?.value).toBe('Save')
+    expect(project.message('save', 'en')).toBeUndefined()
+  })
+
+  it.each([false, true])('uses the configured separator for each flat write (chain: %s)', async (chain) => {
+    const path = 'en.properties'
+    const { project, files } = await createTestProject({
+      [path]: 'save=Save\nundo.label=Keep\n',
+      'src/app.ts': `t('save'); t('undo.label')`,
+    }, {
+      resources: [
+        { pattern: '{locale}.properties' },
+      ],
+      keySeparator: '_',
+      usage: {
+        calls: [
+          { callee: 't' },
+        ],
+      },
+    })
+    const ops = [
+      { type: 'rename', from: 'save', to: 'undo_label' } as const,
+    ]
+    const to = chain ? 'archive' : 'undo_label'
+    const plan = project.plan(chain
+      ? [
+          ...ops,
+          { type: 'rename', from: 'undo_label', to },
+        ]
+      : ops)
+    await project.apply(plan)
+    expect(files.get(path)?.trim().split('\n').sort()).toEqual(['undo.label=Keep', `${to}=Save`].sort())
+    expect(files.get('src/app.ts')).toBe(`t('${to}'); t('undo.label')`)
+    expect(project.message(to, 'en')?.value).toBe('Save')
+  })
+
   it('recognizes a stored __proto__ property and preserves it through a sorted rename', async () => {
     const { project } = await createTestProject({
       'locales/en.json': '{"save":"Save","__proto__":"Keep"}',

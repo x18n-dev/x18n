@@ -238,6 +238,7 @@ export function ftl(): Plugin {
     formats: [
       {
         id: 'ftl',
+        flatKeys: true,
         extensions: ['ftl'],
         parse(text, ctx) {
           const tree: Record<string, string> = {}

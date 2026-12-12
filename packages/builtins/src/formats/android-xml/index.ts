@@ -351,6 +351,7 @@ export function androidXml(): Plugin {
     formats: [
       {
         id: 'android-xml',
+        flatKeys: true,
         extensions: ['xml'],
         parse(text) {
           const tree: Record<string, string> = {}
