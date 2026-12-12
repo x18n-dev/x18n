@@ -1697,8 +1697,30 @@ export function createPlanner(options: PlannerOptions): Planner {
   /** Try each alternative at most once, and only for decisions involved in a failed write. */
   function build(state: PlannerState, ops: readonly EditOp[], answers: Answers): PlanBuilder {
     const tried = new Map<string, Set<string>>()
-    const pending: Map<string, string>[] = []
+    const pending: { defaults: Map<string, string>, id: string, option: string }[] = []
     let defaults = new Map<string, string>()
+    function retry(choices: readonly Decision[]): boolean {
+      // Either side can move. Prefer a retry that keeps the choices already made.
+      for (const decision of choices.toReversed()) {
+        const seen = tried.get(decision.id) ?? new Set<string>()
+        tried.set(decision.id, seen)
+        seen.add(decision.default)
+        for (const option of decision.options.toReversed()) {
+          if (!seen.has(option.id))
+            pending.push({ defaults, id: decision.id, option: option.id })
+        }
+      }
+      // Mark a file tried only when used. A later collision can require two choices to move.
+      let next = pending.pop()
+      while (next && tried.get(next.id)!.has(next.option))
+        next = pending.pop()
+      if (!next)
+        return false
+      tried.get(next.id)!.add(next.option)
+      defaults = new Map(next.defaults).set(next.id, next.option)
+      return true
+    }
+
     while (true) {
       const builder = new PlanBuilder(options, state, answers, defaults)
       try {
@@ -1709,24 +1731,8 @@ export function createPlanner(options: PlannerOptions): Planner {
         if (!isX18nError(error) || !['X18N4002', 'X18N4008'].includes(error.code) || builder.conflicts.some(c => !c.path))
           throw error
         const [choices] = builder.retries
-        if (!choices || builder.retries.some(group => group.length === 0))
+        if (!choices || builder.retries.some(group => group.length === 0) || !retry(choices))
           throw error
-        // Either side of a collision may move. Keep the other choice at its original default.
-        for (const decision of choices.toReversed()) {
-          const seen = tried.get(decision.id) ?? new Set<string>()
-          tried.set(decision.id, seen)
-          seen.add(decision.default)
-          for (const option of decision.options.toReversed()) {
-            if (!seen.has(option.id)) {
-              pending.push(new Map(defaults).set(decision.id, option.id))
-              seen.add(option.id)
-            }
-          }
-        }
-        const next = pending.pop()
-        if (!next)
-          throw error
-        defaults = next
       }
     }
   }

@@ -601,6 +601,35 @@ describe('rename resource selection', () => {
     expect(project.message('actions:label', 'en')?.value).toBe('Keep')
   })
 
+  it('moves two messages to separate files when a later group rename blocks their first file', async () => {
+    const c = 'actions/c.json'
+    const { project } = await createTestProject({
+      'common.json': json({ hint: 'Tip', another: 'Another' }),
+      [a]: json({
+        group: { a: 'A' },
+        label: 'Keep',
+      }),
+      [b]: json({
+        group: { b: 'B' },
+      }),
+      [c]: json({
+        group: { c: 'C' },
+      }),
+    }, config)
+    const plan = project.plan([
+      { type: 'rename', from: 'common:hint', to: 'actions:group.tip' },
+      { type: 'rename', from: 'common:another', to: 'actions:group.mid' },
+      { type: 'rename', from: 'actions:group.mid', to: 'actions:group.tip.extra' },
+      { type: 'rename-prefix', from: 'actions:group.tip', to: 'actions:label.something' },
+    ])
+    const answers = Object.fromEntries(plan.decisions.map(d => [d.id, d.default]))
+    expect(Object.values(answers).sort()).toEqual([b, c])
+    expect((await project.apply(plan, { answers })).changes).toEqual(plan.changes)
+    expect(project.message('actions:label', 'en')?.value).toBe('Keep')
+    expect(project.message('actions:label.something', 'en')?.value).toBe('Tip')
+    expect(project.message('actions:label.something.extra', 'en')?.value).toBe('Another')
+  })
+
   it('can change a previous choice when a later move would replace an array', async () => {
     const { project } = await createTestProject({
       'common.json': json({ hint: 'Tip' }),
