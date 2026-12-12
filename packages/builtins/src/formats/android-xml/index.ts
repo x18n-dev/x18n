@@ -351,9 +351,10 @@ export function androidXml(): Plugin {
     formats: [
       {
         id: 'android-xml',
+        flatKeys: true,
         extensions: ['xml'],
         parse(text) {
-          const tree: Record<string, string> = {}
+          const tree: Record<string, string> = Object.create(null)
           const ranges = new Map<string, NodeRange>()
           const descriptions = new Map<string, string>()
           for (const entry of read(text)) {

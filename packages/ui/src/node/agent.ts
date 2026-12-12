@@ -40,7 +40,7 @@ export function registerAgentTools(ctx: DevframeNodeContext, projects: readonly 
     query.confirm
       ? applyOps(p, ops, { answers: query.answers })
       : {
-          ...previewOps(p, ops),
+          ...previewOps(p, ops, query.answers),
           applied: false,
           revision: p.project.revision,
         }

@@ -265,10 +265,11 @@ export function xliff(): Plugin {
     formats: [
       {
         id: 'xliff',
+        flatKeys: true,
         extensions: ['xlf', 'xliff'],
         parse(text) {
           const doc = read(text)
-          const tree: Record<string, string> = {}
+          const tree: Record<string, string> = Object.create(null)
           const ranges = new Map<string, NodeRange>()
           const descriptions = new Map<string, string>()
           const states = new Map<string, MessageState>()

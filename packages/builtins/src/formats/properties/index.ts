@@ -125,9 +125,10 @@ export function properties(): Plugin {
     formats: [
       {
         id: 'properties',
+        flatKeys: true,
         extensions: ['properties'],
         parse(text, ctx) {
-          const tree: Record<string, string> = {}
+          const tree: Record<string, string> = Object.create(null)
           const ranges = new Map<string, NodeRange>()
           for (const entry of read(text, ctx.path)) {
             tree[entry.key] = entry.value

@@ -112,7 +112,7 @@ function readLeaf(node: Expression, text: string): { value: MessageLeaf, quote: 
 }
 
 function readObject(node: ObjectExpression, path: readonly string[], ranges: Map<string, NodeRange>, text: string, fail: Fail): { tree: MessageTree, literal: LiteralObject } {
-  const tree: Record<string, MessageTree | MessageLeaf> = {}
+  const tree: Record<string, MessageTree | MessageLeaf> = Object.create(null)
   const items: LiteralItem[] = []
   for (const property of node.properties) {
     const { key, range, value } = readProperty(property, fail)

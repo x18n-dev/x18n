@@ -129,10 +129,9 @@ Commands that write files (\`set\`, \`apply\`, \`rename\`, \`delete\`, \`fill\`,
 
   X18N4002: {
     title: 'Rename target already exists',
-    notes: `A rename target already exists in at least one locale. x18n does not merge two keys.
+    notes: `A rename stops if the destination already exists or if writing it would replace another message. For example, renaming \`save\` to \`undo.label\` would erase the translation at \`undo\` in a nested resource. The error lists the conflicting files. All files keep their original text.
 
-1. Run \`x18n get <to>\` to see the existing key.
-2. Delete or rename it first, then run the rename again.`,
+Choose another destination or move the blocking message first. When several files qualify for the new key, you can choose a file that can hold both messages. Two groups can share a destination when all their messages fit.`,
   },
 
   X18N4003: {

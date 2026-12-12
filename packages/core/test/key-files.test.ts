@@ -125,14 +125,26 @@ describe('key files', () => {
     expect(plan.changes.map(c => `${c.type}:${c.path}`)).toEqual(['create:store/en/b2.json', 'create:store/fr/b2.json'])
   })
 
-  it('moves a renamed key to its own file and removes the old one', async () => {
+  it.each([
+    {
+      name: 'one rename',
+      ops: [
+        { type: 'rename', from: 'a1', to: 'c3' },
+      ],
+    },
+    {
+      name: 'a rename chain',
+      ops: [
+        { type: 'rename', from: 'a1', to: 'b2' },
+        { type: 'rename', from: 'b2', to: 'c3' },
+      ],
+    },
+  ] satisfies { name: string, ops: EditOp[] }[])('keeps only the final file after $name', async ({ ops }) => {
     const { project, files } = await setup({
       'store/en/a1.json': record('a1', 'Hello'),
       'store/fr/a1.json': record('a1', 'Bonjour'),
     })
-    const plan = await write(project, [
-      { type: 'rename', from: 'a1', to: 'c3' },
-    ])
+    const plan = await write(project, ops)
     expect(plan.changes.map(c => `${c.type}:${c.path}`).sort()).toEqual([
       'create:store/en/c3.json',
       'create:store/fr/c3.json',

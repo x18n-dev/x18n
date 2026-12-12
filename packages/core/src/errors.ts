@@ -80,7 +80,9 @@ export const errorDefinitions = {
     fix: 'Edit the source of computed values, or use a writable format.',
   },
   X18N4002: {
-    why: (p: { key: string, files: readonly string[] }): string => `Rename target "${p.key}" already exists${p.files.length
+    why: (p: { key: string, files: readonly string[], blockers?: readonly string[] }): string => `Rename target "${p.key}" ${p.blockers
+      ? `would replace ${p.blockers.map(key => `"${key}"`).join(', ')}`
+      : 'already exists'}${p.files.length
       ? ` in ${p.files.join(', ')}`
       : ''}`,
     fix: 'Delete or rename the existing key first.',

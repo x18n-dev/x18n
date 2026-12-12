@@ -265,6 +265,8 @@ export interface FixSummary {
 }
 export interface Format {
   readonly id: string;
+  readonly flatKeys?: boolean | undefined;
+  readonly editKeys?: ((_: string, _: readonly TextEdit[], _: FormatContext) => readonly TextEdit[] | undefined) | undefined;
   readonly extensions: readonly string[];
   readonly parse: (_: string, _: FormatContext) => ParseResult;
   readonly edit?: ((_: string, _: readonly MessageOp[], _: FormatContext) => readonly TextEdit[]) | undefined;
@@ -591,6 +593,7 @@ export interface Plan {
   readonly id: string;
   readonly revision: number;
   readonly ops: readonly EditOp[];
+  readonly answers?: Answers | undefined;
   readonly changes: readonly FileChange[];
   readonly decisions: readonly Decision[];
   readonly warnings: readonly string[];
@@ -771,7 +774,9 @@ export interface Project {
   readonly localeInfo: (_: LocaleCode) => LocaleInfo;
   readonly text: (_: string) => string | undefined;
   readonly owns: (_: string) => boolean;
-  readonly plan: (_: readonly EditOp[]) => Plan;
+  readonly plan: (_: readonly EditOp[], _?: {
+    readonly answers?: Answers | undefined;
+  }) => Plan;
   readonly planUnused: (_?: UnusedQuery) => UnusedDeletion;
   readonly planFixes: (_: readonly Diagnostic[], _?: FixQuery) => FixPlan;
   readonly apply: (_: Plan, _?: {

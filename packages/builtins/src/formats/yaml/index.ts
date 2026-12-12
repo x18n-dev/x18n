@@ -16,7 +16,7 @@ function scalarTextRange(node: YamlNode): TextRange | undefined {
 }
 
 function readMap(node: YamlNode, path: string[], ranges: Map<string, NodeRange>): MessageTree {
-  const out: MutableTree = {}
+  const out: MutableTree = Object.create(null)
   if (!isMap(node))
     return out
   for (const pair of node.items) {
