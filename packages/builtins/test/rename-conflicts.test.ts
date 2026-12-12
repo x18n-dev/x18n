@@ -76,6 +76,23 @@ describe('rename destination conflicts', () => {
     expect(project.message('other.label', 'en')?.value).toBe('Save')
   })
 
+  it('moves a multiline key out of its context without replacing a translation in that context', async () => {
+    const { project } = await createTestProject({
+      'en.po': 'msgctxt "m"\nmsgid "send"\nmsgstr "Keep"\n\nmsgctxt "m"\nmsgid ""\n"sa"\n"ve"\nmsgstr "Save"\n',
+    }, {
+      keySeparator: false,
+      resources: [
+        { pattern: '{locale}.po' },
+      ],
+    })
+    await project.apply(project.plan([
+      { type: 'rename', from: 'm\u0004save', to: 'staged' },
+      { type: 'rename', from: 'staged', to: 'send' },
+    ]))
+    expect(project.message('m\u0004send', 'en')?.value).toBe('Keep')
+    expect(project.message('send', 'en')?.value).toBe('Save')
+  })
+
   it('recognizes a stored __proto__ property and preserves it through a sorted rename', async () => {
     const { project } = await createTestProject({
       'locales/en.json': '{"save":"Save","__proto__":"Keep"}',

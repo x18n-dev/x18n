@@ -982,8 +982,7 @@ class PlanBuilder {
   canRenameKey(entry: Work, m: Message, next: readonly string[], flat: boolean): boolean {
     if (Array.isArray(nodeAt(entry.tree, m.storedPath.slice(0, -1))))
       return false
-    // An escaped or multiline spelling can be longer than the decoded key.
-    if (m.range && m.range.key.end - m.range.key.start < m.storedPath.at(-1)!.length)
+    if (entry.target.format.canRenameKey?.(m.storedPath.at(-1)!) === false)
       return false
     return next.length === m.storedPath.length
       && next.slice(0, -1).every((segment, i) => segment === m.storedPath[i])

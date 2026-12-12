@@ -217,6 +217,8 @@ export function po(): Plugin {
       {
         id: 'po',
         flatKeys: true,
+        // A contextual key includes msgctxt, but its range covers only msgid.
+        canRenameKey: key => !key.includes(CONTEXT_SEPARATOR),
         extensions: ['po', 'pot'],
         parse(text, ctx) {
           const tree: Record<string, string> = Object.create(null)

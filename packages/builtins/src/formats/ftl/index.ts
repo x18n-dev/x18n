@@ -239,6 +239,8 @@ export function ftl(): Plugin {
       {
         id: 'ftl',
         flatKeys: true,
+        // An attribute range covers only its name, without the message id.
+        canRenameKey: key => splitKey(key).attribute === undefined,
         extensions: ['ftl'],
         parse(text, ctx) {
           const tree: Record<string, string> = Object.create(null)

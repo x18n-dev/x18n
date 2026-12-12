@@ -266,6 +266,7 @@ export interface FixSummary {
 export interface Format {
   readonly id: string;
   readonly flatKeys?: boolean | undefined;
+  readonly canRenameKey?: ((_: string) => boolean) | undefined;
   readonly extensions: readonly string[];
   readonly parse: (_: string, _: FormatContext) => ParseResult;
   readonly edit?: ((_: string, _: readonly MessageOp[], _: FormatContext) => readonly TextEdit[]) | undefined;
