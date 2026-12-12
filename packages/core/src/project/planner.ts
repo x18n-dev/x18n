@@ -968,7 +968,7 @@ class PlanBuilder {
       ])
       return undefined
     }
-    const moved = movedShape(shape, path, below) ?? parents
+    const moved = movedShape(shape, path, below) ?? parents ?? this.shapeFromSource(to, path.length)
     const invalid = arrayConflict(entry.tree, path, moved)
     if (invalid) {
       throw errors.X18N4008({ reason: `"${to}" cannot be added in ${m.locale}: it would ${invalid === 'gap'

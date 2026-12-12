@@ -217,6 +217,27 @@ describe.each(modes)('adding and renaming around arrays, files %s', (_name, base
   })
 
   describe('renaming a key to a place in an array', () => {
+    it('rejects a missing array prefix even when the move stays in one file', async () => {
+      const { project } = await createTestProject({
+        'en.json': json({
+          list: [
+            { title: 'A' },
+            { title: 'B' },
+          ],
+        }),
+        'de.json': json({ save: 'Speichern' }),
+      }, {
+        ...base,
+        sourceLocale: 'en',
+        resources: [
+          { pattern: '{locale}.json' },
+        ],
+      })
+      expect(() => project.plan([
+        rename('save', 'list.2.label'),
+      ])).toThrow(/array/)
+    })
+
     it.each([
       {
         list: ['A', 'B'],
