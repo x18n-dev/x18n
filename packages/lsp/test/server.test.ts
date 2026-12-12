@@ -519,7 +519,9 @@ describe('language server', () => {
   it('keeps the message and fix for unrelated planning errors', async () => {
     await expect(client.sendRequest('workspace/executeCommand', {
       command: 'x18n.resolveReview',
-      arguments: [{ id: 'absent' }],
+      arguments: [
+        { id: 'absent' },
+      ],
     })).rejects.toMatchObject({
       message: expect.stringMatching(/^Review not found: absent\. List review ids/),
       data: undefined,
