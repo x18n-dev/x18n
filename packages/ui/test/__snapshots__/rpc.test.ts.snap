@@ -1253,6 +1253,12 @@ exports[`rpc functions > explains the project 1`] = `
             {
               "callee": "useI18n",
               "factory": true,
+              "layer": {
+                "file": [
+                  "local",
+                ],
+                "option": "useScope",
+              },
               "params": {
                 "arg": [
                   1,
@@ -1275,6 +1281,12 @@ exports[`rpc functions > explains the project 1`] = `
             {
               "callee": "useI18n",
               "factory": true,
+              "layer": {
+                "file": [
+                  "local",
+                ],
+                "option": "useScope",
+              },
               "returns": [
                 "te",
               ],
@@ -1283,6 +1295,12 @@ exports[`rpc functions > explains the project 1`] = `
             {
               "callee": "useI18n",
               "factory": true,
+              "layer": {
+                "file": [
+                  "local",
+                ],
+                "option": "useScope",
+              },
               "params": {
                 "arg": [
                   1,

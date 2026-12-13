@@ -1,8 +1,21 @@
-import type { CallSpec, KeyContext, Preset } from '@x18n/core'
+import type { CallSpec, KeyContext, MessageLayer, Preset } from '@x18n/core'
 import { createLibraryPlugin } from '@x18n/core'
 // Detection and syntax adapted from i18n-ally (MIT), src/frameworks/*
 import { sfcBlocks } from '../../finders/sfc-blocks'
 import { braces, linked, messageLiteral } from '../../placeholders'
+
+/**
+ * The layer of a component's `<i18n>` blocks, read from its script: `file` when it asks for a local composer
+ * (`useI18n({ useScope: 'local' })`), else `global`.
+ *
+ * A component-level reading, not a call-level one: the scanner reads the same option per call from the parsed AST, which
+ * is exact there. A value that cannot be read statically reads as `global`, the library's default.
+ */
+function localScopeLayer(scripts: readonly string[]): MessageLayer {
+  return /useScope\s*:\s*(['"`])local\1/.test(scripts.join('\n'))
+    ? 'file'
+    : 'global'
+}
 
 type Piece = { segment: string, end: number } | undefined
 
@@ -136,12 +149,20 @@ const vueI18nCalls: CallSpec[] = [
     factory: true,
     returns: ['t', 'tc'],
     params: vueI18nParams,
+    layer: {
+      option: 'useScope',
+      file: ['local'],
+    },
   },
   {
     callee: 'useI18n',
     factory: true,
     returns: ['te'],
     text: false,
+    layer: {
+      option: 'useScope',
+      file: ['local'],
+    },
   },
   {
     callee: 'useI18n',
@@ -150,6 +171,10 @@ const vueI18nCalls: CallSpec[] = [
     params: vueI18nParams,
     subtree: true,
     text: false,
+    layer: {
+      option: 'useScope',
+      file: ['local'],
+    },
   },
 ]
 
@@ -191,7 +216,7 @@ export function vueI18n(): Preset {
         },
       }),
       // vue-i18n passes `n` and `count` to plural messages.
-      sfcBlocks(),
+      sfcBlocks({ layerOf: localScopeLayer }),
     ],
   }
 }

@@ -73,6 +73,10 @@ export interface CallSpec {
   readonly kind?: "call" | "selector" | "accessor" | undefined;
   readonly key?: number | ArgSource | undefined;
   readonly namespace?: ArgSource | string | undefined;
+  readonly layer?: {
+    readonly option: string;
+    readonly file: readonly string[];
+  } | undefined;
   readonly keyPrefix?: ArgSource | undefined;
   readonly params?: ParamsSource | undefined;
   readonly defaultValue?: readonly ArgSource[] | undefined;
@@ -110,9 +114,10 @@ export interface CheckContext {
   readonly options: JsonObject;
   readonly hasScanners: boolean;
   readonly keys: () => readonly KeyString[];
+  readonly layers: () => readonly string[];
   readonly messages: (_?: LocaleCode) => Iterable<Message>;
   readonly message: (_: KeyString, _: LocaleCode) => Message | undefined;
-  readonly duplicates: (_: KeyString, _: LocaleCode) => readonly Message[];
+  readonly duplicates: (_: KeyString, _: LocaleCode, _?: string) => readonly Message[];
   readonly formOf: (_: KeyString) => PluralForm | undefined;
   readonly usages: () => Iterable<Usage>;
   readonly coverage: () => readonly LocaleCoverage[];

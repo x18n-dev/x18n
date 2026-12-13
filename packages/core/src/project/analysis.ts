@@ -56,6 +56,8 @@ interface AnalyzerState {
   readonly scanErrors: readonly { readonly error: X18nError, readonly path: string }[]
   readonly discoveryErrors: readonly { readonly error: X18nError, readonly path: string }[]
   readonly messages: ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, readonly Message[]>>
+  /** Messages owned by one source file, by that file's path: the `file` layer. */
+  readonly fileMessages: ReadonlyMap<string, ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, readonly Message[]>>>
   readonly parents: ReadonlySet<KeyString>
   /** The keys of the nodes that are arrays. */
   readonly arrays: ReadonlySet<KeyString>
@@ -435,12 +437,22 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
     const allKeys: KeyString[] = []
     const tombstones = new Set<KeyString>()
     const hasArrays = state.arrays.size > 0
-    for (const [key, byLocale] of messages) {
-      allKeys.push(key)
+    const seen = new Set<KeyString>()
+    for (const [key, byLocale] of [
+      ...messages,
+      ...[
+        ...state.fileMessages.values(),
+      ].flatMap(table => [...table]),
+    ]) {
+      if (!seen.has(key)) {
+        seen.add(key)
+        allKeys.push(key)
+      }
       const sourceEntry = byLocale.get(sourceLocale)
       if (sourceEntry === undefined)
         continue
-      sourceKeys.push(key)
+      if (!sourceKeys.includes(key))
+        sourceKeys.push(key)
       if (hasArrays && sourceEntry[0]?.value === '' && state.arrays.has(key.slice(0, key.lastIndexOf(joiner))))
         tombstones.add(key)
     }
@@ -560,7 +572,14 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
       history: false,
       reviews: false,
     }
-    const { messages, sourceLocale, locales, hasScanners, undefinedUsages } = state
+    const { messages, fileMessages, sourceLocale, locales, hasScanners, undefinedUsages } = state
+    const layerPaths = [
+      ...fileMessages.keys(),
+    ].sort()
+    const messagesIn = (key: KeyString, locale: LocaleCode, file?: string): readonly Message[] =>
+      (file === undefined
+        ? messages.get(key)
+        : fileMessages.get(file)?.get(key))?.get(locale) ?? []
     const ctx: CheckContext = {
       config,
       options: checkOptions,
@@ -573,21 +592,28 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
         return hasScanners
       },
       keys: () => snap.allKeys,
+      layers: () => layerPaths,
       * messages(locale) {
-        for (const byLocale of messages.values()) {
-          if (locale !== undefined) {
-            const list = byLocale.get(locale)
-            if (list)
-              yield list[0]!
-          }
-          else {
-            for (const list of byLocale.values())
-              yield list[0]!
+        for (const table of [
+          messages,
+          ...fileMessages.values(),
+        ]) {
+          for (const byLocale of table.values()) {
+            if (locale !== undefined) {
+              const list = byLocale.get(locale)
+              if (list)
+                yield list[0]!
+            }
+            else {
+              for (const list of byLocale.values())
+                yield list[0]!
+            }
           }
         }
       },
-      message: (key, locale) => messages.get(key)?.get(locale)?.[0],
-      duplicates: (key, locale) => messages.get(key)?.get(locale) ?? [],
+      message: (key, locale) => messages.get(key)?.get(locale)?.[0]
+        ?? layerPaths.map(file => fileMessages.get(file)?.get(key)?.get(locale)?.[0]).find(message => message !== undefined),
+      duplicates: (key, locale, file) => messagesIn(key, locale, file),
       formOf: options.formOf,
       usages: () => {
         deps.usages = true

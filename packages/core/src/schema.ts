@@ -67,6 +67,10 @@ const callSpec = v.strictObject({
     v.string(),
   ])),
   keyPrefix: v.optional(argSource),
+  layer: v.optional(v.strictObject({
+    option: v.string(),
+    file: strings,
+  })),
   params: v.optional(paramsSource),
   defaultValue: v.optional(v.array(argSource)),
   description: v.optional(v.string()),

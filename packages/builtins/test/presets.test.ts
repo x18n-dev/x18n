@@ -2410,6 +2410,74 @@ describe('vue-i18n <i18n src> blocks', () => {
   })
 })
 
+describe('vue-i18n local scope', () => {
+  const banner = `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <h2>{{ t('title') }}</h2>
+  <button>{{ t('buy') }}</button>
+</template>
+
+<i18n locale="en">
+{ "title": "Sale", "buy": "Buy now" }
+</i18n>
+`
+  const footer = `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <p>{{ t('buy') }}</p>
+</template>
+
+<i18n locale="en">
+{ "title": "Footer" }
+</i18n>
+`
+
+  it('reads a block as the messages of its own component', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ title: 'My App' }),
+      'src/components/Banner.vue': banner,
+      'src/components/Footer.vue': footer,
+    })
+    const { diagnostics, unused } = project.analyze()
+    // The shared title and the two block titles are three different messages.
+    expect(diagnostics.filter(d => d.code === 'key-conflict')).toEqual([])
+    // Footer's block has no `buy`, and neither does the shared layer, so it is missing.
+    expect(diagnostics.filter(d => d.code === 'missing-key').map(d => [d.key, d.location?.path])).toEqual([
+      ['buy', 'src/components/Footer.vue'],
+    ])
+    // Unused stays keyed by spelling for now, so the shared `title` counts as read by Banner's file layer usage.
+    // Precise per-identity unused is a follow-up (plans/21-local-messages.md, G4).
+    expect(unused).toEqual([])
+  })
+
+  it('keeps a block of a global component in the shared layer', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ title: 'My App' }),
+      'src/Hello.vue': '<template><p>{{ $t(\'title\') }}</p></template>\n<i18n locale="en">{ "title": "Hello" }</i18n>\n',
+    })
+    expect(project.analyze().diagnostics.filter(d => d.code === 'key-conflict').map(d => d.key)).toEqual(['title'])
+  })
+
+  it('reports a duplicate inside one component', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/Hello.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('a') }}</p></template>\n<i18n locale="en">{ "a": "A" }</i18n>\n<i18n locale="en">{ "a": "B" }</i18n>\n`,
+    })
+    expect(project.analyze().diagnostics.filter(d => d.code === 'key-conflict').map(d => d.key)).toEqual(['a'])
+  })
+})
+
 describe('gravity-ui-i18n', () => {
   const keys = (project: Project): (string | undefined)[] => project.usages().map(m => m.usage.key)
 

@@ -1115,7 +1115,9 @@ export function createProject(options: CreateProjectOptions): Project {
     let list = resolved.get(state)
     if (!list) {
       const scopes = state.result.scopes ?? []
-      list = state.result.usages.map(candidate => resolver.resolve(candidate, scopes, path, 'scanner', hasIndexedKey))
+      list = state.result.usages.map(candidate => resolver.resolve(candidate, scopes, path, 'scanner', key => hasIndexedKey(key, candidate.layer === 'file'
+        ? path
+        : undefined)))
       resolved.set(state, list)
     }
     return list
@@ -1219,7 +1221,9 @@ export function createProject(options: CreateProjectOptions): Project {
         continue
       }
       indexStaticUsage(ui, r, usage, incremental)
-      if (!isKeyDefined(r, usage.key)) {
+      if (!isKeyDefined(r, usage.key, usage.layer === 'file'
+        ? usage.file
+        : undefined)) {
         fileUndefined ??= []
         fileUndefined.push(usage)
       }
@@ -1434,6 +1438,7 @@ export function createProject(options: CreateProjectOptions): Project {
             : [],
         ],
         messages: r.global.messages,
+        fileMessages: new Map([...r.files].map(([path, table]) => [path, table.messages])),
         parents: r.global.parents,
         arrays: r.global.arrays,
         usages: () => getAllUsages(ui),

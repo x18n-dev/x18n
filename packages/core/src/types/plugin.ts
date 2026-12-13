@@ -337,10 +337,16 @@ export interface CheckContext {
   /** True when at least one scanner is registered. */
   readonly hasScanners: boolean
   readonly keys: () => readonly KeyString[]
+  /** The source files that own `file` layer messages, sorted. Each one is a layer of its own. */
+  readonly layers: () => readonly string[]
   readonly messages: (locale?: LocaleCode) => Iterable<Message>
+  /** A message of the key: the global layer first, then any file layer. */
   readonly message: (key: KeyString, locale: LocaleCode) => Message | undefined
-  /** Every resource message of a key in a locale, more than one when duplicated across files. */
-  readonly duplicates: (key: KeyString, locale: LocaleCode) => readonly Message[]
+  /**
+   * Every resource message of a key in a locale, more than one when duplicated across files. With `file`, the messages of
+   * that file's layer only, which is where a duplicate inside one component shows up.
+   */
+  readonly duplicates: (key: KeyString, locale: LocaleCode, file?: string) => readonly Message[]
   /** The plural form a key is, from the `{plural}` and `{ordinal}` derived-key rules. */
   readonly formOf: (key: KeyString) => PluralForm | undefined
   readonly usages: () => Iterable<Usage>

@@ -17,10 +17,16 @@ export declare function compilePattern(_: string, _: readonly string[]): Compile
 export declare function guessResources(_: FinderContext): Promise<ResourceSpec[]>;
 export declare function namespaceFromPath(_: string, _: NamespaceFromPath): string;
 export declare function pattern(): Plugin;
-export declare function sfcBlocks(): Plugin;
+export declare function sfcBlocks(_?: SfcBlocksOptions): Plugin;
 export declare function sfcFluentBlocks(): Plugin;
 // #endregion
 
 // #region Variables
 export declare const patternFinder: LocaleFinder;
+// #endregion
+
+// #region Referenced (internal)
+interface SfcBlocksOptions {
+  readonly layerOf?: ((_: readonly string[]) => MessageLayer) | undefined;
+}
 // #endregion

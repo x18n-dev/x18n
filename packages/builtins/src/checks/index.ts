@@ -242,14 +242,20 @@ export const keyConflict: Check = {
           pos = key.indexOf(separator, pos + sepLen)
         }
       }
-      for (const locale of ctx.locales) {
-        const copies = ctx.duplicates(key, locale)
-        if (copies.length > 1) {
-          resourcePathMap ??= new Map(ctx.resources.map(r => [r.id, r.path]))
-          const files = [
-            ...new Set(copies.map(m => resourcePathMap!.get(m.resource) ?? m.resource)),
-          ]
-          yield { key, locale, message: `"${key}" is defined ${copies.length} times in ${locale} (${list(files)}).` }
+      // A `file` layer key is a different message from the global one with the same spelling, so each layer is its own group.
+      for (const file of [
+        undefined,
+        ...ctx.layers(),
+      ]) {
+        for (const locale of ctx.locales) {
+          const copies = ctx.duplicates(key, locale, file)
+          if (copies.length > 1) {
+            resourcePathMap ??= new Map(ctx.resources.map(r => [r.id, r.path]))
+            const files = [
+              ...new Set(copies.map(m => resourcePathMap!.get(m.resource) ?? m.resource)),
+            ]
+            yield { key, locale, message: `"${key}" is defined ${copies.length} times in ${locale} (${list(files)}).` }
+          }
         }
       }
     }
