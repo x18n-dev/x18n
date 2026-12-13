@@ -335,6 +335,14 @@ export interface ReviewFile {
   readonly threads?: ReviewData['threads'] | undefined
   readonly sources?: ReviewData['sources'] | undefined
   readonly machine?: ReviewData['machine'] | undefined
+  /** The same sections for the messages a component's own block holds, by the file that owns them. */
+  readonly files?: {
+    readonly [file: string]: {
+      readonly threads?: ReviewData['threads'] | undefined
+      readonly sources?: ReviewData['sources'] | undefined
+      readonly machine?: ReviewData['machine'] | undefined
+    }
+  } | undefined
 }
 
 const reviewComment = v.strictObject({
@@ -361,12 +369,17 @@ const machineRecord = v.strictObject({
   value: v.string(),
 }) satisfies v.GenericSchema<MachineRecord>
 
-const reviewFileSchema = v.strictObject({
-  $schema: v.optional(v.string()),
-  x18n: v.literal(1),
+const reviewLayerSchema = {
   threads: v.optional(v.record(v.string(), v.record(v.string(), v.array(reviewComment)))),
   sources: v.optional(v.record(v.string(), v.record(v.string(), v.string()))),
   machine: v.optional(v.record(v.string(), v.record(v.string(), machineRecord))),
+}
+
+const reviewFileSchema = v.strictObject({
+  $schema: v.optional(v.string()),
+  x18n: v.literal(1),
+  ...reviewLayerSchema,
+  files: v.optional(v.record(v.string(), v.strictObject(reviewLayerSchema))),
 })
 
 export const ReviewFileSchema: v.GenericSchema<ReviewFile> = reviewFileSchema

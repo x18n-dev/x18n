@@ -24,6 +24,16 @@ export interface ReviewComment {
   readonly resolved?: boolean | undefined
 }
 
+/** One layer of the review file: the global messages, or those one source file owns. */
+export interface ReviewLayer {
+  /** Comments per key and locale, oldest first. */
+  readonly threads: { readonly [key: KeyString]: { readonly [locale: LocaleCode]: readonly ReviewComment[] } }
+  /** Hash of the source value when x18n last wrote each target message. */
+  readonly sources: { readonly [key: KeyString]: { readonly [locale: LocaleCode]: string } }
+  /** Values a translator wrote, per key and locale. Stores that predate machine translation leave it out. */
+  readonly machine?: { readonly [key: KeyString]: { readonly [locale: LocaleCode]: MachineRecord } } | undefined
+}
+
 /** Everything a review store holds. */
 export interface ReviewData {
   /** Comments per key and locale, oldest first. */
@@ -32,6 +42,11 @@ export interface ReviewData {
   readonly sources: { readonly [key: KeyString]: { readonly [locale: LocaleCode]: string } }
   /** Values a translator wrote, per key and locale. Stores that predate machine translation leave it out. */
   readonly machine?: { readonly [key: KeyString]: { readonly [locale: LocaleCode]: MachineRecord } } | undefined
+  /**
+   * The same sections for the messages a component's own block holds, by the file that owns them. Absent until a local
+   * message gets a review, so a project without blocks keeps the flat file it has today.
+   */
+  readonly files?: { readonly [file: string]: ReviewLayer } | undefined
 }
 
 /** Where a machine-translated value came from. The message is machine-translated while its value has `value` as hash and no open approval approved it. */
@@ -73,6 +88,8 @@ export interface ReviewThread {
 
 export interface ReviewFilter {
   readonly key?: KeyString | undefined
+  /** The source file that owns the message in the file layer. Without it the key is a global one. */
+  readonly file?: string | undefined
   readonly locale?: LocaleCode | undefined
   /** Only unresolved comments, and only threads that have some. */
   readonly open?: boolean | undefined

@@ -11,7 +11,7 @@ import { errors } from '../errors'
 import { isKeyUnder, joinKey, keyJoiner, keySeparatorOf, replaceKeyPrefix, splitKey, splitKeyPath, splitNamespace } from '../keys'
 import { applyMessageOpsInPlace, childOf, cloneTree, indexName, isEmptyNode, isMessageLeaf, pathId, sortTree, walkLeaves } from '../message-tree'
 import { applyTextEdits, diffText, hashText } from '../text'
-import { findReview, noReviews, ReviewDraft, reviewId, sortReviews, sourceHash, valueHash, valueText } from './reviews'
+import { findReview, noReviews, ReviewDraft, reviewId, reviewLayer, sortReviews, sourceHash, valueHash, valueText } from './reviews'
 
 interface PlannerState {
   readonly revision: number
@@ -923,7 +923,7 @@ class PlanBuilder {
       : this.renameNode(op.from, op.to)
     for (const [from, to] of pairs) {
       this.moveKey(from, to, renamed, op.from)
-      this.reviewDraft()?.move(from, to)
+      this.moveReviews(from, to)
       if (op.usages !== false)
         this.rewriteUsages(from, to)
     }
@@ -943,7 +943,7 @@ class PlanBuilder {
       throw errors.X18N4006({ key: op.key })
     for (const key of keys) {
       this.touched.add(key)
-      this.reviewDraft()?.remove(key, op.locales ?? 'all')
+      this.removeReviews(key, op.locales ?? 'all')
       for (const [locale, list] of this.options.messages(key, op.file) ?? []) {
         if (op.locales === undefined || op.locales === 'all' || op.locales.includes(locale))
           list.forEach(m => this.deleteMessage(m))
@@ -987,26 +987,46 @@ class PlanBuilder {
     return draft
   }
 
+  /** Threads follow a renamed key in the layer that holds them: the global one, then each file layer. */
+  moveReviews(from: KeyString, to: KeyString): void {
+    const draft = this.reviewDraft()
+    if (!draft)
+      return
+    draft.move(from, to)
+    for (const file of Object.keys(draft.data.files ?? {}))
+      draft.move(from, to, file)
+  }
+
+  /** Threads go with a deleted key in every layer. */
+  removeReviews(key: KeyString, locales: 'all' | readonly LocaleCode[]): void {
+    const draft = this.reviewDraft()
+    if (!draft)
+      return
+    draft.remove(key, locales)
+    for (const file of Object.keys(draft.data.files ?? {}))
+      draft.remove(key, locales, file)
+  }
+
   /** Records the source value a target was written against, once the project keeps a review file. */
-  recordSource(key: KeyString, locale: LocaleCode, force = false): void {
+  recordSource(key: KeyString, locale: LocaleCode, force = false, file?: string): void {
     if (locale === this.state.sourceLocale || (!force && this.state.reviews?.text === undefined))
       return
     const source = this.plannedSource.has(key)
       ? this.plannedSource.get(key)
-      : this.options.message(key, this.state.sourceLocale)?.value
+      : this.options.message(key, this.state.sourceLocale, file)?.value
     if (source !== undefined)
-      this.reviewDraft()?.record(key, locale, sourceHash(source))
+      this.reviewDraft()?.record(key, locale, sourceHash(source), file)
   }
 
   review(op: Extract<EditOp, { type: 'review' }>): void {
     const draft = this.requireReviews()
-    if (!this.options.messages(op.key))
+    if (!this.options.messages(op.key, op.file))
       throw errors.X18N4006({ key: op.key })
     if (!this.state.locales.includes(op.locale))
       throw errors.X18N4008({ reason: `unknown locale "${op.locale}"` })
     if (op.review === 'suggestion' && op.suggestion === undefined)
       throw errors.X18N4008({ reason: 'a suggestion needs a value' })
-    const current = this.options.message(op.key, op.locale)?.value
+    const current = this.options.message(op.key, op.locale, op.file)?.value
     this.touched.add(op.key)
     draft.add(op.key, op.locale, {
       id: op.id!, // filled in by `plan`
@@ -1018,18 +1038,19 @@ class PlanBuilder {
       ...op.review === 'approve' && current !== undefined && {
         value: valueText(current),
       },
-    })
+    }, op.file)
     this.reviewEdited(draft, op.review, op.id!)
   }
 
   reviewEdited(draft: ReviewDraft, type: ReviewEdit['type'], id: string): void {
-    const { key, locale, comment } = findReview(draft.data, id)!
+    const found = findReview(draft.data, id)!
+    const { key, locale, comment } = found
     this.reviewEdits.push({
       type,
       key,
       locale,
       comment,
-      comments: draft.data.threads[key]![locale]!,
+      comments: reviewLayer(draft.data, found.file).threads[key]![locale]!,
     })
   }
 
@@ -1074,7 +1095,7 @@ class PlanBuilder {
     if (op.locale === this.state.sourceLocale)
       this.plannedSource.set(op.key, op.value)
     else if (op.value !== '')
-      this.recordSource(op.key, op.locale, op.machine !== undefined)
+      this.recordSource(op.key, op.locale, op.machine !== undefined, op.file)
     if (op.machine && op.locale !== this.state.sourceLocale) {
       // Machine output is recorded wherever reviews are on, creating the review file: it is the only mark a format without states keeps.
       this.reviewDraft()?.recordMachine(op.key, op.locale, {

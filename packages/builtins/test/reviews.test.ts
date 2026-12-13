@@ -46,6 +46,43 @@ function review(key: KeyString, locale: LocaleCode, type: Extract<EditOp, { type
 }
 
 describe('reviews', () => {
+  it('keeps a block review in the file layer', async () => {
+    const { project, files } = await setup({
+      'package.json': JSON.stringify({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/Banner.vue': `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <p>{{ t('title') }}</p>
+</template>
+
+<i18n locale="en">
+{ "title": "Sale" }
+</i18n>
+`,
+    })
+    await run(project, {
+      type: 'review',
+      key: 'title',
+      locale: 'en',
+      review: 'comment',
+      text: 'Check this',
+      id: 'cccccc',
+      file: 'src/Banner.vue',
+    })
+    const yaml = files.get('.x18n/reviews.yml')!
+    expect(yaml).toContain('files:')
+    expect(yaml).toContain('src/Banner.vue:')
+    // The review belongs to the block, so only the file layer sees it.
+    expect(project.reviews({ key: 'title', file: 'src/Banner.vue' })).toHaveLength(1)
+    expect(project.reviews({ key: 'title' })).toHaveLength(0)
+  })
+
   it('writes comments to .x18n/reviews.yml, sorted by key', async () => {
     const { project, files } = await setup()
     await run(project, review('save', 'de', 'comment', { text: 'Fine?', id: 'aaaaaa' }), review('login.title', 'de', 'request-change', { text: 'Too formal, use "Anmelden".', id: 'bbbbbb' }))

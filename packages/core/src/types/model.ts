@@ -178,6 +178,8 @@ export type EditOp
     readonly type: 'review'
     readonly key: KeyString
     readonly locale: LocaleCode
+    /** The source file that owns the message in the file layer. Without it the key is a global one. */
+    readonly file?: string | undefined
     readonly review: ReviewType
     readonly text?: string | undefined
     /** The proposed value, required for `suggestion`. */

@@ -11,7 +11,25 @@ export const yamlReviewStore: ReviewStore = {
     const result = validate(ReviewFileSchema, parse(text) ?? { x18n: 1 })
     if (!result.success)
       throw new Error(result.issues.map(issue => `${issue.path || '(root)'}: ${issue.message}`).join('; '))
-    return { threads: result.output.threads ?? {}, sources: result.output.sources ?? {}, machine: result.output.machine ?? {} }
+    // Every section of a file layer is filled in, so callers never read a half layer.
+    const files = result.output.files === undefined
+      ? undefined
+      : Object.fromEntries(Object.entries(result.output.files).map(([file, layer]) => [
+          file,
+          {
+            threads: layer.threads ?? {},
+            sources: layer.sources ?? {},
+            machine: layer.machine ?? {},
+          },
+        ]))
+    return {
+      threads: result.output.threads ?? {},
+      sources: result.output.sources ?? {},
+      machine: result.output.machine ?? {},
+      ...files === undefined
+        ? {}
+        : { files },
+    }
   },
   serialize(data) {
     const file: ReviewFile = {
@@ -19,6 +37,7 @@ export const yamlReviewStore: ReviewStore = {
       ...Object.keys(data.threads).length > 0 && { threads: data.threads },
       ...Object.keys(data.sources).length > 0 && { sources: data.sources },
       ...Object.keys(data.machine ?? {}).length > 0 && { machine: data.machine },
+      ...Object.keys(data.files ?? {}).length > 0 && { files: data.files },
     }
     return header + stringify(file, { lineWidth: 0, aliasDuplicateObjects: false })
   },

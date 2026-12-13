@@ -1088,6 +1088,9 @@ export interface ReviewData {
       readonly [locale: LocaleCode]: MachineRecord;
     };
   } | undefined;
+  readonly files?: {
+    readonly [file: string]: ReviewLayer;
+  } | undefined;
 }
 export interface ReviewEdit {
   readonly type: ReviewType | "resolve-review" | "apply-suggestion";
@@ -1107,11 +1110,36 @@ export interface ReviewFile {
   readonly threads?: ReviewData["threads"] | undefined;
   readonly sources?: ReviewData["sources"] | undefined;
   readonly machine?: ReviewData["machine"] | undefined;
+  readonly files?: {
+    readonly [file: string]: {
+      readonly threads?: ReviewData["threads"] | undefined;
+      readonly sources?: ReviewData["sources"] | undefined;
+      readonly machine?: ReviewData["machine"] | undefined;
+    };
+  } | undefined;
 }
 export interface ReviewFilter {
   readonly key?: KeyString | undefined;
+  readonly file?: string | undefined;
   readonly locale?: LocaleCode | undefined;
   readonly open?: boolean | undefined;
+}
+export interface ReviewLayer {
+  readonly threads: {
+    readonly [key: KeyString]: {
+      readonly [locale: LocaleCode]: readonly ReviewComment[];
+    };
+  };
+  readonly sources: {
+    readonly [key: KeyString]: {
+      readonly [locale: LocaleCode]: string;
+    };
+  };
+  readonly machine?: {
+    readonly [key: KeyString]: {
+      readonly [locale: LocaleCode]: MachineRecord;
+    };
+  } | undefined;
 }
 export interface ReviewOptions {
   readonly enabled?: boolean | undefined;
@@ -1605,6 +1633,7 @@ export type EditOp = {
   readonly type: "review";
   readonly key: KeyString;
   readonly locale: LocaleCode;
+  readonly file?: string | undefined;
   readonly review: ReviewType;
   readonly text?: string | undefined;
   readonly suggestion?: string | undefined;

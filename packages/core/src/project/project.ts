@@ -382,7 +382,7 @@ export function createProject(options: CreateProjectOptions): Project {
   }
 
   function reviews(filter: ReviewFilter = {}): ReviewThread[] {
-    return listThreads(reviewData, filter, locales, (key, locale) => message(key, locale)?.value)
+    return listThreads(reviewData, filter, locales, (key, locale) => message(key, locale, filter.file)?.value)
   }
 
   /** A target recorded as written against the current source value. */
@@ -1643,7 +1643,7 @@ export function createProject(options: CreateProjectOptions): Project {
         ? usage.layer === 'global'
         : usage.layer === 'file' && usage.file === file),
       diagnostics: diagnosticsOf(key),
-      reviews: reviews({ key }),
+      reviews: reviews({ key, file }),
     }
   }
 
@@ -1928,7 +1928,11 @@ export function createProject(options: CreateProjectOptions): Project {
     }
   })()
 
-  const machine = (key: KeyString, locale: LocaleCode): MachineRecord | undefined => machineOf(reviewData, key, locale, message(key, locale)?.value)
+  const machine = (key: KeyString, locale: LocaleCode): MachineRecord | undefined =>
+    machineOf(reviewData, key, locale, message(key, locale)?.value)
+    ?? [
+      ...Object.keys(reviewData.files ?? {}),
+    ].map(file => machineOf(reviewData, key, locale, message(key, locale, file)?.value, file)).find(record => record !== undefined)
 
   // Created on first use: most runs never translate.
   let translations: Translation | undefined
