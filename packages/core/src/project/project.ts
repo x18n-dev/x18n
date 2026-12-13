@@ -72,15 +72,23 @@ async function forEachLimit<T>(items: readonly T[], limit: number, fn: (item: T)
   }, worker))
 }
 
-interface ResourceIndex {
+/** One layer's tables: the global layer, or the messages one source file owns. */
+interface MessageTable {
   readonly messages: Map<KeyString, Map<LocaleCode, Message[]>>
   readonly keyPaths: Map<KeyString, { namespace: string | undefined, path: string[] }>
-  readonly nodes: Map<string, ResourceNode[]>
   readonly parents: Set<KeyString>
   /** The keys of the nodes that are arrays, a subset of `parents`. */
   readonly arrays: Set<KeyString>
   readonly derived: Map<KeyString, KeyString[]>
-  readonly hasSourceKeys: boolean
+  hasSourceKeys: boolean
+  needsExtraParents: boolean
+}
+
+interface ResourceIndex {
+  readonly global: MessageTable
+  /** Messages owned by one source file, by that file's path. */
+  readonly files: Map<string, MessageTable>
+  readonly nodes: Map<string, ResourceNode[]>
 }
 
 interface UsageIndex {
@@ -923,14 +931,12 @@ export function createProject(options: CreateProjectOptions): Project {
 
   function indexResourceState(
     state: ResourceState,
-    messages: Map<KeyString, Map<LocaleCode, Message[]>>,
-    keyPaths: Map<KeyString, { namespace: string | undefined, path: string[] }>,
+    table: MessageTable,
     nodes: Map<string, ResourceNode[]>,
-    parents: Set<KeyString>,
-    arrays: Set<KeyString>,
     hasTransforms: boolean,
     configJoiner: string,
-  ): { hasSourceKeys: boolean, needsExtraParents: boolean } {
+  ): void {
+    const { messages, keyPaths, parents, arrays } = table
     const { resource } = state
     const fileNodes = nodes.get(resource.path) ?? []
     nodes.set(resource.path, fileNodes)
@@ -1014,71 +1020,95 @@ export function createProject(options: CreateProjectOptions): Project {
       }
     }
     visit(state.tree, [], '', '', false)
-    return { hasSourceKeys, needsExtraParents }
+    table.hasSourceKeys ||= hasSourceKeys
+    table.needsExtraParents ||= needsExtraParents
+  }
+
+  function createMessageTable(): MessageTable {
+    return {
+      messages: new Map(),
+      keyPaths: new Map(),
+      parents: new Set(),
+      arrays: new Set(),
+      derived: new Map(),
+      hasSourceKeys: false,
+      needsExtraParents: false,
+    }
   }
 
   function buildResourceIndex(): ResourceIndex {
-    const messages = new Map<KeyString, Map<LocaleCode, Message[]>>()
-    const keyPaths = new Map<KeyString, { namespace: string | undefined, path: string[] }>()
     const nodes = new Map<string, ResourceNode[]>()
-    const parents = new Set<KeyString>()
-    const arrays = new Set<KeyString>()
     const hasTransforms = transforms.length > 0
     const configJoiner = keyJoiner(config.keySeparator)
-    let hasSourceKeys = false
-    let needsExtraParents = false
+    const global = createMessageTable()
+    const files = new Map<string, MessageTable>()
     for (const state of resourceStates.values()) {
-      const flags = indexResourceState(state, messages, keyPaths, nodes, parents, arrays, hasTransforms, configJoiner)
-      if (flags.hasSourceKeys)
-        hasSourceKeys = true
-      if (flags.needsExtraParents)
-        needsExtraParents = true
-    }
-    // Parent keys of every leaf, so `t('a')` on an object is known when flat keys contain separators.
-    if (needsExtraParents) {
-      for (const { namespace, path } of keyPaths.values()) {
-        for (let i = 1; i < path.length; i++)
-          parents.add(joinKey(namespace, path.slice(0, i), config.keySeparator))
+      const { resource } = state
+      let table = global
+      if (resource.layer === 'file' && resource.file !== undefined) {
+        let own = files.get(resource.file)
+        if (!own) {
+          own = createMessageTable()
+          files.set(resource.file, own)
+        }
+        table = own
       }
+      indexResourceState(state, table, nodes, hasTransforms, configJoiner)
     }
-    const derived = new Map<KeyString, KeyString[]>()
-    if (config.usage.derivedKeys.length > 0) {
-      for (const key of messages.keys()) {
-        for (const base of basesOf(key)) {
-          let list = derived.get(base)
-          if (!list) {
-            list = []
-            derived.set(base, list)
+    const finish = (table: MessageTable): void => {
+      // Parent keys of every leaf, so `t('a')` on an object is known when flat keys contain separators.
+      if (table.needsExtraParents) {
+        for (const { namespace, path } of table.keyPaths.values()) {
+          for (let i = 1; i < path.length; i++)
+            table.parents.add(joinKey(namespace, path.slice(0, i), config.keySeparator))
+        }
+      }
+      if (config.usage.derivedKeys.length > 0) {
+        for (const key of table.messages.keys()) {
+          for (const base of basesOf(key)) {
+            const list = table.derived.get(base)
+            if (list)
+              list.push(key)
+            else
+              table.derived.set(base, [key])
           }
-          list.push(key)
         }
       }
     }
-    return {
-      messages,
-      keyPaths,
-      nodes,
-      parents,
-      arrays,
-      derived,
-      hasSourceKeys,
-    }
+    finish(global)
+    for (const table of files.values())
+      finish(table)
+    return { global, files, nodes }
   }
 
   function resIdx(): ResourceIndex {
     return resourceIndex ??= buildResourceIndex()
   }
 
-  function hasIndexedKey(key: KeyString): boolean {
-    const { messages, parents, derived } = resIdx()
-    return messages.has(key) || parents.has(key) || derived.has(key)
+  function hasIndexedKey(key: KeyString, file?: string): boolean {
+    const own = file === undefined
+      ? undefined
+      : resIdx().files.get(file)
+    return hasIn(own, key) || hasIn(resIdx().global, key)
   }
 
-  function isKeyDefined(r: ResourceIndex, key: KeyString): boolean {
-    return r.messages.get(key)?.has(sourceLocale) === true
-      || r.parents.has(key)
-      || (r.derived.get(key)?.length ?? 0) > 0
-      || (!r.hasSourceKeys && r.messages.has(key))
+  function hasIn(table: MessageTable | undefined, key: KeyString): boolean {
+    return table !== undefined
+      && (table.messages.has(key) || table.parents.has(key) || table.derived.has(key))
+  }
+
+  function definedIn(table: MessageTable, key: KeyString): boolean {
+    return table.messages.get(key)?.has(sourceLocale) === true
+      || table.parents.has(key)
+      || (table.derived.get(key)?.length ?? 0) > 0
+      || (!table.hasSourceKeys && table.messages.has(key))
+  }
+
+  function isKeyDefined(r: ResourceIndex, key: KeyString, file?: string): boolean {
+    const own = file === undefined
+      ? undefined
+      : r.files.get(file)
+    return (own !== undefined && definedIn(own, key)) || definedIn(r.global, key)
   }
 
   function resolveFileUsages(path: string, state: FileState): Usage[] {
@@ -1104,7 +1134,7 @@ export function createProject(options: CreateProjectOptions): Project {
         ui.usagesByKey.set(key, filtered)
       }
     }
-    if ((usage.subtree || r.arrays.has(key)) && decrementCount(ui.subtreeCount, key)) {
+    if ((usage.subtree || r.global.arrays.has(key)) && decrementCount(ui.subtreeCount, key)) {
       ui.structuralUsageChange = true
       ui.subtreeVersion++
     }
@@ -1156,7 +1186,7 @@ export function createProject(options: CreateProjectOptions): Project {
     else {
       keyList.push(usage)
     }
-    if ((usage.subtree || r.arrays.has(key)) && incrementCount(ui.subtreeCount, key) && incremental) {
+    if ((usage.subtree || r.global.arrays.has(key)) && incrementCount(ui.subtreeCount, key) && incremental) {
       ui.structuralUsageChange = true
       ui.subtreeVersion++
     }
@@ -1297,7 +1327,7 @@ export function createProject(options: CreateProjectOptions): Project {
   }
 
   function message(key: KeyString, locale: LocaleCode): Message | undefined {
-    return resIdx().messages.get(key)?.get(locale)?.[0]
+    return resIdx().global.messages.get(key)?.get(locale)?.[0]
   }
 
   const history = createHistory({
@@ -1403,9 +1433,9 @@ export function createProject(options: CreateProjectOptions): Project {
               ]
             : [],
         ],
-        messages: r.messages,
-        parents: r.parents,
-        arrays: r.arrays,
+        messages: r.global.messages,
+        parents: r.global.parents,
+        arrays: r.global.arrays,
         usages: () => getAllUsages(ui),
         usagesByKey: ui.usagesByKey,
         prefixKeys: ui.prefixKeyCount,
@@ -1420,7 +1450,7 @@ export function createProject(options: CreateProjectOptions): Project {
           subtree: ui.subtreeVersion,
           undefined: ui.undefinedVersion,
         },
-        derived: r.derived,
+        derived: r.global.derived,
         hasScanners: files.size > 0,
         files,
         hardStringPaths,
@@ -1450,7 +1480,7 @@ export function createProject(options: CreateProjectOptions): Project {
   }
 
   function keys(query: Parameters<Project['keys']>[0] = {}): KeyString[] {
-    const { messages, keyPaths } = resIdx()
+    const { messages, keyPaths } = resIdx().global
     const match = query.glob
       ? keyMatcher([query.glob], config.keySeparator)
       : undefined
@@ -1483,7 +1513,7 @@ export function createProject(options: CreateProjectOptions): Project {
       ? fuzzyScore(query, value)
       : -1
     const found: SearchMatch[] = []
-    for (const key of resIdx().messages.keys()) {
+    for (const key of resIdx().global.messages.keys()) {
       let best: SearchMatch | undefined
       for (const locale of locales) {
         const leaf = message(key, locale)?.value
@@ -1523,7 +1553,7 @@ export function createProject(options: CreateProjectOptions): Project {
   }
 
   function get(key: KeyString): KeyInfo | undefined {
-    const { messages, keyPaths } = resIdx()
+    const { messages, keyPaths } = resIdx().global
     const byLocale = messages.get(key)
     if (!byLocale)
       return undefined
@@ -1790,11 +1820,11 @@ export function createProject(options: CreateProjectOptions): Project {
       reviewProblem: reviewProblem(),
     }),
     message: (key, locale) => message(key, locale),
-    messages: key => resIdx().messages.get(key),
+    messages: key => resIdx().global.messages.get(key),
     allKeys: () => [
-      ...resIdx().messages.keys(),
+      ...resIdx().global.messages.keys(),
     ],
-    parents: () => resIdx().parents,
+    parents: () => resIdx().global.parents,
     usageMatches,
     text: path => fileTexts.get(path) ?? files.get(path)?.text,
     basesOf,
@@ -1943,7 +1973,7 @@ export function createProject(options: CreateProjectOptions): Project {
       let found = all.filter(node => node.key === key)
       // A base key used with plural or context suffixes lives in its derived keys.
       if (found.length === 0) {
-        const derived = new Set(r.derived.get(key) ?? [])
+        const derived = new Set(r.global.derived.get(key) ?? [])
         found = all.filter(node => derived.has(node.key))
       }
       return found.sort((a, b) => (order.get(a.locale) ?? 0) - (order.get(b.locale) ?? 0))
@@ -1953,7 +1983,7 @@ export function createProject(options: CreateProjectOptions): Project {
       if (exact)
         return exact
       // The nearest derived key the locale has wins: `item_other` over `item_male_other`.
-      const derived = (resIdx().derived.get(key) ?? [])
+      const derived = (resIdx().global.derived.get(key) ?? [])
         .filter(k => message(k, locale) !== undefined)
         .sort((a, b) => a.length - b.length || a.localeCompare(b))
       const other = derived.find(k => /[._-]other$/.test(k)) ?? derived[0]

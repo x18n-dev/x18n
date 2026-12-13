@@ -175,7 +175,7 @@ Ordered by dependency. A group cannot start before the one above it lands.
 | G1 | Domain model | `Resource` gains `layer` and `file`, `Usage` and the plugin candidate types gain `layer` |
 | G2 | Index | The message index splits into two levels, `parents` and key lookup follow, `hasKey` takes a file |
 | G3 | Resolve | The scan time rewrite at `usages.ts:152` gives way to a layer kept until lookup. `namespace.fallback` keeps its i18next meaning and stacks with the layer |
-| G4 | Analysis and checks | Dependency versions gain the layer, `undefinedUsages`, `unused` and coverage follow, `CheckContext` can tell two messages with one spelling apart |
+| G4 | Analysis and checks | Dependency versions gain the layer, `undefinedUsages`, `unused` and coverage follow, `CheckContext` can tell two messages with one spelling apart. `key-conflict`, `unused-key` and coverage must enumerate identities, not bare keys: once a block leaves the global table, a bare-key pass stops seeing it and a real duplicate or a dead key goes unreported |
 | G5 | Planner | Target selection and `relativePath` gain the layer. New: inserting a `<i18n>` block for a locale the component does not have yet |
 | G6 | Plugins and presets | `CallSpec` declares where the layer comes from. vue-i18n reads `useScope` with `global` as default, nuxt-i18n overrides it to `local`, fluent-vue maps its component bundle, `sfc-blocks` applies the `src` rule |
 | G7 | Surfaces | `KeyQuery.file`, optional file on the four `Project` queries, baseline and review identity, LSP hover and completion, UI key tree, `--json` fields |
