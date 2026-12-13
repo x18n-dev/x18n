@@ -2471,6 +2471,12 @@ const { t } = useI18n({ useScope: 'local' })
     expect(project.message('title', 'en', 'src/components/Banner.vue')?.value).toBe('Sale')
     expect(project.keys({ file: 'src/components/Banner.vue' })).toEqual(['buy', 'title'])
     expect(project.keys()).toEqual(['title'])
+    // `get` and `lookup` take the same file, and `get` keeps only the usages of that layer.
+    expect(project.get('title')?.messages.map(m => m.value)).toEqual(['My App'])
+    expect(project.get('title', 'src/components/Banner.vue')?.messages.map(m => m.value)).toEqual(['Sale'])
+    expect(project.get('title', 'src/components/Banner.vue')?.usages.map(({ usage }) => usage.layer)).toEqual(['file'])
+    expect(project.lookup('title', 'en', 'src/components/Banner.vue')?.value).toBe('Sale')
+    expect(project.usages({ file: 'src/components/Banner.vue' }).map(({ usage }) => usage.key)).toEqual(['title', 'buy'])
   })
 
   it('keeps a block of a global component in the shared layer', async () => {

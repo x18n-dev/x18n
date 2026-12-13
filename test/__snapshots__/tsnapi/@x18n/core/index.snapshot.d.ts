@@ -377,6 +377,7 @@ export interface KeyInfo {
 export interface KeyQuery {
   readonly glob?: string | undefined;
   readonly namespace?: string | undefined;
+  readonly file?: string | undefined;
   readonly missing?: LocaleCode | undefined;
   readonly unused?: boolean | undefined;
 }
@@ -734,10 +735,10 @@ export interface Project {
   readonly extractTemplates: readonly ExtractTemplate[];
   readonly keys: (_?: KeyQuery) => KeyString[];
   readonly search: (_: string, _?: SearchOptions) => SearchMatch[];
-  readonly get: (_: KeyString) => KeyInfo | undefined;
-  readonly message: (_: KeyString, _: LocaleCode) => Message | undefined;
+  readonly get: (_: KeyString, _?: string) => KeyInfo | undefined;
+  readonly message: (_: KeyString, _: LocaleCode, _?: string) => Message | undefined;
   readonly staticText: (_: KeyString, _: LocaleCode) => StaticText | undefined;
-  readonly lookup: (_: KeyString, _: LocaleCode) => Message | undefined;
+  readonly lookup: (_: KeyString, _: LocaleCode, _?: string) => Message | undefined;
   readonly parseKey: (_: string) => KeyString;
   readonly usages: (_?: UsageQuery) => UsageMatch[];
   readonly keyAt: (_: string, _: number) => KeyTarget | undefined;
@@ -1515,6 +1516,7 @@ export interface UsageQuery {
   readonly key?: KeyString | undefined;
   readonly prefix?: KeyString | undefined;
   readonly path?: string | undefined;
+  readonly file?: string | undefined;
 }
 export interface UserConfig extends Omit<SerializableConfig, "presets" | "plugins" | "checks" | "history" | "ignoreKeys"> {
   readonly presets?: "auto" | readonly PresetOption[] | undefined;

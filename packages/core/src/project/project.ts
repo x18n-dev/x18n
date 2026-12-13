@@ -1384,9 +1384,10 @@ export function createProject(options: CreateProjectOptions): Project {
     logger: host.logger,
   })
 
-  function usageMatches(query: { key?: KeyString | undefined, prefix?: KeyString | undefined, path?: string | undefined } = {}): UsageMatch[] {
+  function usageMatches(query: { key?: KeyString | undefined, prefix?: KeyString | undefined, path?: string | undefined, file?: string | undefined } = {}): UsageMatch[] {
     const ui = ensureUsageIndex()
-    const inPath = (usage: Usage): boolean => query.path === undefined || usage.path === query.path
+    const inPath = (usage: Usage): boolean => (query.path === undefined || usage.path === query.path)
+      && (query.file === undefined || (usage.layer === 'file' && usage.file === query.file))
     if (query.key !== undefined) {
       const key = query.key
       const direct = [
@@ -1590,8 +1591,14 @@ export function createProject(options: CreateProjectOptions): Project {
     ]
   }
 
-  function get(key: KeyString): KeyInfo | undefined {
-    const { messages, keyPaths } = resIdx().global
+  function get(key: KeyString, file?: string): KeyInfo | undefined {
+    const index = resIdx()
+    const { messages, keyPaths } = file === undefined
+      ? index.global
+      : index.files.get(file) ?? {
+        messages: new Map(),
+        keyPaths: new Map(),
+      }
     const byLocale = messages.get(key)
     if (!byLocale)
       return undefined
@@ -1604,7 +1611,9 @@ export function createProject(options: CreateProjectOptions): Project {
       label: list.find(m => m.label !== undefined)?.label,
       messages: list,
       missing: locales.filter(locale => !byLocale.has(locale) && needs(key, locale)),
-      usages: usageMatches({ key }),
+      usages: usageMatches({ key }).filter(({ usage }) => file === undefined
+        ? usage.layer === 'global'
+        : usage.layer === 'file' && usage.file === file),
       diagnostics: diagnosticsOf(key),
       reviews: reviews({ key }),
     }
@@ -2016,18 +2025,22 @@ export function createProject(options: CreateProjectOptions): Project {
       }
       return found.sort((a, b) => (order.get(a.locale) ?? 0) - (order.get(b.locale) ?? 0))
     },
-    lookup(key, locale) {
-      const exact = message(key, locale)
+    lookup(key, locale, file) {
+      const exact = message(key, locale, file)
       if (exact)
         return exact
       // The nearest derived key the locale has wins: `item_other` over `item_male_other`.
-      const derived = (resIdx().global.derived.get(key) ?? [])
-        .filter(k => message(k, locale) !== undefined)
+      const index = resIdx()
+      const table = file === undefined
+        ? index.global
+        : index.files.get(file)
+      const derived = (table?.derived.get(key) ?? [])
+        .filter(k => message(k, locale, file) !== undefined)
         .sort((a, b) => a.length - b.length || a.localeCompare(b))
       const other = derived.find(k => /[._-]other$/.test(k)) ?? derived[0]
       return other === undefined
         ? undefined
-        : message(other, locale)
+        : message(other, locale, file)
     },
     sourceKeyAt,
     sourceKeysAt(selections) {
