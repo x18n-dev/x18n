@@ -439,24 +439,29 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
     const allKeys: KeyString[] = []
     const tombstones = new Set<KeyString>()
     const hasArrays = state.arrays.size > 0
+    // Both layers in one pass, with sets for the keys that must appear once: `includes` here was quadratic.
     const seen = new Set<KeyString>()
-    for (const [key, byLocale] of [
-      ...messages,
-      ...[
-        ...state.fileMessages.values(),
-      ].flatMap(table => [...table]),
-    ]) {
+    const seenSource = new Set<KeyString>()
+    const add = (key: KeyString, byLocale: ReadonlyMap<LocaleCode, readonly Message[]>): void => {
       if (!seen.has(key)) {
         seen.add(key)
         allKeys.push(key)
       }
       const sourceEntry = byLocale.get(sourceLocale)
       if (sourceEntry === undefined)
-        continue
-      if (!sourceKeys.includes(key))
+        return
+      if (!seenSource.has(key)) {
+        seenSource.add(key)
         sourceKeys.push(key)
+      }
       if (hasArrays && sourceEntry[0]?.value === '' && state.arrays.has(key.slice(0, key.lastIndexOf(joiner))))
         tombstones.add(key)
+    }
+    for (const [key, byLocale] of messages)
+      add(key, byLocale)
+    for (const table of state.fileMessages.values()) {
+      for (const [key, byLocale] of table)
+        add(key, byLocale)
     }
     allKeys.sort()
     sourceKeys.sort()
