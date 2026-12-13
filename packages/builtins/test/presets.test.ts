@@ -2460,6 +2460,19 @@ const { t } = useI18n({ useScope: 'local' })
     expect(unused).toEqual([])
   })
 
+  it('addresses a block message by the file that owns it', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ title: 'My App' }),
+      'src/components/Banner.vue': banner,
+    })
+    // Without a file the query sees the shared layer, which is what every caller wants today.
+    expect(project.message('title', 'en')?.value).toBe('My App')
+    expect(project.message('title', 'en', 'src/components/Banner.vue')?.value).toBe('Sale')
+    expect(project.keys({ file: 'src/components/Banner.vue' })).toEqual(['buy', 'title'])
+    expect(project.keys()).toEqual(['title'])
+  })
+
   it('keeps a block of a global component in the shared layer', async () => {
     const { project } = await createTestProject({
       'package.json': pkg('vue-i18n'),

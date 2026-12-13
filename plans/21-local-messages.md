@@ -267,6 +267,6 @@ Known limits of this stage, each a follow-up:
 
 ## Open questions
 
-1. **A locale with no block.** A component has an `en` block only. Where does a `de` message go: an inserted `<i18n locale="de">` block, a separate file, or a warning? Today `sfc-blocks` cannot create a block, so G5 needs an answer.
+1. **A locale with no block.** Settled: the planner inserts `<i18n locale="de">` into the component, so the message stays with the component that reads it. A separate file would be dead at runtime, the global layer would change what the component resolves, and a warning would leave the work to the user. A component reading its messages through `src`, or a block the planner cannot place, falls back to a plan warning.
 2. **A component that mixes scopes.** Recommended: the block is file layer, the global calls resolve as shared, and a shared key missing for them is reported.
 3. **A composer returned from a composable.** vue-i18n takes the local messages of the component that calls the composable, not of the composable's file. A call site outside the component file will be attributed to the wrong file. Recommended: mark it unreadable, resolve it as shared, and document the limit.

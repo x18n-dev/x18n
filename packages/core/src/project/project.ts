@@ -1352,8 +1352,12 @@ export function createProject(options: CreateProjectOptions): Project {
     return ui.cachedUndefinedUsages
   }
 
-  function message(key: KeyString, locale: LocaleCode): Message | undefined {
-    return resIdx().global.messages.get(key)?.get(locale)?.[0]
+  function message(key: KeyString, locale: LocaleCode, file?: string): Message | undefined {
+    const index = resIdx()
+    const table = file === undefined
+      ? index.global
+      : index.files.get(file)
+    return table?.messages.get(key)?.get(locale)?.[0]
   }
 
   const history = createHistory({
@@ -1508,7 +1512,13 @@ export function createProject(options: CreateProjectOptions): Project {
   }
 
   function keys(query: Parameters<Project['keys']>[0] = {}): KeyString[] {
-    const { messages, keyPaths } = resIdx().global
+    const index = resIdx()
+    const { messages, keyPaths } = query.file === undefined
+      ? index.global
+      : index.files.get(query.file) ?? {
+        messages: new Map(),
+        keyPaths: new Map(),
+      }
     const match = query.glob
       ? keyMatcher([query.glob], config.keySeparator)
       : undefined

@@ -27,6 +27,8 @@ export interface KeyQuery {
   /** Key glob: `*` inside a segment, `**` across segments. */
   readonly glob?: string | undefined
   readonly namespace?: string | undefined
+  /** Only keys of one layer: those the file owns, or the global ones without it. */
+  readonly file?: string | undefined
   /** Only keys missing (or empty) in this locale. */
   readonly missing?: LocaleCode | undefined
   /** Only keys without usages. */
@@ -229,7 +231,8 @@ export interface Project {
   /** Keys whose value in some locale matches the query, best first. */
   readonly search: (query: string, options?: SearchOptions) => SearchMatch[]
   readonly get: (key: KeyString) => KeyInfo | undefined
-  readonly message: (key: KeyString, locale: LocaleCode) => Message | undefined
+  /** The message of a key in a locale: the global layer, or the one the given file owns. */
+  readonly message: (key: KeyString, locale: LocaleCode, file?: string) => Message | undefined
   /** The text `message` renders with no runtime input, or undefined when it needs a param, a plural form or syntax this layer cannot decode. */
   readonly staticText: (key: KeyString, locale: LocaleCode) => StaticText | undefined
   /** The message a usage of `key` shows: the key's own, or one of its derived keys (`item` → `item_other`). */
