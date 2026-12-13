@@ -707,7 +707,7 @@ class Server {
       return null
     const { project } = at.entry
     const label = target.type === 'key'
-      ? project.get(target.key)?.label
+      ? project.get(target.key, target.usage?.file)?.label
       : undefined
     const changes = target.type === 'key'
       ? project.locales.map(locale => project.history(target.key, locale))
@@ -861,7 +861,16 @@ class Server {
       : ''
     const range = this.range(at.entry, at.path, slot)
     const { separator, fallback } = project.config.namespace
-    const keys = project.keys()
+    // A component that owns a block also completes its own keys.
+    const owner = project.resources.find(r => r.file === at.path)?.file
+    const keys = [
+      ...new Set([
+        ...project.keys(),
+        ...owner === undefined
+          ? []
+          : project.keys({ file: owner }),
+      ]),
+    ]
     const known = new Set(keys)
     return keys.flatMap((key) => {
       let insert = key
