@@ -232,21 +232,21 @@ export const keyConflict: Check = {
       ? 0
       : separator.length
     let resourcePathMap: Map<string, string> | undefined
-    for (const key of keyList) {
-      if (separator !== false && sepLen > 0) {
-        let pos = key.indexOf(separator)
-        while (pos !== -1) {
-          const parent = key.slice(0, pos)
-          if (keys.has(parent))
-            yield { key: parent, message: `"${parent}" is a message and also the parent of "${key}".` }
-          pos = key.indexOf(separator, pos + sepLen)
+    // A `file` layer key is a different message from the global one with the same spelling, so each layer is a group.
+    for (const file of [
+      undefined,
+      ...ctx.layers(),
+    ]) {
+      for (const key of ctx.keysOf(file)) {
+        if (file === undefined && separator !== false && sepLen > 0) {
+          let pos = key.indexOf(separator)
+          while (pos !== -1) {
+            const parent = key.slice(0, pos)
+            if (keys.has(parent))
+              yield { key: parent, message: `"${parent}" is a message and also the parent of "${key}".` }
+            pos = key.indexOf(separator, pos + sepLen)
+          }
         }
-      }
-      // A `file` layer key is a different message from the global one with the same spelling, so each layer is its own group.
-      for (const file of [
-        undefined,
-        ...ctx.layers(),
-      ]) {
         for (const locale of ctx.locales) {
           const copies = ctx.duplicates(key, locale, file)
           if (copies.length > 1) {

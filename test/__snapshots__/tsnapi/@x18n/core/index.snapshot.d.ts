@@ -114,6 +114,7 @@ export interface CheckContext {
   readonly options: JsonObject;
   readonly hasScanners: boolean;
   readonly keys: () => readonly KeyString[];
+  readonly keysOf: (_?: string) => readonly KeyString[];
   readonly layers: () => readonly string[];
   readonly messages: (_?: LocaleCode) => Iterable<Message>;
   readonly message: (_: KeyString, _: LocaleCode) => Message | undefined;

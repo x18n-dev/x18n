@@ -337,6 +337,8 @@ export interface CheckContext {
   /** True when at least one scanner is registered. */
   readonly hasScanners: boolean
   readonly keys: () => readonly KeyString[]
+  /** The keys of one layer: the global one without `file`, else those the file owns. */
+  readonly keysOf: (file?: string) => readonly KeyString[]
   /** The source files that own `file` layer messages, sorted. Each one is a layer of its own. */
   readonly layers: () => readonly string[]
   readonly messages: (locale?: LocaleCode) => Iterable<Message>

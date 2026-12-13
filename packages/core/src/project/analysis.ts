@@ -58,6 +58,8 @@ interface AnalyzerState {
   readonly messages: ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, readonly Message[]>>
   /** Messages owned by one source file, by that file's path: the `file` layer. */
   readonly fileMessages: ReadonlyMap<string, ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, readonly Message[]>>>
+  /** The same messages by key and locale, for a lookup that does not name a file. */
+  readonly fileMessageByKey: ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, readonly Message[]>>
   readonly parents: ReadonlySet<KeyString>
   /** The keys of the nodes that are arrays. */
   readonly arrays: ReadonlySet<KeyString>
@@ -572,7 +574,7 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
       history: false,
       reviews: false,
     }
-    const { messages, fileMessages, sourceLocale, locales, hasScanners, undefinedUsages } = state
+    const { messages, fileMessages, fileMessageByKey, sourceLocale, locales, hasScanners, undefinedUsages } = state
     const layerPaths = [
       ...fileMessages.keys(),
     ].sort()
@@ -592,6 +594,13 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
         return hasScanners
       },
       keys: () => snap.allKeys,
+      keysOf: file => file === undefined
+        ? [
+            ...messages.keys(),
+          ]
+        : [
+            ...fileMessages.get(file)?.keys() ?? [],
+          ],
       layers: () => layerPaths,
       * messages(locale) {
         for (const table of [
@@ -611,8 +620,7 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
           }
         }
       },
-      message: (key, locale) => messages.get(key)?.get(locale)?.[0]
-        ?? layerPaths.map(file => fileMessages.get(file)?.get(key)?.get(locale)?.[0]).find(message => message !== undefined),
+      message: (key, locale) => messages.get(key)?.get(locale)?.[0] ?? fileMessageByKey.get(key)?.get(locale)?.[0],
       duplicates: (key, locale, file) => messagesIn(key, locale, file),
       formOf: options.formOf,
       usages: () => {

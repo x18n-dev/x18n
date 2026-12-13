@@ -72,6 +72,28 @@ async function forEachLimit<T>(items: readonly T[], limit: number, fn: (item: T)
   }, worker))
 }
 
+/** Every file layer message by key and locale, for lookups that do not name a file. Built once per index. */
+function mergeFileMessages(files: ReadonlyMap<string, MessageTable>): ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, readonly Message[]>> {
+  const merged = new Map<KeyString, Map<LocaleCode, Message[]>>()
+  for (const table of files.values()) {
+    for (const [key, byLocale] of table.messages) {
+      let target = merged.get(key)
+      if (!target) {
+        target = new Map()
+        merged.set(key, target)
+      }
+      for (const [locale, list] of byLocale) {
+        const existing = target.get(locale)
+        if (existing)
+          existing.push(...list)
+        else
+          target.set(locale, [...list])
+      }
+    }
+  }
+  return merged
+}
+
 /** One layer's tables: the global layer, or the messages one source file owns. */
 interface MessageTable {
   readonly messages: Map<KeyString, Map<LocaleCode, Message[]>>
@@ -1439,6 +1461,7 @@ export function createProject(options: CreateProjectOptions): Project {
         ],
         messages: r.global.messages,
         fileMessages: new Map([...r.files].map(([path, table]) => [path, table.messages])),
+        fileMessageByKey: mergeFileMessages(r.files),
         parents: r.global.parents,
         arrays: r.global.arrays,
         usages: () => getAllUsages(ui),
