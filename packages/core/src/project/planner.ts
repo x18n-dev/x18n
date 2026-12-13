@@ -1204,7 +1204,7 @@ class PlanBuilder {
   }
 
   /** A resource that is not on disk yet: a new file, or a block appended to the file that owns it. */
-  writeNew(entry: Work, changes: FileChange[], texts: Map<string, string | undefined>, blockInserts: Map<string, string[]>): void {
+  writeNew(entry: Work, changes: FileChange[], texts: Map<string, string | undefined>, blockInserts: Map<string, { at: number | undefined, blocks: string[] }>): void {
     const { target } = entry
     const ctx = {
       path: target.path,
@@ -1217,9 +1217,15 @@ class PlanBuilder {
       : sortTree(entry.tree, this.compare())
     const content = target.format.serialize!(tree, ctx)
     if (target.createBlock) {
-      const blocks = blockInserts.get(target.path) ?? []
-      blockInserts.set(target.path, blocks)
-      blocks.push(blockText(target.createBlock, content))
+      let insert = blockInserts.get(target.path)
+      if (!insert) {
+        insert = {
+          at: blockInsertAt(this.state.resources, target.path),
+          blocks: [],
+        }
+        blockInserts.set(target.path, insert)
+      }
+      insert.blocks.push(blockText(target.createBlock, content))
       texts.set(target.path, this.state.fileTexts.get(target.path))
       return
     }
@@ -1235,8 +1241,8 @@ class PlanBuilder {
     const changes: FileChange[] = []
     const texts = new Map<string, string | undefined>()
     const resourceEdits = new Map<string, TextEdit[]>()
-    // New blocks per host file, appended in one edit so two locales do not overlap.
-    const blockInserts = new Map<string, string[]>()
+    // New blocks per host file, written in one edit so two locales do not overlap.
+    const blockInserts = new Map<string, { at: number | undefined, blocks: string[] }>()
     for (const entry of this.work.values()) {
       const { target } = entry
       const s = target.state
@@ -1260,15 +1266,16 @@ class PlanBuilder {
       resourceEdits.set(target.path, list)
       list.push(...edits)
     }
-    for (const [path, blocks] of blockInserts) {
+    for (const [path, insert] of blockInserts) {
       const text = this.state.fileTexts.get(path) ?? ''
+      const at = insert.at ?? text.length
       const list = resourceEdits.get(path) ?? []
       resourceEdits.set(path, list)
       list.push({
-        range: { start: text.length, end: text.length },
-        text: `${text.length > 0 && !text.endsWith('\n')
+        range: { start: at, end: at },
+        text: `${at === text.length && text.length > 0 && !text.endsWith('\n')
           ? '\n'
-          : ''}${blocks.join('')}`,
+          : ''}${insert.blocks.join('')}`,
       })
     }
     for (const [path, edits] of resourceEdits) {
@@ -1494,4 +1501,15 @@ function blockText(block: { readonly locale: LocaleCode, readonly lang: string }
     ? ''
     : ` lang="${block.lang}"`
   return `\n<i18n locale="${block.locale}"${lang}>\n${content.trim()}\n</i18n>\n`
+}
+
+/** Right after the component's last block, so a new one sits with the others instead of past its styles. */
+function blockInsertAt(resources: readonly ResourceState[], host: string): number | undefined {
+  const blocks = resources.filter(s => s.resource.path === host && s.resource.block !== undefined)
+  if (blocks.length === 0)
+    return undefined
+  const last = blocks.reduce((a, b) => (a.offset > b.offset
+    ? a
+    : b))
+  return last.offset + last.content.length + '</i18n>'.length
 }

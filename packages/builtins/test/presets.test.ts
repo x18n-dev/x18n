@@ -2536,6 +2536,46 @@ const { t } = useI18n({ useScope: 'local' })
     expect(files.get('src/locales/en.json')).not.toContain('purchase')
   })
 
+  it('puts a new block next to the existing ones', async () => {
+    const { project, files } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ title: 'My App' }),
+      'src/locales/de.json': json({ title: 'Meine App' }),
+      'src/components/Banner.vue': `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <h2>{{ t('title') }}</h2>
+</template>
+
+<i18n locale="en">
+{ "title": "Sale" }
+</i18n>
+
+<style scoped>
+h2 { color: red; }
+</style>
+`,
+    })
+    await write(project, [
+      {
+        type: 'set',
+        key: 'title',
+        locale: 'de',
+        value: 'Ausverkauf',
+        file: 'src/components/Banner.vue',
+      },
+    ])
+    const text = files.get('src/components/Banner.vue')!
+    // The block joins the existing one, above the styles rather than past them.
+    expect(text.indexOf('<i18n locale="de">')).toBeGreaterThan(text.indexOf('<i18n locale="en">'))
+    expect(text.indexOf('<i18n locale="de">')).toBeLessThan(text.indexOf('<style'))
+    expect(project.message('title', 'de', 'src/components/Banner.vue')?.value).toBe('Ausverkauf')
+  })
+
   it('keeps a block of a global component in the shared layer', async () => {
     const { project } = await createTestProject({
       'package.json': pkg('vue-i18n'),
