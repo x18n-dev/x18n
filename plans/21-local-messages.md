@@ -232,6 +232,32 @@ G5 and the rest of G7. New messages land in the right layer, a rename across lay
 
 The part of G6 that reads the composer. Stage 1 already needs the judgement function, so what is left is its accuracy: literal options, defaults per library, and a readable fallback.
 
+## What landed in stage 1
+
+- The layer reaches a resource through the finder and a usage through the scanner. It is read from the composer option
+  (`useScope`) declared on the call spec, and a value that cannot be read statically stays `global`.
+- The index holds one table for the global layer and one per source file. Lookup for a file layer usage is its own
+  table, then the global one.
+- `key-conflict` groups by identity, so a duplicate inside one component is still reported and a block no longer
+  collides with a shared key of the same spelling.
+- `missing-key` follows the layer. This closes issue #190: a local block no longer shadows a real gap and no longer
+  invents a conflict.
+- A Vue template now sees the composer its script declares. Before this, a factory's namespace and prefix did not reach
+  template expressions at all, so `t()` in a template was always the global, unnamespaced call.
+- The bench fixture now gives one in ten components a local block. With that fixture: cold check 1053 ms (budget
+  10 s), warm 845 ms (2 s), rescan 0.7 ms (50 ms), memory 198 MB (300 MB).
+
+Known limits of this stage, each a follow-up:
+
+- `unused` and coverage are keyed by spelling, not by identity. A file layer usage marks the shared message of the same
+  spelling as used. The bench and the tests record this rather than hide it.
+- A block's layer is read from the component's scripts as a whole, with a textual test for `useScope: 'local'`. The
+  scanner reads the same option per call from the AST. A component that mixes both scopes reads as `file` at the
+  resource side.
+- `Project` queries still address the global layer only. `KeyQuery.file` and the optional file on `get`, `message` and
+  `lookup` are stage 2.
+- Writing into a component that has no block for a locale is still undecided.
+
 ## Non-goals
 
 - No evaluation of runtime values. A composer received from a composable, a variable, or an object built at runtime is not read.
