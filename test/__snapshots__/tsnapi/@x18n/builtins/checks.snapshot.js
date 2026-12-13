@@ -21,6 +21,7 @@ export var missingTranslation /* const */
 export var paramMismatch /* const */
 export var placeholderMismatch /* const */
 export var redundantTranslation /* const */
+export var requiredLocales /* const */
 export var reviewChangesRequested /* const */
 export var staleTranslation /* const */
 export var unusedKey /* const */

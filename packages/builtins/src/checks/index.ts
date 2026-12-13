@@ -286,6 +286,45 @@ export const localeCodeConflict: Check = {
   },
 }
 
+function isLocaleList(value: unknown): value is readonly string[] {
+  if (!Array.isArray(value) || value.length === 0)
+    return false
+  for (const locale of value) {
+    if (typeof locale !== 'string' || locale.length === 0)
+      return false
+  }
+  return true
+}
+
+export const requiredLocales: Check = {
+  id: 'required-locales',
+  defaultSeverity: 'off',
+  description: 'A required locale has no resource in the project or a filter excludes it.',
+  * run(ctx) {
+    const { locales } = ctx.options
+    if (!isLocaleList(locales)) {
+      yield { severity: 'error', message: 'Expected "locales" to be a non-empty array of non-empty strings.' }
+      return
+    }
+
+    // ctx.locales includes the source locale even when it has no resource.
+    const found = new Set(ctx.resources.map(resource => resource.locale))
+    for (const locale of new Set(locales)) {
+      const filters: string[] = []
+      if (ctx.config.locales && !ctx.config.locales.includes(locale))
+        filters.push('"locales"')
+      if (ctx.config.ignoreLocales.includes(locale))
+        filters.push('"ignoreLocales"')
+      if (filters.length) {
+        yield { locale, severity: 'error', message: `Required locale "${locale}" is excluded by ${filters.join(' and ')}.` }
+      }
+      else if (!found.has(locale)) {
+        yield { locale, message: `No resource found for required locale "${locale}".` }
+      }
+    }
+  },
+}
+
 export const unusedKey: Check = {
   id: 'unused-key',
   defaultSeverity: 'warning',
@@ -649,6 +688,7 @@ export const allChecks: readonly Check[] = [
   redundantTranslation,
   unusedKey,
   localeCodeConflict,
+  requiredLocales,
   dynamicKey,
   identicalToSource,
   keyStyle,

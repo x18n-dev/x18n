@@ -1,7 +1,129 @@
-import type { UserConfig } from '@x18n/core'
+import type { CheckSetting, JsonValue, UserConfig } from '@x18n/core'
 import { describe, expect, it } from 'vitest'
 import { doubleBraces, nesting, placeholders } from '../src/placeholders'
 import { createTestProject, json } from './_utils'
+
+describe('required-locales', () => {
+  function requireLocales(locales: JsonValue): CheckSetting {
+    return [
+      'warning',
+      { locales },
+    ]
+  }
+
+  it('leaves the locale filter alone by default, even in strict mode', async () => {
+    const { project } = await createTestProject({}, {
+      locales: ['fr'],
+      strict: true,
+    })
+    expect(project.analyze().diagnostics).toEqual([])
+  })
+
+  it('reports a locale only while its last resource is gone', async () => {
+    const { project, files } = await createTestProject({
+      'locales/en/common.json': json({ save: 'Save' }),
+      'locales/fr/common.json': json({ save: 'Enregistrer' }),
+      'locales/fr/shop.json': '{}',
+    }, {
+      resources: [
+        { pattern: 'locales/{locale}/{namespace}.json' },
+      ],
+      checks: {
+        'required-locales': requireLocales(['fr', 'fr']),
+      },
+    })
+    const diagnostics = () => project.analyze().diagnostics.filter(d => d.code === 'required-locales')
+    expect(diagnostics()).toEqual([])
+
+    files.delete('locales/fr/common.json')
+    await project.update([
+      { type: 'delete', path: 'locales/fr/common.json' },
+    ])
+    expect(diagnostics()).toEqual([])
+    expect(project.analyze().diagnostics.some(d => d.code === 'missing-translation')).toBe(true)
+
+    files.delete('locales/fr/shop.json')
+    await project.update([
+      { type: 'delete', path: 'locales/fr/shop.json' },
+    ])
+    expect(diagnostics()).toEqual([
+      {
+        code: 'required-locales',
+        locale: 'fr',
+        severity: 'warning',
+        message: 'No resource found for required locale "fr".',
+        fixes: [],
+      },
+    ])
+    expect(project.locales).toEqual(['en'])
+    expect(project.analyze().coverage.map(c => c.locale)).toEqual(['en'])
+
+    files.set('locales/fr/common.json', '{}')
+    await project.update([
+      { type: 'create', path: 'locales/fr/common.json' },
+    ])
+    expect(diagnostics()).toEqual([])
+  })
+
+  it('matches exact resource codes even for the source locale and locales with fallbacks', async () => {
+    const { project } = await createTestProject({
+      'locales/fr.json': '{}',
+      'locales/zh_CN.json': '{}',
+      'locales/custom.json': '{',
+    }, {
+      sourceLocale: 'en',
+      resources: [
+        { pattern: 'locales/{locale}.json' },
+      ],
+      localeFallbacks: { 'fr-CA': 'fr' },
+      checks: {
+        'required-locales': requireLocales(['en', 'fr-CA', 'zh-CN', 'custom']),
+      },
+    })
+    const { diagnostics } = project.analyze()
+    expect(diagnostics.some(d => d.code === 'invalid-resource')).toBe(true)
+    expect(diagnostics.filter(d => d.code === 'required-locales').map(d => d.locale)).toEqual(['en', 'fr-CA', 'zh-CN'])
+  })
+
+  it('reports filter conflicts as errors and checks the other locales', async () => {
+    const { project } = await createTestProject({}, {
+      sourceLocale: 'en',
+      locales: ['en', 'fr', 'ja'],
+      ignoreLocales: ['fr'],
+      checks: {
+        'required-locales': requireLocales(['fr', 'de', 'ja']),
+      },
+    })
+    expect(project.analyze().diagnostics.map(d => [d.locale, d.severity, d.message])).toEqual([
+      ['fr', 'error', 'Required locale "fr" is excluded by "ignoreLocales".'],
+      ['de', 'error', 'Required locale "de" is excluded by "locales".'],
+      ['ja', 'warning', 'No resource found for required locale "ja".'],
+    ])
+  })
+
+  it('rejects an invalid list once without reporting partial results', async () => {
+    const settings: CheckSetting[] = [
+      'warning',
+      requireLocales([]),
+      requireLocales('fr'),
+      requireLocales(['fr', '']),
+      requireLocales(['fr', 123]),
+    ]
+    for (const setting of settings) {
+      const { project } = await createTestProject({}, {
+        checks: { 'required-locales': setting },
+      })
+      expect(project.analyze().diagnostics).toEqual([
+        {
+          code: 'required-locales',
+          severity: 'error',
+          message: 'Expected "locales" to be a non-empty array of non-empty strings.',
+          fixes: [],
+        },
+      ])
+    }
+  })
+})
 
 async function identical(source: Record<string, string>, target: Record<string, string>, config: UserConfig = {}, locale = 'de'): Promise<string[]> {
   const { project } = await createTestProject({
