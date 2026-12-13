@@ -161,13 +161,15 @@ export type EditOp
     readonly key: KeyString
     readonly locale: LocaleCode
     readonly value: MessageLeaf
+    /** The source file that owns the message in the file layer. Without it the key is a global one. */
+    readonly file?: string | undefined
     readonly replace?: boolean
     /** The value comes from a translator: recorded in the review file as machine-translated. `time` is filled in when planned. */
     readonly machine?: (MachineSource & { readonly time?: string | undefined }) | undefined
   }
   | { readonly type: 'rename', readonly from: KeyString, readonly to: KeyString, readonly usages?: boolean }
   | { readonly type: 'rename-prefix', readonly from: KeyString, readonly to: KeyString, readonly usages?: boolean }
-  | { readonly type: 'delete', readonly key: KeyString, readonly locales?: 'all' | readonly LocaleCode[] }
+  | { readonly type: 'delete', readonly key: KeyString, readonly locales?: 'all' | readonly LocaleCode[], readonly file?: string | undefined }
   | { readonly type: 'extract', readonly items: readonly ExtractItem[] }
     /** Re-write resources with the configured sort and indent. */
   | { readonly type: 'format', readonly paths?: readonly string[] }

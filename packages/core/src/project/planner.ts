@@ -39,8 +39,8 @@ export interface PlannerOptions {
   readonly config: ResolvedConfig
   readonly registry: PluginRegistry
   readonly state: () => PlannerState
-  readonly message: (key: KeyString, locale: LocaleCode) => Message | undefined
-  readonly messages: (key: KeyString) => ReadonlyMap<LocaleCode, readonly Message[]> | undefined
+  readonly message: (key: KeyString, locale: LocaleCode, file?: string) => Message | undefined
+  readonly messages: (key: KeyString, file?: string) => ReadonlyMap<LocaleCode, readonly Message[]> | undefined
   readonly allKeys: () => readonly KeyString[]
   readonly parents: () => ReadonlySet<KeyString>
   readonly usageMatches: (query: { key?: KeyString, prefix?: KeyString }) => UsageMatch[]
@@ -64,6 +64,8 @@ interface Target {
   readonly format: Format
   /** Set for resources that already exist. */
   readonly state: ResourceState | undefined
+  /** Set for a block the plan inserts into an existing file: the component has no block for that locale yet. */
+  readonly createBlock?: { readonly locale: LocaleCode, readonly lang: string } | undefined
 }
 
 interface Work {
@@ -426,11 +428,39 @@ class PlanBuilder {
     return target
   }
 
+  /** The block of one file for a locale, or a block the plan inserts when the component has none for that locale yet. */
+  fileTarget(key: KeyString, locale: LocaleCode, file: string): Target {
+    const own = this.state.resources.find(s => s.resource.layer === 'file' && s.resource.file === file && s.resource.locale === locale)
+    if (own)
+      return this.targetOf(own)
+    const lang = this.state.resources.find(s => s.resource.file === file && s.resource.block !== undefined)?.resource.block?.lang ?? 'json'
+    const format = this.options.registry.formatById(lang === 'yaml'
+      ? 'yaml'
+      : 'json')
+    if (!format)
+      throw errors.X18N2001({ path: file })
+    return {
+      id: `${file}#block:${locale}`,
+      path: file,
+      locale,
+      namespace: this.keyId(key).namespace,
+      format,
+      state: undefined,
+      createBlock: {
+        locale,
+        lang,
+      },
+    }
+  }
+
   /** Placement: the key's own file, then the namespace's resource, then the longest shared prefix, then the first; a tie is a decision. */
-  pickTarget(key: KeyString, locale: LocaleCode): Target {
+  pickTarget(key: KeyString, locale: LocaleCode, file?: string): Target {
     const own = this.keyTarget(key, locale)
     if (own)
       return own
+    // A key of a file layer lands in that file: its own block for the locale, or a new block in the same component.
+    if (file !== undefined)
+      return this.fileTarget(key, locale, file)
     let inLocale = this.state.resources.filter(s => s.resource.locale === locale && this.relativePath(key, s.resource) !== undefined)
     // When the source locale keeps the key in a namespace file (`lang/en/messages.php`), mirror that file
     // instead of using a file without the namespace (`lang/de.json`).
@@ -494,8 +524,8 @@ class PlanBuilder {
    * Returns the value the set replaced in `before`. Undefined when `replace` is false and the value would replace other keys
    * or a message on its path: the set is then skipped with a warning.
    */
-  setValue(key: KeyString, locale: LocaleCode, value: MessageLeaf, replace = true, shapeFor?: (stored: readonly string[]) => Shape | undefined): { readonly before: MessageLeaf | undefined } | undefined {
-    const existing = this.options.message(key, locale)
+  setValue(key: KeyString, locale: LocaleCode, value: MessageLeaf, replace = true, shapeFor?: (stored: readonly string[]) => Shape | undefined, file?: string): { readonly before: MessageLeaf | undefined } | undefined {
+    const existing = this.options.message(key, locale, file)
     if (existing) {
       this.touched.add(key)
       const entry = this.workFor(this.targetOf(this.writable(existing.resource)))
@@ -503,7 +533,7 @@ class PlanBuilder {
       this.pushOp(entry, { type: 'set', path: existing.storedPath, value })
       return { before }
     }
-    const target = this.pickTarget(key, locale)
+    const target = this.pickTarget(key, locale, file)
     if (target.state)
       this.writable(target.state.resource.id)
     const fresh = !this.work.has(target.id)
@@ -906,7 +936,7 @@ class PlanBuilder {
   }
 
   delete(op: Extract<EditOp, { type: 'delete' }>): void {
-    const keys = this.options.messages(op.key)
+    const keys = this.options.messages(op.key, op.file)
       ? [op.key]
       : this.options.allKeys().filter(key => isKeyUnder(key, op.key, this.config.keySeparator))
     if (keys.length === 0)
@@ -914,7 +944,7 @@ class PlanBuilder {
     for (const key of keys) {
       this.touched.add(key)
       this.reviewDraft()?.remove(key, op.locales ?? 'all')
-      for (const [locale, list] of this.options.messages(key) ?? []) {
+      for (const [locale, list] of this.options.messages(key, op.file) ?? []) {
         if (op.locales === undefined || op.locales === 'all' || op.locales.includes(locale))
           list.forEach(m => this.deleteMessage(m))
       }
@@ -1039,7 +1069,7 @@ class PlanBuilder {
 
   set(op: Extract<EditOp, { type: 'set' }>): void {
     const replace = op.replace !== false
-    if (!this.setValue(op.key, op.locale, op.value, replace))
+    if (!this.setValue(op.key, op.locale, op.value, replace, undefined, op.file))
       return
     if (op.locale === this.state.sourceLocale)
       this.plannedSource.set(op.key, op.value)
@@ -1058,8 +1088,8 @@ class PlanBuilder {
     if (!this.config.write.keepFilled)
       return
     for (const locale of this.state.locales) {
-      if (locale !== op.locale && !this.state.fallbacks[locale] && !this.options.message(op.key, locale))
-        this.setValue(op.key, locale, '', replace)
+      if (locale !== op.locale && !this.state.fallbacks[locale] && !this.options.message(op.key, locale, op.file))
+        this.setValue(op.key, locale, '', replace, undefined, op.file)
     }
   }
 
@@ -1173,29 +1203,45 @@ class PlanBuilder {
     ], ctx))
   }
 
+  /** A resource that is not on disk yet: a new file, or a block appended to the file that owns it. */
+  writeNew(entry: Work, changes: FileChange[], texts: Map<string, string | undefined>, blockInserts: Map<string, string[]>): void {
+    const { target } = entry
+    const ctx = {
+      path: target.path,
+      locale: target.locale,
+      namespace: target.namespace,
+      indent: this.config.write.indent,
+    }
+    const tree = this.config.write.sort === false
+      ? entry.tree
+      : sortTree(entry.tree, this.compare())
+    const content = target.format.serialize!(tree, ctx)
+    if (target.createBlock) {
+      const blocks = blockInserts.get(target.path) ?? []
+      blockInserts.set(target.path, blocks)
+      blocks.push(blockText(target.createBlock, content))
+      texts.set(target.path, this.state.fileTexts.get(target.path))
+      return
+    }
+    changes.push({
+      type: 'create',
+      path: target.path,
+      content,
+    })
+    texts.set(target.path, undefined)
+  }
+
   changes(): { changes: FileChange[], texts: Map<string, string | undefined> } {
     const changes: FileChange[] = []
     const texts = new Map<string, string | undefined>()
     const resourceEdits = new Map<string, TextEdit[]>()
+    // New blocks per host file, appended in one edit so two locales do not overlap.
+    const blockInserts = new Map<string, string[]>()
     for (const entry of this.work.values()) {
       const { target } = entry
       const s = target.state
       if (!s) {
-        const ctx = {
-          path: target.path,
-          locale: target.locale,
-          namespace: target.namespace,
-          indent: this.config.write.indent,
-        }
-        const tree = this.config.write.sort === false
-          ? entry.tree
-          : sortTree(entry.tree, this.compare())
-        changes.push({
-          type: 'create',
-          path: target.path,
-          content: target.format.serialize!(tree, ctx),
-        })
-        texts.set(target.path, undefined)
+        this.writeNew(entry, changes, texts, blockInserts)
         continue
       }
       if (this.keyFilesLeft.has(s.resource.id) && Object.keys(entry.tree).length === 0) {
@@ -1213,6 +1259,17 @@ class PlanBuilder {
       const list = resourceEdits.get(target.path) ?? []
       resourceEdits.set(target.path, list)
       list.push(...edits)
+    }
+    for (const [path, blocks] of blockInserts) {
+      const text = this.state.fileTexts.get(path) ?? ''
+      const list = resourceEdits.get(path) ?? []
+      resourceEdits.set(path, list)
+      list.push({
+        range: { start: text.length, end: text.length },
+        text: `${text.length > 0 && !text.endsWith('\n')
+          ? '\n'
+          : ''}${blocks.join('')}`,
+      })
     }
     for (const [path, edits] of resourceEdits) {
       changes.push({ type: 'edit', path, edits })
@@ -1429,4 +1486,12 @@ export function createPlanner(options: PlannerOptions): Planner {
       return { revision: result?.revision ?? options.state().revision, changes: fresh.plan.changes }
     },
   }
+}
+
+/** The `<i18n>` block a plan appends to a component that has none for that locale. */
+function blockText(block: { readonly locale: LocaleCode, readonly lang: string }, content: string): string {
+  const lang = block.lang === 'json'
+    ? ''
+    : ` lang="${block.lang}"`
+  return `\n<i18n locale="${block.locale}"${lang}>\n${content.trim()}\n</i18n>\n`
 }

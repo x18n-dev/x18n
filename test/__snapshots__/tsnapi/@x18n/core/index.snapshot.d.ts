@@ -1575,6 +1575,7 @@ export type EditOp = {
   readonly key: KeyString;
   readonly locale: LocaleCode;
   readonly value: MessageLeaf;
+  readonly file?: string | undefined;
   readonly replace?: boolean;
   readonly machine?: (MachineSource & {
     readonly time?: string | undefined;
@@ -1593,6 +1594,7 @@ export type EditOp = {
   readonly type: "delete";
   readonly key: KeyString;
   readonly locales?: "all" | readonly LocaleCode[];
+  readonly file?: string | undefined;
 } | {
   readonly type: "extract";
   readonly items: readonly ExtractItem[];

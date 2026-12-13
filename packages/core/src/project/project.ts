@@ -1352,6 +1352,34 @@ export function createProject(options: CreateProjectOptions): Project {
     return ui.cachedUndefinedUsages
   }
 
+  /** Every message of a key: one file's layer when named, else both layers, so a delete reaches what it must. */
+  function messagesOf(key: KeyString, file?: string): ReadonlyMap<LocaleCode, readonly Message[]> | undefined {
+    const index = resIdx()
+    if (file !== undefined)
+      return index.files.get(file)?.messages.get(key)
+    const global = index.global.messages.get(key)
+    if (index.files.size === 0)
+      return global
+    const merged = new Map<LocaleCode, Message[]>(global ?? [])
+    for (const table of index.files.values()) {
+      for (const [locale, list] of table.messages.get(key) ?? []) {
+        const existing = merged.get(locale)
+        if (existing) {
+          merged.set(locale, [
+            ...existing,
+            ...list,
+          ])
+        }
+        else {
+          merged.set(locale, [...list])
+        }
+      }
+    }
+    return merged.size > 0
+      ? merged
+      : undefined
+  }
+
   function message(key: KeyString, locale: LocaleCode, file?: string): Message | undefined {
     const index = resIdx()
     const table = file === undefined
@@ -1866,8 +1894,8 @@ export function createProject(options: CreateProjectOptions): Project {
       reviews: reviewSource(),
       reviewProblem: reviewProblem(),
     }),
-    message: (key, locale) => message(key, locale),
-    messages: key => resIdx().global.messages.get(key),
+    message: (key, locale, file) => message(key, locale, file),
+    messages: (key, file) => messagesOf(key, file),
     allKeys: () => [
       ...resIdx().global.messages.keys(),
     ],

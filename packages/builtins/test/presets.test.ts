@@ -2479,6 +2479,63 @@ const { t } = useI18n({ useScope: 'local' })
     expect(project.usages({ file: 'src/components/Banner.vue' }).map(({ usage }) => usage.key)).toEqual(['title', 'buy'])
   })
 
+  it('inserts a block for a locale the component does not have yet', async () => {
+    const { project, files } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ title: 'My App' }),
+      'src/locales/de.json': json({ title: 'Meine App' }),
+      'src/components/Banner.vue': `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <h2>{{ t('title') }}</h2>
+</template>
+
+<i18n locale="en">
+{ "title": "Sale" }
+</i18n>
+`,
+    })
+    await write(project, [
+      {
+        type: 'set',
+        key: 'title',
+        locale: 'de',
+        value: 'Ausverkauf',
+        file: 'src/components/Banner.vue',
+      },
+    ])
+    const text = files.get('src/components/Banner.vue')!
+    expect(text).toContain('<i18n locale="de">')
+    expect(text).toContain('Ausverkauf')
+    expect(project.message('title', 'de', 'src/components/Banner.vue')?.value).toBe('Ausverkauf')
+    // The shared messages stay as they were.
+    expect(project.message('title', 'de')?.value).toBe('Meine App')
+  })
+
+  it('renames a block key inside its own block', async () => {
+    const { project, files } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ title: 'My App' }),
+      'src/components/Banner.vue': banner,
+    })
+    await write(project, [
+      {
+        type: 'rename',
+        from: 'buy',
+        to: 'purchase',
+      },
+    ])
+    const text = files.get('src/components/Banner.vue')!
+    expect(text).toContain('purchase')
+    expect(project.message('purchase', 'en', 'src/components/Banner.vue')?.value).toBe('Buy now')
+    // Nothing of the rename reaches the shared file.
+    expect(files.get('src/locales/en.json')).not.toContain('purchase')
+  })
+
   it('keeps a block of a global component in the shared layer', async () => {
     const { project } = await createTestProject({
       'package.json': pkg('vue-i18n'),

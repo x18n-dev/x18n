@@ -58,6 +58,10 @@ export const missingTranslation: Check = {
       const source = ctx.message(key, ctx.sourceLocale) ?? (other === undefined
         ? undefined
         : ctx.message(other, ctx.sourceLocale))
+      // A message of a component's own block stays in that file, in a block the plan inserts when it is missing.
+      const file = source === undefined
+        ? undefined
+        : ctx.resources.find(r => r.id === source.resource)?.file
       yield {
         key,
         locale: ctx.sourceLocale,
@@ -70,6 +74,7 @@ export const missingTranslation: Check = {
               key,
               locale,
               value: '',
+              file,
             })),
           },
           ...source
@@ -81,6 +86,7 @@ export const missingTranslation: Check = {
                     key,
                     locale,
                     value: source.value,
+                    file,
                   })),
                 },
               ]
