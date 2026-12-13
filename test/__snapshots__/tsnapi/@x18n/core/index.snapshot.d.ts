@@ -1000,6 +1000,8 @@ export interface Resource {
   readonly path: string;
   readonly locale: LocaleCode;
   readonly namespace: string | undefined;
+  readonly layer: MessageLayer;
+  readonly file: string | undefined;
   readonly format: string;
   readonly block: ResourceBlock | undefined;
   readonly readonly: boolean;
@@ -1015,6 +1017,8 @@ export interface ResourceCandidate {
   readonly path: string;
   readonly locale: LocaleCode;
   readonly namespace: string | undefined;
+  readonly layer?: MessageLayer | undefined;
+  readonly file?: string | undefined;
   readonly format?: string | undefined;
   readonly block?: ResourceBlock | undefined;
   readonly readonly?: boolean | undefined;
@@ -1458,6 +1462,8 @@ export interface Usage {
   readonly kind: UsageKind;
   readonly dynamic: false | "prefix" | "unknown";
   readonly locale: LocaleCode | undefined;
+  readonly layer: MessageLayer;
+  readonly file: string | undefined;
   readonly scopeNamespace: string | undefined;
   readonly scopePrefix: string | undefined;
 }
@@ -1473,6 +1479,7 @@ export interface UsageCandidate {
   readonly text?: boolean | undefined;
   readonly kind: UsageKind;
   readonly dynamic: false | "prefix" | "unknown";
+  readonly layer?: MessageLayer | undefined;
   readonly namespace?: string | undefined;
   readonly keyPrefix?: string | undefined;
   readonly unreadableNamespace?: boolean | undefined;
@@ -1638,6 +1645,7 @@ export type KeyTarget = {
   readonly source: "resource";
 };
 export type LocaleCode = string;
+export type MessageLayer = "global" | "file";
 export type MessageLeaf = string | number | boolean | null;
 export type MessageNode = MessageLeaf | MessageTree | readonly MessageNode[];
 export type MessageOp = {

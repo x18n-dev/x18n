@@ -2,7 +2,7 @@ import type { X18nError } from '../errors'
 import type { Setup } from '../resolve'
 import type { KeySeparator } from '../types/config'
 import type { FileEvent, Host } from '../types/host'
-import type { Diagnostic, KeyString, LocaleCode, LocaleInfo, Message, MessageLeaf, MessageNode, MessageTree, Resource, TextRange, Usage } from '../types/model'
+import type { Diagnostic, KeyString, LocaleCode, LocaleInfo, Message, MessageLayer, MessageLeaf, MessageNode, MessageTree, Resource, TextRange, Usage } from '../types/model'
 import type { FinderContext, HardString, HistoryContext, KeyFile, ParseResult, ScanResult, SourceFile } from '../types/plugin'
 import type { Analysis, KeyInfo, KeyTarget, Project, ProjectChange, ProjectExplanation, ResourceNode, SearchMatch, SearchOptions, UsageMatch } from '../types/project'
 import type { MachineRecord, ReviewData, ReviewFilter, ReviewThread } from '../types/review'
@@ -46,6 +46,8 @@ interface Candidate {
   readonly path: string
   readonly locale: LocaleCode
   readonly namespace: string | undefined
+  readonly layer: MessageLayer
+  readonly file: string | undefined
   readonly format: string | undefined
   readonly block: Resource['block']
   readonly readonly: boolean
@@ -400,6 +402,8 @@ export function createProject(options: CreateProjectOptions): Project {
           path: candidate.path,
           locale: candidate.locale,
           namespace: candidate.namespace,
+          layer: candidate.layer ?? 'global',
+          file: candidate.file,
           format: candidate.format,
           block: candidate.block,
           readonly: candidate.readonly === true || candidate.execute === true,
@@ -471,6 +475,8 @@ export function createProject(options: CreateProjectOptions): Project {
       path: candidate.path,
       locale: candidate.locale,
       namespace: candidate.namespace,
+      layer: candidate.layer ?? 'global',
+      file: candidate.file,
       format: format?.id ?? 'unknown',
       block: candidate.block,
       readonly: candidate.readonly || !format || (!format.edit && !format.serialize),

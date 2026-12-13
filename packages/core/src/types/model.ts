@@ -61,6 +61,9 @@ export interface LocaleInfo {
   readonly requiredOrdinalCategories: readonly Intl.LDMLPluralRule[]
 }
 
+/** Which layer a message lives in: `global` for resources the whole project reads, `file` for a resource only its host source file reads. */
+export type MessageLayer = 'global' | 'file'
+
 /** Embedded resource inside a file, for example a Vue `<i18n>` block. */
 export interface ResourceBlock {
   readonly index: number
@@ -75,6 +78,10 @@ export interface Resource {
   readonly path: string
   readonly locale: LocaleCode
   readonly namespace: string | undefined
+  /** `file` when only `file` reads the messages of this resource. Orthogonal to namespace. */
+  readonly layer: MessageLayer
+  /** The source file that owns a `file` layer resource, such as the `.vue` file of an `<i18n>` block. Undefined for the global layer. */
+  readonly file: string | undefined
   readonly format: string
   readonly block: ResourceBlock | undefined
   /** True for read-only formats and for resources loaded with `execute: true`. */
@@ -135,6 +142,10 @@ export interface Usage {
   /** `t(`pages.${id}.title`)` gives 'prefix' with key `pages`. */
   readonly dynamic: false | 'prefix' | 'unknown'
   readonly locale: LocaleCode | undefined
+  /** `file` when the translate function came from a composer that reads the messages of its own file. */
+  readonly layer: MessageLayer
+  /** The source file whose messages a `file` layer usage reads. Always the file the usage was found in. */
+  readonly file: string | undefined
   /** Namespace that came from a scope or a factory, not from the raw text. */
   readonly scopeNamespace: string | undefined
   /** Key prefix that came from a scope or factory (`keyPrefix`), not from the raw text. */

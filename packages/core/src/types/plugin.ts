@@ -9,6 +9,7 @@ import type {
   LocaleInfo,
   Location,
   Message,
+  MessageLayer,
   MessageLeaf,
   MessageState,
   MessageTree,
@@ -55,6 +56,10 @@ export interface ResourceCandidate {
   readonly path: string
   readonly locale: LocaleCode
   readonly namespace: string | undefined
+  /** `file` when only one source file reads the messages of this resource. Default `global`. */
+  readonly layer?: MessageLayer | undefined
+  /** The source file that owns a `file` layer resource. */
+  readonly file?: string | undefined
   /** Format id hint; otherwise picked by extension. */
   readonly format?: string | undefined
   readonly block?: ResourceBlock | undefined
@@ -197,6 +202,8 @@ export interface UsageCandidate {
   readonly text?: boolean | undefined
   readonly kind: UsageKind
   readonly dynamic: false | 'prefix' | 'unknown'
+  /** `file` when the translate function reads the messages of its own file. Default `global`. */
+  readonly layer?: MessageLayer | undefined
   readonly namespace?: string | undefined
   readonly keyPrefix?: string | undefined
   /** The namespace comes from code the scanner cannot read: only a key written with its namespace (`ns:key`) resolves. */
