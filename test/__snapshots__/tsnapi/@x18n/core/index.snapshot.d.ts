@@ -244,10 +244,15 @@ export interface FileWrite {
   readonly path: string;
   readonly content: string;
 }
+export interface FinderCache {
+  get: <T>(_: string, _: () => T) => T;
+}
 export interface FinderContext {
   readonly host: Host;
   readonly config: ResolvedConfig;
   readonly extensions: readonly string[];
+  readonly cache: FinderCache;
+  readonly changed?: readonly string[] | undefined;
 }
 export interface Fix {
   readonly title: string;
@@ -437,6 +442,7 @@ export interface LocaleFinder {
   readonly id: string;
   readonly override?: boolean | undefined;
   readonly find: (_: FinderContext) => Promise<readonly ResourceCandidate[]>;
+  readonly holdsBlock?: ((_: string) => boolean) | undefined;
   readonly resolveNew?: ((_: {
     readonly locale: LocaleCode;
     readonly namespace: string | undefined;

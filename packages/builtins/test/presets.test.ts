@@ -2349,6 +2349,25 @@ describe('vue-i18n <i18n src> blocks', () => {
     expect(files.get('src/components/Hello.vue')).toContain('<i18n src="./Hello.i18n.json"></i18n>')
   })
 
+  it('picks up the first block a component gains, without a restart', async () => {
+    const script = `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('hello') }}</p></template>\n`
+    const { project, files } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ shared: 'x' }),
+      'src/Hello.vue': script,
+    })
+    expect(project.resources.map(r => r.id)).toEqual(['src/locales/en.json'])
+    files.set('src/Hello.vue', `${script}<i18n locale="en">\n{\n  "hello": "Hi"\n}\n</i18n>\n`)
+    await project.update([
+      {
+        type: 'change',
+        path: 'src/Hello.vue',
+      },
+    ])
+    expect(project.resources.map(r => r.id).includes('src/Hello.vue#0')).toBe(true)
+    expect(project.message('hello', 'en', 'src/Hello.vue')?.value).toBe('Hi')
+  })
+
   it('keeps reading every block after an edit moves them', async () => {
     const { project, files } = await createTestProject({
       'package.json': pkg('vue-i18n'),

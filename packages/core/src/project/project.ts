@@ -3,7 +3,7 @@ import type { Setup } from '../resolve'
 import type { KeySeparator } from '../types/config'
 import type { FileEvent, Host } from '../types/host'
 import type { Diagnostic, KeyString, LocaleCode, LocaleInfo, Message, MessageLayer, MessageLeaf, MessageNode, MessageTree, Resource, TextRange, Usage } from '../types/model'
-import type { FinderContext, HardString, HistoryContext, KeyFile, ParseResult, ScanResult, SourceFile } from '../types/plugin'
+import type { FinderCache, FinderContext, HardString, HistoryContext, KeyFile, ParseResult, ScanResult, SourceFile } from '../types/plugin'
 import type { Analysis, KeyInfo, KeyTarget, Project, ProjectChange, ProjectExplanation, ResourceNode, SearchMatch, SearchOptions, UsageMatch } from '../types/project'
 import type { MachineRecord, ReviewData, ReviewFilter, ReviewThread } from '../types/review'
 import type { ResourceState } from './analysis'
@@ -284,6 +284,8 @@ export function createProject(options: CreateProjectOptions): Project {
     return host.readFile(path)
   }
   const activeCalls = config.usage.calls.filter(spec => ![spec.callee].flat().some(name => config.usage.ignoreCallees.includes(name)))
+  /** The finders that read blocks out of a file, so a change can ask whether a file gained its first one. */
+  const blockFinders = registry.finders.filter(finder => finder.holdsBlock !== undefined)
 
   const normalizers = registry.plugins.flatMap(plugin => plugin.normalizeKey
     ? [plugin.normalizeKey]
@@ -394,7 +396,21 @@ export function createProject(options: CreateProjectOptions): Project {
 
   // ---- Discovery and parse ----
 
-  function finderContext(): FinderContext {
+  /** State a finder keeps between discoveries, reset with the project: a finder instance is shared by a workspace. */
+  const finderCache = new Map<string, unknown>()
+  const finderCacheApi: FinderCache = {
+    get<T>(key: string, create: () => T): T {
+      let value = finderCache.get(key)
+      if (value === undefined) {
+        value = create()
+        finderCache.set(key, value)
+      }
+      // One entry per key, each of the type its own finder asked for: the key is what makes this cast sound.
+      return value as T
+    },
+  }
+
+  function finderContext(changed?: readonly string[]): FinderContext {
     return {
       host: discoverReadCache
         ? { ...host, readFile: readHostFile }
@@ -403,11 +419,15 @@ export function createProject(options: CreateProjectOptions): Project {
       extensions: [
         ...new Set(registry.formats.flatMap(format => format.extensions)),
       ],
+      cache: finderCacheApi,
+      ...changed === undefined
+        ? {}
+        : { changed },
     }
   }
 
-  async function discover(): Promise<Candidate[]> {
-    const ctx = finderContext()
+  async function discover(changed?: readonly string[]): Promise<Candidate[]> {
+    const ctx = finderContext(changed)
     const seen = new Map<string, string>()
     const out: Candidate[] = []
     duplicates = []
@@ -1808,7 +1828,9 @@ export function createProject(options: CreateProjectOptions): Project {
         addUsageKeys(touched, ui.usagesByFile.get(path))
     }
     const candidates = structural
-      ? await discover()
+      ? await discover(paths.size > 0
+          ? [...paths]
+          : undefined)
       : [
           ...resourceStates.values(),
         ].map(state => ({
@@ -1833,7 +1855,19 @@ export function createProject(options: CreateProjectOptions): Project {
       // An edited source file stays a source file; only other files with a format may have become resources.
       const maybeResource = (path: string): boolean => path !== reviewFile && !resourcePathsSet.has(path) && registry.formatIdFor(path) !== undefined && !usageEligible(path)
       // Block ranges move when their file changes; only the finders know the new ones.
-      const structural = events.some(event => event.type !== 'change' || maybeResource(event.path) || blockPathsSet.has(event.path))
+      let structural = events.some(event => event.type !== 'change' || maybeResource(event.path) || blockPathsSet.has(event.path))
+      // A file that gains its first block was a plain source file until now: ask the finders whether one is in its text.
+      if (!structural && blockFinders.length > 0) {
+        for (const event of events) {
+          if (event.type !== 'change' || blockPathsSet.has(event.path))
+            continue
+          const text = await readHostFile(event.path)
+          if (text !== undefined && blockFinders.some(finder => finder.holdsBlock?.(text) === true)) {
+            structural = true
+            break
+          }
+        }
+      }
       const touchesResources = structural || [...paths].some(path => resourcePathsSet.has(path))
       const touched = new Set<KeyString>(reviewKeys)
       if (touchesResources)

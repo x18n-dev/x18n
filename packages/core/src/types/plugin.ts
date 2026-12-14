@@ -75,12 +75,34 @@ export interface FinderContext {
   readonly config: ResolvedConfig
   /** Extensions of every registered format. */
   readonly extensions: readonly string[]
+  /**
+   * State that lasts between the discoveries of this project, so a finder does not read and parse the same file twice.
+   * The project owns the store: one finder instance serves every project of a workspace.
+   */
+  readonly cache: FinderCache
+  /**
+   * The paths that changed since the last discovery, when a change caused this one. A finder MAY use it to skip files
+   * that did not change, and MUST still answer with every candidate it has, as it does without it. Undefined asks for a
+   * discovery from scratch.
+   */
+  readonly changed?: readonly string[] | undefined
+}
+
+/** One entry per finder, of the type that finder asks for, kept by the project. */
+export interface FinderCache {
+  get: <T>(key: string, create: () => T) => T
 }
 
 export interface LocaleFinder {
   readonly id: string
   readonly override?: boolean | undefined
   readonly find: (ctx: FinderContext) => Promise<readonly ResourceCandidate[]>
+  /**
+   * True when a file holds a block this finder reads. A changed file that holds none yet is a plain source file, so the
+   * project asks this before deciding whether the change needs a discovery. A cheap test on the text: the finder decides,
+   * and the project never reads the syntax of a library.
+   */
+  readonly holdsBlock?: ((text: string) => boolean) | undefined
   /**
    * Where a new resource for (locale, namespace) should go. Used by edits that create files.
    * `model` is the existing resource the new one would otherwise mirror: the key's source file when it has one.
