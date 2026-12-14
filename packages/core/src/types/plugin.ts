@@ -371,8 +371,8 @@ export interface CheckContext {
   /** The source files that own `file` layer messages, sorted. Each one is a layer of its own. */
   readonly layers: () => readonly string[]
   readonly messages: (locale?: LocaleCode) => Iterable<Message>
-  /** A message of the key: the global layer first, then any file layer. */
-  readonly message: (key: KeyString, locale: LocaleCode) => Message | undefined
+  /** A message of the key: the global layer first, then any file layer. A `file` reads that layer's message only. */
+  readonly message: (key: KeyString, locale: LocaleCode, file?: string) => Message | undefined
   /**
    * Every resource message of a key in a locale, more than one when duplicated across files. With `file`, the messages of
    * that file's layer only, which is where a duplicate inside one component shows up.

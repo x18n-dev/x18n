@@ -755,7 +755,9 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
           }
         }
       },
-      message: (key, locale) => messages.get(key)?.get(locale)?.[0] ?? fileMessageByKey.get(key)?.get(locale)?.[0],
+      message: (key, locale, file) => file === undefined
+        ? messages.get(key)?.get(locale)?.[0] ?? fileMessageByKey.get(key)?.get(locale)?.[0]
+        : fileMessages.get(file)?.get(key)?.get(locale)?.[0],
       duplicates: (key, locale, file) => messagesIn(key, locale, file),
       formOf: options.formOf,
       usages: () => {

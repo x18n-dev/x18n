@@ -1,9 +1,24 @@
-import type { Check, DiagnosticInput, GlossaryEntry, KeyString, MessageChange, Placeholder, Plugin, ResolvedConfig } from '@x18n/core'
+import type { Check, CheckContext, DiagnosticInput, GlossaryEntry, KeyString, LocaleCode, Message, MessageChange, Placeholder, Plugin, ResolvedConfig } from '@x18n/core'
 import { createPlaceholderComparer, localeSpellingKey } from '@x18n/core'
 import { extractableHardStrings } from '../extractors'
 
 function list(items: readonly string[]): string {
   return items.join(', ')
+}
+
+/** The file that owns each resource, so a diagnostic about a message can name its layer. */
+function filesOf(ctx: CheckContext): ReadonlyMap<string, string | undefined> {
+  return new Map(ctx.resources.map(resource => [resource.id, resource.file]))
+}
+
+/**
+ * The message a call or a check reads: the file's own when that file has one, else the shared one. Follows the lookup
+ * order of a usage, so a check never compares a call against another layer.
+ */
+function readMessage(ctx: CheckContext, key: KeyString, locale: LocaleCode, file: string | undefined): Message | undefined {
+  return file === undefined
+    ? ctx.message(key, locale)
+    : ctx.message(key, locale, file) ?? ctx.message(key, locale)
 }
 
 export const missingKey: Check = {
@@ -167,11 +182,21 @@ export const emptyTranslation: Check = {
       if (ctx.fallbacks(locale).length > 0)
         hasFallback.add(locale)
     }
+    const files = filesOf(ctx)
     for (const message of ctx.messages()) {
       // An empty message in a locale with a fallback means "use the fallback".
       // An array item that a delete emptied is gone, not untranslated.
-      if (message.value === '' && !hasFallback.has(message.locale) && !ctx.removed(message.key))
-        yield { key: message.key, locale: message.locale, message: `"${message.key}" is empty in ${message.locale}.` }
+      if (message.value === '' && !hasFallback.has(message.locale) && !ctx.removed(message.key)) {
+        const file = files.get(message.resource)
+        yield {
+          key: message.key,
+          ...file === undefined
+            ? {}
+            : { file },
+          locale: message.locale,
+          message: `"${message.key}" is empty in ${message.locale}.`,
+        }
+      }
     }
   },
 }
@@ -189,43 +214,55 @@ export const redundantTranslation: Check = {
     }
     if (fallbacksByLocale.size === 0)
       return
+    const files = filesOf(ctx)
     for (const message of ctx.messages()) {
       if (message.value === '')
         continue
       const chain = fallbacksByLocale.get(message.locale)
-      if (!chain)
+      const code = chain?.[0]
+      if (code === undefined)
         continue
-      for (const code of chain) {
-        const inherited = ctx.message(message.key, code)
-        if (!inherited || inherited.value === '')
-          continue
-        const same = typeof inherited.value === typeof message.value && typeof message.value !== 'object'
-          ? inherited.value === message.value
-          : JSON.stringify(inherited.value) === JSON.stringify(message.value)
-        if (same) {
-          yield {
-            key: message.key,
-            locale: message.locale,
-            message: `"${message.key}" in ${message.locale} is the same as in ${code}, which it falls back to.`,
-            fixes: [
-              {
-                title: `Remove "${message.key}" from ${message.locale}`,
-                level: 'unsafe',
-                ops: [
-                  {
-                    type: 'delete',
-                    key: message.key,
-                    locales: [message.locale],
-                  },
-                ],
-              },
-            ],
-          }
-        }
-        break
-      }
+      const found = redundantMessage(ctx, message, files.get(message.resource), code)
+      if (found)
+        yield found
     }
   },
+}
+
+/** The diagnostic for a message that repeats the value of the locale it falls back to, or undefined when it differs. */
+function redundantMessage(ctx: CheckContext, message: Message, file: string | undefined, code: LocaleCode): DiagnosticInput | undefined {
+  const inherited = readMessage(ctx, message.key, code, file)
+  if (!inherited || inherited.value === '')
+    return undefined
+  const same = typeof inherited.value === typeof message.value && typeof message.value !== 'object'
+    ? inherited.value === message.value
+    : JSON.stringify(inherited.value) === JSON.stringify(message.value)
+  if (!same)
+    return undefined
+  return {
+    key: message.key,
+    ...file === undefined
+      ? {}
+      : { file },
+    locale: message.locale,
+    message: `"${message.key}" in ${message.locale} is the same as in ${code}, which it falls back to.`,
+    fixes: [
+      {
+        title: `Remove "${message.key}" from ${message.locale}`,
+        level: 'unsafe',
+        ops: [
+          {
+            type: 'delete',
+            key: message.key,
+            locales: [message.locale],
+            ...file === undefined
+              ? {}
+              : { file },
+          },
+        ],
+      },
+    ],
+  }
 }
 
 export const keyConflict: Check = {
@@ -440,7 +477,7 @@ export const paramMismatch: Check = {
         continue
       let source = sources.get(usage.key)
       if (source === undefined) {
-        const message = ctx.message(usage.key, ctx.sourceLocale)
+        const message = readMessage(ctx, usage.key, ctx.sourceLocale, usage.file)
         if (typeof message?.value !== 'string') {
           sources.set(usage.key, null)
           continue
@@ -501,6 +538,21 @@ function keyExistsLookup(allKeys: () => readonly string[]): (key: string) => boo
   }
 }
 
+/** Key existence for one layer: a block message links to its own file's keys and the shared ones. */
+function keyExistsIn(ctx: CheckContext, cache: Map<string | undefined, (key: string) => boolean>, file: string | undefined): (key: string) => boolean {
+  let exists = cache.get(file)
+  if (!exists) {
+    exists = keyExistsLookup(file === undefined
+      ? ctx.keys
+      : () => [
+          ...ctx.keys(),
+          ...ctx.keysOf(file),
+        ])
+    cache.set(file, exists)
+  }
+  return exists
+}
+
 export const invalidSyntax: Check = {
   id: 'invalid-syntax',
   defaultSeverity: 'error',
@@ -510,18 +562,28 @@ export const invalidSyntax: Check = {
     const hasLinked = ctx.placeholderSyntaxes.some(syntax => syntax.id === 'linked')
     if (!hasValidators && !hasLinked)
       return
-    const exists = keyExistsLookup(ctx.keys)
+    const cache = new Map<string | undefined, (key: string) => boolean>()
+    const files = filesOf(ctx)
     for (const message of ctx.messages()) {
       if (typeof message.value !== 'string')
         continue
+      const file = files.get(message.resource)
+      const input = (text: string): DiagnosticInput => ({
+        key: message.key,
+        ...file === undefined
+          ? {}
+          : { file },
+        locale: message.locale,
+        message: text,
+      })
       if (hasValidators) {
         for (const error of ctx.syntaxErrors(message.value))
-          yield { key: message.key, locale: message.locale, message: `"${message.key}" in ${message.locale}: ${error}.` }
+          yield input(`"${message.key}" in ${message.locale}: ${error}.`)
       }
       if (hasLinked && message.value.includes('@')) {
         for (const placeholder of ctx.placeholders(message.value)) {
-          if (placeholder.syntax === 'linked' && !exists(placeholder.name))
-            yield { key: message.key, locale: message.locale, message: `"${message.key}" in ${message.locale}: linked message "${placeholder.name}" does not exist.` }
+          if (placeholder.syntax === 'linked' && !keyExistsIn(ctx, cache, file)(placeholder.name))
+            yield input(`"${message.key}" in ${message.locale}: linked message "${placeholder.name}" does not exist.`)
         }
       }
     }
@@ -571,11 +633,21 @@ export const identicalToSource: Check = {
     const language = ctx.localeInfo(ctx.sourceLocale).language
     const skipped = new Set(ctx.locales.filter(locale => locale === ctx.sourceLocale || (language !== undefined && ctx.localeInfo(locale).language === language)))
     const terms = new Set(ctx.config.glossary.filter(entry => entry.doNotTranslate).map(entry => entry.term.toLowerCase()))
+    const files = filesOf(ctx)
     for (const message of ctx.messages()) {
       if (skipped.has(message.locale) || typeof message.value !== 'string' || message.value === '')
         continue
-      if (ctx.message(message.key, ctx.sourceLocale)?.value === message.value && !staysTheSame(message.value, ctx.placeholders(message.value), terms))
-        yield { key: message.key, locale: message.locale, message: `"${message.key}" in ${message.locale} is the same as in ${ctx.sourceLocale}.` }
+      const file = files.get(message.resource)
+      if (readMessage(ctx, message.key, ctx.sourceLocale, file)?.value === message.value && !staysTheSame(message.value, ctx.placeholders(message.value), terms)) {
+        yield {
+          key: message.key,
+          ...file === undefined
+            ? {}
+            : { file },
+          locale: message.locale,
+          message: `"${message.key}" in ${message.locale} is the same as in ${ctx.sourceLocale}.`,
+        }
+      }
     }
   },
   * message(input) {

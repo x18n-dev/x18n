@@ -319,4 +319,18 @@ describe('a message of a component block', () => {
       { key: 'shared', file: undefined },
     ])
   })
+
+  it('locates a message diagnostic in the block that holds it', async () => {
+    const { project: p } = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': json({ hello: 'Hi' }),
+      'src/Hello.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('hello') }}</p></template>\n<i18n locale="en">\n{\n  "hello": ""\n}\n</i18n>\n`,
+    })
+    // The shared `hello` is a different message, so the diagnostic names the block and points at it.
+    expect(p.analyze().diagnostics.filter(d => d.code === 'empty-translation').map(d => [d.key, d.file, d.location?.path])).toEqual([
+      ['hello', 'src/Hello.vue', 'src/Hello.vue'],
+    ])
+  })
 })

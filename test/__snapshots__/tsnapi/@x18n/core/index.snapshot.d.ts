@@ -119,7 +119,7 @@ export interface CheckContext {
   readonly keysOf: (_?: string) => readonly KeyString[];
   readonly layers: () => readonly string[];
   readonly messages: (_?: LocaleCode) => Iterable<Message>;
-  readonly message: (_: KeyString, _: LocaleCode) => Message | undefined;
+  readonly message: (_: KeyString, _: LocaleCode, _?: string) => Message | undefined;
   readonly duplicates: (_: KeyString, _: LocaleCode, _?: string) => readonly Message[];
   readonly formOf: (_: KeyString) => PluralForm | undefined;
   readonly usages: () => Iterable<Usage>;
