@@ -51,6 +51,7 @@ export interface KeyAtResult {
   readonly project: string;
   readonly key: string;
   readonly type: "key" | "subtree";
+  readonly file?: string | undefined;
   readonly range: Range;
 }
 export interface KeyInfoLocale {
@@ -167,6 +168,7 @@ export interface ReviewsResult {
 export interface ReviewThreadInfo {
   readonly project: string;
   readonly key: string;
+  readonly file?: string | undefined;
   readonly locale: string;
   readonly state: "changes-requested" | "approved" | "stale-approval" | "suggested" | "commented" | undefined;
   readonly comments: readonly ReviewCommentInfo[];

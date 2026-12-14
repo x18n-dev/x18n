@@ -318,6 +318,14 @@ describe('language server', () => {
     expect(dual.decorations.find(d => d.key === 'local.hint')?.value).toBe('Tasks are kept in memory')
     // The block does not hold the shared key, so the call reads the shared layer.
     expect(dual.decorations.find(d => d.key === 'nav.about')?.value).toBe('About')
+    const at: { key: string, file?: string } = await client.sendRequest(methods.keyAt, {
+      uri: uri('src/DualBlock.vue'),
+      position: await position('src/DualBlock.vue', 'local.hint'),
+    })
+    expect(at).toMatchObject({
+      key: 'local.hint',
+      file: 'src/DualBlock.vue',
+    })
 
     const locale: { locale: string, decorations: unknown[] } = await client.sendRequest(methods.decorations, {
       uri: uri('src/locales/en.json'),

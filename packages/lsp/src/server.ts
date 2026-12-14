@@ -213,6 +213,20 @@ function posix(path: string): string {
     : path
 }
 
+/** The file that owns the message a key target names, when it belongs to the file layer. */
+function ownedFile(project: Project, path: string, target: KeyTarget): string | undefined {
+  if (target.type !== 'key')
+    return undefined
+  if (target.usage?.file !== undefined)
+    return target.usage.file
+  if (target.source !== 'resource')
+    return undefined
+  // A block message sits in the resource under the cursor, and `file` is the component that owns it.
+  return project.resources.find(resource => resource.layer === 'file' && resource.file !== undefined
+    && (resource.path === path || resource.file === path)
+    && project.message(target.key, project.sourceLocale, resource.file) !== undefined)?.file
+}
+
 /** Hover links to client commands. A client lists the ones it runs in `hoverCommands`; others get no links. */
 const hoverLinks: readonly { readonly command: string, readonly title: string }[] = [
   { command: 'x18n.openKey', title: 'Open in UI' },
@@ -708,8 +722,9 @@ class Server {
     if (!target)
       return null
     const { project } = at.entry
+    const file = ownedFile(project, at.path, target)
     const label = target.type === 'key'
-      ? project.get(target.key, target.usage?.file)?.label
+      ? project.get(target.key, file)?.label
       : undefined
     const changes = target.type === 'key'
       ? project.locales.map(locale => project.history(target.key, locale))
@@ -718,7 +733,13 @@ class Server {
       ? new Set(project.analyze().coverage.filter(c => c.outdated.includes(target.key)).map(c => c.locale))
       : new Set<string>()
     const threads = target.type === 'key'
-      ? project.reviews({ key: target.key, open: true })
+      ? project.reviews({
+          key: target.key,
+          ...file === undefined
+            ? {}
+            : { file },
+          open: true,
+        })
       : []
     const usages = target.type === 'subtree'
       ? project.usages({ prefix: target.key })
@@ -731,7 +752,7 @@ class Server {
       range: this.range(at.entry, at.path, target.range),
       locales: target.type === 'key'
         ? project.locales.map((locale, i) => {
-            const message = project.lookup(target.key, locale)
+            const message = project.lookup(target.key, locale, file)
             const change = changes[i]
             return {
               code: locale,
@@ -765,8 +786,9 @@ class Server {
     if (!at || !target)
       return null
     const { project } = at.entry
+    const file = ownedFile(project, at.path, target)
     const label = target.type === 'key'
-      ? project.get(target.key)?.label
+      ? project.get(target.key, file)?.label
       : undefined
     const lines = [`**x18n** \`${target.key}\`${label === undefined
       ? ''
@@ -777,7 +799,7 @@ class Server {
       const outdated = new Set(project.analyze().coverage.filter(c => c.outdated.includes(target.key)).map(c => c.locale))
       lines.push(dated ? '| | | |' : '| | |', dated ? '| --- | --- | --- |' : '| --- | --- |')
       project.locales.forEach((locale, i) => {
-        const message = project.lookup(target.key, locale)
+        const message = project.lookup(target.key, locale, file)
         const value = display(message?.value)
         const state = message?.state
           ? ` _(${message.state.replace('-', ' ')})_`
@@ -795,7 +817,13 @@ class Server {
           : undefined
         lines.push(`| ${flag ?? ''} ${locale} | ${localeValueText(project, value).replace(/\|/g, '\\|')}${state} |${changed}`)
       })
-      const threads = project.reviews({ key: target.key, open: true })
+      const threads = project.reviews({
+        key: target.key,
+        ...file === undefined
+          ? {}
+          : { file },
+        open: true,
+      })
       if (threads.length > 0)
         lines.push('', `**Reviews** ${threads.map(t => `${t.locale}: ${t.state!.replace('-', ' ')}`).join(' · ')}`)
     }
@@ -803,7 +831,13 @@ class Server {
       ? project.usages({ prefix: target.key })
       : project.usages({ key: target.key })
     const args = encodeURIComponent(JSON.stringify([
-      { project: at.entry.name, key: target.key },
+      {
+        project: at.entry.name,
+        key: target.key,
+        ...file === undefined
+          ? {}
+          : { file },
+      },
     ]))
     lines.push('', hoverSuffix(this.settings.hoverCommands, usages.length, args))
     return {
@@ -1383,10 +1417,14 @@ class Server {
     const target = at && at.entry.project.keyAt(at.path, at.offset)
     if (!at || !target)
       return null
+    const file = ownedFile(at.entry.project, at.path, target)
     return {
       project: at.entry.name,
       key: target.key,
       type: target.type,
+      ...file === undefined
+        ? {}
+        : { file },
       range: this.range(at.entry, at.path, target.range),
     }
   }

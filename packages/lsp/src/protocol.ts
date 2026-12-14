@@ -39,6 +39,8 @@ export interface KeyAtResult {
   readonly project: string
   readonly key: string
   readonly type: 'key' | 'subtree'
+  /** The source file that owns the message, when it belongs to the file layer. */
+  readonly file?: string | undefined
   readonly range: Range
 }
 
@@ -192,6 +194,8 @@ export interface ReviewCommentInfo {
 export interface ReviewThreadInfo {
   readonly project: string
   readonly key: string
+  /** The source file that owns the message, when the thread belongs to the file layer. */
+  readonly file?: string | undefined
   readonly locale: string
   readonly state: 'changes-requested' | 'approved' | 'stale-approval' | 'suggested' | 'commented' | undefined
   readonly comments: readonly ReviewCommentInfo[]

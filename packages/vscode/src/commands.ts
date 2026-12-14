@@ -125,7 +125,13 @@ export function useCommands({ client, x18n, openUi, displayLocale }: CommandDeps
       position: editor.selection.active,
     })
     return at
-      ? { project: at.project, key: at.key }
+      ? {
+          project: at.project,
+          key: at.key,
+          ...at.file === undefined
+            ? {}
+            : { file: at.file },
+        }
       : undefined
   }
 
@@ -280,6 +286,9 @@ export function useCommands({ client, x18n, openUi, displayLocale }: CommandDeps
       await execute(serverCommands.set, {
         project: info.name,
         key: ref.key,
+        ...ref.file === undefined
+          ? {}
+          : { file: ref.file },
         locale,
         value,
       })
@@ -301,6 +310,9 @@ export function useCommands({ client, x18n, openUi, displayLocale }: CommandDeps
     await execute(serverCommands.review, {
       project: info.name,
       key: ref.key,
+      ...ref.file === undefined
+        ? {}
+        : { file: ref.file },
       locale,
       review: choice.review,
       ...choice.review === 'suggestion'
