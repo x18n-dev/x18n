@@ -45,6 +45,8 @@ export interface PlannerOptions {
   readonly parents: () => ReadonlySet<KeyString>
   readonly keyIdFor: (target: Pick<Target, 'namespace' | 'keySeparator'>, path: readonly string[]) => KeyId
   readonly readTree: (target: Target, raw: MessageTree) => MessageTree
+  /** True when a transform applies to the resource, so its stored paths and its keys differ. */
+  readonly isTransformed: (target: Target) => boolean
   readonly usageMatches: (query: { key?: KeyString, prefix?: KeyString }) => UsageMatch[]
   readonly text: (path: string) => string | undefined
   readonly basesOf: (key: KeyString) => readonly KeyString[]
@@ -75,6 +77,10 @@ interface Work {
   /** `isFlatTree` of `tree`, kept until an op changes what it depends on. */
   flat?: boolean | undefined
   readonly ops: MessageOp[]
+  /** The key of every op in `ops`, so a later op can tell whether it reached this tree. */
+  readonly opKeys: Set<KeyString>
+  /** False when a transform stores the tree elsewhere, so a stored path does not name a key. */
+  readonly keyed: boolean
   /** Current stored path to the original key range, even after multiple renames. */
   keyRenames: Map<string, TextEdit> | undefined
   formatOnly: boolean
@@ -330,6 +336,8 @@ class PlanBuilder {
         target,
         tree: cloneTree(target.state?.rawTree ?? {}),
         ops: [],
+        opKeys: new Set(),
+        keyed: !this.options.isTransformed(target),
         keyRenames: new Map(),
         formatOnly: false,
       }
@@ -628,6 +636,11 @@ class PlanBuilder {
   applyOps(entry: Work, ops: readonly MessageOp[]): void {
     for (const op of ops) {
       entry.ops.push(op)
+      // Every change of a tree goes through here, so the keys stay the record a later op checks.
+      if (entry.keyed) {
+        const id = this.options.keyIdFor(entry.target, op.path)
+        entry.opKeys.add(joinKey(id.namespace, id.path, this.config.keySeparator))
+      }
       const top = op.path[0]!
       const before = entry.tree[top]
       applyMessageOpsInPlace(entry.tree, [op])
@@ -1126,6 +1139,26 @@ class PlanBuilder {
     }
   }
 
+  /**
+   * True when an earlier op in this plan can have changed messages at, above or below `key`, through a prefix or a
+   * derived key. Every other key still matches the index, so its trees need no walk.
+   */
+  private touchesAround(key: KeyString): boolean {
+    const separator = this.config.keySeparator
+    for (const entry of this.work.values()) {
+      if (!entry.ops.length)
+        continue
+      // A transform stores the tree elsewhere, so the ops cannot name their keys.
+      if (!entry.keyed)
+        return true
+      for (const touched of entry.opKeys) {
+        if (isKeyUnder(touched, key, separator) || isKeyUnder(key, touched, separator) || this.options.basesOf(touched).includes(key))
+          return true
+      }
+    }
+    return false
+  }
+
   /** A later rename can move a message created, moved or changed by an earlier operation. */
   currentMessages(from: KeyString): Map<KeyString, Map<LocaleCode, MovingMessage[]>> | undefined {
     if (![
@@ -1133,6 +1166,10 @@ class PlanBuilder {
     ].some(entry => entry.ops.length)) {
       return undefined
     }
+    // The index is still accurate for a key no earlier op reached. Walking every message of every resource on each
+    // rename op costs a batch of independent renames one full scan per op.
+    if (!this.touchesAround(from))
+      return undefined
     const result = new Map<KeyString, Map<LocaleCode, MovingMessage[]>>()
     for (const { target, tree, work } of this.resourceTrees(false)) {
       for (const { path, value } of walkLeaves(tree)) {
@@ -1166,6 +1203,10 @@ class PlanBuilder {
   /** Exact destinations and their descendants are reserved across all locales and resources. */
   checkDestinations(destinations: Set<KeyString>): void {
     const indexed = [...destinations].some(key => this.options.messages(key) || this.options.parents().has(key))
+    // Without a destination in the index, only an earlier op of this plan can create one. When no op reached any
+    // destination, walking the resources finds nothing.
+    if (!indexed && ![...destinations].some(key => this.touchesAround(key)))
+      return
     for (const { target, tree } of this.resourceTrees(!indexed)) {
       for (const segments of messagePaths(tree)) {
         const { namespace, path } = this.options.keyIdFor(target, segments)

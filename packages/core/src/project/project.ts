@@ -1794,6 +1794,7 @@ export function createProject(options: CreateProjectOptions): Project {
       transform.applies?.(target) === false
         ? tree
         : transform.read(tree, target), raw),
+    isTransformed: target => transforms.some(transform => transform.applies?.(target) !== false),
     usageMatches,
     text: path => fileTexts.get(path) ?? files.get(path)?.text,
     basesOf,
