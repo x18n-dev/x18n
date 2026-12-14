@@ -166,8 +166,12 @@ function computeCoverage(state: AnalyzerState, options: AnalyzerOptions, sourceK
           : empty).push(key)
         continue
       }
-      if (checkOutdated && isOutdated(state.history(key, sourceLocale), state.history(key, locale)) && !state.fresh(key, locale))
-        outdated.push(key)
+      if (checkOutdated && !state.fresh(key, locale)) {
+        // A key can be stale in one layer and fresh in the other, so both are asked; coverage still lists it once.
+        const staleAt = (file?: string): boolean => isOutdated(state.history(key, sourceLocale, file), state.history(key, locale, file))
+        if (staleAt() || (state.filesByKey.get(key) ?? []).some(file => staleAt(file)))
+          outdated.push(key)
+      }
       if (message?.state === 'needs-review')
         needsReview.push(key)
       else if (message?.state === 'reviewed')

@@ -129,12 +129,33 @@ export const staleTranslation: Check = {
   defaultSeverity: 'warning',
   description: 'A translation that last changed before its source message, by the history providers (git).',
   * run(ctx) {
+    // A key can be stale in one layer and fresh in the other, so each layer is its own diagnostic.
+    const global = new Set(ctx.keys())
+    const layerKeys = new Map(ctx.layers().map(file => [
+      file,
+      new Set(ctx.keysOf(file)),
+    ]))
     for (const coverage of ctx.coverage()) {
       for (const key of coverage.outdated) {
-        yield {
-          key,
-          locale: coverage.locale,
-          message: `"${key}" in ${coverage.locale} is older than ${ctx.sourceLocale} (source ${changed(ctx.history(key, ctx.sourceLocale)!)}).`,
+        const files: (string | undefined)[] = [
+          ...global.has(key)
+            ? [undefined]
+            : [],
+          ...[...layerKeys].filter(([, keys]) => keys.has(key)).map(([file]) => file),
+        ]
+        for (const file of files) {
+          const source = ctx.history(key, ctx.sourceLocale, file)
+          const target = ctx.history(key, coverage.locale, file)
+          if (source === undefined || target === undefined || target.updatedAt >= source.updatedAt)
+            continue
+          yield {
+            key,
+            ...file === undefined
+              ? {}
+              : { file },
+            locale: coverage.locale,
+            message: `"${key}" in ${coverage.locale} is older than ${ctx.sourceLocale} (source ${changed(source)}).`,
+          }
         }
       }
     }
