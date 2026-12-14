@@ -83,5 +83,5 @@ The server reads editor UX settings from `initializationOptions`: `annotationMax
 
 ## Testing
 
-- In-process tests: create the connection over `PassThrough` streams and drive it with JSON-RPC client messages, against fixture projects on a memory host. Cover definition, implementation, references (from both sides), rename (whole key, subtree, flat key, namespace move, conflict, dynamic warning), and diagnostics equal to `x18n check` output.
+- In-process tests: create the connection over `PassThrough` streams and drive it with JSON-RPC client messages, against fixture projects on a memory host. Cover definition, implementation, references (from both sides), rename (whole key, subtree, flat key, namespace move, conflict, dynamic warning), and diagnostics that match the file locations in `x18n check` output. Project diagnostics without a location stay out of `textDocument/publishDiagnostics`.
 - One smoke test spawns the built binary over stdio.

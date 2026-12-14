@@ -222,7 +222,7 @@ interface Diagnostic {
 
 Checks are plugins ([03-plugins.md](./03-plugins.md)), so core holds only the runner, severities, the `recommended` defaults, `strict` mode (warnings become errors) and suppression. Suppression works by config (`checks: { 'unused-key': 'off' }`), by key glob (`keysInUse`, `ignoreKeys`), and by inline comments in source files (`// x18n-disable-next-line`, `/* x18n-disable */`), handled by scanners.
 
-`x18n check`, the LSP and the UI all read diagnostics from `project.analyze()` with the same config. The editor shows exactly what `x18n check` reports, the same way TS shows the errors `tsc` reports.
+`x18n check`, the LSP and the UI all read diagnostics from `project.analyze()` with the same config. The LSP publishes diagnostics with a file location. The CLI and UI also show project diagnostics without a file.
 
 ## Translation prompt builder
 
