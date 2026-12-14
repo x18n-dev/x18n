@@ -502,6 +502,75 @@ describe('x18n binary', { timeout: 30_000 }, () => {
     expect(missing.stderr).toContain('pass --locale <locale>')
   })
 
+  it('addresses a component block with --file', async () => {
+    const dir = await fixture('vue-i18n')
+    await writeFile(join(dir, 'src/Banner.vue'), `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <p>{{ t('title') }}</p>
+</template>
+
+<i18n locale="en">
+{ "title": "Sale" }
+</i18n>
+<i18n locale="de">
+{ "title": "Ausverkauf alt" }
+</i18n>
+`)
+    const author = ['--author', 'Ada <ada@example.com>']
+    expect((await x18n(dir, [
+      'review',
+      'suggest',
+      'title',
+      '--locale',
+      'de',
+      '--value',
+      'Ausverkauf',
+      '--file',
+      'src/Banner.vue',
+      ...author,
+    ])).code).toBe(0)
+    const threads = json(await x18n(dir, ['review', 'list', '--json'])).data.projects[0].threads
+    expect(threads).toMatchObject([
+      {
+        key: 'title',
+        file: 'src/Banner.vue',
+        locale: 'de',
+      },
+    ])
+    expect((await x18n(dir, ['review', 'list', 'title'])).stdout).toContain('title  src/Banner.vue  de')
+    expect((await x18n(dir, ['review', 'apply-suggestion', threads[0].comments[0].id])).code).toBe(0)
+    expect(await readFile(join(dir, 'src/Banner.vue'), 'utf8')).toContain('Ausverkauf')
+    // Neither the suggestion nor the shared file was touched.
+    expect(JSON.parse(await readFile(join(dir, 'src/locales/en.json'), 'utf8')).title).toBeUndefined()
+
+    expect((await x18n(dir, [
+      'set',
+      'title',
+      '--locale',
+      'en',
+      '--value',
+      'Sale 2',
+      '--file',
+      'src/Banner.vue',
+    ])).code).toBe(0)
+    expect(await readFile(join(dir, 'src/Banner.vue'), 'utf8')).toContain('Sale 2')
+
+    expect((await x18n(dir, [
+      'delete',
+      'title',
+      '--file',
+      'src/Banner.vue',
+    ])).code).toBe(0)
+    const banner = await readFile(join(dir, 'src/Banner.vue'), 'utf8')
+    expect(banner).not.toContain('Sale 2')
+    expect(banner).not.toContain('Ausverkauf')
+  })
+
   it('doctor explains detected presets', async () => {
     const dir = await fixture('i18next')
     const projects = json(await x18n(dir, ['doctor', '--json'])).data.projects

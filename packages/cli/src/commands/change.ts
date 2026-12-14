@@ -11,7 +11,7 @@ async function project(options: GlobalOptions): Promise<ReturnType<typeof single
   return singleProject(await openWorkspace(options))
 }
 
-export async function set(key: string, options: WriteOptions & { readonly locale?: string | undefined, readonly value?: string | undefined }): Promise<void> {
+export async function set(key: string, options: WriteOptions & { readonly locale?: string | undefined, readonly value?: string | undefined, readonly file?: string | undefined }): Promise<void> {
   if (options.value === undefined)
     throw errors.X18N4008({ reason: 'pass --value <text> (or --value - to read stdin)' })
   const loaded = await project(options)
@@ -25,6 +25,9 @@ export async function set(key: string, options: WriteOptions & { readonly locale
       key: loaded.project.parseKey(key),
       locale,
       value,
+      ...options.file === undefined
+        ? {}
+        : { file: options.file },
     },
   ]), options)
 }
@@ -81,6 +84,7 @@ export async function rename(from: string, to: string, options: WriteOptions & {
 
 interface DeleteOptions extends WriteOptions {
   readonly locale?: string | readonly string[] | undefined
+  readonly file?: string | undefined
   readonly unused?: boolean | undefined
   readonly namespace?: string | undefined
 }
@@ -101,6 +105,9 @@ export async function remove(key: string | undefined, options: DeleteOptions): P
       type: 'delete',
       key: loaded.project.parseKey(key),
       locales,
+      ...options.file === undefined
+        ? {}
+        : { file: options.file },
     },
   ]), options)
 }
