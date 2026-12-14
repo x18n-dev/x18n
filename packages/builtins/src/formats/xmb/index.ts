@@ -139,9 +139,10 @@ export function xmb(): Plugin {
     formats: [
       {
         id: 'xmb',
+        flatKeys: true,
         extensions: ['xmb', 'xtb'],
         parse(text) {
-          const tree: Record<string, string> = {}
+          const tree: Record<string, string> = Object.create(null)
           const ranges = new Map<string, NodeRange>()
           const descriptions = new Map<string, string>()
           for (const message of read(text).messages) {

@@ -9,6 +9,7 @@ Use these names in code, docs and UI. Avoid the "not" column.
 | **Locale** | A locale code exactly as written in paths and files (`en`, `zh_CN`). Never normalized. | language, lang (except in i18n-ally migration text) |
 | **Source locale** | The locale that is the source of truth for checks and prompts. | base, default language |
 | **Display locale** | The locale shown in annotations and hovers. Per user. | |
+| **Required locale** | A **Locale** that a **Project** explicitly requires. At least one **Resource** in the project must use that exact code. | |
 | **Resource** | A file, or a block inside a file, that holds messages for one locale and one namespace. | locale file (fine in prose for users), dictionary |
 | **Namespace** | A named group of keys, usually from a file name. | scope (that is a code region) |
 | **Layer** | Where a message lives: `global` for a resource the whole project reads, `file` for a resource only its host source file reads. Orthogonal to namespace. | scope (that is a code region), level |

@@ -619,7 +619,10 @@ describe('rename', () => {
     expect(plan.warnings).toEqual([])
   })
 
-  it('keeps the winning value and warns when copies of a key meet in one place', async () => {
+  it.each([
+    { type: 'rename', from: 'home.title', to: 'other.title' },
+    { type: 'rename-prefix', from: 'home', to: 'other' },
+  ] as const)('keeps the winning value and warns when copies meet during $type', async (op) => {
     const { project, files } = await createTestProject({
       'locales/en/home.json': json({ title: 'Namespace' }),
       'locales/en.json': json({
@@ -632,9 +635,7 @@ describe('rename', () => {
       ],
     })
     expect(project.message('home.title', 'en')?.value).toBe('Namespace')
-    const plan = await write(project, [
-      { type: 'rename', from: 'home.title', to: 'other.title' },
-    ])
+    const plan = await write(project, [op])
     expect(JSON.parse(files.get('locales/en.json')!)).toEqual({
       other: { title: 'Namespace' },
     })
@@ -726,6 +727,22 @@ describe('rename', () => {
     ])
     expect(JSON.parse(files.get('locales/en/translation.json')!)).toEqual({ thing_one: '1', thing_other: 'n', thing_male_other: 'm' })
     expect(files.get('src/a.ts')).toBe(`i18next.t('thing', { count })`)
+  })
+
+  // A transform stores the tree under its own key (`en:` here), so the ops cannot name the keys they touch: the second
+  // rename has to read the tree, not the index the first rename left behind.
+  it('renames a key twice in a resource that a transform wraps', async () => {
+    const { project, files } = await createTestProject({
+      'Gemfile': 'source "https://rubygems.org"\ngem "rails", "~> 7.1"\n',
+      'config/locales/en.yml': 'en:\n  hello: Hello %{name}\n',
+    })
+    await write(project, [
+      { type: 'rename', from: 'hello', to: 'greeting' },
+      { type: 'rename', from: 'greeting', to: 'welcome' },
+    ])
+    expect(files.get('config/locales/en.yml')).toBe('en:\n  welcome: Hello %{name}\n')
+    expect(project.message('welcome', 'en')?.value).toBe('Hello %{name}')
+    expect(project.message('greeting', 'en')).toBeUndefined()
   })
 })
 

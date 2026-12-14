@@ -169,7 +169,7 @@ function parseFile(text: string, path: string): PhpArray | undefined {
 }
 
 function readTree(value: Value, path: readonly string[], ranges: Map<string, NodeRange>): MessageTree {
-  const out: Record<string, MessageTree | MessageLeaf> = {}
+  const out: Record<string, MessageTree | MessageLeaf> = Object.create(null)
   if (value.kind !== 'object')
     return out
   for (const item of value.items) {

@@ -113,7 +113,7 @@ Surfaces
 One engine, every place you work
 
 #description
-Every surface reads the same config and reports the same diagnostics. The CLI in CI, the editor and the UI always agree.
+The CLI in CI, the editor and the UI use the same configuration and checks.
 
 #default
   :::landing-feature-card{icon="i-ph-terminal-window-duotone" to="/surfaces/cli"}
