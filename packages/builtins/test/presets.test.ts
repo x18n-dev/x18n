@@ -2680,6 +2680,20 @@ h2 { color: red; }
     })
     expect(project.analyze().diagnostics.filter(d => d.code === 'key-conflict').map(d => d.key)).toEqual(['a'])
   })
+
+  it('reads the shared messages through a call whose block lacks the key', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ shared: 'Shared' }),
+      'src/Hello.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('shared') }}</p><p>{{ t('title') }}</p></template>\n<i18n locale="en">{ "title": "Hello", "other": "Other" }</i18n>\n`,
+    })
+    // The call is defined through the shared layer, so lookup follows the same order as resolution.
+    expect(project.analyze().undefinedUsages).toEqual([])
+    expect(project.lookup('shared', 'en', 'src/Hello.vue')?.value).toBe('Shared')
+    expect(project.lookup('title', 'en', 'src/Hello.vue')?.value).toBe('Hello')
+    // The block's `title` is its own message, not the shared one.
+    expect(project.lookup('title', 'en')).toBeUndefined()
+  })
 })
 
 describe('gravity-ui-i18n', () => {

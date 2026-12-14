@@ -72,6 +72,7 @@ const { t } = useI18n({ useScope: 'local' })
 
 <template>
   <p>{{ t('local.hint') }}</p>
+  <p>{{ t('nav.about') }}</p>
 </template>
 
 <i18n lang="json">
@@ -315,6 +316,8 @@ describe('language server', () => {
     })
     expect(dual.locale).toBe('en')
     expect(dual.decorations.find(d => d.key === 'local.hint')?.value).toBe('Tasks are kept in memory')
+    // The block does not hold the shared key, so the call reads the shared layer.
+    expect(dual.decorations.find(d => d.key === 'nav.about')?.value).toBe('About')
 
     const locale: { locale: string, decorations: unknown[] } = await client.sendRequest(methods.decorations, {
       uri: uri('src/locales/en.json'),

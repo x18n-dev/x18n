@@ -831,7 +831,7 @@ class Server {
     for (const { usage } of entry.project.usages({ path })) {
       if (usage.key === undefined || usage.dynamic !== false || usage.range.start < start || usage.range.end > end)
         continue
-      const value = valueText(entry.project, entry.project.lookup(usage.key, locale)?.value, usage.paramValues)
+      const value = valueText(entry.project, entry.project.lookup(usage.key, locale, usage.file)?.value, usage.paramValues)
       hints.push({
         // After the closing quote, when the key has one: `<p translate>key</p>` has none.
         position: index.position(usage.range.end + (/['"`]/.test(text[usage.range.end] ?? '')
@@ -1481,8 +1481,8 @@ class Server {
               {
                 key: usage.key,
                 range: this.range(entry, path, usage.range),
-                value: display(entry.project.lookup(usage.key, locale)?.value),
-                missing: usage.dynamic === false && entry.project.lookup(usage.key, entry.project.sourceLocale) === undefined,
+                value: display(entry.project.lookup(usage.key, locale, usage.file)?.value),
+                missing: usage.dynamic === false && entry.project.lookup(usage.key, entry.project.sourceLocale, usage.file) === undefined,
                 dynamic: usage.dynamic !== false,
                 ...usage.dynamic === false
                   ? { usages: entry.project.usages({ key: usage.key }).length }

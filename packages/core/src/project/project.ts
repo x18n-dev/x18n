@@ -2152,21 +2152,30 @@ export function createProject(options: CreateProjectOptions): Project {
       return found.sort((a, b) => (order.get(a.locale) ?? 0) - (order.get(b.locale) ?? 0))
     },
     lookup(key, locale, file) {
-      const exact = message(key, locale, file)
+      // A usage reads its own file first, then the shared messages, so a file lookup falls back to the global layer.
+      const read = (k: KeyString): Message | undefined => message(k, locale, file) ?? (file === undefined
+        ? undefined
+        : message(k, locale))
+      const exact = read(key)
       if (exact)
         return exact
-      // The nearest derived key the locale has wins: `item_other` over `item_male_other`.
+      // The nearest derived key the locale has wins: `item_other` over `item_male_other`, and the file's own over the shared one.
       const index = resIdx()
-      const table = file === undefined
-        ? index.global
-        : index.files.get(file)
-      const derived = (table?.derived.get(key) ?? [])
-        .filter(k => message(k, locale, file) !== undefined)
+      const tables = file === undefined
+        ? [index.global]
+        : [
+            index.files.get(file),
+            index.global,
+          ]
+      const derived = [
+        ...new Set(tables.flatMap(table => table?.derived.get(key) ?? [])),
+      ]
+        .filter(k => read(k) !== undefined)
         .sort((a, b) => a.length - b.length || a.localeCompare(b))
       const other = derived.find(k => /[._-]other$/.test(k)) ?? derived[0]
       return other === undefined
         ? undefined
-        : message(other, locale, file)
+        : read(other)
     },
     sourceKeyAt,
     sourceKeysAt(selections) {
