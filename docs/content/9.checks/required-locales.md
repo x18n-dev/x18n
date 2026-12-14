@@ -13,7 +13,7 @@ If the last French resource disappears, French can disappear from coverage too. 
 
 List each required code exactly as it appears in the project. Include the source locale if you require it. A fallback to `fr` cannot satisfy `fr-CA`. Empty resources and resources with parse errors count as present. See [missing-translation](/checks/missing-translation) for missing messages and [invalid-resource](/checks/invalid-resource) for parse errors.
 
-Use a non-empty array of non-empty strings. An invalid list produces one error. If the top-level `locales` or `ignoreLocales` filter excludes a required code, the check reports an error for that code and continues. Only missing resources use the configured severity.
+Use a non-empty array of non-empty strings. An invalid list produces one error. If the top-level `locales` or `ignoreLocales` filter excludes a required code, the check reports an error for that code and continues. The error names the root config or the plugin that set the filter, when the project did not. Only missing resources use the configured severity.
 
 Each affected locale gets one diagnostic. These diagnostics have no file location, so use the CLI, the UI's Diagnostics page or MCP to see them.
 

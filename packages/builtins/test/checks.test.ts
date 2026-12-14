@@ -101,6 +101,42 @@ describe('required-locales', () => {
     ])
   })
 
+  it('names the root config or plugin that sets the filter', async () => {
+    const config: UserConfig = {
+      sourceLocale: 'en',
+      locales: ['en', 'fr'],
+      checks: {
+        'required-locales': requireLocales(['fr']),
+      },
+    }
+    const inRoot = await createTestProject({}, config, {
+      ignoreLocales: ['fr'],
+    })
+    expect(inRoot.project.analyze().diagnostics.map(d => d.message)).toEqual([
+      'Required locale "fr" is excluded by "ignoreLocales" set in the root config.',
+    ])
+
+    const inPlugin = await createTestProject({
+      'locales/fr.json': '{}',
+    }, {
+      ...config,
+      resources: [
+        { pattern: 'locales/{locale}.json' },
+      ],
+      plugins: [
+        {
+          name: 'acme',
+          config(draft) {
+            draft.ignoreLocales = [...draft.ignoreLocales, 'fr']
+          },
+        },
+      ],
+    })
+    expect(inPlugin.project.analyze().diagnostics.map(d => d.message)).toEqual([
+      'Required locale "fr" is excluded by "ignoreLocales" set by the plugin acme.',
+    ])
+  })
+
   it('rejects an invalid list once without reporting partial results', async () => {
     const settings: CheckSetting[] = [
       'warning',

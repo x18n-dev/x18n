@@ -1,4 +1,4 @@
-import type { Check, DiagnosticInput, GlossaryEntry, KeyString, MessageChange, Placeholder, Plugin } from '@x18n/core'
+import type { Check, DiagnosticInput, GlossaryEntry, KeyString, MessageChange, Placeholder, Plugin, ResolvedConfig } from '@x18n/core'
 import { createPlaceholderComparer, localeSpellingKey } from '@x18n/core'
 import { extractableHardStrings } from '../extractors'
 
@@ -286,6 +286,16 @@ export const localeCodeConflict: Check = {
   },
 }
 
+/** A locale filter, naming the layer that set it when it is not the project's own config. */
+function filterName(config: ResolvedConfig, key: 'locales' | 'ignoreLocales'): string {
+  const origin = config.origins[key]
+  if (origin === 'parent')
+    return `"${key}" set in the root config`
+  return origin?.startsWith('plugin:')
+    ? `"${key}" set by the plugin ${origin.slice('plugin:'.length)}`
+    : `"${key}"`
+}
+
 function isLocaleList(value: unknown): value is readonly string[] {
   if (!Array.isArray(value) || value.length === 0)
     return false
@@ -312,9 +322,9 @@ export const requiredLocales: Check = {
     for (const locale of new Set(locales)) {
       const filters: string[] = []
       if (ctx.config.locales && !ctx.config.locales.includes(locale))
-        filters.push('"locales"')
+        filters.push(filterName(ctx.config, 'locales'))
       if (ctx.config.ignoreLocales.includes(locale))
-        filters.push('"ignoreLocales"')
+        filters.push(filterName(ctx.config, 'ignoreLocales'))
       if (filters.length) {
         yield { locale, severity: 'error', message: `Required locale "${locale}" is excluded by ${filters.join(' and ')}.` }
       }

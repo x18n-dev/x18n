@@ -319,7 +319,7 @@ A discovered resource counts even if it is empty or fails to parse. Other diagno
 
 The enabled check requires a nonempty `locales` array of nonempty strings. It accepts custom codes and counts each code once. Validate the entire list when the check runs so a mistake cannot block unrelated commands such as `x18n keys`. If the list is invalid, report one error and stop this check for the project.
 
-Report one diagnostic per affected locale so readers can see and filter each result directly. A missing resource uses the configured severity. A filter conflict always produces an error because the check cannot evaluate that locale. Continue with the rest of the list.
+Report one diagnostic per affected locale so readers can see and filter each result directly. A missing resource uses the configured severity. A filter conflict always produces an error because the check cannot evaluate that locale. The message names the root config or the plugin that set the filter when the project did not, since `ignoreLocales` merges additively and a project cannot clear an entry. Continue with the rest of the list.
 
 Declaring a required locale leaves the project's locale list and coverage unchanged. For example, if the last French resource disappears, report `fr` without adding a row with 0% coverage.
 
