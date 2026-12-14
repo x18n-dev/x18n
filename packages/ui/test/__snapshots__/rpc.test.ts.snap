@@ -63,11 +63,15 @@ exports[`agent tools > names the tools for MCP 1`] = `
     "safety": "read",
   },
   {
-    "description": "One key: its value in every locale with file and line (and its translation \`state\` and \`description\` when the file records them), locales where it is missing, usages in code with a few lines of context, and diagnostics. Check a key with it before creating or renaming one.",
+    "description": "One key: its value in every locale with file and line (and its translation \`state\` and \`description\` when the file records them), locales where it is missing, usages in code with a few lines of context, and diagnostics. Pass \`file\` for a message of a component block. Check a key with it before creating or renaming one.",
     "id": "x18n:get",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "properties": {
+        "file": {
+          "description": "The source file that owns the message, for a component's own block. Without it the key is a shared one.",
+          "type": "string",
+        },
         "key": {
           "description": "Full key, for example \`nav.home\` or \`common:save\`.",
           "type": "string",
@@ -277,6 +281,10 @@ exports[`agent tools > names the tools for MCP 1`] = `
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "properties": {
+        "file": {
+          "description": "The source file that owns the messages, for a component's own block. Without it the keys are shared ones.",
+          "type": "string",
+        },
         "force": {
           "description": "Write values even when their placeholders differ from the source value.",
           "type": "boolean",

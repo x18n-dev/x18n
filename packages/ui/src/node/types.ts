@@ -130,6 +130,8 @@ export interface AgentCheckQuery extends ProjectQuery, PageQuery {
 
 export interface AgentSetQuery extends ProjectQuery {
   readonly messages: Readonly<Record<LocaleCode, Readonly<Record<string, MessageLeaf>>>>
+  /** The source file that owns the messages, for a component's own block. Without it the keys are shared ones. */
+  readonly file?: string | undefined
   readonly force?: boolean | undefined
 }
 

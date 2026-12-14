@@ -221,6 +221,7 @@ export const AgentCheckSchema: v.GenericSchema<AgentCheckQuery> = v.object({
 export const AgentSetSchema: v.GenericSchema<AgentSetQuery> = v.object({
   project,
   messages: v.pipe(v.record(v.string(), v.record(v.string(), leaf)), v.description('`{ "<locale>": { "<key>": "<value>" } }`, the same shape as `x18n apply`.')),
+  file: v.exactOptional(v.pipe(v.string(), v.description('The source file that owns the messages, for a component\'s own block. Without it the keys are shared ones.'))),
   force: v.optional(v.pipe(v.boolean(), v.description('Write values even when their placeholders differ from the source value.'))),
 })
 

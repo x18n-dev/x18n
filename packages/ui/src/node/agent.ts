@@ -77,8 +77,8 @@ export function registerAgentTools(ctx: DevframeNodeContext, projects: readonly 
     }
   })
 
-  tool('get', 'read', 'One key: its value in every locale with file and line (and its translation `state` and `description` when the file records them), locales where it is missing, usages in code with a few lines of context, and diagnostics. Check a key with it before creating or renaming one.', KeyQuerySchema, (query) => {
-    const detail = keyDetail(pick(query.project), query.key)
+  tool('get', 'read', 'One key: its value in every locale with file and line (and its translation `state` and `description` when the file records them), locales where it is missing, usages in code with a few lines of context, and diagnostics. Pass `file` for a message of a component block. Check a key with it before creating or renaming one.', KeyQuerySchema, (query) => {
+    const detail = keyDetail(pick(query.project), query.key, query.file)
     if (!detail)
       throw errors.X18N4006({ key: query.key })
     return detail
@@ -139,7 +139,13 @@ export function registerAgentTools(ctx: DevframeNodeContext, projects: readonly 
 
   tool('set_messages', 'action', 'Set many messages at once: `messages` is `{ "<locale>": { "<key>": "<value>" } }`, the same shape as `x18n apply`. Files keep their format, key style and order. When a value drops or adds placeholders compared to the source value, nothing is written and `problems` lists them (`applied: false`); fix the values, or pass `force: true`.', AgentSetSchema, (query) => {
     const p = pick(query.project)
-    return applyOps(p, parseMessageBatch(p.project, query.messages), { force: query.force })
+    const ops = parseMessageBatch(p.project, query.messages).map(op => op.type === 'set' && query.file !== undefined
+      ? {
+          ...op,
+          file: query.file,
+        }
+      : op)
+    return applyOps(p, ops, { force: query.force })
   })
 
   tool('reviews', 'read', 'Review threads: comments, approvals, change requests and suggested values on messages, per key and locale, with each thread\'s state. Pass `open: true` for unresolved ones only.', ReviewQuerySchema, (query) => {
