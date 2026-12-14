@@ -1511,12 +1511,12 @@ class PlanBuilder {
 
   markFresh(op: Extract<EditOp, { type: 'mark-fresh' }>): void {
     this.requireReviews()
-    if (this.options.message(op.key, this.state.sourceLocale) === undefined)
+    if (this.options.message(op.key, this.state.sourceLocale, op.file) === undefined)
       throw errors.X18N4006({ key: op.key })
-    const locales = op.locales ?? this.state.locales.filter(locale => this.options.message(op.key, locale) !== undefined)
+    const locales = op.locales ?? this.state.locales.filter(locale => this.options.message(op.key, locale, op.file) !== undefined)
     this.touched.add(op.key)
     for (const locale of locales)
-      this.recordSource(op.key, locale, true)
+      this.recordSource(op.key, locale, true, op.file)
   }
 
   set(op: Extract<EditOp, { type: 'set' }>): void {

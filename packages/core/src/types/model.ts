@@ -198,7 +198,7 @@ export type EditOp
     /** Sets the value of a suggestion and resolves it. */
   | { readonly type: 'apply-suggestion', readonly id: string }
     /** Records that translations are up to date with the current source value. Default: every translated locale. */
-  | { readonly type: 'mark-fresh', readonly key: KeyString, readonly locales?: readonly LocaleCode[] | undefined }
+  | { readonly type: 'mark-fresh', readonly key: KeyString, readonly locales?: readonly LocaleCode[] | undefined, readonly file?: string | undefined }
 
 export interface ExtractItem {
   readonly path: string

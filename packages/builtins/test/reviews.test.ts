@@ -172,6 +172,44 @@ const { t } = useI18n({ useScope: 'local' })
     expect(files.get('locales/de.json')).toContain('Speichern')
   })
 
+  it('marks a block message fresh in its own layer', async () => {
+    const { project, files } = await setup({
+      'package.json': JSON.stringify({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/Banner.vue': `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <p>{{ t('save') }}</p>
+</template>
+
+<i18n locale="en">
+{ "save": "Save block" }
+</i18n>
+<i18n locale="de">
+{ "save": "Block speichern" }
+</i18n>
+`,
+    })
+    await run(project, {
+      type: 'mark-fresh',
+      key: 'save',
+      locales: ['de'],
+      file: 'src/Banner.vue',
+    })
+    const data = parse(files.get('.x18n/reviews.yml')!) as {
+      files?: Record<string, { sources?: Record<string, Record<string, string>> }>
+      sources?: Record<string, Record<string, string>>
+    }
+    // The source record belongs to the block, and the shared layer records nothing.
+    expect(data.files?.['src/Banner.vue']?.sources?.save?.de).toBeDefined()
+    expect(data.sources?.save?.de).toBeUndefined()
+  })
+
   it('writes comments to .x18n/reviews.yml, sorted by key', async () => {
     const { project, files } = await setup()
     await run(project, review('save', 'de', 'comment', { text: 'Fine?', id: 'aaaaaa' }), review('login.title', 'de', 'request-change', { text: 'Too formal, use "Anmelden".', id: 'bbbbbb' }))

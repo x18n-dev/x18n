@@ -1672,6 +1672,7 @@ export type EditOp = {
   readonly type: "mark-fresh";
   readonly key: KeyString;
   readonly locales?: readonly LocaleCode[] | undefined;
+  readonly file?: string | undefined;
 };
 export type ErrorCode = keyof typeof errorDefinitions;
 export type FileChange = {
