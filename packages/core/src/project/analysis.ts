@@ -900,7 +900,6 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
     updateRemoved(tombstones, anyUsed)
     updateUnused(state, allKeys, reachedBySpelling, isUnusedAt)
     state.clearDirtyUsageKeys()
-    state.clearDirtyUsageKeys()
 
     if (!cachedCoverage
       || cachedCoverage.resourceRevision !== state.resourceRevision
