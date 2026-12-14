@@ -12,6 +12,11 @@ import { braces, linked, messageLiteral } from '../../placeholders'
  * when it does. A block stays with the component under every scope but `parent`, which hands it to the ancestor's
  * composer. `global` and `isolated` never register it at all, so it reads as the component's own messages and nothing
  * else; a call that asks for those scopes resolves in the shared layer instead, which leaves the block unused.
+ *
+ * `parent` reads as `global`: its messages are readable by every component below that ancestor, and which ones those are
+ * is the component tree, which this project does not track. A descendant that reads such a key is therefore not reported
+ * missing. Reading the block as the file's own would report it missing there instead, and a false miss is what a layer is
+ * for avoiding, so the leak wins.
  */
 function blockLayer(scripts: readonly string[]): MessageLayer {
   // `parent` is the one scope that hands the block to another composer; every other scope keeps it with the component.

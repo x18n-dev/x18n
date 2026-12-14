@@ -86,8 +86,12 @@ The layer is a property of the **resource**, not of the usage:
   scope (`getScope` falls back to `'__i18n' in component ? 'local' : 'global'` when the call passes no options, and to
   `useScope || 'local'` when it does), and never merges a plain block into the shared messages.
 - The one scope that hands a block elsewhere is `parent`, which registers it with the ancestor's composer: that block is a
-  global layer resource. `global` and `isolated` never register a block at all, so its messages stay the component's own
-  and a call on those scopes reads the shared messages instead, which leaves the block unused. That is the truth.
+  global layer resource, because its messages are readable by the components below that ancestor rather than by one file.
+  Which components those are is the component tree, a non-goal here, so a descendant that reads such a key is not
+  reported missing. Reading the block as the file's own would report it missing there instead, and a false miss is what
+  the layer exists to avoid.
+- `global` and `isolated` never register a block at all, so its messages stay the component's own and a call on those
+  scopes reads the shared messages instead, which leaves the block unused. That is the truth.
 - A locale file on disk is always a global layer resource.
 - A block that reads its messages through `src` is a file layer resource when exactly one component references it, and that
   component keeps the block with itself. Otherwise it is a global layer resource.
@@ -277,13 +281,16 @@ Known limits, each a follow-up:
 - The Options API instance is read from the entry file that calls `createI18n`, with a textual test for `legacy: false`.
   A project that builds its instance somewhere else keeps the Composition API reading: a `$t` call in a component with a
   block is then a shared call.
+- `useScope: 'parent'` is the shared layer, so a component below that ancestor reads one of its keys without being
+  reported missing. The component tree would settle it, and it is a non-goal.
 - The resource index is rebuilt as a whole when one of its blocks changes, so the cost of a block edit follows the size
   of the project rather than the size of the file.
 
 ## Non-goals
 
 - No evaluation of runtime values. A composer received from a composable, a variable, or an object built at runtime is not read.
-- No tracking of which component renders which child. Only the calling file matters.
+- No tracking of which component renders which child, which is why `useScope: 'parent'` reads as the shared layer. Only the
+  calling file matters.
 - No custom named scope that another file can address by name. Every library that offers that shape does it with a namespace, which already exists.
 - No change to the `src` rule beyond D5.
 
