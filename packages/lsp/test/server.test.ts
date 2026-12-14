@@ -64,8 +64,14 @@ async function connect(dir: string, initializationOptions?: InitializeParams['in
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), 'x18n-lsp-'))
   await cp(join(fixtures, 'vue-i18n'), root, { recursive: true })
-  await writeFile(join(root, 'src/DualBlock.vue'), `<template>
-  <p>{{ $t('local.hint') }}</p>
+  await writeFile(join(root, 'src/DualBlock.vue'), `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <p>{{ t('local.hint') }}</p>
 </template>
 
 <i18n lang="json">

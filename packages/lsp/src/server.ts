@@ -1603,7 +1603,7 @@ class Server {
       decorations: entry.project.usages({ path }).flatMap(({ usage }) => {
         if (usage.key === undefined)
           return []
-        const stored = entry.project.lookup(usage.key, locale)?.value
+        const stored = entry.project.lookup(usage.key, locale, usage.file)?.value
         const value = valueText(entry.project, stored, usage.paramValues)
         const state = usage.dynamic !== false
           ? 'dynamic' as const
