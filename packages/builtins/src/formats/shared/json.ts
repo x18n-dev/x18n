@@ -45,7 +45,7 @@ function readNode(node: Node, path: string[], ranges: Map<string, NodeRange>): M
   if (node.type === 'array') {
     return membersOf(node).map(({ key, keyRange, valueNode }) => readMember(valueNode, [...path, key], keyRange, ranges)).filter(item => item !== undefined)
   }
-  const out: MutableTree = {}
+  const out: MutableTree = Object.create(null)
   for (const { key, keyRange, valueNode } of membersOf(node)) {
     const child = readMember(valueNode, [...path, key], keyRange, ranges)
     if (child !== undefined)

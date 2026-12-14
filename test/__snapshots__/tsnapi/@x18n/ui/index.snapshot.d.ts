@@ -170,6 +170,7 @@ export interface OpenQuery extends ProjectQuery {
 }
 export interface PlanQuery extends ProjectQuery {
   readonly ops: readonly UiEditOp[];
+  readonly answers?: Readonly<Record<string, string>> | undefined;
 }
 export interface PlanView {
   readonly keys: readonly KeyString[];
