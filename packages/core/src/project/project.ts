@@ -1487,12 +1487,12 @@ export function createProject(options: CreateProjectOptions): Project {
       }
       const stored = value.toLowerCase()
       if (stored === lower)
-        return 3 * band
+        return 4 * band
+      if (stored.includes(lower))
+        return 3 * band + fuzzyScore(query, value)
       const fixed = templateScore(value)
       if (fixed >= 0)
         return 2 * band + fixed
-      if (stored.includes(lower))
-        return band + fuzzyScore(query, value)
       return options.exact
         ? -1
         : fuzzyScore(query, value)

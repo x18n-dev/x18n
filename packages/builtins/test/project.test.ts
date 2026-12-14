@@ -110,7 +110,7 @@ describe('project read path', () => {
     expect(found('')).toEqual([])
   })
 
-  it('ranks whole values, templates by fixed text, substrings and fuzzy matches across locales', async () => {
+  it('ranks whole values, containing values, templates by fixed text and fuzzy matches across locales', async () => {
     const query = 'Hello Anna!'
     const { project } = await createTestProject({
       'package.json': json({
@@ -133,17 +133,17 @@ describe('project read path', () => {
 
     expect(project.search(query, { matchTemplates: true }).map(m => [m.key, m.locale, m.value])).toEqual([
       ['literal', 'fr', query],
+      ['substring', 'en', 'Note: Hello Anna!'],
       ['specific', 'en', 'hello {name}!'],
       ['broad', 'en', 'hello {rest}'],
-      ['substring', 'en', 'Note: Hello Anna!'],
       ['fuzzy', 'en', 'Hello Aunt Anna!'],
     ])
     expect(project.search(query, { matchTemplates: true, exact: true }).map(m => m.key))
       .toEqual([
         'literal',
+        'substring',
         'specific',
         'broad',
-        'substring',
       ])
     expect(project.search(query).map(m => m.key)).toEqual(['literal', 'substring', 'fuzzy'])
   })
