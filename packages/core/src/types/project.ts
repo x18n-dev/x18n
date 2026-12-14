@@ -63,7 +63,7 @@ export interface UsageQuery {
   /** Every usage of a key under this prefix (subtree). */
   readonly prefix?: KeyString | undefined
   readonly path?: string | undefined
-  /** Only usages of one layer: the global ones, or those the given file owns. */
+  /** Only usages the given file owns. Without it, every usage of the key, whichever layer reads it. */
   readonly file?: string | undefined
 }
 
