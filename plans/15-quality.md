@@ -43,7 +43,7 @@ Test behaviour, not implementation: assert outputs and file contents, avoid modu
 
 ## Performance budgets
 
-These are the 1.0 bar. They are measured in CI on a generated fixture (5,000 source files, 4 locales, 3,000 keys) with a benchmark script, tracked from M3 and gated from M11. CI fails on a regression of more than 20% against the main branch.
+These are the 1.0 bar. They are measured in CI on a generated fixture (5,000 source files, 4 locales, 3,000 keys) with a benchmark script, tracked from M3 and gated from M11. CI fails on a regression of more than 20% against the main branch, compared only when both sides ran the same fixture version: a change to the fixture is a new version, and numbers from another workload say nothing.
 
 | Scenario | Budget |
 | --- | --- |

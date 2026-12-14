@@ -218,21 +218,24 @@ One implementation rule: lookup is two map reads. A loop over the resources of a
 
 ## Stages
 
-### Stage 1 - read path
+### Stage 1 - read path (landed)
 
 G1 to G4, plus the parts of G7 that read. `check`, LSP diagnostics, unused and coverage become right, and writes stay on today's logic.
 
 Exit criteria: every row of the user case table, with no config, on the source locale and on a target locale.
 
-### Stage 2 - write path
+### Stage 2 - write path (landed)
 
 G5 and the rest of G7. New messages land in the right layer, a rename across layers is planned or refused, and baseline and review identity follow.
 
-### Stage 3 - read `useScope` automatically
+### Stage 3 - read `useScope` per call
 
-The part of G6 that reads the composer. Stage 1 already needs the judgement function, so what is left is its accuracy: literal options, defaults per library, and a readable fallback.
+The part of G6 that reads the composer per call: literal options, defaults per library, and a readable fallback, on top
+of the component-level reading that stage 1 already has.
 
-## What landed in stage 1
+## What landed
+
+Stage 1 and stage 2 are in, on the vue-i18n preset, with the surfaces that read and write a message.
 
 - The layer reaches a resource through the finder and a usage through the scanner. It is read from the composer option
   (`useScope`) declared on the call spec, and a value that cannot be read statically stays `global`.
@@ -244,19 +247,25 @@ The part of G6 that reads the composer. Stage 1 already needs the judgement func
   invents a conflict.
 - A Vue template now sees the composer its script declares. Before this, a factory's namespace and prefix did not reach
   template expressions at all, so `t()` in a template was always the global, unnamespaced call.
-- The bench fixture now gives one in ten components a local block. With that fixture: cold check 1053 ms (budget
-  10 s), warm 845 ms (2 s), rescan 0.7 ms (50 ms), memory 198 MB (300 MB).
+- The planner writes a file layer message into the block that owns it, and inserts `<i18n locale="...">` into the
+  component when it has no block for that locale yet.
+- `get`, `message`, `lookup`, `messages` and `keys` take the owning file, and the baseline, the review file, the LSP and
+  the UI key tree carry the same identity.
+- A discovery answers a change for the files it names (`FinderContext.changed`), so an edit to one component no longer
+  reads and parses every other component. The bench fixture, which gives one in ten components a local block, is
+  versioned, and the regression gate only speaks when both sides ran the same fixture version.
 
-Known limits of this stage, each a follow-up:
+The budgets of this document hold with that fixture, measured in CI on both sides of the gate.
+
+Known limits, each a follow-up:
 
 - `unused` and coverage are keyed by spelling, not by identity. A file layer usage marks the shared message of the same
   spelling as used. The bench and the tests record this rather than hide it.
 - A block's layer is read from the component's scripts as a whole, with a textual test for `useScope: 'local'`. The
   scanner reads the same option per call from the AST. A component that mixes both scopes reads as `file` at the
   resource side.
-- `Project` queries still address the global layer only. `KeyQuery.file` and the optional file on `get`, `message` and
-  `lookup` are stage 2.
-- Writing into a component that has no block for a locale is still undecided.
+- A file's resource index is rebuilt as a whole when one of its blocks changes, so the cost of a block edit follows the
+  size of the project rather than the size of the file.
 
 ## Non-goals
 
