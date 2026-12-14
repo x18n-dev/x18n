@@ -1978,11 +1978,18 @@ export function createProject(options: CreateProjectOptions): Project {
     }
   })()
 
-  const machine = (key: KeyString, locale: LocaleCode): MachineRecord | undefined =>
-    machineOf(reviewData, key, locale, message(key, locale)?.value)
-    ?? [
-      ...Object.keys(reviewData.files ?? {}),
-    ].map(file => machineOf(reviewData, key, locale, message(key, locale, file)?.value, file)).find(record => record !== undefined)
+  const machine = (key: KeyString, locale: LocaleCode): MachineRecord | undefined => {
+    const global = machineOf(reviewData, key, locale, message(key, locale)?.value)
+    if (global !== undefined || reviewData.files === undefined)
+      return global
+    // A thread of a component's own block records its translator in that file's section, and no other one.
+    for (const file of Object.keys(reviewData.files)) {
+      const record = machineOf(reviewData, key, locale, message(key, locale, file)?.value, file)
+      if (record !== undefined)
+        return record
+    }
+    return undefined
+  }
 
   // Created on first use: most runs never translate.
   let translations: Translation | undefined
