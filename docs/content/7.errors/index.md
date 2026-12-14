@@ -31,7 +31,7 @@ The first digit is the group:
 | [X18N2005](/errors/x18n2005) | Locale file could not be executed | `1` |
 | [X18N3001](/errors/x18n3001) | Source file could not be scanned | `1` |
 | [X18N4001](/errors/x18n4001) | Resource is read-only | `1` |
-| [X18N4002](/errors/x18n4002) | Rename target already exists | `1` |
+| [X18N4002](/errors/x18n4002) | Rename target conflicts with another message | `1` |
 | [X18N4003](/errors/x18n4003) | A decision is needed | `3` |
 | [X18N4004](/errors/x18n4004) | Plan is stale | `4` |
 | [X18N4005](/errors/x18n4005) | No resource for the key | `1` |

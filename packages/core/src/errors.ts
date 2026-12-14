@@ -85,7 +85,7 @@ export const errorDefinitions = {
       : 'already exists'}${p.files.length
       ? ` in ${p.files.join(', ')}`
       : ''}`,
-    fix: 'Delete or rename the existing key first.',
+    fix: 'Choose another destination, or move the blocking key first.',
   },
   X18N4003: {
     why: (p: { decisions: readonly string[] }): string => `A decision is needed: ${p.decisions.join(' ')}`,
