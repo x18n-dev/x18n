@@ -75,8 +75,9 @@ export interface CallSpec {
   readonly key?: number | ArgSource | undefined;
   readonly namespace?: ArgSource | string | undefined;
   readonly layer?: {
-    readonly option: string;
-    readonly file: readonly string[];
+    readonly option?: string | undefined;
+    readonly file?: readonly string[] | undefined;
+    readonly default?: "file" | "global" | undefined;
   } | undefined;
   readonly keyPrefix?: ArgSource | undefined;
   readonly params?: ParamsSource | undefined;

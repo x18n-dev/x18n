@@ -499,12 +499,21 @@ class FileScan {
       : undefined
   }
 
-  /** `file` when the call passes the layer option with one of the values that read the usage's own file. */
+  /**
+   * `file` when the call passes the layer option with one of the values that read the usage's own file, or when it passes no
+   * option and the library's layer defaults to its own file. A value that cannot be read stays `global`.
+   */
   layerArg(args: readonly ArgValue[], source: CallSpec['layer']): MessageLayer {
     if (source === undefined)
       return 'global'
-    const value = this.stringArg(this.argValues(args, { arg: 0, property: source.option }, 0)[0])
-    return value !== undefined && source.file.includes(value)
+    const fallback = source.default ?? 'global'
+    if (source.option === undefined)
+      return fallback
+    const argument = this.argValues(args, { arg: 0, property: source.option }, 0)[0]
+    if (argument === undefined)
+      return fallback
+    const value = this.stringArg(argument)
+    return value !== undefined && source.file?.includes(value) === true
       ? 'file'
       : 'global'
   }
@@ -1532,7 +1541,9 @@ export function scanExpressions(
       if (res.keySlots)
         keySlots.push(...res.keySlots)
     }
-    catch {}
+    catch {
+      // A template expression that does not parse gives no usages; the rest of the file still does.
+    }
   }
   return { usages, keySlots, hardStrings: [] }
 }

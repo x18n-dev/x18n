@@ -624,6 +624,13 @@ exports[`schemas > config schema 1`] = `
               "layer": {
                 "additionalProperties": false,
                 "properties": {
+                  "default": {
+                    "enum": [
+                      "file",
+                      "global",
+                    ],
+                    "type": "string",
+                  },
                   "file": {
                     "items": {
                       "type": "string",
@@ -634,10 +641,7 @@ exports[`schemas > config schema 1`] = `
                     "type": "string",
                   },
                 },
-                "required": [
-                  "option",
-                  "file",
-                ],
+                "required": [],
                 "type": "object",
               },
               "namespace": {
@@ -1205,6 +1209,13 @@ exports[`schemas > plugin schema 1`] = `
               "layer": {
                 "additionalProperties": false,
                 "properties": {
+                  "default": {
+                    "enum": [
+                      "file",
+                      "global",
+                    ],
+                    "type": "string",
+                  },
                   "file": {
                     "items": {
                       "type": "string",
@@ -1215,10 +1226,7 @@ exports[`schemas > plugin schema 1`] = `
                     "type": "string",
                   },
                 },
-                "required": [
-                  "option",
-                  "file",
-                ],
+                "required": [],
                 "type": "object",
               },
               "namespace": {

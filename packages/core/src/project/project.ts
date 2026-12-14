@@ -1192,9 +1192,20 @@ export function createProject(options: CreateProjectOptions): Project {
     let list = resolved.get(state)
     if (!list) {
       const scopes = state.result.scopes ?? []
-      list = state.result.usages.map(candidate => resolver.resolve(candidate, scopes, path, 'scanner', key => hasIndexedKey(key, candidate.layer === 'file'
-        ? path
-        : undefined)))
+      // A call reads its own file only where that file holds a message of its own; without one it reads the shared messages.
+      const ownsLayer = resIdx().files.has(path)
+      list = state.result.usages.map((candidate) => {
+        const usage = resolver.resolve(candidate, scopes, path, 'scanner', key => hasIndexedKey(key, candidate.layer === 'file'
+          ? path
+          : undefined))
+        return usage.layer === 'file' && !ownsLayer
+          ? {
+              ...usage,
+              layer: 'global',
+              file: undefined,
+            }
+          : usage
+      })
       resolved.set(state, list)
     }
     return list

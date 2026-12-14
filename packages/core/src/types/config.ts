@@ -29,10 +29,12 @@ export interface CallSpec {
   /** Where the namespace comes from (call option, or factory argument when `factory` is true), or a fixed namespace such as `'shared'` for a hook that wraps `useTranslation('shared')`. */
   readonly namespace?: ArgSource | string | undefined
   /**
-   * Which layer the usages of this call read. `option` names an option of the call (`useScope`) and `file` lists the values that
-   * read the messages of the usage's own file (`['local']`). Every other value, and one that cannot be read, is `global`.
+   * Which layer the usages of this call read. `option` names an option of the call (`useScope`) and `file` lists the values
+   * that read the messages of the usage's own file (`['local']`). `default` is the layer when the call passes no such
+   * option, and the whole layer of a library whose component bundle exists without one. A value that cannot be read stays
+   * `global`, and every other value of `option` is `global` too.
    */
-  readonly layer?: { readonly option: string, readonly file: readonly string[] } | undefined
+  readonly layer?: { readonly option?: string | undefined, readonly file?: readonly string[] | undefined, readonly default?: 'file' | 'global' | undefined } | undefined
   /** Where a key prefix comes from (`keyPrefix` option, or next-intl `useTranslations('a.b')`). */
   readonly keyPrefix?: ArgSource | undefined
   /** Where the params passed to the message are. For factories, those of the returned functions. */
