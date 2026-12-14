@@ -198,6 +198,13 @@ function mirrorPath(path: string, from: LocaleCode, to: LocaleCode): string {
   return path.replace(new RegExp(`(^|[/._-])${escaped}(?=$|[/._-])`, 'g'), `$1${to}`)
 }
 
+/** One identity for a key and the file that owns it, so the same spelling in two layers stays two messages. */
+function layerId(key: KeyString, file: string | undefined): string {
+  return file === undefined
+    ? key
+    : `${file}\u0000${key}`
+}
+
 function importEdit(text: string, lines: readonly string[]): TextEdit | undefined {
   const missing = lines.filter(line => !text.includes(line.trim()))
   if (missing.length === 0)
@@ -239,8 +246,8 @@ class PlanBuilder {
   readonly touched = new Set<KeyString>()
   readonly stateById: ReadonlyMap<string, ResourceState>
   readonly config: ResolvedConfig
-  /** Source values set by this plan, for the source records of targets set after them. */
-  readonly plannedSource = new Map<KeyString, MessageLeaf>()
+  /** Source values set by this plan, by layer and key, for the source records of targets set after them. */
+  readonly plannedSource = new Map<string, MessageLeaf>()
   readonly reviewEdits: ReviewEdit[] = []
   draft: ReviewDraft | undefined
 
@@ -1011,9 +1018,8 @@ class PlanBuilder {
   recordSource(key: KeyString, locale: LocaleCode, force = false, file?: string): void {
     if (locale === this.state.sourceLocale || (!force && this.state.reviews?.text === undefined))
       return
-    const source = this.plannedSource.has(key)
-      ? this.plannedSource.get(key)
-      : this.options.message(key, this.state.sourceLocale, file)?.value
+    const source = this.plannedSource.get(layerId(key, file))
+      ?? this.options.message(key, this.state.sourceLocale, file)?.value
     if (source !== undefined)
       this.reviewDraft()?.record(key, locale, sourceHash(source), file)
   }
@@ -1093,7 +1099,7 @@ class PlanBuilder {
     if (!this.setValue(op.key, op.locale, op.value, replace, undefined, op.file))
       return
     if (op.locale === this.state.sourceLocale)
-      this.plannedSource.set(op.key, op.value)
+      this.plannedSource.set(layerId(op.key, op.file), op.value)
     else if (op.value !== '')
       this.recordSource(op.key, op.locale, op.machine !== undefined, op.file)
     if (op.machine && op.locale !== this.state.sourceLocale) {

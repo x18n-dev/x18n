@@ -1,6 +1,7 @@
 import type { EditOp, Format, HistoryProvider, KeyString, LocaleCode, MessageChange, Plugin, Project, ReviewEdit, UserConfig } from '@x18n/core'
 import { renderPrompt } from '@x18n/core'
 import { describe, expect, it } from 'vitest'
+import { parse } from 'yaml'
 import { createTestProject, json } from './_utils'
 
 const locales = {
@@ -362,6 +363,62 @@ describe('source records', () => {
     })
     expect(files.get('.x18n/reviews.yml')).toContain('sources:\n  login.title:\n    de: ')
     expect(stale(project)).toEqual(['save'])
+  })
+
+  it('records a target against the source of its own layer', async () => {
+    /** The source a shared target records, when a block message of the same spelling was set in the same plan. */
+    async function sourceOfSharedTarget(blockSource: string | undefined): Promise<string | undefined> {
+      const { project, files } = await setup({
+        'package.json': JSON.stringify({
+          dependencies: { 'vue-i18n': '*' },
+        }),
+        'src/Banner.vue': `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <p>{{ t('login.title') }}</p>
+</template>
+
+<i18n locale="en">
+{ "login.title": "Block" }
+</i18n>
+`,
+      })
+      files.set('.x18n/reviews.yml', 'x18n: 1\n')
+      await project.update([
+        { type: 'create', path: '.x18n/reviews.yml' },
+      ])
+      const ops: EditOp[] = blockSource === undefined
+        ? []
+        : [
+            {
+              type: 'set',
+              key: 'login.title',
+              locale: 'en',
+              value: blockSource,
+              file: 'src/Banner.vue',
+            },
+          ]
+      await run(project, ...ops, {
+        type: 'set',
+        key: 'login.title',
+        locale: 'de',
+        value: 'Einloggen',
+      })
+      const data = parse(files.get('.x18n/reviews.yml')!) as {
+        readonly sources?: Record<string, Record<string, string>>
+      }
+      return data.sources?.['login.title']?.de
+    }
+
+    const alone = await sourceOfSharedTarget(undefined)
+    const withBlock = await sourceOfSharedTarget('Block title')
+    expect(alone).toBeDefined()
+    // The block's new source must not stand in for the shared message's source.
+    expect(withBlock).toBe(alone)
   })
 })
 
