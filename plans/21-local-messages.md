@@ -296,6 +296,6 @@ Known limits, each a follow-up:
 
 ## Open questions
 
-1. **A locale with no block.** Settled: the planner inserts `<i18n locale="de">` into the component, so the message stays with the component that reads it. A separate file would be dead at runtime, the global layer would change what the component resolves, and a warning would leave the work to the user. A component reading its messages through `src`, or a block the planner cannot place, falls back to a plan warning.
+1. **A locale with no block.** Settled: the planner inserts `<i18n locale="de">` into the component, so the message stays with the component that reads it. A separate file would be dead at runtime, the global layer would change what the component resolves, and a warning would leave the work to the user. A component that reads its messages through `src` still gets an inline block, placed after its last inline one (`src` blocks keep their own files), and a project with no format to write the block stops the plan with `No format for resource <component>`.
 2. **A component that mixes scopes.** Recommended: the block is file layer, the global calls resolve as shared, and a shared key missing for them is reported.
 3. **A composer returned from a composable.** vue-i18n takes the local messages of the component that calls the composable, not of the composable's file. A call site outside the component file will be attributed to the wrong file. Recommended: mark it unreadable, resolve it as shared, and document the limit.
