@@ -2072,6 +2072,14 @@ exports[`rpc functions > lists usages and the analysis 2`] = `
     "linked",
     "unused",
   ],
+  "unusedMessages": [
+    {
+      "key": "linked",
+    },
+    {
+      "key": "unused",
+    },
+  ],
 }
 `;
 

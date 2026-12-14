@@ -367,6 +367,29 @@ const { t } = useI18n({ useScope: 'local' })
       const yaml = await readFile(join(dir, '.x18n/reviews.yml'), 'utf8')
       expect(yaml).toContain('files:')
       expect(yaml).toContain('src/Banner.vue:')
+      // The detail query names the file, and the key is not found without it.
+      const detail = wire(await context.rpc.invokeLocal('x18n:key', {
+        project: name,
+        key: 'title',
+        file: 'src/Banner.vue',
+      })) as { key: string, file?: string }
+      expect(detail).toMatchObject({
+        key: 'title',
+        file: 'src/Banner.vue',
+      })
+      expect(await context.rpc.invokeLocal('x18n:key', {
+        project: name,
+        key: 'title',
+      })).toBeNull()
+      // The agent's batch write names the file too.
+      await context.agent.invoke('x18n:set_messages', {
+        file: 'src/Banner.vue',
+        messages: {
+          de: { title: 'Neu' },
+        },
+      })
+      expect(await readFile(join(dir, 'src/Banner.vue'), 'utf8')).toContain('Neu')
+      expect(JSON.parse(await readFile(join(dir, 'src/locales/en.json'), 'utf8'))).toEqual({})
       // The agent tool names the same file.
       await context.agent.invoke('x18n:review', {
         key: 'title',

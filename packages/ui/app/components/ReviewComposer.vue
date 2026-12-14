@@ -7,8 +7,10 @@ import { t } from '../i18n'
 import { isComposing } from '../keyboard'
 import { reviewTypeOrder, reviewTypes } from '../review'
 
-const { reviewKey, locale, current, initialType = 'comment' } = defineProps<{
+const { reviewKey, file, locale, current, initialType = 'comment' } = defineProps<{
   reviewKey: string
+  /** The source file that owns the reviewed message, for a component block. */
+  file?: string | undefined
   locale: string
   /** The review type selected when it opens. */
   initialType?: ReviewType
@@ -57,6 +59,9 @@ async function send(): Promise<void> {
       {
         type: 'review',
         key: reviewKey,
+        ...file === undefined
+          ? {}
+          : { file },
         locale,
         review: type.value,
         ...text.value.trim() && {

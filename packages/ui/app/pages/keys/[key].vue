@@ -24,7 +24,10 @@ import { backend, currentProject, locales, projectName, showAllLocales, useLive,
 
 const route = useRoute()
 const key = computed(() => String(route.params.key))
-const detail = useLive((b, project) => b.key(project, key.value))
+const file = computed(() => typeof route.query.file === 'string'
+  ? route.query.file
+  : undefined)
+const detail = useLive((b, project) => b.key(project, key.value, file.value))
 
 const rows = computed(() => visibleLocales.value.map(locale => ({
   locale: locale.code,
@@ -43,7 +46,7 @@ async function save(force = false): Promise<void> {
   const edit = editing.value
   if (!edit)
     return
-  const result = await setMessage(key.value, edit.locale, edit.draft, force)
+  const result = await setMessage(key.value, edit.locale, edit.draft, file.value, force)
   if (result.applied) {
     editing.value = undefined
     problem.value = undefined
@@ -95,6 +98,7 @@ function openUsage(usage: UsageView): void {
           <span v-if="detail?.label !== undefined" class="break-all font-mono text-xs color-muted">{{ key }}</span>
         </div>
         <span v-if="detail?.namespace" class="badge self-end">{{ detail.namespace }}</span>
+        <span v-if="detail?.file" class="self-end font-mono text-xs color-muted">{{ detail.file }}</span>
       </header>
 
       <p v-if="detail === null" class="px-4 py-3 color-muted">
@@ -155,7 +159,7 @@ function openUsage(usage: UsageView): void {
             </div>
             <div v-if="row.thread?.comments.length || reviewing === row.locale" class="col-span-2 col-start-2 grid gap-3 pb-1">
               <ReviewThread v-if="row.thread?.comments.length" :thread="row.thread" :current="row.message?.value" />
-              <ReviewComposer v-if="reviewing === row.locale" :review-key="key" :locale="row.locale" :current="row.message?.value" @close="reviewing = undefined" />
+              <ReviewComposer v-if="reviewing === row.locale" :review-key="key" :file="file" :locale="row.locale" :current="row.message?.value" @close="reviewing = undefined" />
             </div>
           </div>
           <button v-if="hiddenCount" class="btn-ghost h-9 w-full justify-start px-4" @click="showAllLocales">

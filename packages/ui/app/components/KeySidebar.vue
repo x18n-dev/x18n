@@ -7,6 +7,7 @@ import { NuxtLink } from '#components'
 import { useRoute } from '#imports'
 import { t } from '../i18n'
 import { folderIds, treeRows } from '../key-tree'
+import { keyRoute } from '../links'
 import { useLive } from '../state'
 
 const ROW_HEIGHT = 28
@@ -145,7 +146,7 @@ watch([
             </button>
             <span v-else class="size-4 shrink-0" />
           </template>
-          <NuxtLink v-if="row.key" :to="`/keys/${encodeURIComponent(row.key)}`" dir="ltr" class="focus-ring ms-1 min-w-0 flex-auto truncate text-start" :aria-current="row.key === activeKey ? 'page' : undefined" :title="row.key">
+          <NuxtLink v-if="row.key" :to="keyRoute(row.key, row.file)" dir="ltr" class="focus-ring ms-1 min-w-0 flex-auto truncate text-start" :aria-current="row.key === activeKey ? 'page' : undefined" :title="row.key">
             {{ row.label }}
           </NuxtLink>
           <button v-else type="button" class="focus-ring ms-1 min-w-0 flex-auto truncate text-start" @click="toggle(row)">

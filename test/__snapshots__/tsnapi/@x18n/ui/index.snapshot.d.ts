@@ -44,6 +44,7 @@ export interface AgentUsagesQuery extends UsageQuery, PageQuery {}
 export interface AnalysisView {
   readonly project: string;
   readonly unused: readonly KeyString[];
+  readonly unusedMessages: readonly MessageRef[];
   readonly undefinedUsages: readonly UsageView[];
 }
 export interface ApplyQuery extends PlanQuery {
@@ -109,6 +110,7 @@ export interface HistoryView {
 export interface KeyDetail {
   readonly project: string;
   readonly key: KeyString;
+  readonly file?: string | undefined;
   readonly namespace: string | undefined;
   readonly label: string | undefined;
   readonly messages: readonly MessageView[];
@@ -119,6 +121,7 @@ export interface KeyDetail {
 }
 export interface KeyQuery extends ProjectQuery {
   readonly key: KeyString;
+  readonly file?: string | undefined;
 }
 export interface KeyRow {
   readonly key: KeyString;
@@ -256,6 +259,7 @@ export interface UsageQuery extends ProjectQuery {
 }
 export interface UsageView {
   readonly key: KeyString | undefined;
+  readonly file?: string | undefined;
   readonly raw: string;
   readonly path: string;
   readonly line: number;

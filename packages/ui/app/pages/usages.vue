@@ -8,6 +8,7 @@ import UiPage from '../components/ui/UiPage.vue'
 import UiSegmented from '../components/ui/UiSegmented.vue'
 import VirtualList from '../components/VirtualList.vue'
 import { t } from '../i18n'
+import { keyRoute } from '../links'
 import { backend, projectName, useLive } from '../state'
 
 const analysis = useLive((b, project) => b.analysis(project))
@@ -28,6 +29,15 @@ const undefinedByKey = computed(() => {
 const dynamic = computed(() => (usages.value ?? []).filter(u => u.dynamic !== false))
 const all = computed(() => (usages.value ?? []).filter(u => !filter.value || u.path.includes(filter.value) || (u.key ?? u.raw).includes(filter.value)))
 const unused = computed(() => analysis.value?.unused ?? [])
+/** Where an unused key lives: the block that owns it when the shared layer does not, so its row opens. */
+const unusedTargets = computed(() => {
+  const map = new Map<string, string | undefined>()
+  for (const ref of analysis.value?.unusedMessages ?? []) {
+    if (!map.has(ref.key) || ref.file === undefined)
+      map.set(ref.key, ref.file)
+  }
+  return map
+})
 
 // The bulk delete: a dry run first, then the write after the user confirms.
 const deletion = ref<UnusedDeletionView>()
@@ -144,7 +154,7 @@ const tabs = computed(() => [
       </div>
       <VirtualList :items="unused" :estimate="29" :get-key="k => k">
         <template #default="{ item: key }">
-          <NuxtLink :to="`/keys/${encodeURIComponent(key)}`" class="focus-ring flex items-center gap-2 border-b border-base px-4 py-1.5 font-mono text-xs transition-colors hover:bg-hover">
+          <NuxtLink :to="keyRoute(key, unusedTargets.get(key))" class="focus-ring flex items-center gap-2 border-b border-base px-4 py-1.5 font-mono text-xs transition-colors hover:bg-hover">
             <span class="i-ph-ghost-duotone color-faint" />
             {{ key }}
           </NuxtLink>
@@ -174,7 +184,7 @@ const tabs = computed(() => [
         <template #default="{ item: usage }">
           <div class="grid grid-cols-[minmax(0,22rem)_1fr] items-center gap-4 border-b border-base px-4 py-1 transition-colors hover:bg-hover">
             <FilePath :path="usage.path" :line="usage.line" />
-            <NuxtLink v-if="usage.key" :to="`/keys/${encodeURIComponent(usage.key)}`" class="truncate font-mono text-xs hover:underline">
+            <NuxtLink v-if="usage.key" :to="keyRoute(usage.key, usage.file)" class="truncate font-mono text-xs hover:underline">
               {{ usage.key }}
             </NuxtLink>
             <span v-else class="truncate font-mono text-xs color-muted">{{ usage.raw }}</span>

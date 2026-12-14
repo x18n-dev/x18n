@@ -11,7 +11,7 @@ export interface UiBackend {
   readonly capabilities: { readonly write: boolean, readonly prompts: boolean, readonly openInEditor: boolean }
   readonly project: () => Promise<ProjectList>
   readonly keys: (project: string) => Promise<KeyTable>
-  readonly key: (project: string, key: string) => Promise<KeyDetail | null>
+  readonly key: (project: string, key: string, file?: string) => Promise<KeyDetail | null>
   readonly usages: (project: string) => Promise<UsageView[]>
   readonly analysis: (project: string) => Promise<AnalysisView>
   readonly diagnostics: (project: string, query: Omit<DiagnosticQuery, 'project'>) => Promise<DiagnosticPage>
@@ -30,13 +30,19 @@ export interface UiBackend {
   readonly onChange: (listener: (state: X18nState) => void) => () => void
 }
 
-// Static dumps are keyed by the exact arguments, so reads always pass `{ project }` and nothing else,
-// and diagnostics pass the fields of a query only when set, with `page` always (see `diagnosticQueries`).
+// Static dumps are keyed by the exact arguments, so reads pass `{ project }` and nothing else, plus only the fields of a
+// query that are set: a key's `file`, or a diagnostic's filters with `page` always (see `diagnosticQueries`).
 function reads(rpc: DevframeRpcClient): Pick<UiBackend, 'project' | 'keys' | 'key' | 'usages' | 'analysis' | 'diagnostics' | 'reviews' | 'explain' | 'extractCandidates'> {
   return {
     project: () => rpc.call('x18n:project'),
     keys: project => rpc.call('x18n:keys', { project }),
-    key: (project, key) => rpc.call('x18n:key', { project, key }),
+    key: (project, key, file) => rpc.call('x18n:key', {
+      project,
+      key,
+      ...file === undefined
+        ? {}
+        : { file },
+    }),
     usages: project => rpc.call('x18n:usages', { project }),
     analysis: project => rpc.call('x18n:analysis', { project }),
     diagnostics: (project, { codes, locale, page }) => rpc.call('x18n:diagnostics', {

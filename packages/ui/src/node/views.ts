@@ -257,6 +257,9 @@ function usageView(p: UiProject, usage: Usage, possible = false): UsageView {
   const position = index.position(usage.range.start)
   return {
     key: usage.key,
+    ...usage.file === undefined
+      ? {}
+      : { file: usage.file },
     raw: usage.raw,
     path: usage.path,
     line: position.line + 1,
@@ -277,14 +280,14 @@ function wire(p: UiProject, diagnostics: readonly Diagnostic[]): WireDiagnostic[
   return diagnostics.map(d => toWireDiagnostic(p.name, d, path => p.project.text(path)))
 }
 
-export function keyDetail(p: UiProject, key: KeyString): KeyDetail | null {
+export function keyDetail(p: UiProject, key: KeyString, file?: string): KeyDetail | null {
   const { project } = p
-  const info = project.get(project.parseKey(key))
+  const info = project.get(project.parseKey(key), file)
   if (!info)
     return null
   const syntaxes = project.placeholderSyntaxes
   const outdated = new Set(outdatedByKey(project.analyze().coverage).get(info.key))
-  const source = project.message(info.key, project.sourceLocale)?.value
+  const source = project.message(info.key, project.sourceLocale, file)?.value
   const sourceThen = (change: MessageChange | undefined): string | undefined => {
     const then = change && project.valueAt(info.key, project.sourceLocale, change.updatedAt)
     return then === undefined || then === source
@@ -294,6 +297,9 @@ export function keyDetail(p: UiProject, key: KeyString): KeyDetail | null {
   return {
     project: p.name,
     key: info.key,
+    ...file === undefined
+      ? {}
+      : { file },
     namespace: info.namespace,
     label: info.label,
     messages: info.messages.map((m) => {
@@ -328,6 +334,7 @@ export function analysisView(p: UiProject): AnalysisView {
   return {
     project: p.name,
     unused: analysis.unused,
+    unusedMessages: analysis.unusedMessages,
     undefinedUsages: analysis.undefinedUsages.map(u => usageView(p, u)),
   }
 }

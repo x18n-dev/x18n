@@ -15,6 +15,7 @@ import UiToggle from '../../components/ui/UiToggle.vue'
 import { applyEdit, describeProblem, setMessage } from '../../edit'
 import { t } from '../../i18n'
 import { isComposing } from '../../keyboard'
+import { keyRoute } from '../../links'
 import { translatePrompt } from '../../prompt'
 import { messageStates, reviewStates } from '../../review'
 import { backend, currentProject, projectName, useLive, visibleLocales } from '../../state'
@@ -150,8 +151,8 @@ const { list, containerProps, wrapperProps, scrollTo } = useVirtualList(rows, { 
 
 // Spreadsheet-like cursor: column 0 is the key, then one column per locale.
 const active = ref({ row: 0, col: 0 })
-const editing = ref<{ key: string, locale: string, draft: string }>()
-const problem = ref<{ key: string, locale: string, value: string, message: string }>()
+const editing = ref<{ key: string, file?: string | undefined, locale: string, draft: string }>()
+const problem = ref<{ key: string, file?: string | undefined, locale: string, value: string, message: string }>()
 const renaming = ref<{ key: string, draft: string }>()
 const searchInput = useTemplateRef<HTMLInputElement>('searchInput')
 const editor = useTemplateRef<HTMLInputElement[]>('editor')
@@ -198,6 +199,7 @@ async function startEdit(row: KeyRow, locale: string): Promise<void> {
   const value = row.values[locale]
   editing.value = {
     key: row.key,
+    file: row.file,
     locale,
     draft: value === undefined || value === null
       ? ''
@@ -212,11 +214,12 @@ async function commit(force = false): Promise<void> {
   if (!edit)
     return
   editing.value = undefined
-  const result = await setMessage(edit.key, edit.locale, edit.draft, force)
+  const result = await setMessage(edit.key, edit.locale, edit.draft, edit.file, force)
   problem.value = result.applied
     ? undefined
     : {
         key: edit.key,
+        file: edit.file,
         locale: edit.locale,
         value: edit.draft,
         message: result.problems.map(describeProblem).join('; '),
@@ -233,12 +236,17 @@ async function forceSave(): Promise<void> {
   const p = problem.value
   if (!p)
     return
-  editing.value = { key: p.key, locale: p.locale, draft: p.value }
+  editing.value = {
+    key: p.key,
+    file: p.file,
+    locale: p.locale,
+    draft: p.value,
+  }
   await commit(true)
 }
 
 function open(row: KeyRow): void {
-  void router.push(`/keys/${encodeURIComponent(row.key)}`)
+  void router.push(keyRoute(row.key, row.file))
 }
 
 function activate(): void {
@@ -307,7 +315,7 @@ const menu = shallowRef<{ at: MenuPosition, row: KeyRow, locale: string | undefi
 const menuDetail = shallowRef<KeyDetail | null>()
 const failure = ref<string>()
 const renameInput = useTemplateRef<HTMLInputElement[]>('renameInput')
-const reviewing = shallowRef<{ at: MenuPosition, key: string, locale: string, current: MessageLeaf | undefined, type: ReviewType }>()
+const reviewing = shallowRef<{ at: MenuPosition, key: string, file?: string | undefined, locale: string, current: MessageLeaf | undefined, type: ReviewType }>()
 const reviewPanel = useTemplateRef<HTMLElement>('reviewPanel')
 
 onClickOutside(reviewPanel, () => closeReview())
@@ -340,7 +348,7 @@ function openMenu(index: number, col: number, at: MenuPosition): void {
   move(index, col)
   menu.value = { at, row, locale: locales.value[col - 1] }
   menuDetail.value = undefined
-  void b.key(projectName.value, row.key).then((detail) => {
+  void b.key(projectName.value, row.key, row.file).then((detail) => {
     if (menu.value?.row === row)
       menuDetail.value = detail
   }, () => {
@@ -485,7 +493,14 @@ function keyItems(row: KeyRow): MenuItem[] {
             danger: true,
             confirm: t('menu.confirm'),
             action: () => run([
-              { type: 'delete', key: row.key, locales: 'all' },
+              {
+                type: 'delete',
+                key: row.key,
+                ...row.file === undefined
+                  ? {}
+                  : { file: row.file },
+                locales: 'all',
+              },
             ]),
           },
         ]
@@ -549,6 +564,9 @@ function valueItems(row: KeyRow, locale: string): MenuItem[] {
           {
             type: 'review',
             key: row.key,
+            ...row.file === undefined
+              ? {}
+              : { file: row.file },
             locale,
             review: 'approve',
           },
@@ -579,6 +597,9 @@ function valueItems(row: KeyRow, locale: string): MenuItem[] {
         {
           type: 'mark-fresh',
           key: row.key,
+          ...row.file === undefined
+            ? {}
+            : { file: row.file },
           locales: [locale],
         },
       ]),
@@ -595,6 +616,9 @@ function valueItems(row: KeyRow, locale: string): MenuItem[] {
         {
           type: 'delete',
           key: row.key,
+          ...row.file === undefined
+            ? {}
+            : { file: row.file },
           locales: [locale],
         },
       ]),
@@ -680,6 +704,7 @@ function openReview(row: KeyRow, locale: string, type: ReviewType): void {
       y: Math.max(8, Math.min(at.y, innerHeight - 216)),
     },
     key: row.key,
+    file: row.file,
     locale,
     current: row.values[locale],
     type,
@@ -870,7 +895,7 @@ function closeReview(): void {
 
     <Teleport v-if="reviewing" to="body">
       <div ref="reviewPanel" class="fixed z-50 w-96 shadow-lg" :style="{ left: `${reviewing.at.x}px`, top: `${reviewing.at.y}px` }">
-        <ReviewComposer :review-key="reviewing.key" :locale="reviewing.locale" :current="reviewing.current" :initial-type="reviewing.type" @close="closeReview" />
+        <ReviewComposer :review-key="reviewing.key" :file="reviewing.file" :locale="reviewing.locale" :current="reviewing.current" :initial-type="reviewing.type" @close="closeReview" />
       </div>
     </Teleport>
   </div>

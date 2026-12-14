@@ -22,6 +22,7 @@ export const ProjectQuerySchema: v.GenericSchema<ProjectQuery> = v.object({ proj
 export const KeyQuerySchema: v.GenericSchema<KeyQuery> = v.object({
   project,
   key: text('Full key, for example `nav.home` or `common:save`.'),
+  file: v.exactOptional(v.pipe(v.string(), v.description('The source file that owns the message, for a component\'s own block. Without it the key is a shared one.'))),
 })
 
 export const DiagnosticQuerySchema: v.GenericSchema<DiagnosticQuery> = v.object({

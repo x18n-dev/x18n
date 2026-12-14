@@ -1,5 +1,5 @@
 import type { ExtractCandidate, ExtractSelection, ExtractSelectionInput } from '@x18n/builtins/extractors'
-import type { Decision, EditOp, FileChange, KeyString, LocaleCode, MessageLeaf, MessageState, PlaceholderProblem, Project, ProjectExplanation, ReviewState, ReviewThread, ReviewType, Severity, TextRange, UsageKind, WireDiagnostic } from '@x18n/core'
+import type { Decision, EditOp, FileChange, KeyString, LocaleCode, MessageLeaf, MessageRef, MessageState, PlaceholderProblem, Project, ProjectExplanation, ReviewState, ReviewThread, ReviewType, Severity, TextRange, UsageKind, WireDiagnostic } from '@x18n/core'
 // Puts `devframe` into every program that sees these types, so the augmentation below resolves (the SPA only imports `devframe/client`).
 import type {} from 'devframe'
 
@@ -30,6 +30,8 @@ export interface ProjectQuery {
 
 export interface KeyQuery extends ProjectQuery {
   readonly key: KeyString
+  /** The source file that owns the message, for a component's own block. Without it the key is a shared one. */
+  readonly file?: string | undefined
 }
 
 export interface DiagnosticQuery extends ProjectQuery {
@@ -274,6 +276,8 @@ export interface Snippet {
 
 export interface UsageView {
   readonly key: KeyString | undefined
+  /** The source file that owns the message a file layer usage reads. */
+  readonly file?: string | undefined
   readonly raw: string
   readonly path: string
   /** 1-based. */
@@ -310,6 +314,8 @@ export interface MessageView {
 export interface KeyDetail {
   readonly project: string
   readonly key: KeyString
+  /** The source file that owns this message, when it belongs to the file layer. */
+  readonly file?: string | undefined
   readonly namespace: string | undefined
   /** Display label of the key from the format. */
   readonly label: string | undefined
@@ -342,6 +348,8 @@ export interface DiagnosticPage {
 export interface AnalysisView {
   readonly project: string
   readonly unused: readonly KeyString[]
+  /** The unused messages by identity: a key one layer still reads is listed here for the layer that does not. */
+  readonly unusedMessages: readonly MessageRef[]
   /** Usages whose key is not defined in the source locale. */
   readonly undefinedUsages: readonly UsageView[]
 }
