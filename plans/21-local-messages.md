@@ -82,14 +82,21 @@ A message is identified by `(layer, file?, namespace, path)`. The key string sta
 
 The layer is a property of the **resource**, not of the usage:
 
-- A `<i18n>` block in a component on a local composer is a file layer resource.
-- A `<i18n>` block in a component on a global composer is a global layer resource, because the build merges its messages into the shared ones.
+- A `<i18n>` block belongs to the component that holds it: file layer. vue-i18n keeps a component with a block on its local
+  scope (`getScope` falls back to `'__i18n' in component ? 'local' : 'global'` when the call passes no options, and to
+  `useScope || 'local'` when it does), and never merges a plain block into the shared messages.
+- The one scope that hands a block elsewhere is `parent`, which registers it with the ancestor's composer: that block is a
+  global layer resource. `global` and `isolated` never register a block at all, so its messages stay the component's own
+  and a call on those scopes reads the shared messages instead, which leaves the block unused. That is the truth.
 - A locale file on disk is always a global layer resource.
-- A block that reads its messages through `src` is a file layer resource when exactly one component references it, and that component uses a local composer. Otherwise it is a global layer resource.
+- A block that reads its messages through `src` is a file layer resource when exactly one component references it, and that
+  component keeps the block with itself. Otherwise it is a global layer resource.
 
 The last rule also settles today's unstable behaviour, where the first referencing component wins and the winner depends on directory order.
 
-The layer has to be decided at discovery, before scanning, because the two sides must agree and the index is built before usages exist. That does not need a second pass: the preset owns one judgement function, the SFC finder calls it on the text it already parsed, and the scanner calls the same function when it reads `useI18n`. Core carries the result and never reads library syntax. When the judgement cannot be made, the answer is `global`, the default of the library that has this feature, and that usage resolves as a shared one instead of guessing.
+The layer has to be decided at discovery, before scanning, because the two sides must agree and the index is built before usages exist. That does not need a second pass: the preset owns one judgement function, the SFC finder calls it on the text it already parsed, and the scanner calls the same function when it reads the composer call. Core carries the result and never reads library syntax.
+
+A call spec declares where its layer comes from and what it defaults to (`CallSpec.layer`): the option that names the scope, the values that mean the file layer, and the layer when that option is absent. A library with no option at all, such as fluent-vue, declares only the default. A usage whose file holds no file layer resource is a global usage whatever its call declared, because there is nothing for it to read first.
 
 A usage carries its own layer, because one file can call both composers. Lookup order, first match wins:
 
@@ -177,7 +184,7 @@ Ordered by dependency. A group cannot start before the one above it lands.
 | G3 | Resolve | The scan time rewrite at `usages.ts:152` gives way to a layer kept until lookup. `namespace.fallback` keeps its i18next meaning and stacks with the layer |
 | G4 | Analysis and checks | Dependency versions gain the layer, `undefinedUsages`, `unused` and coverage follow, `CheckContext` can tell two messages with one spelling apart. `key-conflict`, `unused-key` and coverage must enumerate identities, not bare keys: once a block leaves the global table, a bare-key pass stops seeing it and a real duplicate or a dead key goes unreported |
 | G5 | Planner | Target selection and `relativePath` gain the layer. New: inserting a `<i18n>` block for a locale the component does not have yet |
-| G6 | Plugins and presets | `CallSpec` declares where the layer comes from. vue-i18n reads `useScope` with `global` as default, nuxt-i18n overrides it to `local`, fluent-vue maps its component bundle, `sfc-blocks` applies the `src` rule |
+| G6 | Plugins and presets | `CallSpec` declares where the layer comes from and what it defaults to. vue-i18n reads `useScope` with `file` as the default and `parent` as the one shared scope; nuxt-i18n inherits it; fluent-vue has no option and defaults to `file`; `sfc-blocks` applies the `src` rule |
 | G7 | Surfaces | `KeyQuery.file`, optional file on the four `Project` queries, baseline and review identity, LSP hover and completion, UI key tree, `--json` fields |
 | G8 | Tests and bench | Fixtures for both layers and mixed scope, a bench fixture with blocks, doc updates |
 
@@ -208,7 +215,7 @@ One implementation rule: lookup is two map reads. A loop over the resources of a
 
 | # | Decision | Reason |
 | --- | --- | --- |
-| D1 | The layer is a resource property, decided at discovery | A block in a global composer merges into the shared messages, so indexing every block as file layer would hide real conflicts and invent missing keys |
+| D1 | The layer is a resource property, decided at discovery | vue-i18n registers a component's block with that component's composer, so the block is that file's messages unless `useScope: 'parent'` hands it to an ancestor |
 | D2 | One preset-owned judgement function, used by finder and scanner | Keeps the two sides consistent without a second pass, and keeps library syntax out of core |
 | D3 | No prefix, no synthetic namespace | Keeps `t()` calls and key strings unchanged, and avoids stripping prefixes on every surface |
 | D4 | Optional `file` on the four `Project` queries, `file` on `KeyQuery` | Additive. A query without a file sees the global layer, which is today's meaning |
@@ -265,9 +272,10 @@ Known limits, each a follow-up:
 - `unused` is per message: the layer nothing reads is reported, with the file in the diagnostic and in the delete it
   offers. A dynamic, subtree, derived or referenced key still marks every layer of the spelling as used, because those
   reach a key without naming its layer.
-- A block's layer is read from the component's scripts as a whole, with a textual test for `useScope: 'local'`. The
-  scanner reads the same option per call from the AST. A component that mixes both scopes reads as `file` at the
-  resource side.
+- A block's layer is read from the component's scripts as a whole, with a textual test for `useScope`. A project on
+  `createI18n({ legacy: true })` gives every component its own composer, which x18n does not model: a component with a
+  block and no call reads as composition mode, so its `$t` calls are shared calls. A value that cannot be read stays
+  `global`.
 - The resource index is rebuilt as a whole when one of its blocks changes, so the cost of a block edit follows the size
   of the project rather than the size of the file.
 
