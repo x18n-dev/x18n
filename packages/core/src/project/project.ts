@@ -72,6 +72,18 @@ async function forEachLimit<T>(items: readonly T[], limit: number, fn: (item: T)
   }, worker))
 }
 
+/** The messages of the file tables by path, built once per index: an analyze reuses it, a structural change rebuilds it. */
+function fileMessagesOf(index: ResourceIndex): ReadonlyMap<string, ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, readonly Message[]>>> {
+  return index.fileMessages ??= new Map([
+    ...index.files,
+  ].map(([path, table]) => [path, table.messages]))
+}
+
+/** The same messages by key and locale, built once per index, for a lookup that does not name a file. */
+function fileByKeyOf(index: ResourceIndex): ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, readonly Message[]>> {
+  return index.fileByKey ??= mergeFileMessages(index.files)
+}
+
 /** Every file layer message by key and locale, for lookups that do not name a file. Built once per index. */
 function mergeFileMessages(files: ReadonlyMap<string, MessageTable>): ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, readonly Message[]>> {
   const merged = new Map<KeyString, Map<LocaleCode, Message[]>>()
@@ -111,6 +123,10 @@ interface ResourceIndex {
   /** Messages owned by one source file, by that file's path. */
   readonly files: Map<string, MessageTable>
   readonly nodes: Map<string, ResourceNode[]>
+  /** Built on first use: the messages of `files` by path, without the tables around them. */
+  fileMessages?: ReadonlyMap<string, ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, readonly Message[]>>> | undefined
+  /** Built on first use: the same messages by key and locale, for a lookup that does not name a file. */
+  fileByKey?: ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, readonly Message[]>> | undefined
 }
 
 interface UsageIndex {
@@ -1513,8 +1529,8 @@ export function createProject(options: CreateProjectOptions): Project {
             : [],
         ],
         messages: r.global.messages,
-        fileMessages: new Map([...r.files].map(([path, table]) => [path, table.messages])),
-        fileMessageByKey: mergeFileMessages(r.files),
+        fileMessages: fileMessagesOf(r),
+        fileMessageByKey: fileByKeyOf(r),
         parents: r.global.parents,
         arrays: r.global.arrays,
         usages: () => getAllUsages(ui),
