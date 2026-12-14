@@ -394,7 +394,17 @@ async function blockCandidates(
 }
 
 /** fluent-vue `<fluent locale="en">` blocks in Vue SFCs, read with the `ftl` format. */
-export function sfcFluentBlocks(): Plugin {
+/** Options of the fluent-vue block finder. */
+export interface SfcFluentBlocksOptions {
+  /**
+   * The layer a component's `<fluent>` blocks belong to. Default `file`: the block is the component's own bundle, which no
+   * other component reads.
+   */
+  readonly layerOf?: ((scripts: readonly string[]) => MessageLayer) | undefined
+}
+
+/** fluent-vue `<fluent locale="en">` blocks in Vue SFCs, read with the `ftl` format. */
+export function sfcFluentBlocks(options: SfcFluentBlocksOptions = {}): Plugin {
   return {
     name: 'x18n:finder-sfc-fluent-blocks',
     localeFinders: [
@@ -415,12 +425,18 @@ export function sfcFluentBlocks(): Plugin {
           const baseParse = await loadVueParser()
           const out: ResourceCandidate[] = []
           for (const { path, text } of matched) {
-            parseSfc(baseParse, text).customBlocks.forEach((block, index) => {
+            const sfc = parseSfc(baseParse, text)
+            const layer = options.layerOf?.(sfc.scripts.map(script => script.content)) ?? 'file'
+            sfc.customBlocks.forEach((block, index) => {
               if (block.type === 'fluent' && typeof block.attrs.locale === 'string') {
                 out.push({
                   path,
                   locale: block.attrs.locale,
                   namespace: undefined,
+                  layer,
+                  file: layer === 'file'
+                    ? path
+                    : undefined,
                   format: 'ftl',
                   block: { index, range: block.range, lang: 'ftl' },
                 })

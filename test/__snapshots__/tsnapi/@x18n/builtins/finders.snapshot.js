@@ -7,7 +7,7 @@ export async function guessResources(_) {}
 export function namespaceFromPath(_, _) {}
 export function pattern() {}
 export function sfcBlocks(_) {}
-export function sfcFluentBlocks() {}
+export function sfcFluentBlocks(_) {}
 // #endregion
 
 // #region Variables
