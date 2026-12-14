@@ -86,7 +86,7 @@ export const doubleBraces: PlaceholderSyntax = byRegex(
   canMatchDoubleBraces,
 )
 /** `%{name}`: Rails, Polyglot. */
-export const percentBraces: PlaceholderSyntax = byRegex('percent-braces', /%\{(\w+)\}/g, '%{name}', '%{')
+export const percentBraces: PlaceholderSyntax = byRegex('percent-braces', /%\{(\w+)\}/g, '%{name}', '%{', () => true)
 /** `%s`, `%d`, `%1$s`: printf. */
 export const printf: PlaceholderSyntax = byRegex(
   'printf',

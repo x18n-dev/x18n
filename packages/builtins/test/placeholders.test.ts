@@ -98,6 +98,7 @@ describe('template search with builtin presets', () => {
     ['php-gettext', '%s / %s', 'Paris / Rome'],
     ['php-gettext', 'Hi %1$s', 'Hi Alice'],
     ['php-gettext', 'Use <b> with %s', 'Use <b> with Alice'],
+    ['ruby-rails', 'Hi %{name}', 'Hi Alice'],
     ['python-gettext', 'Hi %(name)s', 'Hi Alice'],
   ])('%s matches %s against %s', async (preset, value, query) => {
     expect(await search(preset, value, query)).toEqual(['example'])
