@@ -262,6 +262,11 @@ function layerId(key: KeyString, file: string | undefined): string {
     : `${file}\u0000${key}`
 }
 
+/** True when the code calls `callee`, not a longer identifier that ends with it. */
+function calleeUsed(code: string, callee: string): boolean {
+  return new RegExp(`(^|[^\\w$])${callee.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\(`).test(code)
+}
+
 function importEdit(text: string, lines: readonly string[]): TextEdit | undefined {
   const missing = lines.filter(line => !text.includes(line.trim()))
   if (missing.length === 0)
@@ -514,9 +519,7 @@ class PlanBuilder {
     if (own)
       return this.targetOf(own)
     const lang = this.state.resources.find(s => s.resource.file === file && s.resource.block !== undefined)?.resource.block?.lang ?? 'json'
-    const format = this.options.registry.formatById(lang === 'yaml'
-      ? 'yaml'
-      : 'json')
+    const format = this.options.registry.formatById(lang) ?? this.options.registry.formatById('json')
     if (!format)
       throw errors.X18N2001({ path: file })
     return {
@@ -1389,7 +1392,7 @@ class PlanBuilder {
   extract(items: readonly ExtractItem[]): void {
     for (const item of items) {
       if (!this.options.message(item.key, this.state.sourceLocale))
-        this.setValue(item.key, this.state.sourceLocale, item.value)
+        this.setValue(item.key, this.state.sourceLocale, item.value, true, this.extractFile(item))
       this.editSource(item.path, { range: item.range, text: item.replacement })
       if (item.imports?.length) {
         const set = this.sourceImports.get(item.path) ?? new Set()
@@ -1397,6 +1400,19 @@ class PlanBuilder {
         item.imports.forEach(line => set.add(line))
       }
     }
+  }
+
+  /**
+   * The file whose block an extracted message joins: set only when the file owns messages and the call the replacement
+   * writes reads them. A `$t` of a Composition API project reads the shared messages, so its key stays there.
+   */
+  extractFile(item: ExtractItem): string | undefined {
+    if (!this.state.resources.some(state => state.resource.layer === 'file' && state.resource.file === item.path))
+      return undefined
+    const call = this.options.config.usage.calls.find(spec => !spec.factory && [spec.callee].flat().some(name => calleeUsed(item.replacement, name)))
+    return call?.layer?.default === 'file'
+      ? item.path
+      : undefined
   }
 
   // ---- Reviews ----

@@ -618,6 +618,48 @@ describe('extraction per preset', () => {
     ])
     expect(() => extractItems(project, candidates)).toThrow(expect.objectContaining({ code: 'X18N4004' }))
   })
+  it('writes an extracted message into the block when the new call reads it', async () => {
+    const template = {
+      template: '{{ $t(\'{key}\', \'{text}\') }}',
+      kinds: ['vue-template-text'],
+    }
+    const legacy = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/main.ts': 'import { createI18n } from \'vue-i18n\'\nexport const i18n = createI18n({ messages: {} })\n',
+      'src/locales/en.json': json({ shared: 'x' }),
+      'src/App.vue': `<template>\n  <p>Hello there</p>\n</template>\n<i18n locale="en">\n{ "title": "T" }\n</i18n>\n`,
+    }, {
+      extract: {
+        templates: [template],
+      },
+    })
+    await extractAll(legacy.project)
+    // A legacy `$t` reads the component's block, so the extracted key joins the block.
+    expect(legacy.project.message('helloThere', 'en', 'src/App.vue')?.value).toBe('Hello there')
+    expect(legacy.project.message('helloThere', 'en')).toBeUndefined()
+    expect(legacy.files.get('src/locales/en.json')).not.toContain('helloThere')
+    expect(legacy.project.analyze().undefinedUsages).toEqual([])
+
+    // The `$t` of a Composition API project reads the shared messages, so the key stays there.
+    const shared = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/main.ts': 'import { createI18n } from \'vue-i18n\'\nexport const i18n = createI18n({ legacy: false })\n',
+      'src/locales/en.json': json({ shared: 'x' }),
+      'src/App.vue': `<template>\n  <p>Hello there</p>\n</template>\n<i18n locale="en">\n{ "title": "T" }\n</i18n>\n`,
+    }, {
+      extract: {
+        templates: [template],
+      },
+    })
+    await extractAll(shared.project)
+    expect(shared.project.message('helloThere', 'en')?.value).toBe('Hello there')
+    expect(shared.project.message('helloThere', 'en', 'src/App.vue')).toBeUndefined()
+    expect(shared.project.analyze().undefinedUsages).toEqual([])
+  })
 })
 
 /* eslint-disable no-template-curly-in-string */

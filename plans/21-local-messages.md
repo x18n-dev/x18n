@@ -267,6 +267,8 @@ Stage 1 and stage 2 are in, on the vue-i18n preset, with the surfaces that read 
   editor commands review and edit a block message in its own layer.
 - History is per layer: `history`, `valueAt`, the UI's change groups and the hover name the file. A block that reads a
   `src` file has that file's history under the component that owns it; an inline block has none.
+- `x18n extract` writes a new message into the component's own layer when the call it writes reads it, and into the
+  shared messages otherwise. A new block takes the format of its `lang`.
 - A discovery answers a change for the files it names (`FinderContext.changed`), so an edit to one component no longer
   reads and parses every other component. The bench fixture, which gives one in ten components a local block, is
   versioned, and the regression gate only speaks when both sides ran the same fixture version.
