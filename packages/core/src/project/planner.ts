@@ -1372,7 +1372,7 @@ class PlanBuilder {
       throw errors.X18N4006({ key: op.key })
     for (const key of keys) {
       this.touched.add(key)
-      this.removeReviews(key, op.locales ?? 'all')
+      this.removeReviews(key, op.locales ?? 'all', op.file)
       for (const [locale, list] of this.options.messages(key, op.file) ?? []) {
         if (op.locales === undefined || op.locales === 'all' || op.locales.includes(locale))
           list.forEach(m => this.deleteMessage(m))
@@ -1426,14 +1426,17 @@ class PlanBuilder {
       draft.move(from, to, file)
   }
 
-  /** Threads go with a deleted key in every layer. */
-  removeReviews(key: KeyString, locales: 'all' | readonly LocaleCode[]): void {
+  /** Threads go with a deleted key in every layer, or only in the layer that a delete names. */
+  removeReviews(key: KeyString, locales: 'all' | readonly LocaleCode[], file?: string): void {
     const draft = this.reviewDraft()
     if (!draft)
       return
-    draft.remove(key, locales)
-    for (const file of Object.keys(draft.data.files ?? {}))
-      draft.remove(key, locales, file)
+    draft.remove(key, locales, file)
+    // A delete without a file takes the key out of every layer, so every layer's threads go with it.
+    if (file !== undefined)
+      return
+    for (const other of Object.keys(draft.data.files ?? {}))
+      draft.remove(key, locales, other)
   }
 
   /** Records the source value a target was written against, once the project keeps a review file. */
@@ -1487,11 +1490,11 @@ class PlanBuilder {
     const found = findReview(draft.data, id)
     if (!found)
       throw errors.X18N5004({ id })
-    const { key, locale, comment } = found
+    const { key, file, locale, comment } = found
     if (comment.type !== 'suggestion' || comment.suggestion === undefined || comment.resolved)
       throw errors.X18N5005({ id })
-    this.setValue(key, locale, comment.suggestion)
-    this.recordSource(key, locale, true)
+    this.setValue(key, locale, comment.suggestion, true, file)
+    this.recordSource(key, locale, true, file)
     draft.resolve(id)
     this.reviewEdited(draft, 'apply-suggestion', id)
   }

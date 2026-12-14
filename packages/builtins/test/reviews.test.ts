@@ -86,6 +86,92 @@ const { t } = useI18n({ useScope: 'local' })
     ])
   })
 
+  it('keeps the threads of the other layer when a delete names a file', async () => {
+    const { project } = await setup({
+      'package.json': JSON.stringify({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/Banner.vue': `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <p>{{ t('save') }}</p>
+</template>
+
+<i18n locale="en">
+{ "save": "Save block" }
+</i18n>
+`,
+    })
+    await run(project, review('save', 'en', 'comment', { text: 'shared note', id: 'aaaaaa' }))
+    await run(project, {
+      type: 'review',
+      key: 'save',
+      locale: 'en',
+      review: 'comment',
+      text: 'block note',
+      id: 'bbbbbb',
+      author: ada,
+      time,
+      file: 'src/Banner.vue',
+    })
+    await run(project, {
+      type: 'delete',
+      key: 'save',
+      locales: 'all',
+      file: 'src/Banner.vue',
+    })
+    expect(project.message('save', 'en')?.value).toBe('Save')
+    expect(project.message('save', 'en', 'src/Banner.vue')).toBeUndefined()
+    // Only the deleted layer's thread goes: the shared `save` is still there, and so is its review.
+    expect(project.reviews({ key: 'save' }).map(thread => [thread.file, thread.comments[0]?.text])).toEqual([
+      [undefined, 'shared note'],
+    ])
+  })
+
+  it('applies a suggestion to the block message it names, not the shared one', async () => {
+    const { project, files } = await setup({
+      'package.json': JSON.stringify({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/Banner.vue': `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <p>{{ t('save') }}</p>
+</template>
+
+<i18n locale="de">
+{ "save": "Block speichern" }
+</i18n>
+`,
+    })
+    await run(project, {
+      type: 'review',
+      key: 'save',
+      locale: 'de',
+      review: 'suggestion',
+      suggestion: 'Sichern',
+      id: 'dddddd',
+      author: ada,
+      time,
+      file: 'src/Banner.vue',
+    })
+    await run(project, {
+      type: 'apply-suggestion',
+      id: 'dddddd',
+    })
+    expect(project.message('save', 'de', 'src/Banner.vue')?.value).toBe('Sichern')
+    expect(project.message('save', 'de')?.value).toBe('Speichern')
+    expect(files.get('locales/de.json')).toContain('Speichern')
+  })
+
   it('writes comments to .x18n/reviews.yml, sorted by key', async () => {
     const { project, files } = await setup()
     await run(project, review('save', 'de', 'comment', { text: 'Fine?', id: 'aaaaaa' }), review('login.title', 'de', 'request-change', { text: 'Too formal, use "Anmelden".', id: 'bbbbbb' }))
