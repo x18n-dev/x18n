@@ -1646,22 +1646,41 @@ export function createProject(options: CreateProjectOptions): Project {
     const score = (value: string): number => !options.exact || value.toLowerCase().includes(lower)
       ? fuzzyScore(query, value)
       : -1
-    const found: SearchMatch[] = []
-    for (const key of resIdx().global.messages.keys()) {
-      let best: SearchMatch | undefined
-      for (const locale of locales) {
-        const leaf = message(key, locale)?.value
-        if (leaf === undefined || leaf === null)
-          continue
-        const value = String(leaf)
-        const s = score(value)
-        if (s >= 0 && (!best || s > best.score))
-          best = { key, locale, value, score: s }
+    /** The best match of one layer: the global table, or the messages one source file owns. */
+    const searchTable = (file: string | undefined, table: MessageTable): SearchMatch[] => {
+      const out: SearchMatch[] = []
+      for (const key of table.messages.keys()) {
+        let best: SearchMatch | undefined
+        for (const locale of locales) {
+          const leaf = message(key, locale, file)?.value
+          if (leaf === undefined || leaf === null)
+            continue
+          const value = String(leaf)
+          const s = score(value)
+          if (s >= 0 && (!best || s > best.score)) {
+            best = {
+              key,
+              locale,
+              value,
+              score: s,
+              ...file === undefined
+                ? {}
+                : { file },
+            }
+          }
+        }
+        if (best)
+          out.push(best)
       }
-      if (best)
-        found.push(best)
+      return out
     }
-    return found.sort((a, b) => b.score - a.score || a.value.length - b.value.length || a.key.localeCompare(b.key))
+    const index = resIdx()
+    // Both layers: a block message is a message like any other, and `file` says which one it is.
+    const found = [
+      ...searchTable(undefined, index.global),
+      ...[...index.files].flatMap(([file, table]) => searchTable(file, table)),
+    ]
+    return found.sort((a, b) => b.score - a.score || a.value.length - b.value.length || a.key.localeCompare(b.key) || (a.file ?? '').localeCompare(b.file ?? ''))
   }
 
   // Diagnostics grouped by key, built once per analysis so `get` stays cheap when called for every key.

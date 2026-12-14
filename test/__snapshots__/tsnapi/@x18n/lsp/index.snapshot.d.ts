@@ -175,6 +175,7 @@ export interface ReviewThreadInfo {
 export interface SearchMatch {
   readonly project: string;
   readonly key: string;
+  readonly file?: string | undefined;
   readonly locale: string;
   readonly value: string;
   readonly definition: Location | undefined;

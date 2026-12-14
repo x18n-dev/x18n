@@ -84,16 +84,24 @@ export function registerAgentTools(ctx: DevframeNodeContext, projects: readonly 
     return detail
   })
 
-  tool('search', 'read', 'Find keys by their value, best match first: the key behind a text seen in the app. Searches every locale, ignoring case, and matches fuzzily unless `exact`. Each match has the matched locale and value, and the usages in code with file, line and column.', AgentSearchSchema, (query) => {
+  tool('search', 'read', 'Find keys by their value, best match first: the key behind a text seen in the app. Searches every locale, ignoring case, and matches fuzzily unless `exact`. Each match has the matched locale and value, the `file` that owns a message of a component block, and the usages in code with file, line and column.', AgentSearchSchema, (query) => {
     const p = pick(query.project)
     const { items, ...rest } = page(p.project.search(query.query, { exact: query.exact }), query)
     return {
       ...rest,
       matches: items.map(m => ({
         key: m.key,
+        ...m.file === undefined
+          ? {}
+          : { file: m.file },
         locale: m.locale,
         value: m.value,
-        usages: usageViews(p, p.project.usages({ key: m.key })).map(u => ({
+        usages: usageViews(p, p.project.usages({
+          key: m.key,
+          ...m.file === undefined
+            ? {}
+            : { file: m.file },
+        })).map(u => ({
           path: u.path,
           line: u.line,
           column: u.column,

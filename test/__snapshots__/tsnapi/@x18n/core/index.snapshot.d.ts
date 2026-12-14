@@ -1212,6 +1212,7 @@ export interface Scope {
 }
 export interface SearchMatch {
   readonly key: KeyString;
+  readonly file?: string | undefined;
   readonly locale: LocaleCode;
   readonly value: string;
   readonly score: number;

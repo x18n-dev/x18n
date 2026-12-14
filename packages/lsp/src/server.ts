@@ -1578,14 +1578,21 @@ class Server {
     const found = this.projects.flatMap(entry => entry.project.search(params.query, { exact: params.exact }).map(match => ({ entry, match })))
     return found.sort((a, b) => b.match.score - a.match.score).slice(0, 100).map(({ entry, match }) => {
       const { project } = entry
-      const node = project.locations(match.key).find(node => node.locale === match.locale)
+      const nodes = project.locations(match.key).filter(node => node.locale === match.locale)
+      // A block message sits in the component, so prefer the node of the layer the match names.
+      const node = match.file === undefined
+        ? nodes[0]
+        : nodes.find(found => found.path === match.file) ?? nodes[0]
       return {
         project: entry.name,
         key: match.key,
+        ...match.file === undefined
+          ? {}
+          : { file: match.file },
         locale: match.locale,
         value: match.value,
         definition: node && this.entryLocation(entry, node),
-        usages: project.usages({ key: match.key }).map(m => this.location(entry, m.usage.path, m.usage.range)),
+        usages: project.usages({ key: match.key, file: match.file }).map(m => this.location(entry, m.usage.path, m.usage.range)),
       }
     })
   }

@@ -85,7 +85,7 @@ exports[`agent tools > names the tools for MCP 1`] = `
     "safety": "read",
   },
   {
-    "description": "Find keys by their value, best match first: the key behind a text seen in the app. Searches every locale, ignoring case, and matches fuzzily unless \`exact\`. Each match has the matched locale and value, and the usages in code with file, line and column.",
+    "description": "Find keys by their value, best match first: the key behind a text seen in the app. Searches every locale, ignoring case, and matches fuzzily unless \`exact\`. Each match has the matched locale and value, the \`file\` that owns a message of a component block, and the usages in code with file, line and column.",
     "id": "x18n:search",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",

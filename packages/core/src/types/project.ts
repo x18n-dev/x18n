@@ -44,6 +44,8 @@ export interface SearchOptions {
 /** A key found by its value: the best-matching locale, source first on ties. */
 export interface SearchMatch {
   readonly key: KeyString
+  /** The source file that owns the message, when it belongs to the file layer. */
+  readonly file?: string | undefined
   readonly locale: LocaleCode
   readonly value: string
   /** Higher is better; substring hits rank above fuzzy ones. */

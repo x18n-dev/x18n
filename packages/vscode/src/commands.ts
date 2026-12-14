@@ -181,9 +181,13 @@ export function useCommands({ client, x18n, openUi, displayLocale }: CommandDeps
       const projects = new Set(matches.map(m => m.project))
       pick.items = matches.map(match => ({
         label: match.value,
-        description: projects.size > 1
-          ? `${match.project} · ${match.key}`
-          : match.key,
+        description: [
+          projects.size > 1
+            ? match.project
+            : '',
+          match.file ?? '',
+          match.key,
+        ].filter(Boolean).join(' · '),
         detail: `${match.locale} · ${l10n.t('Usages: {0}', match.usages.length)}`,
         // The server matches fuzzily; the quick pick's own filter would hide some matches.
         alwaysShow: true,

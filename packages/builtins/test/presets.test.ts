@@ -2694,6 +2694,17 @@ h2 { color: red; }
     // The block's `title` is its own message, not the shared one.
     expect(project.lookup('title', 'en')).toBeUndefined()
   })
+
+  it('finds a message of a component block in search', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ shared: 'Shared' }),
+      'src/Hello.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('title') }}</p></template>\n<i18n locale="en">{ "title": "Sale" }</i18n>\n`,
+    })
+    expect(project.search('Sale').map(m => [m.key, m.file, m.value])).toEqual([
+      ['title', 'src/Hello.vue', 'Sale'],
+    ])
+  })
 })
 
 describe('gravity-ui-i18n', () => {
