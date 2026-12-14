@@ -80,6 +80,8 @@ export interface ThreadComment extends ReviewComment {
 /** The comments on one message. */
 export interface ReviewThread {
   readonly key: KeyString
+  /** The source file that owns the message, when the thread belongs to the file layer. */
+  readonly file?: string | undefined
   readonly locale: LocaleCode
   readonly comments: readonly ThreadComment[]
   /** Undefined when every comment is resolved. */

@@ -229,6 +229,8 @@ export interface ProjectList {
 
 export interface KeyRow {
   readonly key: KeyString
+  /** The source file that owns the message, when it belongs to the file layer. */
+  readonly file?: string | undefined
   readonly namespace: string | undefined
   /** Display label of the key from the format. */
   readonly label: string | undefined

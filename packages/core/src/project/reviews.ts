@@ -105,7 +105,29 @@ export function listThreads(data: ReviewData, filter: ReviewFilter, locales: rea
       : i
   }
   const out: ReviewThread[] = []
-  const layer = reviewLayer(data, filter.file)
+  // Without a file and without a key, every layer is listed, so a caller sees the whole review file at once.
+  const layers: readonly (readonly [string | undefined, ReviewLayer])[] = filter.file !== undefined
+    ? [
+        [
+          filter.file,
+          reviewLayer(data, filter.file),
+        ],
+      ]
+    : filter.key === undefined
+      ? [
+          [undefined, data],
+          ...Object.entries(data.files ?? {}),
+        ]
+      : [
+          [undefined, data],
+        ]
+  for (const [file, layer] of layers)
+    out.push(...layerThreads(layer, file, filter, locales, rank, current))
+  return out
+}
+
+function layerThreads(layer: ReviewLayer, file: string | undefined, filter: ReviewFilter, locales: readonly LocaleCode[], rank: (locale: LocaleCode) => number, current: (key: KeyString, locale: LocaleCode) => MessageLeaf | undefined): ReviewThread[] {
+  const out: ReviewThread[] = []
   const keys = filter.key === undefined
     ? Object.keys(layer.threads).sort(byCode)
     : [filter.key]
@@ -125,6 +147,9 @@ export function listThreads(data: ReviewData, filter: ReviewFilter, locales: rea
       if (comments.length > 0) {
         out.push({
           key,
+          ...file === undefined
+            ? {}
+            : { file },
           locale,
           comments,
           state: reviewState(comments),

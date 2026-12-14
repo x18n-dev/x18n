@@ -119,6 +119,7 @@ export interface KeyQuery extends ProjectQuery {
 }
 export interface KeyRow {
   readonly key: KeyString;
+  readonly file?: string | undefined;
   readonly namespace: string | undefined;
   readonly label: string | undefined;
   readonly values: Readonly<Record<LocaleCode, MessageLeaf>>;

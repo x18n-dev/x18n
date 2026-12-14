@@ -1153,6 +1153,7 @@ export interface ReviewStore {
 }
 export interface ReviewThread {
   readonly key: KeyString;
+  readonly file?: string | undefined;
   readonly locale: LocaleCode;
   readonly comments: readonly ThreadComment[];
   readonly state: ReviewState | undefined;

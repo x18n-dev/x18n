@@ -27,36 +27,59 @@ watch(activeKey, (key) => {
   ])
 }, { immediate: true })
 
-const keys = computed(() => table.value?.rows.map(r => r.key) ?? [])
+/** A key and the file that owns it, so the same spelling in two layers stays two lines. */
+interface Entry {
+  readonly key: string
+  readonly file?: string | undefined
+}
+
+function idOf(entry: Entry): string {
+  return entry.file === undefined
+    ? entry.key
+    : `${entry.file}\u0000${entry.key}`
+}
+const entries = computed<Entry[]>(() => (table.value?.rows ?? []).map(r => ({
+  key: r.key,
+  ...r.file === undefined
+    ? {}
+    : { file: r.file },
+})))
 const labels = computed(() => new Map((table.value?.rows ?? []).flatMap(r => r.label === undefined
   ? []
   : [
-      [r.key, r.label] as const,
+      [
+        idOf(r),
+        r.label,
+      ] as const,
     ])))
-const matched = computed(() => {
+const matched = computed<Entry[]>(() => {
   const query = filter.value.trim()
+  const labelOf = (entry: Entry): string => labels.value.get(idOf(entry)) ?? entry.key
   if (!query) {
     return labels.value.size > 0
-      ? [...keys.value].sort((a, b) => (labels.value.get(a) ?? a).localeCompare(labels.value.get(b) ?? b))
-      : keys.value
+      ? [...entries.value].sort((a, b) => labelOf(a).localeCompare(labelOf(b)))
+      : entries.value
   }
-  return keys.value.map((key) => {
-    const label = labels.value.get(key)
+  return entries.value.map((entry) => {
+    const label = labels.value.get(idOf(entry))
     return {
-      key,
-      score: Math.max(fuzzyScore(query, key), label === undefined
+      entry,
+      score: Math.max(fuzzyScore(query, entry.key), label === undefined
         ? -1
         : fuzzyScore(query, label)),
     }
-  }).filter(m => m.score >= 0).sort((a, b) => b.score - a.score).map(m => m.key)
+  }).filter(m => m.score >= 0).sort((a, b) => b.score - a.score).map(m => m.entry)
 })
 const items = computed<KeyRowItem[]>(() => view.value === 'tree'
   ? treeRows(matched.value, open.value, filter.value.trim() !== '', labels.value)
-  : matched.value.map(key => ({
-      id: key,
-      label: labels.value.get(key) ?? key,
+  : matched.value.map(entry => ({
+      id: idOf(entry),
+      label: labels.value.get(idOf(entry)) ?? entry.key,
       depth: 0,
-      key,
+      key: entry.key,
+      ...entry.file === undefined
+        ? {}
+        : { file: entry.file },
       branch: false,
       open: false,
     })))
@@ -93,7 +116,7 @@ watch([
   <div class="min-h-0 flex flex-auto flex-col">
     <div class="flex items-center gap-2 border-b border-base px-3 py-2">
       <span class="label">{{ t('nav.keys') }}</span>
-      <span class="font-mono text-xs color-faint tabular-nums">{{ keys.length }}</span>
+      <span class="font-mono text-xs color-faint tabular-nums">{{ entries.length }}</span>
       <span class="flex-auto" />
       <div class="flex" role="group" :aria-label="t('sidebar.view')">
         <button type="button" class="btn-icon h-6 w-6 text-sm" :class="view === 'list' && 'bg-hover color-base'" :aria-pressed="view === 'list'" :title="t('sidebar.list')" :aria-label="t('sidebar.list')" @click="view = 'list'">

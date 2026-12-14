@@ -162,22 +162,37 @@ export function keyTable({ name, project }: UiProject): KeyTable {
     }
   }
   const outdated = outdatedByKey(analysis.coverage)
-  const reviews = new Map<KeyString, Record<LocaleCode, ReviewState>>()
+  // One identity per message: the same spelling in two layers is two rows.
+  const idOf = (key: KeyString, file: string | undefined): string => file === undefined
+    ? key
+    : `${file}\u0000${key}`
+  const reviews = new Map<string, Record<LocaleCode, ReviewState>>()
   for (const thread of project.reviews({ open: true })) {
     if (thread.state) {
-      reviews.set(thread.key, {
-        ...reviews.get(thread.key),
+      const id = idOf(thread.key, thread.file)
+      reviews.set(id, {
+        ...reviews.get(id),
         [thread.locale]: thread.state,
       })
     }
+  }
+  // Global keys first, then the keys each component owns, so a block message is listed with its file.
+  const entries: { readonly key: KeyString, readonly file: string | undefined }[] = [
+    ...project.keys().map(key => ({ key, file: undefined })),
+  ]
+  for (const file of new Set(project.resources.flatMap(r => r.layer === 'file' && r.file !== undefined
+    ? [r.file]
+    : []))) {
+    for (const key of project.keys({ file }))
+      entries.push({ key, file })
   }
   const now = Date.now()
   return {
     project: name,
     sourceLocale: project.sourceLocale,
     locales: project.locales,
-    rows: project.keys().map((key) => {
-      const info = project.get(key)
+    rows: entries.map(({ key, file }) => {
+      const info = project.get(key, file)
       // A plain loop: no arrays per key, and no `Math.max(...spread)` on large projects.
       let changedAt: number | undefined
       for (const locale of project.locales) {
@@ -192,6 +207,9 @@ export function keyTable({ name, project }: UiProject): KeyTable {
       }
       return {
         key,
+        ...file === undefined
+          ? {}
+          : { file },
         namespace: info?.namespace,
         label: info?.label,
         values: Object.fromEntries((info?.messages ?? []).map(m => [m.locale, m.value])),
@@ -200,7 +218,7 @@ export function keyTable({ name, project }: UiProject): KeyTable {
         diagnostics: diagnostics.get(key) ?? 0,
         outdated: outdated.get(key) ?? [],
         changedAt,
-        reviews: reviews.get(key) ?? {},
+        reviews: reviews.get(idOf(key, file)) ?? {},
         states,
       }
     }),
