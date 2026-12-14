@@ -32,7 +32,7 @@ export async function set(key: string, options: WriteOptions & { readonly locale
   ]), options)
 }
 
-export async function apply(source: string, options: WriteOptions & { readonly force?: boolean | undefined }): Promise<number> {
+export async function apply(source: string, options: WriteOptions & { readonly force?: boolean | undefined, readonly file?: string | undefined }): Promise<number> {
   const loaded = await project(options)
   const p = loaded.project
   let data: JsonValue
@@ -44,7 +44,12 @@ export async function apply(source: string, options: WriteOptions & { readonly f
       ? error.message
       : String(error)}`, cause: error })
   }
-  const ops = parseMessageBatch(p, data)
+  const ops = parseMessageBatch(p, data).map(op => op.type === 'set' && options.file !== undefined
+    ? {
+        ...op,
+        file: options.file,
+      }
+    : op)
   const rejected = placeholderProblems(p, ops)
   if (rejected.length > 0 && !options.force) {
     if (options.json) {

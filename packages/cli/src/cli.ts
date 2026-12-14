@@ -123,6 +123,7 @@ export function createCli(): CAC {
     .option('--dry-run', 'Print the plan instead of writing')
     .action(run('set', async (key: string, options: never) => (await changeCommands()).set(key, options)))
   cli.command('apply <file>', 'Batch set from JSON `{ "<locale>": { "<key>": "<value>" } }`; `-` reads stdin')
+    .option('--file <file>', 'The source file that owns the messages, for a component block')
     .option('--force', 'Write values with placeholder problems')
     .option('--dry-run', 'Print the plan instead of writing')
     .action(run('apply', async (file: string, options: never) => (await changeCommands()).apply(file, options)))

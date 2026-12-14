@@ -561,13 +561,21 @@ const { t } = useI18n({ useScope: 'local' })
     expect(await readFile(join(dir, 'src/Banner.vue'), 'utf8')).toContain('Sale 2')
 
     expect((await x18n(dir, [
+      'apply',
+      '-',
+      '--file',
+      'src/Banner.vue',
+    ], '{"en":{"title":"Sale 3"}}')).code).toBe(0)
+    expect(await readFile(join(dir, 'src/Banner.vue'), 'utf8')).toContain('Sale 3')
+
+    expect((await x18n(dir, [
       'delete',
       'title',
       '--file',
       'src/Banner.vue',
     ])).code).toBe(0)
     const banner = await readFile(join(dir, 'src/Banner.vue'), 'utf8')
-    expect(banner).not.toContain('Sale 2')
+    expect(banner).not.toContain('Sale 3')
     expect(banner).not.toContain('Ausverkauf')
   })
 
