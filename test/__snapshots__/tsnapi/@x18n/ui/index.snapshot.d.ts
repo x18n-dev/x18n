@@ -8,6 +8,7 @@ export interface AgentCheckQuery extends ProjectQuery, PageQuery {
 }
 export interface AgentDeleteQuery extends ProjectQuery, Confirmable {
   readonly key: KeyString;
+  readonly file?: string | undefined;
   readonly locales?: readonly LocaleCode[] | undefined;
 }
 export interface AgentKeysQuery extends ProjectQuery, PageQuery {
@@ -24,6 +25,7 @@ export interface AgentRenameQuery extends ProjectQuery, Confirmable {
 }
 export interface AgentReviewQuery extends ProjectQuery {
   readonly key: KeyString;
+  readonly file?: string | undefined;
   readonly locale: LocaleCode;
   readonly review: ReviewType;
   readonly text?: string | undefined;

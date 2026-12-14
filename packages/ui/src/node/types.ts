@@ -146,6 +146,8 @@ export interface AgentRenameQuery extends ProjectQuery, Confirmable {
 
 export interface AgentReviewQuery extends ProjectQuery {
   readonly key: KeyString
+  /** The source file that owns the message in the file layer. Without it the key is a global one. */
+  readonly file?: string | undefined
   readonly locale: LocaleCode
   readonly review: ReviewType
   readonly text?: string | undefined
@@ -154,6 +156,8 @@ export interface AgentReviewQuery extends ProjectQuery {
 
 export interface AgentDeleteQuery extends ProjectQuery, Confirmable {
   readonly key: KeyString
+  /** The source file that owns the message in the file layer. Without it the key is a global one. */
+  readonly file?: string | undefined
   readonly locales?: readonly LocaleCode[] | undefined
 }
 

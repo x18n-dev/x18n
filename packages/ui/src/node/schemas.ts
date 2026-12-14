@@ -65,12 +65,15 @@ const reviewType = v.picklist([
   'suggestion',
 ])
 
+const file = v.exactOptional(v.pipe(v.string(), v.description('The source file that owns the message, for a component\'s own block. Without it the key is a shared one.')))
+
 const EditOpSchema = v.variant('type', [
   v.object({
     type: v.literal('set'),
     key: v.string(),
     locale: v.string(),
     value: leaf,
+    file,
   }),
   v.object({
     type: v.literal('rename'),
@@ -91,6 +94,7 @@ const EditOpSchema = v.variant('type', [
       v.literal('all'),
       v.array(v.string()),
     ])),
+    file,
   }),
   // The server fills in the author, id and time.
   v.object({
@@ -100,6 +104,7 @@ const EditOpSchema = v.variant('type', [
     review: reviewType,
     text: v.exactOptional(v.string()),
     suggestion: v.exactOptional(v.string()),
+    file,
   }),
   v.object({
     type: v.literal('resolve-review'),
@@ -113,6 +118,7 @@ const EditOpSchema = v.variant('type', [
     type: v.literal('mark-fresh'),
     key: v.string(),
     locales: v.exactOptional(v.array(v.string())),
+    file,
   }),
 ])
 
@@ -232,6 +238,7 @@ export const AgentRenameSchema: v.GenericSchema<AgentRenameQuery> = v.object({
 export const AgentReviewSchema: v.GenericSchema<AgentReviewQuery> = v.object({
   project,
   key: text('Key of the reviewed message.'),
+  file: v.exactOptional(v.pipe(v.string(), v.description('The source file that owns the message, for a component\'s own block. Without it the key is a shared one.'))),
   locale: text('Locale of the reviewed message.'),
   review: v.pipe(reviewType, v.description('`request-change` for a wrong translation (say why in `text`), `suggestion` to propose a value (in `suggestion`), `approve` for a good one, `comment` for anything else.')),
   text: v.optional(text('The comment: what is wrong, or why.')),
@@ -241,6 +248,7 @@ export const AgentReviewSchema: v.GenericSchema<AgentReviewQuery> = v.object({
 export const AgentDeleteSchema: v.GenericSchema<AgentDeleteQuery> = v.object({
   project,
   key: text('Key (or parent of keys) to delete.'),
+  file: v.exactOptional(v.pipe(v.string(), v.description('The source file that owns the message, for a component\'s own block. Without it the key is a shared one.'))),
   locales: v.optional(v.pipe(v.array(v.string()), v.description('Only in these locales. Default: all.'))),
   confirm,
   answers,

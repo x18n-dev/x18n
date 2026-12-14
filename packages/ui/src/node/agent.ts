@@ -155,6 +155,9 @@ export function registerAgentTools(ctx: DevframeNodeContext, projects: readonly 
       {
         type: 'review',
         key: p.project.parseKey(query.key),
+        ...query.file === undefined
+          ? {}
+          : { file: query.file },
         locale: query.locale,
         review: query.review,
         text: query.text,
@@ -181,6 +184,9 @@ export function registerAgentTools(ctx: DevframeNodeContext, projects: readonly 
       {
         type: 'delete',
         key: p.project.parseKey(query.key),
+        ...query.file === undefined
+          ? {}
+          : { file: query.file },
         locales: query.locales ?? 'all',
       },
     ], query)

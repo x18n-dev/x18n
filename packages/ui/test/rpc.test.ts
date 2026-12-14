@@ -288,6 +288,101 @@ describe('reviews', () => {
     expect(JSON.parse(await readFile(join(root, 'src/locales/de.json'), 'utf8')).app.title).toBe('Meine Anwendung')
     expect(await ctx.rpc.invokeLocal('x18n:reviews', { project, open: true })).toEqual([])
   })
+  it('reviews and marks a component block through the edit ops', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'x18n-file-layer-'))
+    await mkdir(join(dir, 'src/locales'), { recursive: true })
+    await writeFile(join(dir, 'package.json'), JSON.stringify({
+      dependencies: { 'vue-i18n': '*' },
+    }))
+    await writeFile(join(dir, 'src/locales/en.json'), '{}\n')
+    await writeFile(join(dir, 'src/Banner.vue'), `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <p>{{ t('title') }}</p>
+</template>
+
+<i18n locale="en">
+{ "title": "Sale" }
+</i18n>
+<i18n locale="de">
+{ "title": "Ausverkauf alt" }
+</i18n>
+`)
+    const ws = await loadWorkspace({ cwd: dir, cache: false })
+    const context = await createHostContext({
+      cwd: dir,
+      mode: 'dev',
+      host: {
+        mountStatic: () => {},
+        resolveOrigin: () => 'http://localhost',
+        getStorageDir: () => join(dir, '.devframe'),
+      },
+    })
+    try {
+      await createX18nDevframe(ws.projects).setup(context)
+      const name = ws.projects[0]!.name
+      const applied = await context.rpc.invokeLocal('x18n:apply', {
+        project: name,
+        ops: [
+          {
+            type: 'review',
+            key: 'title',
+            locale: 'de',
+            review: 'suggestion',
+            suggestion: 'Ausverkauf',
+            file: 'src/Banner.vue',
+          },
+          {
+            type: 'mark-fresh',
+            key: 'title',
+            locales: ['de'],
+            file: 'src/Banner.vue',
+          },
+        ],
+      })
+      expect(applied).toMatchObject({ applied: true })
+      const threads = wire(await context.rpc.invokeLocal('x18n:reviews', { project: name, key: 'title' })) as { key: string, file?: string, comments: { id: string }[] }[]
+      expect(threads).toMatchObject([
+        {
+          key: 'title',
+          file: 'src/Banner.vue',
+        },
+      ])
+      await context.rpc.invokeLocal('x18n:apply', {
+        project: name,
+        ops: [
+          {
+            type: 'apply-suggestion',
+            id: threads[0]!.comments[0]!.id,
+          },
+        ],
+      })
+      // The block takes the value; the shared file never gains the key.
+      expect(await readFile(join(dir, 'src/Banner.vue'), 'utf8')).toContain('Ausverkauf')
+      expect(JSON.parse(await readFile(join(dir, 'src/locales/en.json'), 'utf8'))).toEqual({})
+      const yaml = await readFile(join(dir, '.x18n/reviews.yml'), 'utf8')
+      expect(yaml).toContain('files:')
+      expect(yaml).toContain('src/Banner.vue:')
+      // The agent tool names the same file.
+      await context.agent.invoke('x18n:review', {
+        key: 'title',
+        locale: 'de',
+        review: 'comment',
+        text: 'Note',
+        file: 'src/Banner.vue',
+      })
+      const after = wire(await context.rpc.invokeLocal('x18n:reviews', { project: name, key: 'title' })) as { file?: string, comments: unknown[] }[]
+      expect(after[0]!.comments).toHaveLength(2)
+    }
+    finally {
+      ws.projects.forEach(p => p.project.dispose())
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
 })
 
 describe('generated extraction RPC', () => {

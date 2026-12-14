@@ -356,6 +356,10 @@ exports[`agent tools > names the tools for MCP 1`] = `
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "properties": {
+        "file": {
+          "description": "The source file that owns the message, for a component's own block. Without it the key is a shared one.",
+          "type": "string",
+        },
         "key": {
           "description": "Key of the reviewed message.",
           "type": "string",
@@ -460,6 +464,10 @@ exports[`agent tools > names the tools for MCP 1`] = `
         "confirm": {
           "description": "Apply the plan. Without it, the tool only returns the plan.",
           "type": "boolean",
+        },
+        "file": {
+          "description": "The source file that owns the message, for a component's own block. Without it the key is a shared one.",
+          "type": "string",
         },
         "key": {
           "description": "Key (or parent of keys) to delete.",
