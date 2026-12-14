@@ -2607,6 +2607,27 @@ h2 { color: red; }
     expect(project.message('title', 'en', 'src/Hello.vue')?.value).toBe('Hello')
   })
 
+  it('reads $t of an Options API instance through the component block', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/main.ts': 'import { createI18n } from \'vue-i18n\'\nexport const i18n = createI18n({ messages: { en: {} } })\n',
+      'src/Hello.vue': '<template><p>{{ $t(\'title\') }}</p></template>\n<i18n locale="en">{ "title": "Hello" }</i18n>\n',
+    })
+    // No `legacy: false`: each component's `$i18n` holds its own block, and `$t` reads it.
+    expect(project.analyze().undefinedUsages).toEqual([])
+    expect(project.message('title', 'en', 'src/Hello.vue')?.value).toBe('Hello')
+  })
+
+  it('reads $t of a Composition API instance as a shared call', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/main.ts': 'import { createI18n } from \'vue-i18n\'\nexport const i18n = createI18n({ legacy: false })\n',
+      'src/Hello.vue': '<template><p>{{ $t(\'title\') }}</p></template>\n<i18n locale="en">{ "title": "Hello" }</i18n>\n',
+    })
+    // The block is never registered on the global composer, so `$t` cannot read it.
+    expect(project.analyze().undefinedUsages.map(u => u.key)).toEqual(['title'])
+  })
+
   it('reads a block with a bare useI18n() as the component\'s own', async () => {
     const { project } = await createTestProject({
       'package.json': pkg('vue-i18n'),

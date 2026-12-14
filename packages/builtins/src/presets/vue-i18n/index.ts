@@ -1,4 +1,4 @@
-import type { CallSpec, KeyContext, MessageLayer, Preset } from '@x18n/core'
+import type { CallSpec, ConfigContext, ConfigDraft, KeyContext, MessageLayer, Preset } from '@x18n/core'
 import { createLibraryPlugin } from '@x18n/core'
 // Detection and syntax adapted from i18n-ally (MIT), src/frameworks/*
 import { sfcBlocks } from '../../finders/sfc-blocks'
@@ -18,6 +18,36 @@ function blockLayer(scripts: readonly string[]): MessageLayer {
   return /useScope\s*:\s*(['"`])parent\1/.test(scripts.join('\n'))
     ? 'global'
     : 'file'
+}
+
+/** A `createI18n()` call takes its messages from anywhere, so the entry file is where its options are written. */
+const entryFiles = [
+  'src/main.ts',
+  'src/main.js',
+  'src/i18n.ts',
+  'src/i18n.js',
+  'src/app.ts',
+  'src/app.js',
+  'src/plugins/i18n.ts',
+  'src/plugins/i18n.js',
+  'main.ts',
+  'main.js',
+  'i18n.ts',
+  'i18n.js',
+]
+
+/**
+ * Whether the project builds the Options API instance, which is `createI18n` without `legacy: false`. There a component
+ * reads its own `<i18n>` block through `$t`, and one without a composer call resolves it through its `$i18n`.
+ */
+async function legacyInstance(host: ConfigContext['host']): Promise<boolean> {
+  for (const path of entryFiles) {
+    const text = await host.readFile(path)
+    if (text === undefined || !text.includes('createI18n'))
+      continue
+    return !/legacy\s*:\s*false/.test(text)
+  }
+  return false
 }
 
 type Piece = { segment: string, end: number } | undefined
@@ -221,6 +251,30 @@ export function vueI18n(): Preset {
           reserved: '@{}|',
         },
       }),
+      {
+        name: 'x18n:vue-i18n-legacy',
+        async config(draft: ConfigDraft, ctx) {
+          if (!await legacyInstance(ctx.host))
+            return
+          // `$t` in a component of the Options API instance reads the block that component declares.
+          draft.usage = {
+            ...draft.usage,
+            calls: draft.usage.calls.map((call) => {
+              if (call.layer !== undefined)
+                return call
+              const callees = [
+                call.callee,
+              ].flat()
+              if (!callees.some(name => name === '$t' || name === 'this.$t'))
+                return call
+              return {
+                ...call,
+                layer: { default: 'file' },
+              }
+            }),
+          }
+        },
+      },
       // vue-i18n passes `n` and `count` to plural messages.
       sfcBlocks({ layerOf: blockLayer }),
     ],
