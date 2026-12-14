@@ -1204,7 +1204,7 @@ class Server {
     }
     if (typeof arg !== 'object' || arg === null)
       return null
-    const input = arg as { project?: string, key?: string, locale?: string, value?: string, to?: string, uri?: string, id?: string, review?: string, text?: string, suggestion?: string } // client-supplied; fields checked below
+    const input = arg as { project?: string, key?: string, file?: string, locale?: string, value?: string, to?: string, uri?: string, id?: string, review?: string, text?: string, suggestion?: string } // client-supplied; fields checked below
     if (params.command === commands.review || params.command === commands.resolveReview || params.command === commands.applySuggestion)
       return this.reviewCommand(params.command, input)
     if (params.command === commands.extract && typeof input.uri === 'string')
@@ -1220,6 +1220,9 @@ class Server {
       op = {
         type: 'set',
         key,
+        ...typeof input.file === 'string'
+          ? { file: input.file }
+          : {},
         locale: input.locale ?? entry.project.sourceLocale,
         value: input.value,
       }
@@ -1228,6 +1231,9 @@ class Server {
       op = {
         type: 'delete',
         key,
+        ...typeof input.file === 'string'
+          ? { file: input.file }
+          : {},
         locales: input.locale
           ? [input.locale]
           : 'all',
@@ -1248,7 +1254,7 @@ class Server {
   }
 
   /** Review commands write at once: a comment is not an edit to review in the editor. */
-  async reviewCommand(command: string, input: { project?: string, key?: string, locale?: string, id?: string, review?: string, text?: string, suggestion?: string }): Promise<{ revision: number } | null> {
+  async reviewCommand(command: string, input: { project?: string, key?: string, file?: string, locale?: string, id?: string, review?: string, text?: string, suggestion?: string }): Promise<{ revision: number } | null> {
     const entry = this.entryByName(input.project)
     if (!entry)
       return null
@@ -1259,6 +1265,9 @@ class Server {
       op = {
         type: 'review',
         key: project.parseKey(input.key),
+        ...typeof input.file === 'string'
+          ? { file: input.file }
+          : {},
         locale: input.locale,
         review,
         text: typeof input.text === 'string'
