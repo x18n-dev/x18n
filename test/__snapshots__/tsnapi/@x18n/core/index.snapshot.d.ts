@@ -1799,6 +1799,7 @@ export declare function extensionOf(_: string): string;
 export declare function fuzzyScore(_: string, _: string): number;
 export declare function globToRegExp(_: string, _?: string): RegExp;
 export declare function hashText(_: string): string;
+export declare function ignoreLocaleOrigin(_: Record<string, ConfigOrigin>, _: string): ConfigOrigin | undefined;
 export declare function isJsonObject(_: unknown): value is JsonObject;
 export declare function isKeyUnder(_: KeyString, _: KeyString, _?: KeySeparator): boolean;
 export declare function isMessageLeaf(_: unknown): value is MessageLeaf;

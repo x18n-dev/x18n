@@ -137,6 +137,48 @@ describe('required-locales', () => {
     ])
   })
 
+  it('names the layer of each ignored code, not of the last writer of the list', async () => {
+    const config: UserConfig = {
+      sourceLocale: 'en',
+      locales: ['en', 'fr', 'ja'],
+      checks: {
+        'required-locales': requireLocales(['fr', 'ja', 'de']),
+      },
+    }
+    // The project config writes the list after the root config, which hides where `fr` came from.
+    const inProject = await createTestProject({}, {
+      ...config,
+      ignoreLocales: ['ja'],
+    }, {
+      ignoreLocales: ['fr'],
+    })
+    expect(inProject.project.analyze().diagnostics.map(d => d.message)).toEqual([
+      'Required locale "fr" is excluded by "ignoreLocales" set in the root config.',
+      'Required locale "ja" is excluded by "ignoreLocales".',
+      'Required locale "de" is excluded by "locales".',
+    ])
+
+    // A plugin config hook adds `fr`, then the root config writes the list after it.
+    const afterPlugin = await createTestProject({}, {
+      ...config,
+      plugins: [
+        {
+          name: 'acme',
+          config(draft) {
+            draft.ignoreLocales = [...draft.ignoreLocales, 'fr']
+          },
+        },
+      ],
+    }, {
+      ignoreLocales: ['ja'],
+    })
+    expect(afterPlugin.project.analyze().diagnostics.map(d => d.message)).toEqual([
+      'Required locale "fr" is excluded by "ignoreLocales" set by the plugin acme.',
+      'Required locale "ja" is excluded by "ignoreLocales" set in the root config.',
+      'Required locale "de" is excluded by "locales".',
+    ])
+  })
+
   it('rejects an invalid list once without reporting partial results', async () => {
     const settings: CheckSetting[] = [
       'warning',
