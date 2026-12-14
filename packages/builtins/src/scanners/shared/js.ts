@@ -300,6 +300,11 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
+/** The layer a call reads when it passes no layer option: the spec's own default. */
+function defaultLayer(layer: CallSpec['layer']): MessageLayer {
+  return layer?.default ?? 'global'
+}
+
 function compileCalls(calls: readonly CallSpec[]): CompiledCalls {
   let cached = compiledCallsCache.get(calls)
   if (cached)
@@ -320,7 +325,10 @@ function compileCalls(calls: readonly CallSpec[]): CompiledCalls {
       declaredBindings.set(name, bindings)
     }
     list.push(spec)
-    bindings.push({ spec, layer: 'global' })
+    bindings.push({
+      spec,
+      layer: defaultLayer(spec.layer),
+    })
     needles.add(name)
     const dot = name.lastIndexOf('.')
     if (dot !== -1)
@@ -1182,7 +1190,7 @@ class FileScan {
     this.bind(name, {
       spec: { ...spec, types: undefined },
       namespace,
-      layer: 'global',
+      layer: defaultLayer(spec.layer),
     })
   }
 
@@ -1205,8 +1213,12 @@ class FileScan {
     if (imported === node.local.name)
       return
     const spec = this.declared.get(imported)?.[0]
-    if (spec)
-      this.bind(node.local.name, { spec, layer: 'global' })
+    if (spec) {
+      this.bind(node.local.name, {
+        spec,
+        layer: defaultLayer(spec.layer),
+      })
+    }
     // `import { get as read } from 'svelte/store'`
     const reader = this.readers.get(imported)
     if (reader !== undefined && imported === reader)
