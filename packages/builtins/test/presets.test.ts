@@ -2474,8 +2474,8 @@ const { t } = useI18n({ useScope: 'local' })
     expect(diagnostics.filter(d => d.code === 'missing-key').map(d => [d.key, d.location?.path])).toEqual([
       ['buy', 'src/components/Footer.vue'],
     ])
-    // Unused stays keyed by spelling for now, so the shared `title` counts as read by Banner's file layer usage.
-    // Precise per-identity unused is a follow-up (plans/21-local-messages.md, G4).
+    // `unused` stays keyed by spelling: the shared `title` counts as read by Banner's file layer usage. The per-message
+    // `unusedMessages` carries the layer, and the checks test covers it.
     expect(unused).toEqual([])
   })
 
