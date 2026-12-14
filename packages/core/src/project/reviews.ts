@@ -105,7 +105,7 @@ export function listThreads(data: ReviewData, filter: ReviewFilter, locales: rea
       : i
   }
   const out: ReviewThread[] = []
-  // Without a file and without a key, every layer is listed, so a caller sees the whole review file at once.
+  // Without a file, every layer is listed, so a caller that filters by key alone still sees a block's threads.
   const layers: readonly (readonly [string | undefined, ReviewLayer])[] = filter.file !== undefined
     ? [
         [
@@ -113,14 +113,10 @@ export function listThreads(data: ReviewData, filter: ReviewFilter, locales: rea
           reviewLayer(data, filter.file),
         ],
       ]
-    : filter.key === undefined
-      ? [
-          [undefined, data],
-          ...Object.entries(data.files ?? {}),
-        ]
-      : [
-          [undefined, data],
-        ]
+    : [
+        [undefined, data],
+        ...Object.entries(data.files ?? {}),
+      ]
   for (const [file, layer] of layers)
     out.push(...layerThreads(layer, file, filter, locales, rank, current))
   return out

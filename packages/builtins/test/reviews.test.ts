@@ -79,9 +79,11 @@ const { t } = useI18n({ useScope: 'local' })
     const yaml = files.get('.x18n/reviews.yml')!
     expect(yaml).toContain('files:')
     expect(yaml).toContain('src/Banner.vue:')
-    // The review belongs to the block, so only the file layer sees it.
+    // The review belongs to the block, so a filter that names only the key still finds it, and the thread says which file.
     expect(project.reviews({ key: 'title', file: 'src/Banner.vue' })).toHaveLength(1)
-    expect(project.reviews({ key: 'title' })).toHaveLength(0)
+    expect(project.reviews({ key: 'title' }).map(thread => [thread.key, thread.file])).toEqual([
+      ['title', 'src/Banner.vue'],
+    ])
   })
 
   it('writes comments to .x18n/reviews.yml, sorted by key', async () => {
