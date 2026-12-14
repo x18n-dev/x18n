@@ -262,6 +262,8 @@ Stage 1 and stage 2 are in, on the vue-i18n preset, with the surfaces that read 
   component when it has no block for that locale yet.
 - `get`, `message`, `lookup`, `messages` and `keys` take the owning file, and the baseline, the review file, the LSP and
   the UI key tree carry the same identity.
+- The edit surfaces take it too: `x18n set|delete|review --file`, `review mark-fresh --file`, the UI and MCP edit ops,
+  and the LSP commands. Without it a command acts on the shared layer, as before.
 - A discovery answers a change for the files it names (`FinderContext.changed`), so an edit to one component no longer
   reads and parses every other component. The bench fixture, which gives one in ten components a local block, is
   versioned, and the regression gate only speaks when both sides ran the same fixture version.
