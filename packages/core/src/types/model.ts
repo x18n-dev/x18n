@@ -61,6 +61,12 @@ export interface LocaleInfo {
   readonly requiredOrdinalCategories: readonly Intl.LDMLPluralRule[]
 }
 
+/** One message: its key, and the source file that owns it when it belongs to the file layer. */
+export interface MessageRef {
+  readonly key: KeyString
+  readonly file: string | undefined
+}
+
 /** Which layer a message lives in: `global` for resources the whole project reads, `file` for a resource only its host source file reads. */
 export type MessageLayer = 'global' | 'file'
 
@@ -229,6 +235,8 @@ export interface Diagnostic {
   readonly severity: Severity
   readonly message: string
   readonly key: KeyString | undefined
+  /** The source file that owns the message, when the diagnostic is about a message of the file layer. */
+  readonly file?: string | undefined
   readonly locale: LocaleCode | undefined
   readonly location: Location | undefined
   readonly fixes: readonly Fix[]

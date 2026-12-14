@@ -11,6 +11,7 @@ import type {
   Message,
   MessageLayer,
   MessageLeaf,
+  MessageRef,
   MessageState,
   MessageTree,
   NodeRange,
@@ -285,6 +286,8 @@ export interface Extractor {
 export interface DiagnosticInput {
   readonly message: string
   readonly key?: KeyString | undefined
+  /** The source file that owns the message, when the diagnostic is about a message of the file layer. */
+  readonly file?: string | undefined
   readonly locale?: LocaleCode | undefined
   /** Defaults to the message range of `key` in `locale` (or the source locale). */
   readonly location?: Location | undefined
@@ -376,6 +379,11 @@ export interface CheckContext {
   readonly usages: () => Iterable<Usage>
   readonly coverage: () => readonly LocaleCoverage[]
   readonly unused: () => readonly KeyString[]
+  /**
+   * The unused messages by identity: a key and the file that owns it, or the global layer. A key that one layer still reads
+   * is listed here for the layer that does not, which a delete can then take on its own.
+   */
+  readonly unusedMessages: () => readonly MessageRef[]
   /** True for an array item that a delete emptied: it keeps its index, and it is not a message to report. */
   readonly removed: (key: KeyString) => boolean
   /** Fully dynamic usages in a scope (`keyPrefix`, namespace) that may reach the key. `planUnused` keeps a key they reach. */

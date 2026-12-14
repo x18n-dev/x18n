@@ -101,3 +101,64 @@ describe('identical-to-source', () => {
     })).toEqual(['de:other'])
   })
 })
+
+describe('a message of a component block', () => {
+  function component(script: string, block: string): string {
+    return `<script setup lang="ts">\n${script}\n</script>\n<template><p>{{ t('hello') }}</p><p>{{ t('shared') }}</p></template>\n<i18n locale="en">\n${block}\n</i18n>\n`
+  }
+
+  async function project(): Promise<ReturnType<typeof createTestProject> extends Promise<infer T> ? T : never> {
+    return createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': json({ shared: 'Shared', dead: 'Dead' }),
+      'src/locales/de.json': json({ shared: 'Geteilt', dead: 'Tot' }),
+      'src/Hello.vue': component(`const { t } = useI18n({ useScope: 'local' })`, `{\n  "hello": "Hi",\n  "dead": "Block dead"\n}`),
+    })
+  }
+
+  it('is present, not missing, in the locale its block holds', async () => {
+    const { project: p } = await project()
+    const analysis = p.analyze()
+    const en = analysis.coverage.find(c => c.locale === 'en')!
+    const de = analysis.coverage.find(c => c.locale === 'de')!
+    expect(en.missing).not.toContain('hello')
+    // The block holds `en` only, so a target locale still needs the message.
+    expect(de.missing).toContain('hello')
+    expect(analysis.diagnostics.filter(d => d.code === 'missing-translation').map(d => [d.key, d.file])).toEqual([
+      ['hello', 'src/Hello.vue'],
+    ])
+  })
+
+  it('is unused in the layer nothing reads, not only in the spelling', async () => {
+    const { project: p } = await project()
+    const analysis = p.analyze()
+    // Both layers hold `dead` and no call reads either; only the block is listed as unused for `hello`.
+    expect(analysis.unused).toEqual(['dead'])
+    expect(analysis.unusedMessages).toEqual([
+      { key: 'dead', file: undefined },
+      { key: 'dead', file: 'src/Hello.vue' },
+    ])
+    expect(analysis.diagnostics.filter(d => d.code === 'unused-key').map(d => [d.key, d.file, d.message])).toEqual([
+      ['dead', 'src/Hello.vue', '"dead" in src/Hello.vue is not used.'],
+      ['dead', undefined, '"dead" is not used.'],
+    ])
+  })
+
+  it('reports the shared message a block shadows, when nothing reads it', async () => {
+    const { project: p } = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': json({ shared: 'Shared' }),
+      'src/Hello.vue': component(`const { t } = useI18n({ useScope: 'local' })`, `{\n  "hello": "Hi",\n  "shared": "Block shared"\n}`),
+    })
+    const analysis = p.analyze()
+    // The call reads the block, so the shared message of the same spelling is not read anywhere.
+    expect(analysis.unused).toEqual([])
+    expect(analysis.unusedMessages).toEqual([
+      { key: 'shared', file: undefined },
+    ])
+  })
+})

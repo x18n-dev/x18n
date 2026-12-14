@@ -84,6 +84,23 @@ function fileByKeyOf(index: ResourceIndex): ReadonlyMap<KeyString, ReadonlyMap<L
   return index.fileByKey ??= mergeFileMessages(index.files)
 }
 
+/** The source files that own a key, built once per index: a usage of it reads its own file first. */
+function filesByKeyOf(index: ResourceIndex): ReadonlyMap<KeyString, readonly string[]> {
+  if (index.filesByKey !== undefined)
+    return index.filesByKey
+  const owners = new Map<KeyString, string[]>()
+  for (const [file, table] of index.files) {
+    for (const key of table.messages.keys()) {
+      const list = owners.get(key)
+      if (list)
+        list.push(file)
+      else
+        owners.set(key, [file])
+    }
+  }
+  return index.filesByKey = owners
+}
+
 /** Every file layer message by key and locale, for lookups that do not name a file. Built once per index. */
 function mergeFileMessages(files: ReadonlyMap<string, MessageTable>): ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, readonly Message[]>> {
   const merged = new Map<KeyString, Map<LocaleCode, Message[]>>()
@@ -127,6 +144,8 @@ interface ResourceIndex {
   fileMessages?: ReadonlyMap<string, ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, readonly Message[]>>> | undefined
   /** Built on first use: the same messages by key and locale, for a lookup that does not name a file. */
   fileByKey?: ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, readonly Message[]>> | undefined
+  /** Built on first use: the source files that own a key, for a usage that has to know which layer it reads. */
+  filesByKey?: ReadonlyMap<KeyString, readonly string[]> | undefined
 }
 
 interface UsageIndex {
@@ -1531,6 +1550,7 @@ export function createProject(options: CreateProjectOptions): Project {
         messages: r.global.messages,
         fileMessages: fileMessagesOf(r),
         fileMessageByKey: fileByKeyOf(r),
+        filesByKey: filesByKeyOf(r),
         parents: r.global.parents,
         arrays: r.global.arrays,
         usages: () => getAllUsages(ui),

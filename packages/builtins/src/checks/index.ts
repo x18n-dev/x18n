@@ -64,6 +64,9 @@ export const missingTranslation: Check = {
         : ctx.resources.find(r => r.id === source.resource)?.file
       yield {
         key,
+        ...file === undefined
+          ? {}
+          : { file },
         locale: ctx.sourceLocale,
         message: `"${key}" is missing in ${list(locales)}.`,
         fixes: [
@@ -305,19 +308,33 @@ export const unusedKey: Check = {
   * run(ctx) {
     if (!ctx.hasScanners)
       return
-    for (const key of ctx.unused()) {
+    for (const { key, file } of ctx.unusedMessages()) {
       yield {
         key,
-        message: `"${key}" is not used.`,
+        ...file === undefined
+          ? {}
+          : { file },
+        message: file === undefined
+          ? `"${key}" is not used.`
+          : `"${key}" in ${file} is not used.`,
         fixes: [
           {
-            title: `Delete "${key}" in every locale`,
+            title: file === undefined
+              ? `Delete "${key}" in every locale`
+              : `Delete "${key}" from ${file}`,
             // A scoped dynamic usage may still reach the key: `delete --unused` keeps it, so the fix is offered, not applied in bulk.
             level: ctx.dynamicUsages(key).length > 0
               ? undefined
               : 'unsafe',
             ops: [
-              { type: 'delete', key, locales: 'all' },
+              {
+                type: 'delete',
+                key,
+                locales: 'all',
+                ...file === undefined
+                  ? {}
+                  : { file },
+              },
             ],
           },
         ],

@@ -7,6 +7,7 @@ export interface Analysis {
   readonly diagnostics: readonly Diagnostic[];
   readonly coverage: readonly LocaleCoverage[];
   readonly unused: readonly KeyString[];
+  readonly unusedMessages: readonly MessageRef[];
   readonly undefinedUsages: readonly Usage[];
 }
 export interface Answers {
@@ -123,6 +124,7 @@ export interface CheckContext {
   readonly usages: () => Iterable<Usage>;
   readonly coverage: () => readonly LocaleCoverage[];
   readonly unused: () => readonly KeyString[];
+  readonly unusedMessages: () => readonly MessageRef[];
   readonly removed: (_: KeyString) => boolean;
   readonly dynamicUsages: (_: KeyString) => readonly Usage[];
   readonly undefinedUsages: () => readonly Usage[];
@@ -170,6 +172,7 @@ export interface Diagnostic {
   readonly severity: Severity;
   readonly message: string;
   readonly key: KeyString | undefined;
+  readonly file?: string | undefined;
   readonly locale: LocaleCode | undefined;
   readonly location: Location | undefined;
   readonly fixes: readonly Fix[];
@@ -177,6 +180,7 @@ export interface Diagnostic {
 export interface DiagnosticInput {
   readonly message: string;
   readonly key?: KeyString | undefined;
+  readonly file?: string | undefined;
   readonly locale?: LocaleCode | undefined;
   readonly location?: Location | undefined;
   readonly severity?: Severity | undefined;
@@ -539,6 +543,10 @@ export interface MessageLiteral {
   readonly text: string;
   readonly value: string;
   readonly range: TextRange;
+}
+export interface MessageRef {
+  readonly key: KeyString;
+  readonly file: string | undefined;
 }
 export interface MessageSyntax {
   readonly literals?: readonly LiteralSyntax[] | undefined;

@@ -144,11 +144,18 @@ export function summarize({ name, project }: UiProject): ProjectSummary {
 
 export function keyTable({ name, project }: UiProject): KeyTable {
   const analysis = project.analyze()
-  const unused = new Set(analysis.unused)
-  const diagnostics = new Map<KeyString, number>()
+  // One identity per message: the same spelling in two layers is two rows.
+  const idOf = (key: KeyString, file: string | undefined): string => file === undefined
+    ? key
+    : `${file}\u0000${key}`
+  // A key one layer still reads is only unused in the layer that does not.
+  const unused = new Set(analysis.unusedMessages.map(ref => idOf(ref.key, ref.file)))
+  const diagnostics = new Map<string, number>()
   for (const d of analysis.diagnostics) {
-    if (d.key !== undefined)
-      diagnostics.set(d.key, (diagnostics.get(d.key) ?? 0) + 1)
+    if (d.key !== undefined) {
+      const id = idOf(d.key, d.file)
+      diagnostics.set(id, (diagnostics.get(id) ?? 0) + 1)
+    }
   }
   const missing = new Map<KeyString, string[]>()
   for (const c of analysis.coverage) {
@@ -162,10 +169,6 @@ export function keyTable({ name, project }: UiProject): KeyTable {
     }
   }
   const outdated = outdatedByKey(analysis.coverage)
-  // One identity per message: the same spelling in two layers is two rows.
-  const idOf = (key: KeyString, file: string | undefined): string => file === undefined
-    ? key
-    : `${file}\u0000${key}`
   const reviews = new Map<string, Record<LocaleCode, ReviewState>>()
   for (const thread of project.reviews({ open: true })) {
     if (thread.state) {
@@ -214,8 +217,8 @@ export function keyTable({ name, project }: UiProject): KeyTable {
         label: info?.label,
         values: Object.fromEntries((info?.messages ?? []).map(m => [m.locale, m.value])),
         missing: missing.get(key) ?? [],
-        unused: unused.has(key),
-        diagnostics: diagnostics.get(key) ?? 0,
+        unused: unused.has(idOf(key, file)),
+        diagnostics: diagnostics.get(idOf(key, file)) ?? 0,
         outdated: outdated.get(key) ?? [],
         changedAt,
         reviews: reviews.get(idOf(key, file)) ?? {},

@@ -13,6 +13,7 @@ import type {
   LocaleInfo,
   Message,
   MessageLeaf,
+  MessageRef,
   NodeRange,
   Resource,
   TextEdit,
@@ -98,6 +99,8 @@ export interface Analysis {
   readonly diagnostics: readonly Diagnostic[]
   readonly coverage: readonly LocaleCoverage[]
   readonly unused: readonly KeyString[]
+  /** The unused messages by identity: a key one layer still reads is listed here for the layer that does not. */
+  readonly unusedMessages: readonly MessageRef[]
   /** Usages whose key is not defined in the source locale. */
   readonly undefinedUsages: readonly Usage[]
 }

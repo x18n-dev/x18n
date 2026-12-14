@@ -259,13 +259,17 @@ The budgets of this document hold with that fixture, measured in CI on both side
 
 Known limits, each a follow-up:
 
-- `unused` and coverage are keyed by spelling, not by identity. A file layer usage marks the shared message of the same
-  spelling as used. The bench and the tests record this rather than hide it.
+- Coverage counts a key once, whoever holds it: a key that a block and the shared messages both hold is one row, and its
+  `missing` and `outdated` lists name the key, not the layer. A message is present in a locale when either layer has it,
+  which is also what a call reads.
+- `unused` is per message: the layer nothing reads is reported, with the file in the diagnostic and in the delete it
+  offers. A dynamic, subtree, derived or referenced key still marks every layer of the spelling as used, because those
+  reach a key without naming its layer.
 - A block's layer is read from the component's scripts as a whole, with a textual test for `useScope: 'local'`. The
   scanner reads the same option per call from the AST. A component that mixes both scopes reads as `file` at the
   resource side.
-- A file's resource index is rebuilt as a whole when one of its blocks changes, so the cost of a block edit follows the
-  size of the project rather than the size of the file.
+- The resource index is rebuilt as a whole when one of its blocks changes, so the cost of a block edit follows the size
+  of the project rather than the size of the file.
 
 ## Non-goals
 
