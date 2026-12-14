@@ -2323,7 +2323,7 @@ describe('vue-i18n <i18n src> blocks', () => {
       }),
     })
     expect(project.locales).toEqual(['en', 'de'])
-    expect(project.message('hello', 'de')?.value).toBe('Hallo')
+    expect(project.message('hello', 'de', 'src/components/Hello.vue')?.value).toBe('Hallo')
     expect(project.analyze().undefinedUsages).toEqual([])
     await write(project, [
       {
@@ -2382,16 +2382,16 @@ describe('vue-i18n <i18n src> blocks', () => {
       },
     ])
     expect(files.get('src/Hello.vue')).toContain('<i18n locale="de">{ "a": "B" }</i18n>')
-    expect(['en', 'de'].map(locale => project.message('a', locale)?.value)).toEqual(['A longer value', 'B'])
+    expect(['en', 'de'].map(locale => project.message('a', locale, 'src/Hello.vue')?.value)).toEqual(['A longer value', 'B'])
   })
 
   it('takes the locale attribute and the format from the src extension', async () => {
     const { project, files } = await createTestProject({
       'package.json': pkg('vue-i18n'),
-      'src/Hello.vue': `<template><p>{{ $t('hello') }}</p></template>\n<i18n locale="en" src="../messages/hello.en.yaml"></i18n>\n`,
+      'src/Hello.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('hello') }}</p></template>\n<i18n locale="en" src="../messages/hello.en.yaml"></i18n>\n`,
       'messages/hello.en.yaml': 'hello: Hello\n',
     })
-    expect(project.message('hello', 'en')?.value).toBe('Hello')
+    expect(project.message('hello', 'en', 'src/Hello.vue')?.value).toBe('Hello')
     expect(project.analyze().undefinedUsages).toEqual([])
     await write(project, [
       {
@@ -2411,8 +2411,8 @@ describe('vue-i18n <i18n src> blocks', () => {
       'src/a#1.json': json({ a: 'A' }),
       'src/b?raw.json': json({ b: 'B' }),
     })
-    expect(project.message('a', 'en')?.value).toBe('A')
-    expect(project.message('b', 'de')?.value).toBe('B')
+    expect(project.message('a', 'en', 'src/Hello.vue')?.value).toBe('A')
+    expect(project.message('b', 'de', 'src/Hello.vue')?.value).toBe('B')
   })
 
   it('skips a src above the project root or in a format blocks cannot hold', async () => {
@@ -2595,11 +2595,59 @@ h2 { color: red; }
     expect(project.message('title', 'de', 'src/components/Banner.vue')?.value).toBe('Ausverkauf')
   })
 
-  it('keeps a block of a global component in the shared layer', async () => {
+  it('reads a block of a component without a composer as its own file', async () => {
     const { project } = await createTestProject({
       'package.json': pkg('vue-i18n'),
       'src/locales/en.json': json({ title: 'My App' }),
       'src/Hello.vue': '<template><p>{{ $t(\'title\') }}</p></template>\n<i18n locale="en">{ "title": "Hello" }</i18n>\n',
+    })
+    // vue-i18n never merges a plain block into the shared messages, and a template `$t` reads the global composer.
+    expect(project.analyze().diagnostics.filter(d => d.code === 'key-conflict')).toEqual([])
+    expect(project.message('title', 'en')?.value).toBe('My App')
+    expect(project.message('title', 'en', 'src/Hello.vue')?.value).toBe('Hello')
+  })
+
+  it('reads a block with a bare useI18n() as the component\'s own', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ title: 'My App' }),
+      'src/Hello.vue': `<script setup>\nconst { t } = useI18n()\n</script>\n<template><p>{{ t('title') }}</p></template>\n<i18n locale="en">{ "title": "Hello", "extra": "Extra" }</i18n>\n`,
+    })
+    expect(project.resources.map(r => [
+      r.id,
+      r.layer,
+      r.file,
+    ])).toEqual([
+      ['src/locales/en.json', 'global', undefined],
+      ['src/Hello.vue#0', 'file', 'src/Hello.vue'],
+    ])
+    // The call reads the block, which shadows the shared `title`; `extra` and the shared `title` are unread.
+    expect(project.analyze().diagnostics.filter(d => d.code === 'key-conflict')).toEqual([])
+    expect(project.analyze().unusedMessages).toEqual([
+      { key: 'extra', file: 'src/Hello.vue' },
+      { key: 'title', file: undefined },
+    ])
+  })
+
+  it('keeps a block of a global-scope component out of the shared messages', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ title: 'My App' }),
+      'src/Hello.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'global' })\n</script>\n<template><p>{{ t('title') }}</p></template>\n<i18n locale="en">{ "title": "Hello" }</i18n>\n`,
+    })
+    // vue-i18n never registers the block for a global composer, so its message stays the component's own and unread.
+    expect(project.analyze().diagnostics.filter(d => d.code === 'key-conflict')).toEqual([])
+    expect(project.message('title', 'en')?.value).toBe('My App')
+    expect(project.analyze().unusedMessages).toEqual([
+      { key: 'title', file: 'src/Hello.vue' },
+    ])
+  })
+
+  it('keeps a block of a parent-scope component in the shared layer', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ title: 'My App' }),
+      'src/Hello.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'parent' })\n</script>\n<template><p>{{ t('title') }}</p></template>\n<i18n locale="en">{ "title": "Hello" }</i18n>\n`,
     })
     expect(project.analyze().diagnostics.filter(d => d.code === 'key-conflict').map(d => d.key)).toEqual(['title'])
   })

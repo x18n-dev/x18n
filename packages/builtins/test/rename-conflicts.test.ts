@@ -1020,7 +1020,11 @@ describe('rename resource selection', () => {
 
 it('applies the resource and usage edits to the same original component', async () => {
   const path = 'src/Card.vue'
-  const source = `<i18n locale="en">{"menu":{"save":"Save"},"actions":{"undo":"Keep"}}</i18n>
+  // A `parent` scope keeps the block in the shared layer, which is where a rename without a file looks.
+  const source = `<script setup>
+const { t } = useI18n({ useScope: 'parent' })
+</script>
+<i18n locale="en">{"menu":{"save":"Save"},"actions":{"undo":"Keep"}}</i18n>
 <template><b>{{ $t('menu.save') }}</b></template>
 `
   const { project, files } = await createTestProject({ [path]: source }, {

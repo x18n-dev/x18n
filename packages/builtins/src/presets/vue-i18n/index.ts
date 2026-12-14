@@ -5,16 +5,19 @@ import { sfcBlocks } from '../../finders/sfc-blocks'
 import { braces, linked, messageLiteral } from '../../placeholders'
 
 /**
- * The layer of a component's `<i18n>` blocks, read from its script: `file` when it asks for a local composer
- * (`useI18n({ useScope: 'local' })`), else `global`.
+ * The layer of a component's `<i18n>` blocks, read from its script.
  *
- * A component-level reading, not a call-level one: the scanner reads the same option per call from the parsed AST, which
- * is exact there. A value that cannot be read statically reads as `global`, the library's default.
+ * vue-i18n registers a block with the composer the component uses, and `getScope` puts a component without an explicit
+ * scope on `local`: `'__i18n' in component ? 'local' : 'global'` when the call passes no options, `useScope || 'local'`
+ * when it does. A block stays with the component under every scope but `parent`, which hands it to the ancestor's
+ * composer. `global` and `isolated` never register it at all, so it reads as the component's own messages and nothing
+ * else; a call that asks for those scopes resolves in the shared layer instead, which leaves the block unused.
  */
-function localScopeLayer(scripts: readonly string[]): MessageLayer {
-  return /useScope\s*:\s*(['"`])local\1/.test(scripts.join('\n'))
-    ? 'file'
-    : 'global'
+function blockLayer(scripts: readonly string[]): MessageLayer {
+  // `parent` is the one scope that hands the block to another composer; every other scope keeps it with the component.
+  return /useScope\s*:\s*(['"`])parent\1/.test(scripts.join('\n'))
+    ? 'global'
+    : 'file'
 }
 
 type Piece = { segment: string, end: number } | undefined
@@ -152,6 +155,7 @@ const vueI18nCalls: CallSpec[] = [
     layer: {
       option: 'useScope',
       file: ['local'],
+      default: 'file',
     },
   },
   {
@@ -162,6 +166,7 @@ const vueI18nCalls: CallSpec[] = [
     layer: {
       option: 'useScope',
       file: ['local'],
+      default: 'file',
     },
   },
   {
@@ -174,6 +179,7 @@ const vueI18nCalls: CallSpec[] = [
     layer: {
       option: 'useScope',
       file: ['local'],
+      default: 'file',
     },
   },
 ]
@@ -216,7 +222,7 @@ export function vueI18n(): Preset {
         },
       }),
       // vue-i18n passes `n` and `count` to plural messages.
-      sfcBlocks({ layerOf: localScopeLayer }),
+      sfcBlocks({ layerOf: blockLayer }),
     ],
   }
 }
