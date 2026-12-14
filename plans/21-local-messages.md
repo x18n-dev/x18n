@@ -265,6 +265,8 @@ Stage 1 and stage 2 are in, on the vue-i18n preset, with the surfaces that read 
 - The edit surfaces take it too: `x18n set|delete|apply|review --file`, `review mark-fresh --file`, the UI route and
   edit ops, the MCP tools, and the LSP commands. `x18n/keyAt` and the hover links carry the file under the cursor, so the
   editor commands review and edit a block message in its own layer.
+- History is per layer: `history`, `valueAt`, the UI's change groups and the hover name the file. A block that reads a
+  `src` file has that file's history under the component that owns it; an inline block has none.
 - A discovery answers a change for the files it names (`FinderContext.changed`), so an edit to one component no longer
   reads and parses every other component. The bench fixture, which gives one in ten components a local block, is
   versioned, and the regression gate only speaks when both sides ran the same fixture version.
@@ -281,6 +283,8 @@ Known limits, each a follow-up:
   reach a key without naming its layer.
 - A block's layer is read from the component's scripts as a whole, with a textual test for `useScope`, and a value that
   cannot be read stays `global`.
+- An inline block has no history (its position in old file versions is unknown), so it is absent from the change groups
+  and the hover's changed marks. Coverage's `outdated` stays per key, even when only one layer is stale.
 - The Options API instance is read from the entry file that calls `createI18n`, with a textual test for `legacy: false`.
   A project that builds its instance somewhere else keeps the Composition API reading: a `$t` call in a component with a
   block is then a shared call.

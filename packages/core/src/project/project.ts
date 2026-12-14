@@ -1469,7 +1469,7 @@ export function createProject(options: CreateProjectOptions): Project {
       ].map(state => state.resource),
       messagesIn,
     }),
-    current: (key, locale) => message(key, locale)?.value,
+    current: (key, locale, file) => message(key, locale, file)?.value,
     onLoad() {
       historyRevision++
       revision++

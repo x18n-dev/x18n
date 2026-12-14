@@ -52,25 +52,53 @@ function outdatedByKey(coverage: readonly LocaleCoverage[]): Map<KeyString, Loca
 const recentRevisions = 8
 const keysPerRevision = 20
 
+interface GroupedKeys {
+  readonly updatedAt: number
+  readonly view: HistoryView
+  readonly keys: Map<string, { readonly key: KeyString, readonly file: string | undefined, readonly locales: LocaleCode[] }>
+}
+
+/** The layers whose messages carry history: the shared one, then the files that own messages. */
+function historyLayers(project: UiProject['project']): (string | undefined)[] {
+  return [
+    undefined,
+    ...new Set(project.resources.flatMap(r => r.layer === 'file' && r.file !== undefined
+      ? [r.file]
+      : [])),
+  ]
+}
+
+/** Files one change into its revision group, merging the locales of a key. */
+function recordHistory(groups: Map<string, GroupedKeys>, key: KeyString, file: string | undefined, locale: LocaleCode, change: MessageChange): void {
+  const id = change.revision ?? 'local'
+  const group = groups.get(id) ?? {
+    updatedAt: change.updatedAt,
+    view: historyView(change),
+    keys: new Map(),
+  }
+  const keyId = file === undefined
+    ? key
+    : `${file}\u0000${key}`
+  const entry = group.keys.get(keyId) ?? {
+    key,
+    file,
+    locales: [],
+  }
+  entry.locales.push(locale)
+  group.keys.set(keyId, entry)
+  groups.set(id, group)
+}
+
 /** The latest revisions, each with the keys it changed and the locales of a key merged into one entry. */
 function recentChangeGroups(project: UiProject['project']): ProjectSummary['changes'] {
-  const groups = new Map<string, { updatedAt: number, view: HistoryView, keys: Map<KeyString, LocaleCode[]> }>()
-  for (const key of project.keys()) {
-    for (const locale of project.locales) {
-      const change = project.history(key, locale)
-      if (!change)
-        continue
-      const id = change.revision ?? 'local'
-      const group = groups.get(id) ?? {
-        updatedAt: change.updatedAt,
-        view: historyView(change),
-        keys: new Map(),
+  const groups = new Map<string, GroupedKeys>()
+  for (const file of historyLayers(project)) {
+    for (const key of project.keys({ file })) {
+      for (const locale of project.locales) {
+        const change = project.history(key, locale, file)
+        if (change)
+          recordHistory(groups, key, file, locale, change)
       }
-      group.keys.set(key, [
-        ...group.keys.get(key) ?? [],
-        locale,
-      ])
-      groups.set(id, group)
     }
   }
   return [
@@ -85,7 +113,18 @@ function recentChangeGroups(project: UiProject['project']): ProjectSummary['chan
     .map(({ view, keys }) => ({
       ...view,
       total: keys.size,
-      keys: [...keys].sort(([a], [b]) => a.localeCompare(b)).slice(0, keysPerRevision).map(([key, locales]) => ({ key, locales })),
+      keys: [
+        ...keys.values(),
+      ]
+        .sort((a, b) => a.key.localeCompare(b.key) || (a.file ?? '').localeCompare(b.file ?? ''))
+        .slice(0, keysPerRevision)
+        .map(({ key, file, locales }) => ({
+          key,
+          ...file === undefined
+            ? {}
+            : { file },
+          locales,
+        })),
     }))
 }
 
@@ -199,7 +238,7 @@ export function keyTable({ name, project }: UiProject): KeyTable {
       // A plain loop: no arrays per key, and no `Math.max(...spread)` on large projects.
       let changedAt: number | undefined
       for (const locale of project.locales) {
-        const at = project.history(key, locale)?.updatedAt
+        const at = project.history(key, locale, file)?.updatedAt
         if (at !== undefined)
           changedAt = Math.max(changedAt ?? -Infinity, Math.min(at, now))
       }
@@ -289,7 +328,7 @@ export function keyDetail(p: UiProject, key: KeyString, file?: string): KeyDetai
   const outdated = new Set(outdatedByKey(project.analyze().coverage).get(info.key))
   const source = project.message(info.key, project.sourceLocale, file)?.value
   const sourceThen = (change: MessageChange | undefined): string | undefined => {
-    const then = change && project.valueAt(info.key, project.sourceLocale, change.updatedAt)
+    const then = change && project.valueAt(info.key, project.sourceLocale, change.updatedAt, file)
     return then === undefined || then === source
       ? undefined
       : String(then)
@@ -303,7 +342,7 @@ export function keyDetail(p: UiProject, key: KeyString, file?: string): KeyDetai
     namespace: info.namespace,
     label: info.label,
     messages: info.messages.map((m) => {
-      const change = project.history(info.key, m.locale)
+      const change = project.history(info.key, m.locale, file)
       const path = project.resources.find(r => r.id === m.resource)?.path ?? m.resource
       return {
         locale: m.locale,

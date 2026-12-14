@@ -266,9 +266,9 @@ export interface Project {
   /** Loads history from the history providers, after `ready`. `watch` reloads it when a provider sees a change. Analysis runs again once it is loaded. */
   readonly loadHistory: (options?: { readonly watch?: boolean | undefined }) => Promise<void>
   /** When a message last changed. Undefined until history is loaded, and for messages without history. */
-  readonly history: (key: KeyString, locale: LocaleCode) => MessageChange | undefined
+  readonly history: (key: KeyString, locale: LocaleCode, file?: string) => MessageChange | undefined
   /** The value a message had at a time (ms), from the provider that knows the message. */
-  readonly valueAt: (key: KeyString, locale: LocaleCode, at: number) => MessageLeaf | undefined
+  readonly valueAt: (key: KeyString, locale: LocaleCode, at: number, file?: string) => MessageLeaf | undefined
   /** Review threads, in key order and then locale order. */
   readonly reviews: (filter?: ReviewFilter) => readonly ReviewThread[]
   /** The review file when reviews are on and a review store is registered. */

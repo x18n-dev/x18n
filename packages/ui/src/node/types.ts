@@ -184,7 +184,7 @@ export interface HistoryView {
 /** The messages one revision changed. */
 export interface ChangeGroup extends HistoryView {
   /** The first keys by name, each with every locale the revision touched. */
-  readonly keys: readonly { readonly key: KeyString, readonly locales: readonly LocaleCode[] }[]
+  readonly keys: readonly { readonly key: KeyString, readonly file?: string | undefined, readonly locales: readonly LocaleCode[] }[]
   /** How many keys the revision changed in all. */
   readonly total: number
 }

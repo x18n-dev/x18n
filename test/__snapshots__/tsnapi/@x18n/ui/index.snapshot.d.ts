@@ -58,6 +58,7 @@ export interface ApplyView extends PlanView {
 export interface ChangeGroup extends HistoryView {
   readonly keys: readonly {
     readonly key: KeyString;
+    readonly file?: string | undefined;
     readonly locales: readonly LocaleCode[];
   }[];
   readonly total: number;

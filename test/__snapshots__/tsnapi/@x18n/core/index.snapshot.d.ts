@@ -137,7 +137,7 @@ export interface CheckContext {
   readonly hardStrings: () => Iterable<HardString & {
     readonly path: string;
   }>;
-  readonly history: (_: KeyString, _: LocaleCode) => MessageChange | undefined;
+  readonly history: (_: KeyString, _: LocaleCode, _?: string) => MessageChange | undefined;
   readonly reviews: (_?: ReviewFilter) => readonly ReviewThread[];
 }
 export interface CheckIds {}
@@ -539,7 +539,8 @@ export interface MessageDiagnostic {
 }
 export interface MessageHistory {
   readonly changes: ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, MessageChange>>;
-  readonly valueAt?: ((_: KeyString, _: LocaleCode, _: number) => MessageLeaf | undefined) | undefined;
+  readonly files?: ReadonlyMap<string, ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, MessageChange>>> | undefined;
+  readonly valueAt?: ((_: KeyString, _: LocaleCode, _: number, _?: string) => MessageLeaf | undefined) | undefined;
 }
 export interface MessageLiteral {
   readonly syntax: string;
@@ -779,8 +780,8 @@ export interface Project {
   readonly loadHistory: (_?: {
     readonly watch?: boolean | undefined;
   }) => Promise<void>;
-  readonly history: (_: KeyString, _: LocaleCode) => MessageChange | undefined;
-  readonly valueAt: (_: KeyString, _: LocaleCode, _: number) => MessageLeaf | undefined;
+  readonly history: (_: KeyString, _: LocaleCode, _?: string) => MessageChange | undefined;
+  readonly valueAt: (_: KeyString, _: LocaleCode, _: number, _?: string) => MessageLeaf | undefined;
   readonly reviews: (_?: ReviewFilter) => readonly ReviewThread[];
   readonly reviewFile: string | undefined;
   readonly reviewAuthor: () => Promise<ReviewAuthor | undefined>;

@@ -154,6 +154,43 @@ describe('git history provider', { timeout: 30_000 }, () => {
     expect(stale(project)).toEqual(['title:de'])
   })
 
+  it('keeps a component src file history in its own layer', async () => {
+    await mkdir(join(root, 'src'), { recursive: true })
+    await writeFile(join(root, 'src/Banner.vue'), `<script setup lang="ts">
+const { t } = useI18n({ useScope: 'local' })
+</script>
+<template><p>{{ t('title') }}</p></template>
+<i18n locale="en" src="./messages/en.json"></i18n>
+<i18n locale="de" src="./messages/de.json"></i18n>
+`)
+    await commit({
+      'package.json': {
+        dependencies: { 'vue-i18n': '*' },
+      },
+      'src/messages/en.json': { title: 'Sale' },
+      'src/messages/de.json': { title: 'Ausverkauf' },
+      'locales/en.json': { title: 'Shared' },
+    })
+    await commit({
+      'src/messages/en.json': { title: 'Sale 2' },
+      'locales/en.json': { title: 'Shared 2' },
+    })
+    const project = await open()
+    // The block's messages have their own history, by the component that owns them.
+    expect(project.history('title', 'en', 'src/Banner.vue')).toMatchObject({
+      updatedAt: at(2),
+      value: 'Sale 2',
+    })
+    expect(project.history('title', 'de', 'src/Banner.vue')?.updatedAt).toBe(at(1))
+    expect(project.valueAt('title', 'en', at(1), 'src/Banner.vue')).toBe('Sale')
+    // The shared message of the same spelling keeps its own.
+    expect(project.history('title', 'en')).toMatchObject({
+      updatedAt: at(2),
+      value: 'Shared 2',
+    })
+    expect(project.history('title', 'de')).toBeUndefined()
+  })
+
   it('treats uncommitted edits as changed now', async () => {
     await commit({
       'locales/en.json': { title: 'Home' },

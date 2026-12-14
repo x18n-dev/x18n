@@ -727,7 +727,7 @@ class Server {
       ? project.get(target.key, file)?.label
       : undefined
     const changes = target.type === 'key'
-      ? project.locales.map(locale => project.history(target.key, locale))
+      ? project.locales.map(locale => project.history(target.key, locale, file))
       : []
     const outdated = target.type === 'key'
       ? new Set(project.analyze().coverage.filter(c => c.outdated.includes(target.key)).map(c => c.locale))
@@ -794,7 +794,7 @@ class Server {
       ? ''
       : ` ${label.replace(/[\\`*_[\]|]/g, '\\$&')}`}`, '']
     if (target.type === 'key') {
-      const changes = project.locales.map(locale => project.history(target.key, locale))
+      const changes = project.locales.map(locale => project.history(target.key, locale, file))
       const dated = changes.some(Boolean)
       const outdated = new Set(project.analyze().coverage.filter(c => c.outdated.includes(target.key)).map(c => c.locale))
       lines.push(dated ? '| | | |' : '| | |', dated ? '| --- | --- | --- |' : '| --- | --- |')

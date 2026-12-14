@@ -326,8 +326,10 @@ export interface MessageChange {
 
 export interface MessageHistory {
   readonly changes: ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, MessageChange>>
+  /** The same for the messages a source file owns, by that file. */
+  readonly files?: ReadonlyMap<string, ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, MessageChange>>> | undefined
   /** The value a message had at a time, for translate prompts of stale messages. */
-  readonly valueAt?: ((key: KeyString, locale: LocaleCode, at: number) => MessageLeaf | undefined) | undefined
+  readonly valueAt?: ((key: KeyString, locale: LocaleCode, at: number, file?: string) => MessageLeaf | undefined) | undefined
 }
 
 export interface HistoryContext {
@@ -402,7 +404,7 @@ export interface CheckContext {
   readonly text: (path: string) => string | undefined
   readonly hardStrings: () => Iterable<HardString & { readonly path: string }>
   /** When a message last changed, from the history providers. Undefined until history is loaded. */
-  readonly history: (key: KeyString, locale: LocaleCode) => MessageChange | undefined
+  readonly history: (key: KeyString, locale: LocaleCode, file?: string) => MessageChange | undefined
   readonly reviews: (filter?: ReviewFilter) => readonly ReviewThread[]
 }
 

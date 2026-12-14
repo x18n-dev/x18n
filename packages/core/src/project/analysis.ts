@@ -78,7 +78,7 @@ interface AnalyzerState {
   readonly hasScanners: boolean
   readonly files: ReadonlyMap<string, { readonly result: ScanResult }>
   readonly hardStringPaths: ReadonlySet<string>
-  readonly history: (key: KeyString, locale: LocaleCode) => MessageChange | undefined
+  readonly history: (key: KeyString, locale: LocaleCode, file?: string) => MessageChange | undefined
   /** Targets the review records mark as written against the current source value. */
   readonly fresh: (key: KeyString, locale: LocaleCode) => boolean
   readonly reviews: CheckContext['reviews']
@@ -798,9 +798,9 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
         deps.text = true
         return options.text(path)
       },
-      history: (key, locale) => {
+      history: (key, locale, file) => {
         deps.history = true
-        return state.history(key, locale)
+        return state.history(key, locale, file)
       },
       reviews: (filter) => {
         deps.reviews = true
