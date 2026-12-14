@@ -272,10 +272,11 @@ Known limits, each a follow-up:
 - `unused` is per message: the layer nothing reads is reported, with the file in the diagnostic and in the delete it
   offers. A dynamic, subtree, derived or referenced key still marks every layer of the spelling as used, because those
   reach a key without naming its layer.
-- A block's layer is read from the component's scripts as a whole, with a textual test for `useScope`. A project on
-  `createI18n({ legacy: true })` gives every component its own composer, which x18n does not model: a component with a
-  block and no call reads as composition mode, so its `$t` calls are shared calls. A value that cannot be read stays
-  `global`.
+- A block's layer is read from the component's scripts as a whole, with a textual test for `useScope`, and a value that
+  cannot be read stays `global`.
+- The Options API instance is read from the entry file that calls `createI18n`, with a textual test for `legacy: false`.
+  A project that builds its instance somewhere else keeps the Composition API reading: a `$t` call in a component with a
+  block is then a shared call.
 - The resource index is rebuilt as a whole when one of its blocks changes, so the cost of a block edit follows the size
   of the project rather than the size of the file.
 
