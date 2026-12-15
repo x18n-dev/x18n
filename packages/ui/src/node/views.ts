@@ -333,6 +333,31 @@ export function keyDetail(p: UiProject, key: KeyString, file?: string): KeyDetai
       ? undefined
       : String(then)
   }
+  // Calls of the same spelling that resolve to another layer: the shared message or another component's block.
+  const resolvedFile = (usage: Usage): string | undefined => usage.layer === 'file' && usage.file !== undefined && project.keys({ file: usage.file }).includes(info.key)
+    ? usage.file
+    : undefined
+  const others = new Map<string | undefined, UsageMatch[]>()
+  for (const match of project.usages({ key: info.key })) {
+    const owner = resolvedFile(match.usage)
+    if (owner === file)
+      continue
+    const list = others.get(owner) ?? []
+    list.push(match)
+    others.set(owner, list)
+  }
+  const otherUsages = [
+    ...others,
+  ]
+    .map(([owner, matches]) => ({
+      file: owner,
+      usages: usageViews(p, matches),
+    }))
+    .sort((a, b) => (a.file === undefined
+      ? -1
+      : b.file === undefined
+        ? 1
+        : a.file.localeCompare(b.file)))
   return {
     project: p.name,
     key: info.key,
@@ -363,6 +388,7 @@ export function keyDetail(p: UiProject, key: KeyString, file?: string): KeyDetai
     }),
     missing: info.missing,
     usages: usageViews(p, info.usages),
+    otherUsages,
     diagnostics: wire(p, info.diagnostics),
     reviews: info.reviews,
   }

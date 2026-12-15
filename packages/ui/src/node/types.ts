@@ -325,10 +325,20 @@ export interface KeyDetail {
   readonly label: string | undefined
   readonly messages: readonly MessageView[]
   readonly missing: readonly LocaleCode[]
+  /** The calls that resolve to this message. */
   readonly usages: readonly UsageView[]
+  /** The calls of the same spelling that resolve to another layer of the project. */
+  readonly otherUsages: readonly KeyDetailUsageGroup[]
   readonly diagnostics: readonly WireDiagnostic[]
   /** Every thread, resolved comments included. */
   readonly reviews: readonly ReviewThread[]
+}
+
+/** The calls of one key spelling that resolve to one layer other than the message a detail page shows. */
+export interface KeyDetailUsageGroup {
+  /** The host file of the layer, undefined for the shared layer. */
+  readonly file: string | undefined
+  readonly usages: readonly UsageView[]
 }
 
 export interface DiagnosticCount {

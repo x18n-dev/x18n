@@ -29,7 +29,9 @@
     "values": "值",
     "showAllLocales": "显示所有语言",
     "file": "文件",
-    "description": "备注"
+    "description": "备注",
+    "otherLayers": "其他层（{count}）",
+    "sharedLayer": "共享"
   },
   "edit": {
     "dismiss": "关闭",

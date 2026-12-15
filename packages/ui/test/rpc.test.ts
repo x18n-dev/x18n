@@ -294,7 +294,7 @@ describe('reviews', () => {
     await writeFile(join(dir, 'package.json'), JSON.stringify({
       dependencies: { 'vue-i18n': '*' },
     }))
-    await writeFile(join(dir, 'src/locales/en.json'), '{}\n')
+    await writeFile(join(dir, 'src/locales/en.json'), '{ "title": "App" }\n')
     await writeFile(join(dir, 'src/Banner.vue'), `<script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 
@@ -312,6 +312,7 @@ const { t } = useI18n({ useScope: 'local' })
 { "title": "Ausverkauf alt" }
 </i18n>
 `)
+    await writeFile(join(dir, 'src/Global.vue'), `<template>\n  <p>{{ $t('title') }}</p>\n</template>\n`)
     const ws = await loadWorkspace({ cwd: dir, cache: false })
     const context = await createHostContext({
       cwd: dir,
@@ -361,26 +362,44 @@ const { t } = useI18n({ useScope: 'local' })
           },
         ],
       })
-      // The block takes the value; the shared file never gains the key.
+      // The block takes the value; the shared file keeps its own message.
       expect(await readFile(join(dir, 'src/Banner.vue'), 'utf8')).toContain('Ausverkauf')
-      expect(JSON.parse(await readFile(join(dir, 'src/locales/en.json'), 'utf8'))).toEqual({})
+      expect(JSON.parse(await readFile(join(dir, 'src/locales/en.json'), 'utf8'))).toEqual({ title: 'App' })
       const yaml = await readFile(join(dir, '.x18n/reviews.yml'), 'utf8')
       expect(yaml).toContain('files:')
       expect(yaml).toContain('src/Banner.vue:')
-      // The detail query names the file, and the key is not found without it.
+      // The detail query names the file, and counts the calls that resolve to each layer.
       const detail = wire(await context.rpc.invokeLocal('x18n:key', {
         project: name,
         key: 'title',
         file: 'src/Banner.vue',
-      })) as { key: string, file?: string }
+      })) as { key: string, file?: string, usages: { path: string }[], otherUsages: { file?: string, usages: { path: string }[] }[] }
       expect(detail).toMatchObject({
         key: 'title',
         file: 'src/Banner.vue',
       })
-      expect(await context.rpc.invokeLocal('x18n:key', {
+      expect(detail.usages.map(usage => usage.path)).toEqual(['src/Banner.vue'])
+      expect(detail.otherUsages).toMatchObject([
+        {
+          usages: [
+            { path: 'src/Global.vue' },
+          ],
+        },
+      ])
+      expect(detail.otherUsages[0]!.file).toBeUndefined()
+      const sharedDetail = wire(await context.rpc.invokeLocal('x18n:key', {
         project: name,
         key: 'title',
-      })).toBeNull()
+      })) as { usages: { path: string }[], otherUsages: { file?: string, usages: { path: string }[] }[] }
+      expect(sharedDetail.usages.map(usage => usage.path)).toEqual(['src/Global.vue'])
+      expect(sharedDetail.otherUsages).toMatchObject([
+        {
+          file: 'src/Banner.vue',
+          usages: [
+            { path: 'src/Banner.vue' },
+          ],
+        },
+      ])
       // The agent's batch write names the file too.
       await context.agent.invoke('x18n:set_messages', {
         file: 'src/Banner.vue',
@@ -389,7 +408,7 @@ const { t } = useI18n({ useScope: 'local' })
         },
       })
       expect(await readFile(join(dir, 'src/Banner.vue'), 'utf8')).toContain('Neu')
-      expect(JSON.parse(await readFile(join(dir, 'src/locales/en.json'), 'utf8'))).toEqual({})
+      expect(JSON.parse(await readFile(join(dir, 'src/locales/en.json'), 'utf8'))).toEqual({ title: 'App' })
       // The agent tool names the same file.
       await context.agent.invoke('x18n:review', {
         key: 'title',

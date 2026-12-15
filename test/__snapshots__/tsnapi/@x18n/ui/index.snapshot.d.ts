@@ -117,8 +117,13 @@ export interface KeyDetail {
   readonly messages: readonly MessageView[];
   readonly missing: readonly LocaleCode[];
   readonly usages: readonly UsageView[];
+  readonly otherUsages: readonly KeyDetailUsageGroup[];
   readonly diagnostics: readonly WireDiagnostic[];
   readonly reviews: readonly ReviewThread[];
+}
+export interface KeyDetailUsageGroup {
+  readonly file: string | undefined;
+  readonly usages: readonly UsageView[];
 }
 export interface KeyQuery extends ProjectQuery {
   readonly key: KeyString;

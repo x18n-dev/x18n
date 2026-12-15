@@ -34,6 +34,15 @@ const rows = computed(() => visibleLocales.value.map(locale => ({
   message: detail.value?.messages.find(m => m.locale === locale.code),
   thread: detail.value?.reviews.find(r => r.locale === locale.code),
 })))
+const otherUsageCount = computed(() => (detail.value?.otherUsages ?? []).reduce((sum, group) => sum + group.usages.length, 0))
+const usageTotal = computed(() => (detail.value?.usages.length ?? 0) + otherUsageCount.value)
+/** `own/total` when the spelling is used in other layers too, else `own`. */
+const usageTitle = computed(() => {
+  const own = detail.value?.usages.length ?? 0
+  return usageTotal.value > own
+    ? `${own}/${usageTotal.value}`
+    : String(own)
+})
 const reviewing = ref<string>()
 const canReview = computed(() => backend.value?.capabilities.write === true && currentProject.value?.reviews !== undefined)
 const hiddenCount = computed(() => locales.value.length - visibleLocales.value.length)
@@ -180,8 +189,8 @@ function openUsage(usage: UsageView): void {
           </div>
         </UiSection>
 
-        <UiSection index="03" :title="t('detail.usages', { count: detail.usages.length })">
-          <p v-if="!detail.usages.length" class="px-4 py-3 color-muted">
+        <UiSection index="03" :title="t('detail.usages', { count: usageTitle })">
+          <p v-if="usageTotal === 0" class="px-4 py-3 color-muted">
             {{ t('detail.noUsages') }}
           </p>
           <div v-for="(usage, i) in detail.usages" :key="i" class="grid gap-2 border-b border-base px-4 py-3 last:border-b-0">
@@ -195,6 +204,28 @@ function openUsage(usage: UsageView): void {
             </div>
             <CodeSnippet :usage="usage" />
           </div>
+          <template v-if="detail.otherUsages.length">
+            <p class="border-t border-base px-4 py-2 text-xs color-muted">
+              {{ t('detail.otherLayers', { count: otherUsageCount }) }}
+            </p>
+            <div v-for="group in detail.otherUsages" :key="group.file ?? 'shared'" class="border-b border-base last:border-b-0">
+              <p class="flex items-center gap-1.5 bg-hover px-4 py-1.5 font-mono text-xs color-muted">
+                <span v-if="group.file" class="i-ph-file-text-duotone" />
+                {{ group.file ?? t('detail.sharedLayer') }}
+              </p>
+              <div v-for="(usage, i) in group.usages" :key="i" class="grid gap-2 border-t border-base px-4 py-3">
+                <div class="flex items-center gap-2">
+                  <FilePath :path="usage.path" :line="usage.line" :column="usage.column" />
+                  <span v-if="usage.possible" class="badge">{{ t('detail.possible') }}</span>
+                  <span class="flex-auto" />
+                  <button v-if="backend?.capabilities.openInEditor" class="btn-ghost h-7" @click="openUsage(usage)">
+                    <span class="i-ph-arrow-square-out-duotone" /> {{ t('detail.openInEditor') }}
+                  </button>
+                </div>
+                <CodeSnippet :usage="usage" />
+              </div>
+            </div>
+          </template>
         </UiSection>
       </template>
     </div>

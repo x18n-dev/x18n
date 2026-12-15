@@ -29,7 +29,9 @@
     "values": "값",
     "showAllLocales": "모든 로캘 표시",
     "file": "파일",
-    "description": "메모"
+    "description": "메모",
+    "otherLayers": "다른 레이어 ({count})",
+    "sharedLayer": "공유"
   },
   "edit": {
     "dismiss": "닫기",

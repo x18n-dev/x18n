@@ -29,7 +29,9 @@
     "values": "値",
     "showAllLocales": "すべてのロケールを表示",
     "file": "ファイル",
-    "description": "メモ"
+    "description": "メモ",
+    "otherLayers": "他のレイヤー ({count})",
+    "sharedLayer": "共有"
   },
   "edit": {
     "dismiss": "閉じる",

@@ -938,6 +938,7 @@ exports[`agent tools > reports status, keys, check and the translate prompt 6`] 
     },
   ],
   "missing": [],
+  "otherUsages": [],
   "project": "vue-i18n",
   "reviews": [],
   "usages": [
@@ -1140,6 +1141,7 @@ exports[`rpc functions > details one key with usages and diagnostics 1`] = `
     },
   ],
   "missing": [],
+  "otherUsages": [],
   "project": "vue-i18n",
   "reviews": [],
   "usages": [
