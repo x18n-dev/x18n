@@ -99,9 +99,27 @@ describe('template search with builtin presets', () => {
     ['php-gettext', 'Hi %1$s', 'Hi Alice'],
     ['php-gettext', 'Use <b> with %s', 'Use <b> with Alice'],
     ['ruby-rails', 'Hi %{name}', 'Hi Alice'],
+    ['ruby-rails', 'Hi %{name} |||| bye', 'Hi Alice |||| bye'],
+    ['ruby-i18n-js', 'Hi %{name}', 'Hi Alice'],
+    ['polyglot', 'Hi %{name}', 'Hi Alice'],
+    ['i18nice', 'Hi %{name}', 'Hi Alice'],
     ['python-gettext', 'Hi %(name)s', 'Hi Alice'],
   ])('%s matches %s against %s', async (preset, value, query) => {
     expect(await search(preset, value, query)).toEqual(['example'])
+  })
+
+  it('only returns the Rails message that can render the query', async () => {
+    const { project } = await createTestProject({
+      'Gemfile': 'gem "rails"\n',
+      'config/locales/en.yml': [
+        'en:',
+        '  guide: "Use %%{name} to greet %{user}"',
+        '  actual: "Use %{format} to greet %{user}"',
+      ].join('\n'),
+    })
+    const keys = (query: string) => project.search(query, { matchTemplates: true, exact: true }).map(m => m.key)
+    expect(keys('Use %s to greet Ada')).toEqual(['actual'])
+    expect(keys('%%{name}')).toEqual(['guide'])
   })
 
   it('uses the shared ICU syntax once when two detected presets register it', async () => {
@@ -187,6 +205,9 @@ describe('template search with builtin presets', () => {
     ['dotnet-resx', 'Hi {0}, use {{braces}}', 'Hi Alice, use {{braces}}'],
     ['php-gettext', 'ID %s costs %02d', 'ID A costs 42'],
     ['php-gettext', '%s uses %%s', 'Alice uses %name'],
+    ['ruby-rails', 'Save %{rate}%%', 'Save 50%%'],
+    ['ruby-rails', 'Hi %{name}, %<n>d', 'Hi Alice, %<n>d'],
+    ['polyglot', '%{smart_count} car |||| %{smart_count} cars', '1 car |||| 2 cars'],
     ['python-gettext', 'Hi %s, try %.1f', 'Hi Alice, try 7.1'],
     ['python-gettext', '%(name)s: %(amount) .2f', 'Ada: %(amount) .2f'],
     ['python-gettext', '%s: %+ d', 'Ada: %+ d'],

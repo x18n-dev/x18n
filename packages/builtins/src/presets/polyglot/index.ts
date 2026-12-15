@@ -26,7 +26,13 @@ export function polyglot(): Preset {
             kinds: ['js-string', 'js-template'],
           },
         ],
-        placeholders: [percentBraces],
+        placeholders: [
+          {
+            ...percentBraces,
+            // Polyglot selects one plural form before substituting parameters.
+            canMatchTemplate: value => !value.includes('||||'),
+          },
+        ],
       }),
     ],
   }
