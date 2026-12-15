@@ -7,11 +7,11 @@ import { braces, linked, messageLiteral } from '../../placeholders'
 /**
  * The layer of a component's `<i18n>` blocks, read from its script.
  *
- * vue-i18n attaches a component's blocks only to a composer the component creates itself: `local` (and `isolated`)
- * create one with the blocks, `global` merges only `<i18n global>` blocks and otherwise uses the global composer, and
- * `parent` returns the nearest ancestor's composer (or the global one when no ancestor has one) before registering the
- * component's own block. A block therefore always stays the component's own message set here, even when its calls read
- * the shared messages; it is then reported unused, which is the truth.
+ * vue-i18n attaches a component's blocks only to a composer the component creates itself: `local` creates one with the
+ * blocks, `global` merges only `<i18n global>` blocks and otherwise uses the global composer, `isolated` creates an
+ * independent composer without the block, and `parent` returns the nearest ancestor's composer (or the global one when
+ * no ancestor has one) before registering the component's own block. A block therefore always stays the component's own
+ * message set here, even when its calls read the shared messages; it is then reported unused, which is the truth.
  *
  * A `parent` call reads as the shared layer: which ancestor composer it resolves to is the component tree, which this
  * project does not track.

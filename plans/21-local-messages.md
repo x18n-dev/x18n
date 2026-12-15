@@ -83,9 +83,9 @@ A message is identified by `(layer, file?, namespace, path)`. The key string sta
 The layer is a property of the **resource**, not of the usage:
 
 - A `<i18n>` block belongs to the component that holds it: file layer. vue-i18n attaches a component's blocks only to a
-  composer the component creates itself (`local`, and `isolated`): `global` merges only `<i18n global>` blocks and
-  otherwise uses the global composer, and `parent` returns the nearest ancestor's composer before registering the
-  component's own block. A block therefore never merges into the shared messages.
+  composer the component creates itself (`local`): `global` merges only `<i18n global>` blocks and otherwise uses the
+  global composer, and `parent` returns the nearest ancestor's composer before registering the component's own block. A
+  block therefore never merges into the shared messages.
 - `useScope: 'parent'` resolves a call to the nearest ancestor component's composer (an ancestor with a local scope),
   and to the global composer when no ancestor has one (`NOT_FOUND_PARENT_SCOPE` in dev). A component with `parent` scope
   creates no composer of its own, so its own block is not registered and stays an unread message set of its file. Which

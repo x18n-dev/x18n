@@ -37,8 +37,14 @@ export const missingKey: Check = {
   description: 'A usage whose key is not defined in the source locale.',
   * run(ctx) {
     for (const usage of ctx.undefinedUsages()) {
+      const file = usage.layer === 'file'
+        ? usage.file
+        : undefined
       yield {
         key: usage.key,
+        ...file === undefined
+          ? {}
+          : { file },
         locale: ctx.sourceLocale,
         location: { path: usage.path, range: usage.range },
         message: `"${usage.key}" is not defined in ${ctx.sourceLocale}.`,
@@ -53,6 +59,9 @@ export const missingKey: Check = {
                 key: usage.key!,
                 locale: ctx.sourceLocale,
                 value: usage.defaultValue ?? '',
+                ...file === undefined
+                  ? {}
+                  : { file },
                 replace: false,
               },
             ],
@@ -97,6 +106,7 @@ export const missingTranslation: Check = {
         fixes: [
           {
             title: `Add empty values in ${list(locales)}`,
+            level: 'safe' as const,
             ops: locales.map(locale => ({
               type: 'set' as const,
               key,
@@ -109,6 +119,7 @@ export const missingTranslation: Check = {
             ? [
                 {
                   title: 'Copy the source value',
+                  level: 'safe' as const,
                   ops: locales.map(locale => ({
                     type: 'set' as const,
                     key,
