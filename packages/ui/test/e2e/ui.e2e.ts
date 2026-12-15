@@ -25,7 +25,14 @@ test('edits a value in the grid and writes the locale file', async ({ page }) =>
     await cell.dblclick()
     await page.getByLabel('Value of nav.about in de').fill('Über uns')
     await page.keyboard.press('Enter')
-    await expect.poll(async () => JSON.parse(await readFile(join(root, 'src/locales/de.json'), 'utf8')).nav.about).toBe('Über uns')
+    await expect.poll(async () => {
+      try {
+        return JSON.parse(await readFile(join(root, 'src/locales/de.json'), 'utf8')).nav.about
+      }
+      catch {
+        return undefined
+      }
+    }).toBe('Über uns')
     await expect(cell).toContainText('Über uns')
   }
   finally {
@@ -77,10 +84,11 @@ test('the grid context menu renames a key and deletes a value', async ({ page })
     await expect.poll(async () => JSON.parse(await readFile(join(root, 'src/locales/en.json'), 'utf8')).nav.aboutUs).toBe('About')
     await expect.poll(() => readFile(join(root, 'src/App.vue'), 'utf8')).toContain(`v-t="'nav.aboutUs'"`)
 
-    // The keyboard opens the menu at the cursor cell.
+    // The context menu event on the grid opens the menu at the cursor cell. Headless Chromium on
+    // macOS does not synthesize that event from Shift+F10, so dispatch it directly.
     const cell = page.locator('[data-key="nav.aboutUs"] [data-locale="de"]')
     await cell.click()
-    await page.keyboard.press('Shift+F10')
+    await page.locator('[role="grid"]').dispatchEvent('contextmenu')
     const menu = page.getByRole('menu', { name: 'Actions for nav.aboutUs in de' })
     const remove = menu.getByRole('menuitem', { name: 'Delete in de' })
     await remove.click()
