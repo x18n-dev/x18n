@@ -605,7 +605,7 @@ const methodDocs = {
     kind: 'request',
     params: 'SearchParams',
     result: 'SearchMatch[]',
-    doc: 'Keys found by their value in any locale, best first: fuzzy unless `exact`, ignoring case. Each match has the matched value, its locale entry, the usages and `file` for a message of the file layer. At most 100.',
+    doc: 'Finds keys by their value in any locale, ignoring case, best first: fuzzy unless `exact`, and `matchTemplates` also finds messages with filled-in placeholders. Each match has the stored value, its locale entry, the usages and `file` for a message of the file layer. At most 100.',
   },
   decorations: {
     kind: 'request',

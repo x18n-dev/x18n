@@ -62,7 +62,7 @@ All methods use the `x18n/` prefix. Shapes are valibot schemas shared with the c
 | `x18n/fileKeys` | request | Keys used in a document with their usage counts, keys not found, hard strings (Current File view). |
 | `x18n/usageReport` | request | Unused and missing keys with locations, sorted by project and key. |
 | `x18n/unusedDeletion` | request | Dry run of `x18n.deleteUnused`: per project, the keys with a location per message, the kept keys with the usages that keep them, and warnings. |
-| `x18n/search` | request | Keys by value in any locale (fuzzy, or `exact`), best first, with the locale entry and the usages (reverse search). |
+| `x18n/search` | request | Keys by value in any locale, best first, with the locale entry and the usages (reverse search). `exact` turns off fuzzy matching and `matchTemplates` also matches messages with filled-in placeholders. |
 | `x18n/decorations` | request | Ranges, values and states for in-place annotations. |
 | `x18n/setDisplayLocale` | notification | Per-client display locale. |
 | `x18n/openUi` | request | Start or reuse the UI server for a project; returns `{ url, token }`. |

@@ -26,7 +26,13 @@ export function rubyRails(): Preset {
         templates: [
           { template: 't(\'{key}\')' },
         ],
-        placeholders: [percentBraces],
+        placeholders: [
+          {
+            ...percentBraces,
+            // Rails decodes %% and formats named arguments such as %<price>.2f.
+            canMatchTemplate: value => !value.includes('%%') && !/%<\w+>/.test(value),
+          },
+        ],
       }),
     ],
   }

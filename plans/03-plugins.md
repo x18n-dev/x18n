@@ -266,6 +266,7 @@ Describes placeholders in message values, so checks and prompts can protect them
 interface PlaceholderSyntax {
   readonly id: string
   readonly find: (value: string) => readonly Placeholder[]
+  readonly canMatchTemplate?: (syntaxText: string, occurrences: readonly Placeholder[]) => boolean
 }
 ```
 

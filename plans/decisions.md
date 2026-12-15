@@ -324,3 +324,13 @@ Report one diagnostic per affected locale so readers can see and filter each res
 Declaring a required locale leaves the project's locale list and coverage unchanged. For example, if the last French resource disappears, report `fr` without adding a row with 0% coverage.
 
 These diagnostics have no key or file location. A missing resource or filter conflict identifies the affected locale. An invalid list applies to the whole project. The CLI, UI and MCP keep their existing filters, and the CLI keeps its baseline behavior. The language server publishes only diagnostics with a file location.
+
+## D50 - Search can match a complete message with substituted params
+
+A developer can copy `你好世界!` from the app when the stored message is `你好{name}!`. For [#162](https://github.com/x18n-dev/x18n/issues/162), template matching is opt-in. It matches the whole query against decoded fixed text and one or more ordinary placeholders identified by the project's syntax plugins. Each placeholder consumes at least one Unicode code point and may consume spaces and line breaks. A template needs at least one non-whitespace character of fixed text, so `第{page}页` qualifies and `{count} {name}` does not. Messages that require plural branch selection, expansion of another key or an explicit formatter are outside the initial scope.
+
+With the option enabled, search ranks whole stored values first, followed by stored-value substrings, whole template matches and fuzzy matches. A substring appears in the stored message. A template can explain the same text only if the app supplied the right parameters. Search keeps both results when they belong to different keys. Among templates, more non-whitespace code points of decoded fixed text rank higher. Search keeps the best locale per key, preferring the source locale on a tie. The `exact` option still disables fuzzy matching and can be combined with template matching.
+
+Plugins decide whether a message uses only supported placeholders. Search skips unsupported templates but can still match their stored text. Each occurrence matches independently, including repeated names and positional placeholders. Fixed text follows the existing case-insensitive search and preserves whitespace and punctuation.
+
+The CLI option is `--match-templates`. Core, LSP and MCP accept `matchTemplates: true`. Each result contains the stored value in its existing `value` field, so a caller can inspect the original template. The result format stays the same.
