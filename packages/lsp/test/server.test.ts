@@ -183,6 +183,21 @@ describe('language server', () => {
     })).rejects.toThrow(/already exists/)
   })
 
+  it('reports the blocking message when a rename would replace it with a group', async () => {
+    await expect(client.sendRequest('textDocument/rename', {
+      textDocument: {
+        uri: uri('src/App.vue'),
+      },
+      position: await position('src/App.vue', 'nav.home'),
+      newName: 'nav.about.label',
+    })).rejects.toMatchObject({
+      data: {
+        name: 'X18N4002',
+        why: expect.stringContaining('"nav.about"'),
+      },
+    })
+  })
+
   it('publishes the diagnostics of x18n check', async () => {
     await expect.poll(() => diagnostics.get(uri('src/App.vue'))?.map(d => d.code)).toEqual(['missing-key'])
     expect(diagnostics.get(uri('src/locales/de.json'))?.map(d => d.code)).toEqual(['placeholder-mismatch', 'empty-translation'])
@@ -498,6 +513,18 @@ describe('language server', () => {
         uri: uri('src/App.vue'),
       },
       position: { line: 0, character: 0 },
+    })
+  })
+
+  it('keeps the message and fix for unrelated planning errors', async () => {
+    await expect(client.sendRequest('workspace/executeCommand', {
+      command: 'x18n.resolveReview',
+      arguments: [
+        { id: 'absent' },
+      ],
+    })).rejects.toMatchObject({
+      message: expect.stringMatching(/^Review not found: absent\. List review ids/),
+      data: undefined,
     })
   })
 

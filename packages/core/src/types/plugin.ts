@@ -156,6 +156,10 @@ export interface LazyScanner extends ScannerEntry {
 
 export interface Format {
   readonly id: string
+  /** Each key occupies one property, even when its name contains the key separator. */
+  readonly flatKeys?: boolean | undefined
+  /** Adjust key replacements for compound names. Return undefined to use the ordinary edit operations. */
+  readonly editKeys?: ((text: string, edits: readonly TextEdit[], ctx: FormatContext) => readonly TextEdit[] | undefined) | undefined
   /** File extensions without the dot. */
   readonly extensions: readonly string[]
   readonly parse: (text: string, ctx: FormatContext) => ParseResult

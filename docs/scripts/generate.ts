@@ -777,7 +777,7 @@ With \`lsp-mode\`, register x18n as an add-on server so that it runs next to the
 
 ## Standard features
 
-The server treats keys as symbols. It supports go to definition, go to implementation, references, rename (with prepare), hover, inlay hints, completion of keys, code actions (quick fixes, extraction and inline), document symbols, workspace symbols, code lenses and diagnostics. Diagnostics are the same as the ones from \`x18n check\`.
+The server treats keys as symbols. It supports go to definition, go to implementation, references, rename (with prepare), hover, inlay hints, completion of keys, code actions (quick fixes, extraction and inline), document symbols, workspace symbols, code lenses and diagnostics. The server publishes diagnostics from the same checks as \`x18n check\` when they have a file location.
 
 ### Code actions
 
@@ -1022,7 +1022,15 @@ function checkExample(id: string, severity: string): string {
   const property = /^[a-z]\w*$/i.test(id)
     ? id
     : `'${id}'`
-  return `\`\`\`ts [x18n.config.ts]\nimport { defineConfig } from '@x18n/core'\n\nexport default defineConfig({\n  checks: {\n    ${property}: '${severity}',\n  },\n})\n\`\`\``
+  const setting = id === 'required-locales'
+    ? `[
+      'error',
+      {
+        locales: ['en', 'fr'],
+      },
+    ]`
+    : `'${severity}'`
+  return `\`\`\`ts [x18n.config.ts]\nimport { defineConfig } from '@x18n/core'\n\nexport default defineConfig({\n  checks: {\n    ${property}: ${setting},\n  },\n})\n\`\`\``
 }
 
 function checkPages(): void {
@@ -1073,7 +1081,7 @@ ${invalidResource.notes}
 `)
   const reporterIds = Object.keys(reporters).map(id => code(id)).join(', ')
   page('content/9.checks/index.md', 'Checks', 'Every built-in check of x18n check, with its default severity.', `
-A check reads the project and reports diagnostics. A diagnostic is one reported issue with a code, a severity and optional fixes. \`x18n check\` runs every check, and the editor shows the same diagnostics.
+A check reads the project and reports diagnostics. A diagnostic is one reported issue with a code, a severity and optional fixes. \`x18n check\` runs every enabled check. The editor shows diagnostics that have a file location.
 
 The \`recommended\` set is every check that is not \`off\` below. Override the severity of a check in \`checks\`:
 

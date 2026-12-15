@@ -128,11 +128,10 @@ Commands that write files (\`set\`, \`apply\`, \`rename\`, \`delete\`, \`fill\`,
   },
 
   X18N4002: {
-    title: 'Rename target already exists',
-    notes: `A rename target already exists in at least one locale. x18n does not merge two keys.
+    title: 'Rename target conflicts with another message',
+    notes: `A rename stops if the destination already exists or if writing it would replace another message. For example, renaming \`save\` to \`undo.label\` would erase the translation at \`undo\` in a nested resource. The error lists the conflicting files. All files keep their original text.
 
-1. Run \`x18n get <to>\` to see the existing key.
-2. Delete or rename it first, then run the rename again.`,
+Choose another destination or move the blocking message first. When several files qualify for the new key, you can choose a file that can hold both messages. Two groups can share a destination when all their messages fit.`,
   },
 
   X18N4003: {
@@ -256,6 +255,13 @@ It needs a preset that tells where the params of a call are; the i18next presets
 
 The check skips a call whose params it cannot read, such as a variable or a spread (\`t('greet', opts)\`), and a key whose source message is not a string, such as a plural key that only has \`greet_one\` and \`greet_other\`.`,
   'missing-translation': 'The check reports one diagnostic per key, at the entry in the source locale, and lists the locales that lack the key. An empty string is not missing: the `empty-translation` check reports it.',
+  'required-locales': `If the last French resource disappears, French can disappear from coverage too. List \`fr\` here to report that loss. One French resource in any namespace of the project is enough. Extra locales are allowed. The check leaves the locale list and coverage unchanged.
+
+List each required code exactly as it appears in the project. Include the source locale if you require it. A fallback to \`fr\` cannot satisfy \`fr-CA\`. Empty resources and resources with parse errors count as present. See [missing-translation](/checks/missing-translation) for missing messages and [invalid-resource](/checks/invalid-resource) for parse errors.
+
+Use a non-empty array of non-empty strings. An invalid list produces one error. If the top-level \`locales\` or \`ignoreLocales\` filter excludes a required code, the check reports an error for that code and continues. The error names the root config or the plugin that set the filter, when the project did not. Only missing resources use the configured severity.
+
+Each affected locale gets one diagnostic. These diagnostics have no file location, so use the CLI, the UI's Diagnostics page or MCP to see them.`,
   'unused-key': `A key counts as used when:
 
 - a usage names it,

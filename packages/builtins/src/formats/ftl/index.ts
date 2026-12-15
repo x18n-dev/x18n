@@ -238,9 +238,14 @@ export function ftl(): Plugin {
     formats: [
       {
         id: 'ftl',
+        flatKeys: true,
+        // An attribute range covers only its name, without the message id.
+        editKeys: (text, edits) => edits.some(e => text[e.range.start - 1] === '.' || e.text.includes('.'))
+          ? undefined
+          : edits,
         extensions: ['ftl'],
         parse(text, ctx) {
-          const tree: Record<string, string> = {}
+          const tree: Record<string, string> = Object.create(null)
           const ranges = new Map<string, NodeRange>()
           for (const message of read(text, ctx.path)) {
             const pattern = finishPattern(text, message.pattern)

@@ -96,6 +96,25 @@ describe.each(modes)('adding and renaming around arrays, files %s', (_name, base
   })
 
   describe('renaming an item of an array', () => {
+    it('can move an item below its own key without treating its vacant slot as another message', async () => {
+      const opened = await open('tm(\'list\')', {
+        list: ['A', 'B', ''],
+      })
+      expect(() => opened.project.plan([
+        rename('list.0', 'list.2.label'),
+      ])).toThrow(/would replace/)
+      await apply(opened, [
+        rename('list.0', 'list.0.label'),
+      ])
+      expect(data(opened)).toEqual({
+        list: [
+          { label: 'A' },
+          'B',
+          '',
+        ],
+      })
+    })
+
     // An item is deleted from its place, by the delete rule, and added where it goes, by the add rule.
     it.each([
       ['to a name', 'home.list.0', 'home.list.first'],
@@ -198,6 +217,151 @@ describe.each(modes)('adding and renaming around arrays, files %s', (_name, base
   })
 
   describe('renaming a key to a place in an array', () => {
+    it('inherits a missing inner array even when the outer array exists', async () => {
+      const { project, files } = await createTestProject({
+        'en.json': json({
+          groups: [
+            {
+              list: [
+                { title: 'A' },
+                { title: 'B' },
+              ],
+            },
+          ],
+        }),
+        'de.json': json({
+          groups: [
+            { note: 'Keep' },
+          ],
+          save: 'Speichern',
+        }),
+      }, {
+        ...base,
+        sourceLocale: 'en',
+        resources: [
+          { pattern: '{locale}.json' },
+        ],
+      })
+      expect(() => project.plan([
+        rename('save', 'groups.0.list.2.label'),
+      ])).toThrow(/array/)
+      await project.apply(project.plan([
+        rename('save', 'groups.0.list.0.label'),
+      ]))
+      expect(JSON.parse(files.get('de.json')!).groups).toEqual([
+        {
+          note: 'Keep',
+          list: [
+            { label: 'Speichern' },
+          ],
+        },
+      ])
+    })
+
+    it.each(['save', 'list', 'list.save'])('inherits a missing array when moving %s within one file', async (from) => {
+      const { project, files } = await createTestProject({
+        'en.json': json({
+          list: [
+            { title: 'A' },
+            { title: 'B' },
+          ],
+        }),
+        'de.json': json(from === 'list.save'
+          ? {
+              list: { save: 'Speichern' },
+            }
+          : { [from]: 'Speichern' }),
+      }, {
+        ...base,
+        sourceLocale: 'en',
+        resources: [
+          { pattern: '{locale}.json' },
+        ],
+      })
+      expect(() => project.plan([
+        rename(from, 'list.2.label'),
+      ])).toThrow(/array/)
+      await project.apply(project.plan([
+        rename(from, 'list.0.label'),
+      ]))
+      expect(JSON.parse(files.get('de.json')!).list).toEqual([
+        { label: 'Speichern' },
+      ])
+    })
+
+    it.each([
+      {
+        list: ['A', 'B'],
+        to: 'actions:list.2',
+      },
+      {
+        list: [
+          { title: 'A' },
+          { title: 'B' },
+        ],
+        to: 'actions:list.2',
+      },
+      {
+        list: [
+          { title: 'A' },
+          { title: 'B' },
+        ],
+        to: 'actions:list.2.label',
+      },
+    ])('checks the source array before creating $to in another locale', async ({ list, to }) => {
+      const { project, files } = await createTestProject({
+        'en/common.json': json({ save: 'Save' }),
+        'de/common.json': json({ save: 'Speichern' }),
+        'en/actions.json': json({ list }),
+        'de/actions.json': json({ other: 'Andere' }),
+      }, {
+        ...base,
+        sourceLocale: 'en',
+        namespace: { separator: ':' },
+        resources: [
+          { pattern: '{locale}/{namespace}.json' },
+        ],
+      })
+      const before = new Map(files)
+      expect(() => project.plan([
+        rename('common:save', to),
+      ])).toThrow(/array/)
+      expect(files).toEqual(before)
+    })
+
+    it('keeps an item in every locale when one translation blocks a child', async () => {
+      const { project, files } = await createTestProject({
+        'locales/en.json': json({
+          save: 'Save',
+          undo: [
+            { title: 'Keep' },
+          ],
+        }),
+        'locales/de.json': json({
+          save: 'Speichern',
+          undo: ['Rückgängig'],
+        }),
+      }, {
+        ...base,
+        resources: [
+          { pattern: 'locales/{locale}.json' },
+        ],
+      })
+      const before = new Map(files)
+      expect(() => project.plan([
+        rename('save', 'undo.0.label'),
+      ])).toThrow(/"undo.0.label" would replace "undo.0" in locales\/de.json/)
+      expect(files).toEqual(before)
+      await project.apply(project.plan([
+        rename('save', 'undo.1'),
+      ]))
+      expect(JSON.parse(files.get('locales/en.json')!).undo).toEqual([
+        { title: 'Keep' },
+        'Save',
+      ])
+      expect(JSON.parse(files.get('locales/de.json')!).undo).toEqual(['Rückgängig', 'Speichern'])
+    })
+
     it('appends right after the last item', async () => {
       const opened = await open('tm(\'list\')\nt(\'n\')')
       expect(await apply(opened, [
@@ -222,6 +386,62 @@ describe.each(modes)('adding and renaming around arrays, files %s', (_name, base
 
   describe('renaming a node that holds an array', () => {
     const script = 'tm(\'home.list\')\nt(\'home.t\')\ntm(\'list\')\nt(\'n\')'
+
+    it.each([
+      [
+        'steps.0.info.title',
+        'steps.0.info.name',
+        {
+          info: { name: 'First' },
+        },
+      ],
+      [
+        'steps.0.info',
+        'steps.0.label',
+        {
+          label: { title: 'First' },
+        },
+      ],
+      [
+        'steps.0.info.title',
+        'steps.0.name',
+        { name: 'First' },
+      ],
+    ] as const)('keeps the only item when moving %s to %s and then its array', async (from, to, expected) => {
+      const opened = await open('tm(\'steps\')', {
+        steps: [
+          {
+            info: { title: 'First' },
+          },
+        ],
+        n: 'N',
+      })
+      const first = rename(from, to)
+      expect(() => opened.project.plan([
+        first,
+        rename('n', 'steps.bad'),
+      ])).toThrow(/array/)
+      await apply(opened, [
+        first,
+        renamePrefix('steps', 'result'),
+      ])
+      expect(data(opened)).toEqual({
+        result: [expected],
+        n: 'N',
+      })
+    })
+
+    it('keeps the shape and subtree call through consecutive moves', async () => {
+      const opened = await open(script)
+      await apply(opened, [
+        renamePrefix('home', 'staged'),
+        renamePrefix('staged', 'a.b'),
+      ])
+      expect(data(opened, 'de')).toEqual({
+        a: { b: de.home },
+      })
+      expect(opened.files.get('src/A.vue')).toContain('tm(\'a.b.list\')')
+    })
 
     it('keeps the array when only the last name changes', async () => {
       const opened = await open(script)

@@ -14,6 +14,7 @@ import UiSegmented from '../../components/ui/UiSegmented.vue'
 import UiToggle from '../../components/ui/UiToggle.vue'
 import { applyEdit, describeProblem, setMessage } from '../../edit'
 import { t } from '../../i18n'
+import { isComposing } from '../../keyboard'
 import { translatePrompt } from '../../prompt'
 import { messageStates, reviewStates } from '../../review'
 import { backend, currentProject, projectName, useLive, visibleLocales } from '../../state'
@@ -282,6 +283,8 @@ function onKey(event: KeyboardEvent): void {
 function onEditorKey(event: KeyboardEvent): void {
   // The grid's own keymap must not see keys typed into the editor.
   event.stopPropagation()
+  if (isComposing(event))
+    return
   if (event.key === 'Escape') {
     event.preventDefault()
     cancel()
@@ -648,8 +651,15 @@ async function commitRename(): Promise<void> {
     follow = undefined
 }
 
+function onSearchKey(event: KeyboardEvent): void {
+  if (!isComposing(event))
+    containerProps.ref.value?.focus()
+}
+
 function onRenameKey(event: KeyboardEvent): void {
   event.stopPropagation()
+  if (isComposing(event))
+    return
   if (event.key === 'Escape') {
     event.preventDefault()
     renaming.value = undefined
@@ -689,7 +699,7 @@ function closeReview(): void {
     <div class="shrink-0 flex flex-wrap items-center gap-3 border-b border-base px-4 py-2">
       <label class="input w-80 flex items-center gap-2 focus-within:border-inverse">
         <span class="i-ph-magnifying-glass-duotone color-faint" />
-        <input ref="searchInput" v-model="search" class="flex-auto bg-transparent outline-none" :placeholder="t('keys.search')" :aria-label="t('keys.search')" @keydown.escape="containerProps.ref.value?.focus()" @keydown.enter="containerProps.ref.value?.focus()">
+        <input ref="searchInput" v-model="search" class="flex-auto bg-transparent outline-none" :placeholder="t('keys.search')" :aria-label="t('keys.search')" @keydown.escape="onSearchKey" @keydown.enter="onSearchKey">
         <kbd class="badge">/</kbd>
       </label>
       <select v-if="namespaces.length" v-model="namespace" class="input text-xs" :aria-label="t('keys.namespace')">
@@ -768,7 +778,7 @@ function closeReview(): void {
         <div class="label flex items-center px-4" role="columnheader">
           {{ t('keys.key') }}
         </div>
-        <div v-for="locale in locales" :key="locale" class="flex items-center gap-2 border-l border-base px-3" role="columnheader">
+        <div v-for="locale in locales" :key="locale" class="flex items-center gap-2 border-s border-base px-3" role="columnheader">
           <LocaleFlag :code="locale" />
           <span class="label color-base">{{ locale }}</span>
           <span v-if="locale === currentProject?.sourceLocale" class="badge">{{ t('overview.source') }}</span>
@@ -806,7 +816,7 @@ function closeReview(): void {
               @dblclick.stop
             >
             <template v-else>
-              <span class="truncate">{{ nameOf(row) }}</span>
+              <span dir="ltr" class="truncate text-start">{{ nameOf(row) }}</span>
               <span v-if="row.unused" class="i-ph-ghost-duotone shrink-0 color-faint" :title="t('keys.unusedHint')" />
               <span v-if="row.diagnostics" class="badge shrink-0 border-current color-error" :title="t('keys.diagnosticsHint')">{{ row.diagnostics }}</span>
             </template>
@@ -814,7 +824,7 @@ function closeReview(): void {
           <div
             v-for="(locale, col) in locales"
             :key="locale"
-            class="flex min-w-0 items-center border-l border-base px-3"
+            class="flex min-w-0 items-center border-s border-base px-3"
             :class="index === active.row && active.col === col + 1 ? 'outline outline-1 outline-[var(--x-fg)] -outline-offset-1' : ''"
             role="gridcell"
             :data-locale="locale"
@@ -826,14 +836,15 @@ function closeReview(): void {
               v-if="editing && editing.key === row.key && editing.locale === locale"
               ref="editor"
               v-model="editing.draft"
+              dir="auto"
               class="w-full bg-transparent outline-none"
               :aria-label="t('keys.editValue', { key: row.key, locale })"
               @keydown="onEditorKey"
               @blur="commit()"
             >
             <template v-else>
-              <span class="truncate" :title="String(row.values[locale] ?? '')"><MessageText :value="row.values[locale]" inline /></span>
-              <span class="ml-auto flex shrink-0 gap-2 pl-2 empty:hidden">
+              <span class="truncate" dir="auto" :title="String(row.values[locale] ?? '')"><MessageText :value="row.values[locale]" inline /></span>
+              <span class="ms-auto flex shrink-0 gap-2 ps-2 empty:hidden">
                 <span v-if="row.states[locale]" :class="messageStates[row.states[locale]].color" :title="t(messageStates[row.states[locale]].label)"><span class="block" :class="messageStates[row.states[locale]].icon" /></span>
                 <span v-if="row.reviews[locale]" :class="reviewStates[row.reviews[locale]].color" :title="t(reviewStates[row.reviews[locale]].label)"><span class="block" :class="reviewStates[row.reviews[locale]].icon" /></span>
                 <span v-if="row.outdated.includes(locale)" class="color-warn" :title="t('history.outdatedHint')"><span class="i-ph-clock-counter-clockwise-duotone block" /></span>

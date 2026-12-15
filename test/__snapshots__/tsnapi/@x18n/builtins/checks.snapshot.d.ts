@@ -21,6 +21,7 @@ export declare const missingTranslation: Check;
 export declare const paramMismatch: Check;
 export declare const placeholderMismatch: Check;
 export declare const redundantTranslation: Check;
+export declare const requiredLocales: Check;
 export declare const reviewChangesRequested: Check;
 export declare const staleTranslation: Check;
 export declare const unusedKey: Check;
