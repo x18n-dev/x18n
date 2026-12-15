@@ -240,10 +240,11 @@ const hoverLinks: readonly { readonly command: string, readonly title: string }[
 
 /** Most clients open a `command:` link as a URL and fail, so links appear only for commands the client opted into. */
 function hoverSuffix(enabled: ReadonlySet<string>, usages: number, total: number, args: string): string {
+  // The key's total first, then how many of those calls resolve to the message this hover shows.
   const count = total > usages
-    ? `${usages} of ${total} usage${total === 1
+    ? `${total} usage${total === 1
       ? ''
-      : 's'}`
+      : 's'} (${usages} in this layer)`
     : `${usages} usage${usages === 1
       ? ''
       : 's'}`

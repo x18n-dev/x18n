@@ -366,7 +366,7 @@ describe('language server', () => {
       },
       position: await position('src/DualBlock.vue', 'app.title'),
     })
-    expect(layeredHover.contents.value).toContain('1 of 2 usages')
+    expect(layeredHover.contents.value).toContain('2 usages (1 in this layer)')
 
     const locale: { locale: string, decorations: unknown[] } = await client.sendRequest(methods.decorations, {
       uri: uri('src/locales/en.json'),
