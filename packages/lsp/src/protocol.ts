@@ -115,8 +115,10 @@ export interface UsageReportResult {
 export interface SearchParams {
   /** Text of a value in any locale, ignoring case. */
   readonly query: string
-  /** Only values containing the query; by default a fuzzy match also counts. */
+  /** Turn off fuzzy matching. */
   readonly exact?: boolean | undefined
+  /** Also match the full query against messages with filled-in placeholders. */
+  readonly matchTemplates?: boolean | undefined
 }
 
 export interface SearchMatch {

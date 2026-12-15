@@ -34,8 +34,10 @@ export interface KeyQuery {
 }
 
 export interface SearchOptions {
-  /** Only values containing the query; by default a fuzzy (subsequence) match also counts. Both ignore case. */
+  /** Disable fuzzy (subsequence) matches. Stored-value substrings and enabled template matches still count. */
   readonly exact?: boolean | undefined
+  /** Also find messages whose fixed text and ordinary placeholders match the whole query, ignoring case. */
+  readonly matchTemplates?: boolean | undefined
 }
 
 /** A key found by its value: the best-matching locale, source first on ties. */

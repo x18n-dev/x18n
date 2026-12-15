@@ -176,6 +176,24 @@ describe('agent tools', () => {
     }
   })
 
+  it('finds the stored message behind rendered text with matchTemplates', async () => {
+    const query = { query: 'Hello Ada', exact: true }
+    expect(await ctx.agent.invoke('x18n:search', query)).toMatchObject({ total: 0, matches: [] })
+    expect(await ctx.agent.invoke('x18n:search', { ...query, matchTemplates: true })).toMatchObject({
+      total: 1,
+      matches: [
+        {
+          key: 'app.greeting',
+          locale: 'en',
+          value: 'Hello {name}',
+          usages: [
+            { path: 'src/App.vue' },
+          ],
+        },
+      ],
+    })
+  })
+
   it('returns placeholder problems instead of writing', async () => {
     const before = await readFile(join(root, 'src/locales/de.json'), 'utf8')
     expect(wire(await ctx.agent.invoke('x18n:set_messages', {

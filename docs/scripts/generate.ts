@@ -599,7 +599,7 @@ const methodDocs = {
     kind: 'request',
     params: 'SearchParams',
     result: 'SearchMatch[]',
-    doc: 'Keys found by their value in any locale, best first: fuzzy unless `exact`, ignoring case. Each match has the matched value, its locale entry and the usages. At most 100.',
+    doc: 'Finds keys by value across projects and locales, ignoring case. `exact` turns off fuzzy matching. `matchTemplates` also finds messages with filled-in placeholders. Returns up to 100 matches, best first, with the stored value, its locale entry and its usages.',
   },
   decorations: {
     kind: 'request',

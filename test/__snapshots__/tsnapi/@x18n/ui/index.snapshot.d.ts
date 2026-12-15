@@ -32,6 +32,7 @@ export interface AgentReviewQuery extends ProjectQuery {
 export interface AgentSearchQuery extends ProjectQuery, PageQuery {
   readonly query: string;
   readonly exact?: boolean | undefined;
+  readonly matchTemplates?: boolean | undefined;
 }
 export interface AgentSetQuery extends ProjectQuery {
   readonly messages: Readonly<Record<LocaleCode, Readonly<Record<string, MessageLeaf>>>>;
