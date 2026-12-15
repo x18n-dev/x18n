@@ -12,6 +12,20 @@ function canMatchDoubleBraces(value: string): boolean {
   return !/\{\{(?!-?\s*[\w.]+\s*\}\})/.test(value) && !richTag.test(value)
 }
 
+function canMatchPrintf(value: string): boolean {
+  if (!value.includes('%'))
+    return true
+  // Check for a conversion after the flags, width and precision. "50% of" has % o,
+  // but "50% remaining" and "50% (2/4)" have literal percent signs.
+  // Include escapes and formats that find() skips, such as %.*f, %ld and %2$tY.
+  const conversions = /%(?:\d+\$)?(?:[-+ 0#,(<]|'.)*(?:[1-9]\d*|\*)?(?:\.(?:\d*|\*))?(?:ll?|[Ljz])?[%@a-iABCE-HnopsStTuXx]/g
+  for (const [format] of value.matchAll(conversions)) {
+    if (!/^%(?:[1-9]\d*\$)?s$/.test(format))
+      return false
+  }
+  return true
+}
+
 function canMatchPythonPercent(value: string): boolean {
   if (value.includes('%%'))
     return false
@@ -93,9 +107,7 @@ export const printf: PlaceholderSyntax = byRegex(
   /%(?:(\d+)\$)?[-+ 0#]*(?:[1-9]\d*)?(?:\.\d+)?[sdifoxXeEgGc@]/g,
   '%s',
   '%',
-  // Allow %s and %1$s. Reject escapes and possible conversions, even ones find() misses like %.*f.
-  // A space can be a flag ("% o" in "50% of"), while the percent signs in {min}%-{max}% are literal.
-  value => !/%(?!(?:[1-9]\d*\$)?s)[-+ #,(<]*\.?[%a-zA-Z\d@*']/.test(value),
+  canMatchPrintf,
 )
 /**
  * `%(name)s`, `%s`, `%d`: Python percent formatting, as in gettext catalogs. No space flag, so `50% of` is text.

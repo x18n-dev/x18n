@@ -181,6 +181,8 @@ describe('template search with builtin presets', () => {
       'locales/en.json': json({
         share: '50% of {name}',
         progress: 'Progress: {value}%',
+        battery: 'Battery: {value}% remaining',
+        download: 'Downloaded {value}% (2/4)',
         discount: '折扣{rate}%起',
         range: 'Save {min}%-{max}%',
         link: 'Read a%2Fb at https://example.org/a%20b with {name}',
@@ -196,6 +198,8 @@ describe('template search with builtin presets', () => {
     const keys = (query: string) => project.search(query, { matchTemplates: true, exact: true }).map(m => m.key)
     expect(keys('50% of Ada')).toEqual(share)
     expect(keys('Progress: 50%')).toEqual(['progress'])
+    expect(keys('Battery: 50% remaining')).toEqual(['battery'])
+    expect(keys('Downloaded 50% (2/4)')).toEqual(['download'])
     expect(keys('折扣80%起')).toEqual(['discount'])
     expect(keys('Save 5%-10%')).toEqual(['range'])
     expect(keys('Read a%2Fb at https://example.org/a%20b with Ada')).toEqual(link)
@@ -224,6 +228,7 @@ describe('template search with builtin presets', () => {
     ['php-gettext', 'ID %s costs %02d', 'ID A costs 42'],
     ['php-gettext', '%s uses %%s', 'Alice uses %name'],
     ['php-gettext', '%s has %ld', 'Alice has %ld'],
+    ['php-gettext', '%s has %\'_5s', 'Alice has %\'_5s'],
     ['android-strings', 'Hi %1$s, %2$tY', 'Hi Alice, %2$tY'],
     ['ruby-rails', 'Save %{rate}%%', 'Save 50%%'],
     ['ruby-rails', 'Hi %{name}, %<n>d', 'Hi Alice, %<n>d'],
