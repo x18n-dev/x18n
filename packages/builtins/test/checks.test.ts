@@ -611,4 +611,20 @@ const { t } = useI18n({ useScope: 'local' })
       ['title', 'de', 'src/Hello.vue'],
     ])
   })
+
+  it('omits file from the fix ops of a shared missing-translation', async () => {
+    const { project: p } = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': json({ title: 'App' }),
+      'src/locales/de.json': '{}\n',
+    })
+    const diagnostic = p.analyze().diagnostics.find(d => d.code === 'missing-translation')!
+    expect(diagnostic.file).toBeUndefined()
+    for (const fix of diagnostic.fixes) {
+      for (const op of fix.ops)
+        expect(Object.hasOwn(op, 'file')).toBe(false)
+    }
+  })
 })

@@ -112,7 +112,9 @@ export const missingTranslation: Check = {
               key,
               locale,
               value: '',
-              file,
+              ...file === undefined
+                ? {}
+                : { file },
             })),
           },
           ...source
@@ -125,7 +127,9 @@ export const missingTranslation: Check = {
                     key,
                     locale,
                     value: source.value,
-                    file,
+                    ...file === undefined
+                      ? {}
+                      : { file },
                   })),
                 },
               ]
