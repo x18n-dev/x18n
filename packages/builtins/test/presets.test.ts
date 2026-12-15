@@ -2664,13 +2664,19 @@ h2 { color: red; }
     ])
   })
 
-  it('keeps a block of a parent-scope component in the shared layer', async () => {
+  it('keeps a block of a parent-scope component its own, since vue-i18n uses the ancestor composer', async () => {
     const { project } = await createTestProject({
       'package.json': pkg('vue-i18n'),
       'src/locales/en.json': json({ title: 'My App' }),
       'src/Hello.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'parent' })\n</script>\n<template><p>{{ t('title') }}</p></template>\n<i18n locale="en">{ "title": "Hello" }</i18n>\n`,
     })
-    expect(project.analyze().diagnostics.filter(d => d.code === 'key-conflict').map(d => d.key)).toEqual(['title'])
+    const analysis = project.analyze()
+    // The block is registered with no composer, so it is its own message set and does not collide with the shared one.
+    expect(analysis.diagnostics.filter(d => d.code === 'key-conflict')).toEqual([])
+    // The call reads the shared title; the block's title is unread.
+    expect(analysis.unusedMessages).toEqual([
+      { key: 'title', file: 'src/Hello.vue' },
+    ])
   })
 
   it('reports a duplicate inside one component', async () => {

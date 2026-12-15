@@ -1020,11 +1020,7 @@ describe('rename resource selection', () => {
 
 it('applies the resource and usage edits to the same original component', async () => {
   const path = 'src/Card.vue'
-  // A `parent` scope keeps the block in the shared layer, which is where a rename without a file looks.
-  const source = `<script setup>
-const { t } = useI18n({ useScope: 'parent' })
-</script>
-<i18n locale="en">{"menu":{"save":"Save"},"actions":{"undo":"Keep"}}</i18n>
+  const source = `<i18n locale="en">{"menu":{"save":"Save"},"actions":{"undo":"Keep"}}</i18n>
 <template><b>{{ $t('menu.save') }}</b></template>
 `
   const { project, files } = await createTestProject({ [path]: source }, {
@@ -1041,8 +1037,8 @@ const { t } = useI18n({ useScope: 'parent' })
   await project.apply(plan)
   expect(files.get(path)).toBe(preview)
   expect(preview).toContain(`<template><b>{{ $t('actions.save') }}</b></template>`)
-  expect(project.message('actions.undo', 'en')?.value).toBe('Keep')
-  expect(project.message('actions.save', 'en')?.value).toBe('Save')
+  expect(project.message('actions.undo', 'en', path)?.value).toBe('Keep')
+  expect(project.message('actions.save', 'en', path)?.value).toBe('Save')
 })
 
 it('follows the current key of each usage when a batch reuses its original key', async () => {

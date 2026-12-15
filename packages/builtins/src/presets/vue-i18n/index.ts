@@ -7,22 +7,17 @@ import { braces, linked, messageLiteral } from '../../placeholders'
 /**
  * The layer of a component's `<i18n>` blocks, read from its script.
  *
- * vue-i18n registers a block with the composer the component uses, and `getScope` puts a component without an explicit
- * scope on `local`: `'__i18n' in component ? 'local' : 'global'` when the call passes no options, `useScope || 'local'`
- * when it does. A block stays with the component under every scope but `parent`, which hands it to the ancestor's
- * composer. `global` and `isolated` never register it at all, so it reads as the component's own messages and nothing
- * else; a call that asks for those scopes resolves in the shared layer instead, which leaves the block unused.
+ * vue-i18n attaches a component's blocks only to a composer the component creates itself: `local` (and `isolated`)
+ * create one with the blocks, `global` merges only `<i18n global>` blocks and otherwise uses the global composer, and
+ * `parent` returns the nearest ancestor's composer (or the global one when no ancestor has one) before registering the
+ * component's own block. A block therefore always stays the component's own message set here, even when its calls read
+ * the shared messages; it is then reported unused, which is the truth.
  *
- * `parent` reads as `global`: its messages are readable by every component below that ancestor, and which ones those are
- * is the component tree, which this project does not track. A descendant that reads such a key is therefore not reported
- * missing. Reading the block as the file's own would report it missing there instead, and a false miss is what a layer is
- * for avoiding, so the leak wins.
+ * A `parent` call reads as the shared layer: which ancestor composer it resolves to is the component tree, which this
+ * project does not track.
  */
-function blockLayer(scripts: readonly string[]): MessageLayer {
-  // `parent` is the one scope that hands the block to another composer; every other scope keeps it with the component.
-  return /useScope\s*:\s*(['"`])parent\1/.test(scripts.join('\n'))
-    ? 'global'
-    : 'file'
+function blockLayer(): MessageLayer {
+  return 'file'
 }
 
 /** A `createI18n()` call takes its messages from anywhere, so the entry file is where its options are written. */

@@ -82,16 +82,17 @@ A message is identified by `(layer, file?, namespace, path)`. The key string sta
 
 The layer is a property of the **resource**, not of the usage:
 
-- A `<i18n>` block belongs to the component that holds it: file layer. vue-i18n keeps a component with a block on its local
-  scope (`getScope` falls back to `'__i18n' in component ? 'local' : 'global'` when the call passes no options, and to
-  `useScope || 'local'` when it does), and never merges a plain block into the shared messages.
-- The one scope that hands a block elsewhere is `parent`, which registers it with the ancestor's composer: that block is a
-  global layer resource, because its messages are readable by the components below that ancestor rather than by one file.
-  Which components those are is the component tree, a non-goal here, so a descendant that reads such a key is not
-  reported missing. Reading the block as the file's own would report it missing there instead, and a false miss is what
-  the layer exists to avoid.
-- `global` and `isolated` never register a block at all, so its messages stay the component's own and a call on those
-  scopes reads the shared messages instead, which leaves the block unused. That is the truth.
+- A `<i18n>` block belongs to the component that holds it: file layer. vue-i18n attaches a component's blocks only to a
+  composer the component creates itself (`local`, and `isolated`): `global` merges only `<i18n global>` blocks and
+  otherwise uses the global composer, and `parent` returns the nearest ancestor's composer before registering the
+  component's own block. A block therefore never merges into the shared messages.
+- `useScope: 'parent'` resolves a call to the nearest ancestor component's composer (an ancestor with a local scope),
+  and to the global composer when no ancestor has one (`NOT_FOUND_PARENT_SCOPE` in dev). A component with `parent` scope
+  creates no composer of its own, so its own block is not registered and stays an unread message set of its file. Which
+  ancestor a call reads is the component tree, a non-goal here: a `parent` call reads the shared layer, so a key that
+  only an ancestor's local block holds is reported missing.
+- `global` and `isolated` never register the component's own block either, so its messages stay the component's own and
+  a call on those scopes reads another composer instead, which leaves the block unused. That is the truth.
 - A locale file on disk is always a global layer resource.
 - A block that reads its messages through `src` is a file layer resource when exactly one component references it, and that
   component keeps the block with itself. Otherwise it is a global layer resource.
@@ -188,7 +189,7 @@ Ordered by dependency. A group cannot start before the one above it lands.
 | G3 | Resolve | The scan time rewrite at `usages.ts:152` gives way to a layer kept until lookup. `namespace.fallback` keeps its i18next meaning and stacks with the layer |
 | G4 | Analysis and checks | Dependency versions gain the layer, `undefinedUsages`, `unused` and coverage follow, `CheckContext` can tell two messages with one spelling apart. `key-conflict`, `unused-key` and coverage must enumerate identities, not bare keys: once a block leaves the global table, a bare-key pass stops seeing it and a real duplicate or a dead key goes unreported |
 | G5 | Planner | Target selection and `relativePath` gain the layer. New: inserting a `<i18n>` block for a locale the component does not have yet |
-| G6 | Plugins and presets | `CallSpec` declares where the layer comes from and what it defaults to. vue-i18n reads `useScope` with `file` as the default and `parent` as the one shared scope; nuxt-i18n inherits it; fluent-vue has no option and defaults to `file`; `sfc-blocks` applies the `src` rule |
+| G6 | Plugins and presets | `CallSpec` declares where the layer comes from and what it defaults to. vue-i18n reads `useScope` with `local` as the file layer and `parent` as a shared call; nuxt-i18n inherits it; fluent-vue has no option and defaults to `file`; `sfc-blocks` applies the `src` rule |
 | G7 | Surfaces | `KeyQuery.file`, optional file on the four `Project` queries, baseline and review identity, LSP hover and completion, UI key tree, `--json` fields |
 | G8 | Tests and bench | Fixtures for both layers and mixed scope, a bench fixture with blocks, doc updates |
 
@@ -219,7 +220,7 @@ One implementation rule: lookup is two map reads. A loop over the resources of a
 
 | # | Decision | Reason |
 | --- | --- | --- |
-| D1 | The layer is a resource property, decided at discovery | vue-i18n registers a component's block with that component's composer, so the block is that file's messages unless `useScope: 'parent'` hands it to an ancestor |
+| D1 | The layer is a resource property, decided at discovery | vue-i18n attaches a component's block only to a composer the component creates (`local`, `isolated`), so the block is that file's messages; a `parent` call reads an ancestor's composer instead of its own block |
 | D2 | One preset-owned judgement function, used by finder and scanner | Keeps the two sides consistent without a second pass, and keeps library syntax out of core |
 | D3 | No prefix, no synthetic namespace | Keeps `t()` calls and key strings unchanged, and avoids stripping prefixes on every surface |
 | D4 | Optional `file` on the four `Project` queries, `file` on `KeyQuery` | Additive. A query without a file sees the global layer, which is today's meaning |
@@ -283,15 +284,17 @@ Known limits, each a follow-up:
 - `unused` is per message: the layer nothing reads is reported, with the file in the diagnostic and in the delete it
   offers. A dynamic, subtree, derived or referenced key still marks every layer of the spelling as used, because those
   reach a key without naming its layer.
-- A block's layer is read from the component's scripts as a whole, with a textual test for `useScope`, and a value that
-  cannot be read stays `global`.
+- A block always reads as the component's own message set; the composer a call reads follows `useScope`, and a value
+  that cannot be read stays `global`. A `global`, `isolated` or `parent` block is reported unused when nothing else reads it.
 - An inline block has no history (its position in old file versions is unknown), so it is absent from the change groups
   and the hover's changed marks. Coverage's `outdated` stays per key, even when only one layer is stale.
 - The Options API instance is read from the entry file that calls `createI18n`, with a textual test for `legacy: false`.
   A project that builds its instance somewhere else keeps the Composition API reading: a `$t` call in a component with a
   block is then a shared call.
-- `useScope: 'parent'` is the shared layer, so a component below that ancestor reads one of its keys without being
-  reported missing. The component tree would settle it, and it is a non-goal.
+- `useScope: 'parent'` calls read as the shared layer, since which ancestor composer they resolve to is the component
+  tree. A key that only an ancestor's local block holds is therefore reported missing, and a parent-scope component's own
+  `<i18n>` block is never read (vue-i18n does not register it). The component tree would settle both, and it is a
+  non-goal.
 - The resource index is rebuilt as a whole when one of its blocks changes, so the cost of a block edit follows the size
   of the project rather than the size of the file.
 

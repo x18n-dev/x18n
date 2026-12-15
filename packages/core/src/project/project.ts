@@ -1998,9 +1998,16 @@ export function createProject(options: CreateProjectOptions): Project {
     }),
     message: (key, locale, file) => message(key, locale, file),
     messages: (key, file) => messagesOf(key, file),
-    allKeys: () => [
-      ...resIdx().global.messages.keys(),
-    ],
+    allKeys: () => {
+      // Both layers: a rename or a prefix delete without a file reaches the messages a component owns too.
+      const index = resIdx()
+      const keys = new Set<KeyString>(index.global.messages.keys())
+      for (const table of index.files.values()) {
+        for (const key of table.messages.keys())
+          keys.add(key)
+      }
+      return [...keys]
+    },
     parents: () => resIdx().global.parents,
     keyIdFor,
     readTree: (target, raw) => transforms.reduce((tree, transform) =>
