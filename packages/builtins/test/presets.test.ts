@@ -2687,6 +2687,23 @@ h2 { color: red; }
     expect(project.analyze().diagnostics.filter(d => d.code === 'key-conflict').map(d => d.key)).toEqual(['a'])
   })
 
+  it('counts the calls that resolve to each layer of a key', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ 'title': 'Shared title', 'shared-only': 'Shared only' }),
+      'src/components/A.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('title') }}</p><p>{{ t('shared-only') }}</p></template>\n<i18n locale="en">{ "title": "A title" }</i18n>\n`,
+      'src/components/B.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('title') }}</p></template>\n<i18n locale="en">{ "title": "B title" }</i18n>\n`,
+      'src/components/C.vue': '<template><p>{{ $t(\'title\') }}</p></template>\n',
+    })
+    const paths = (file?: string, key = 'title'): string[] => project.get(key, file)?.usages.map(({ usage }) => usage.path) ?? []
+    // Each block message counts its own file's calls; a component without a block is a shared call.
+    expect(paths('src/components/A.vue')).toEqual(['src/components/A.vue'])
+    expect(paths('src/components/B.vue')).toEqual(['src/components/B.vue'])
+    expect(paths()).toEqual(['src/components/C.vue'])
+    // A call whose block lacks the key resolves to the shared message.
+    expect(paths(undefined, 'shared-only')).toEqual(['src/components/A.vue'])
+  })
+
   it('scopes the diagnostics of a key detail to its layer', async () => {
     const { project } = await createTestProject({
       'package.json': pkg('vue-i18n'),

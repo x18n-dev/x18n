@@ -1705,6 +1705,15 @@ export function createProject(options: CreateProjectOptions): Project {
     ]
   }
 
+  /** The calls that resolve to a message: its own file's when it holds the key, else the shared message. */
+  function usagesOfMessage(key: KeyString, file?: string): UsageMatch[] {
+    const matches = usageMatches({ key })
+    if (file !== undefined)
+      return matches.filter(({ usage }) => usage.layer === 'file' && usage.file === file)
+    const owners = filesByKeyOf(resIdx()).get(key)
+    return matches.filter(({ usage }) => usage.layer === 'global' || (usage.file !== undefined && owners?.includes(usage.file) !== true))
+  }
+
   function get(key: KeyString, file?: string): KeyInfo | undefined {
     const index = resIdx()
     const { messages, keyPaths } = file === undefined
@@ -1725,9 +1734,7 @@ export function createProject(options: CreateProjectOptions): Project {
       label: list.find(m => m.label !== undefined)?.label,
       messages: list,
       missing: locales.filter(locale => !byLocale.has(locale) && needs(key, locale)),
-      usages: usageMatches({ key }).filter(({ usage }) => file === undefined
-        ? usage.layer === 'global'
-        : usage.layer === 'file' && usage.file === file),
+      usages: usagesOfMessage(key, file),
       diagnostics: diagnosticsOf(key).filter(d => file === undefined
         ? d.file === undefined
         : d.file === file || (d.file === undefined && d.location?.path === file)),

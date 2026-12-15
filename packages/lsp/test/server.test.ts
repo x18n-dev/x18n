@@ -326,14 +326,28 @@ describe('language server', () => {
       key: 'local.hint',
       file: 'src/DualBlock.vue',
     })
-    const info: { key: string, file?: string } = await client.sendRequest(methods.keyInfo, {
+    const info: { key: string, file?: string, usages: number } = await client.sendRequest(methods.keyInfo, {
       uri: uri('src/DualBlock.vue'),
       position: await position('src/DualBlock.vue', 'local.hint'),
     })
     expect(info).toMatchObject({
       key: 'local.hint',
       file: 'src/DualBlock.vue',
+      usages: 1,
     })
+    // A call of the file layer whose block lacks the key resolves to the shared message.
+    const fallback: { key: string, file?: string, usages: number } = await client.sendRequest(methods.keyAt, {
+      uri: uri('src/DualBlock.vue'),
+      position: await position('src/DualBlock.vue', 'nav.about'),
+    })
+    expect(fallback).toMatchObject({ key: 'nav.about' })
+    expect(fallback.file).toBeUndefined()
+    const shared: { usages: number } = await client.sendRequest(methods.keyInfo, {
+      uri: uri('src/DualBlock.vue'),
+      position: await position('src/DualBlock.vue', 'nav.about'),
+    })
+    // The shared key counts its global call in App.vue and the fallback call here.
+    expect(shared.usages).toBe(2)
 
     const locale: { locale: string, decorations: unknown[] } = await client.sendRequest(methods.decorations, {
       uri: uri('src/locales/en.json'),

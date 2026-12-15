@@ -217,14 +217,18 @@ function posix(path: string): string {
 function ownedFile(project: Project, path: string, target: KeyTarget): string | undefined {
   if (target.type !== 'key')
     return undefined
-  if (target.usage?.file !== undefined)
-    return target.usage.file
+  if (target.usage?.file !== undefined) {
+    // A call of a component with a block reads its own layer only when that layer holds the key.
+    return project.keys({ file: target.usage.file }).includes(target.key)
+      ? target.usage.file
+      : undefined
+  }
   if (target.source !== 'resource')
     return undefined
   // A block message sits in the resource under the cursor, and `file` is the component that owns it.
   return project.resources.find(resource => resource.layer === 'file' && resource.file !== undefined
     && (resource.path === path || resource.file === path)
-    && project.message(target.key, project.sourceLocale, resource.file) !== undefined)?.file
+    && project.keys({ file: resource.file }).includes(target.key))?.file
 }
 
 /** Hover links to client commands. A client lists the ones it runs in `hoverCommands`; others get no links. */
@@ -741,9 +745,10 @@ class Server {
           open: true,
         })
       : []
+    // Usage counts belong to the message the key resolves to, not to every layer of its spelling.
     const usages = target.type === 'subtree'
-      ? project.usages({ prefix: target.key })
-      : project.usages({ key: target.key })
+      ? project.usages({ prefix: target.key }).length
+      : project.get(target.key, file)?.usages.length ?? project.usages({ key: target.key }).length
     return {
       project: at.entry.name,
       key: target.key,
@@ -777,7 +782,7 @@ class Server {
         locale: t.locale,
         state: t.state!.replace('-', ' '),
       })),
-      usages: usages.length,
+      usages,
     }
   }
 
@@ -830,9 +835,10 @@ class Server {
       if (threads.length > 0)
         lines.push('', `**Reviews** ${threads.map(t => `${t.locale}: ${t.state!.replace('-', ' ')}`).join(' · ')}`)
     }
+    // Usage counts belong to the message the key resolves to, not to every layer of its spelling.
     const usages = target.type === 'subtree'
-      ? project.usages({ prefix: target.key })
-      : project.usages({ key: target.key })
+      ? project.usages({ prefix: target.key }).length
+      : project.get(target.key, file)?.usages.length ?? project.usages({ key: target.key }).length
     const args = encodeURIComponent(JSON.stringify([
       {
         project: at.entry.name,
@@ -842,7 +848,7 @@ class Server {
           : { file },
       },
     ]))
-    lines.push('', hoverSuffix(this.settings.hoverCommands, usages.length, args))
+    lines.push('', hoverSuffix(this.settings.hoverCommands, usages, args))
     return {
       contents: {
         kind: 'markdown',
@@ -1518,32 +1524,44 @@ class Server {
     const { entry, path } = found
     const locale = this.displayLocale(entry)
     const isResource = entry.project.nodes(path).length > 0
+    // The file layer that owns a key of this document: a component's inline block, or the component of a `src` block.
+    const ownerOf = (key: string): string | undefined => entry.project.resources.find(resource => resource.layer === 'file' && resource.file !== undefined
+      && (resource.path === path || resource.file === path)
+      && entry.project.keys({ file: resource.file }).includes(key))?.file
     const keys: P.FileKey[] = isResource
       ? entry.project.nodes(path).filter(n => n.leaf).map((n) => {
-          const info = entry.project.get(n.key)!
+          const file = ownerOf(n.key)
+          const info = entry.project.get(n.key, file)
           return {
             key: n.key,
             range: this.range(entry, path, n.range.key),
-            value: display(entry.project.message(n.key, locale)?.value),
-            missing: info.missing.length > 0,
+            value: display(entry.project.lookup(n.key, locale, file)?.value),
+            missing: (info?.missing.length ?? 0) > 0,
             dynamic: false,
-            usages: info.usages.length,
+            usages: info?.usages.length ?? 0,
           }
         })
-      : entry.project.usages({ path }).flatMap(({ usage }) => usage.key === undefined
-          ? []
-          : [
-              {
-                key: usage.key,
-                range: this.range(entry, path, usage.range),
-                value: display(entry.project.lookup(usage.key, locale, usage.file)?.value),
-                missing: usage.dynamic === false && entry.project.lookup(usage.key, entry.project.sourceLocale, usage.file) === undefined,
-                dynamic: usage.dynamic !== false,
-                ...usage.dynamic === false
-                  ? { usages: entry.project.usages({ key: usage.key }).length }
-                  : {},
-              },
-            ])
+      : entry.project.usages({ path }).flatMap(({ usage }) => {
+          if (usage.key === undefined)
+            return []
+          const key = usage.key
+          // Count the calls that resolve to the same message as this usage.
+          const file = usage.file !== undefined && entry.project.keys({ file: usage.file }).includes(key)
+            ? usage.file
+            : undefined
+          return [
+            {
+              key,
+              range: this.range(entry, path, usage.range),
+              value: display(entry.project.lookup(key, locale, usage.file)?.value),
+              missing: usage.dynamic === false && entry.project.lookup(key, entry.project.sourceLocale, usage.file) === undefined,
+              dynamic: usage.dynamic !== false,
+              ...usage.dynamic === false
+                ? { usages: entry.project.get(key, file)?.usages.length ?? entry.project.usages({ key }).length }
+                : {},
+            },
+          ]
+        })
     const hardStrings = entry.project.hardStrings(path).map(h => ({
       text: h.text,
       range: this.range(entry, path, h.range),
