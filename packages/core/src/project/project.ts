@@ -1728,7 +1728,9 @@ export function createProject(options: CreateProjectOptions): Project {
       usages: usageMatches({ key }).filter(({ usage }) => file === undefined
         ? usage.layer === 'global'
         : usage.layer === 'file' && usage.file === file),
-      diagnostics: diagnosticsOf(key),
+      diagnostics: diagnosticsOf(key).filter(d => file === undefined
+        ? d.file === undefined
+        : d.file === file || (d.file === undefined && d.location?.path === file)),
       reviews: reviews({ key, file }),
     }
   }

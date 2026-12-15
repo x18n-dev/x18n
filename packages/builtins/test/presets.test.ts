@@ -2681,6 +2681,25 @@ h2 { color: red; }
     expect(project.analyze().diagnostics.filter(d => d.code === 'key-conflict').map(d => d.key)).toEqual(['a'])
   })
 
+  it('scopes the diagnostics of a key detail to its layer', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ title: 'App' }),
+      'src/locales/de.json': json({ title: 'App de' }),
+      'src/components/Banner.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('title') }}</p></template>\n<i18n locale="en">{ "title": "Sale" }</i18n>\n<i18n locale="de">{ "title": "Ausverkauf" }</i18n>\n`,
+      'src/components/Footer.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('other') }}</p></template>\n<i18n locale="en">{ "title": "Footer", "other": "Other" }</i18n>\n<i18n locale="de">{ "title": "Fuß", "other": "Andere" }</i18n>\n`,
+    })
+    const codes = (file?: string): [string, string | undefined, string | undefined][] => project.get('title', file)?.diagnostics.map(d => [d.code, d.key, d.file]) ?? []
+    // Banner's title is used and translated; Footer's unused title is not Banner's diagnostic.
+    expect(codes('src/components/Banner.vue')).toEqual([])
+    expect(codes('src/components/Footer.vue')).toEqual([
+      ['unused-key', 'title', 'src/components/Footer.vue'],
+    ])
+    expect(codes()).toEqual([
+      ['unused-key', 'title', undefined],
+    ])
+  })
+
   it('reads the shared messages through a call whose block lacks the key', async () => {
     const { project } = await createTestProject({
       'package.json': pkg('vue-i18n'),
