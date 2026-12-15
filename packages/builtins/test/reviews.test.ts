@@ -132,6 +132,104 @@ const { t } = useI18n({ useScope: 'local' })
     ])
   })
 
+  it('reports a change request on a block message with its file', async () => {
+    const { project } = await setup({
+      'package.json': JSON.stringify({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/Banner.vue': `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <p>{{ t('save') }}</p>
+</template>
+
+<i18n locale="en">
+{ "save": "Save block" }
+</i18n>
+<i18n locale="de">
+{ "save": "Block speichern" }
+</i18n>
+`,
+    })
+    await run(project, {
+      type: 'review',
+      key: 'save',
+      locale: 'de',
+      review: 'request-change',
+      text: 'Use "Sichern".',
+      id: 'cccccc',
+      author: ada,
+      time,
+      file: 'src/Banner.vue',
+    })
+    const diagnostic = project.analyze().diagnostics.find(d => d.code === 'review-changes-requested')!
+    expect(diagnostic).toMatchObject({
+      key: 'save',
+      file: 'src/Banner.vue',
+      locale: 'de',
+      location: { path: 'src/Banner.vue' },
+    })
+  })
+
+  it('moves and deletes threads in every layer when no file is named', async () => {
+    const { project } = await setup({
+      'package.json': JSON.stringify({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/Banner.vue': `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <p>{{ t('save') }}</p>
+</template>
+
+<i18n locale="en">
+{ "save": "Save block" }
+</i18n>
+<i18n locale="de">
+{ "save": "Block speichern" }
+</i18n>
+`,
+    })
+    await run(project, review('save', 'de', 'comment', { text: 'shared note', id: 'aaaaaa' }))
+    await run(project, {
+      type: 'review',
+      key: 'save',
+      locale: 'de',
+      review: 'comment',
+      text: 'block note',
+      id: 'bbbbbb',
+      author: ada,
+      time,
+      file: 'src/Banner.vue',
+    })
+    expect(project.reviews({ key: 'save' }).map(t => [t.file, t.comments[0]?.text]).sort((a, b) => (a[0] ?? '').localeCompare(b[0] ?? ''))).toEqual([
+      [undefined, 'shared note'],
+      ['src/Banner.vue', 'block note'],
+    ])
+
+    await run(project, { type: 'rename', from: 'save', to: 'store' })
+    expect(project.message('store', 'en', 'src/Banner.vue')?.value).toBe('Save block')
+    expect(project.message('store', 'en')?.value).toBe('Save')
+    expect(project.reviews({ key: 'store' }).map(t => [t.key, t.file]).sort((a, b) => (a[1] ?? '').localeCompare(b[1] ?? ''))).toEqual([
+      ['store', undefined],
+      ['store', 'src/Banner.vue'],
+    ])
+    expect(project.reviews({ key: 'save' })).toEqual([])
+
+    await run(project, { type: 'delete', key: 'store' })
+    expect(project.message('store', 'en', 'src/Banner.vue')).toBeUndefined()
+    expect(project.message('store', 'en')).toBeUndefined()
+    expect(project.reviews()).toEqual([])
+  })
+
   it('applies a suggestion to the block message it names, not the shared one', async () => {
     const { project, files } = await setup({
       'package.json': JSON.stringify({

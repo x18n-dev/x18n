@@ -841,6 +841,7 @@ exports[`agent tools > reports status, keys, check and the translate prompt 4`] 
       "file": "src/locales/en.json",
       "fixes": [
         {
+          "level": "safe",
           "ops": [
             {
               "key": "pages.about.title",
@@ -852,6 +853,7 @@ exports[`agent tools > reports status, keys, check and the translate prompt 4`] 
           "title": "Add empty values in de",
         },
         {
+          "level": "safe",
           "ops": [
             {
               "key": "pages.about.title",
@@ -2198,6 +2200,7 @@ exports[`rpc functions > pages diagnostics, errors first, filtered by code and l
       "file": "src/locales/en.json",
       "fixes": [
         {
+          "level": "safe",
           "ops": [
             {
               "key": "pages.about.title",
@@ -2209,6 +2212,7 @@ exports[`rpc functions > pages diagnostics, errors first, filtered by code and l
           "title": "Add empty values in de",
         },
         {
+          "level": "safe",
           "ops": [
             {
               "key": "pages.about.title",

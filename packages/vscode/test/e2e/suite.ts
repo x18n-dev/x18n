@@ -60,6 +60,39 @@ const tests: [string, (api: X18nExtensionApi) => Promise<void>][] = [
     },
   ],
   [
+    'shows a component block value in place',
+    async (api) => {
+      const uri = file('src/Block.vue')
+      await window.showTextDocument(uri)
+      const replaced = await until('block in-place decorations', () => {
+        const texts = api.inPlace(uri.toString()).replaced.map(r => r.text)
+        return texts.includes('Block home')
+          ? texts
+          : undefined
+      })
+      ok(replaced.includes('Block home'), replaced.join(', '))
+      ok(!replaced.includes('Home'), replaced.join(', '))
+    },
+  ],
+  [
+    'reports a component block usage count in hover',
+    async () => {
+      const uri = file('src/Block.vue')
+      await window.showTextDocument(uri)
+      const position = await positionOf(uri, 'nav.home')
+      const content = await until('block hover', async () => {
+        const hovers = await commands.executeCommand<{ contents: (string | { value: string })[] }[]>('vscode.executeHoverProvider', uri, position)
+        const text = hovers.flatMap(hover => hover.contents.map(c => typeof c === 'string'
+          ? c
+          : c.value)).join('\n')
+        return text.includes('2 usages (1 in this layer)')
+          ? text
+          : undefined
+      })
+      ok(content.includes('Block home'), content)
+    },
+  ],
+  [
     'renames a typed key literal through x18n',
     async () => {
       const uri = file('src/typed.ts')

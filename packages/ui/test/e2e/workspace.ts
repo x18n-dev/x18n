@@ -62,7 +62,10 @@ export function startUi(root: string, args: string[] = []): Promise<{ info: UiIn
       try {
         resolve({ info: JSON.parse(out).data, child })
       }
-      catch {}
+      catch {
+        // The JSON line is still incomplete; wait for the next chunk.
+
+      }
     })
     child.on('exit', code => reject(new Error(`x18n ui exited with ${code}`)))
   })
