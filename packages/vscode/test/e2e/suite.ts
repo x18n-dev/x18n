@@ -120,7 +120,8 @@ const tests: [string, (api: X18nExtensionApi) => Promise<void>][] = [
       deepStrictEqual(ids, [
         ...new Set(ids),
       ])
-      ok(ids.some(id => id.startsWith('src/locales/en.json')), ids.join(', '))
+      ok(ids.some(id => id.startsWith('src/App.vue')), ids.join(', '))
+      ok(ids.some(id => id.startsWith('src/typed.ts')), ids.join(', '))
     },
   ],
   [

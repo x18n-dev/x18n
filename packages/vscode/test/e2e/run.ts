@@ -31,9 +31,14 @@ const { t } = useI18n({ useScope: 'local' })
 </i18n>
 `)
 
+  // Point X18N_VSCODE_EXECUTABLE at an installed VS Code to skip the download.
+  const executable = process.env.X18N_VSCODE_EXECUTABLE
   await runTests({
     // A full VS Code download; slow proxies stall the default 15 s idle timeout.
     timeout: 600_000,
+    ...executable
+      ? { vscodeExecutablePath: executable }
+      : {},
     extensionDevelopmentPath: root,
     extensionTestsPath: join(root, 'test/e2e/dist/suite.cjs'),
     launchArgs: [
