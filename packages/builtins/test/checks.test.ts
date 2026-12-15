@@ -333,4 +333,24 @@ describe('a message of a component block', () => {
       ['hello', 'src/Hello.vue', 'src/Hello.vue'],
     ])
   })
+
+  it('checks the placeholders and duplicates of a block in its own layer', async () => {
+    const { project: p } = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': json({ hi: 'Hello {name}' }),
+      'src/locales/de.json': json({ hi: 'Hallo {name}' }),
+      'src/Hello.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('hi') }}</p></template>\n<i18n locale="en">\n{ "hi": "Hello {name}", "a": "A one" }\n</i18n>\n<i18n locale="en">\n{ "a": "A two" }\n</i18n>\n<i18n locale="de">\n{ "hi": "Hallo" }\n</i18n>\n`,
+    })
+    const diagnostics = p.analyze().diagnostics
+    // The block's own de message lacks the placeholder of the block's en message.
+    expect(diagnostics.filter(d => d.code === 'placeholder-mismatch').map(d => [d.key, d.file])).toEqual([
+      ['hi', 'src/Hello.vue'],
+    ])
+    // A duplicate inside the component names the file that owns it.
+    expect(diagnostics.filter(d => d.code === 'key-conflict').map(d => [d.key, d.file])).toEqual([
+      ['a', 'src/Hello.vue'],
+    ])
+  })
 })

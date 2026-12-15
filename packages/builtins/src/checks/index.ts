@@ -21,6 +21,16 @@ function readMessage(ctx: CheckContext, key: KeyString, locale: LocaleCode, file
     : ctx.message(key, locale, file) ?? ctx.message(key, locale)
 }
 
+/** Every key with the layer that owns it: the shared layer first, then each file. */
+function* keysByLayer(ctx: CheckContext): Generator<readonly [KeyString, string | undefined]> {
+  for (const key of ctx.keys())
+    yield [key, undefined]
+  for (const file of ctx.layers()) {
+    for (const key of ctx.keysOf(file))
+      yield [key, file]
+  }
+}
+
 export const missingKey: Check = {
   id: 'missing-key',
   defaultSeverity: 'error',
@@ -176,6 +186,9 @@ export const reviewChangesRequested: Check = {
         : ''
       yield {
         key: thread.key,
+        ...thread.file === undefined
+          ? {}
+          : { file: thread.file },
         locale: thread.locale,
         message: `Change requested${by} for "${thread.key}" in ${thread.locale}${request.text
           ? `: ${request.text}`
@@ -286,6 +299,30 @@ function redundantMessage(ctx: CheckContext, message: Message, file: string | un
   }
 }
 
+/** One diagnostic per locale where a key is defined more than once in one layer. */
+function* duplicateConflicts(ctx: CheckContext, key: KeyString, file: string | undefined, paths: Map<string, string>): Generator<DiagnosticInput> {
+  for (const locale of ctx.locales) {
+    const copies = ctx.duplicates(key, locale, file)
+    if (copies.length < 2)
+      continue
+    if (paths.size === 0) {
+      for (const resource of ctx.resources)
+        paths.set(resource.id, resource.path)
+    }
+    const files = [
+      ...new Set(copies.map(m => paths.get(m.resource) ?? m.resource)),
+    ]
+    yield {
+      key,
+      ...file === undefined
+        ? {}
+        : { file },
+      locale,
+      message: `"${key}" is defined ${copies.length} times in ${locale} (${list(files)}).`,
+    }
+  }
+}
+
 export const keyConflict: Check = {
   id: 'key-conflict',
   defaultSeverity: 'error',
@@ -298,7 +335,7 @@ export const keyConflict: Check = {
     const sepLen = separator === false
       ? 0
       : separator.length
-    let resourcePathMap: Map<string, string> | undefined
+    const paths = new Map<string, string>()
     // A `file` layer key is a different message from the global one with the same spelling, so each layer is a group.
     for (const file of [
       undefined,
@@ -314,16 +351,7 @@ export const keyConflict: Check = {
             pos = key.indexOf(separator, pos + sepLen)
           }
         }
-        for (const locale of ctx.locales) {
-          const copies = ctx.duplicates(key, locale, file)
-          if (copies.length > 1) {
-            resourcePathMap ??= new Map(ctx.resources.map(r => [r.id, r.path]))
-            const files = [
-              ...new Set(copies.map(m => resourcePathMap!.get(m.resource) ?? m.resource)),
-            ]
-            yield { key, locale, message: `"${key}" is defined ${copies.length} times in ${locale} (${list(files)}).` }
-          }
-        }
+        yield* duplicateConflicts(ctx, key, file, paths)
       }
     }
   },
@@ -450,36 +478,47 @@ export const unusedKey: Check = {
   },
 }
 
+/** The placeholder differences of one message against the source of its layer. */
+function* placeholderConflicts(ctx: CheckContext, key: KeyString, file: string | undefined, compare: ReturnType<typeof createPlaceholderComparer>): Generator<DiagnosticInput> {
+  const source = readMessage(ctx, key, ctx.sourceLocale, file)
+  if (typeof source?.value !== 'string')
+    return
+  for (const locale of ctx.locales) {
+    if (locale === ctx.sourceLocale)
+      continue
+    const target = readMessage(ctx, key, locale, file)
+    if (typeof target?.value !== 'string' || target.value === '')
+      continue
+    const { missing, extra } = compare(source.value, target.value)
+    if (!missing.length && !extra.length)
+      continue
+    const parts = [
+      missing.length
+        ? `missing ${list(missing)}`
+        : '',
+      extra.length
+        ? `unexpected ${list(extra)}`
+        : '',
+    ].filter(Boolean)
+    yield {
+      key,
+      ...file === undefined
+        ? {}
+        : { file },
+      locale,
+      message: `"${key}" in ${locale} has different placeholders than ${ctx.sourceLocale}: ${parts.join('; ')}.`,
+    }
+  }
+}
+
 export const placeholderMismatch: Check = {
   id: 'placeholder-mismatch',
   defaultSeverity: 'error',
   description: 'Target value placeholders differ from the source value.',
   * run(ctx) {
     const compare = createPlaceholderComparer(ctx.placeholderSyntaxes, ctx.placeholders)
-    for (const key of ctx.keys()) {
-      const source = ctx.message(key, ctx.sourceLocale)
-      if (typeof source?.value !== 'string')
-        continue
-      for (const locale of ctx.locales) {
-        if (locale === ctx.sourceLocale)
-          continue
-        const target = ctx.message(key, locale)
-        if (typeof target?.value !== 'string' || target.value === '')
-          continue
-        const { missing, extra } = compare(source.value, target.value)
-        if (missing.length || extra.length) {
-          const parts = [
-            missing.length
-              ? `missing ${list(missing)}`
-              : '',
-            extra.length
-              ? `unexpected ${list(extra)}`
-              : '',
-          ].filter(Boolean)
-          yield { key, locale, message: `"${key}" in ${locale} has different placeholders than ${ctx.sourceLocale}: ${parts.join('; ')}.` }
-        }
-      }
-    }
+    for (const [key, file] of keysByLayer(ctx))
+      yield* placeholderConflicts(ctx, key, file, compare)
   },
 }
 
@@ -699,15 +738,28 @@ export const keyStyle: Check = {
     const pattern = typeof ctx.options.pattern === 'string'
       ? new RegExp(ctx.options.pattern)
       : undefined
-    for (const key of ctx.keys()) {
+    for (const [key, file] of keysByLayer(ctx)) {
       const path = key.slice(key.indexOf(':') + 1)
       const segments = ctx.config.keySeparator === false
         ? [path]
         : path.split(ctx.config.keySeparator)
-      if (rule && !segments.every(segment => rule.test(segment)))
-        yield { key, message: `"${key}" is not ${String(ctx.options.case)} case.` }
-      else if (pattern && !pattern.test(key))
-        yield { key, message: `"${key}" does not match ${pattern.source}.` }
+      const layer = file === undefined
+        ? {}
+        : { file }
+      if (rule && !segments.every(segment => rule.test(segment))) {
+        yield {
+          key,
+          ...layer,
+          message: `"${key}" is not ${String(ctx.options.case)} case.`,
+        }
+      }
+      else if (pattern && !pattern.test(key)) {
+        yield {
+          key,
+          ...layer,
+          message: `"${key}" does not match ${pattern.source}.`,
+        }
+      }
     }
   },
 }
@@ -784,15 +836,22 @@ function* glossaryDiagnostics(ctx: Parameters<Check['run']>[0], entry: GlossaryE
           },
         ]
   })
-  for (const key of ctx.keys()) {
-    const source = ctx.message(key, ctx.sourceLocale)?.value
+  for (const [key, file] of keysByLayer(ctx)) {
+    const source = readMessage(ctx, key, ctx.sourceLocale, file)?.value
     if (typeof source !== 'string' || !inSource(source))
       continue
     for (const { locale, expected, inValue } of targets) {
-      const value = ctx.message(key, locale)?.value
+      const value = readMessage(ctx, key, locale, file)?.value
       if (typeof value !== 'string' || value === '' || inValue(value))
         continue
-      yield { key, locale, message: `"${key}" in ${locale} should use "${expected}" for "${entry.term}".` }
+      yield {
+        key,
+        ...file === undefined
+          ? {}
+          : { file },
+        locale,
+        message: `"${key}" in ${locale} should use "${expected}" for "${entry.term}".`,
+      }
     }
   }
 }
