@@ -124,13 +124,17 @@ exports[`agent tools > names the tools for MCP 1`] = `
     "safety": "read",
   },
   {
-    "description": "Usages in code, paged: of one \`key\` (usages with a computed key under a prefix of it are marked \`possible\`), of one file (\`path\`), or all. Each usage has file, line, column and a code snippet.",
+    "description": "Usages in code, paged: of one \`key\` (usages with a computed key under a prefix of it are marked \`possible\`), of one file (\`path\`), of one layer (\`file\`), or all. Each usage has file, line, column and a code snippet.",
     "id": "x18n:usages",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "properties": {
         "cursor": {
           "description": "\`nextCursor\` of the previous page.",
+          "type": "string",
+        },
+        "file": {
+          "description": "Only usages the given host file owns, for a component's own block. Without it, every layer.",
           "type": "string",
         },
         "key": {
@@ -336,6 +340,10 @@ exports[`agent tools > names the tools for MCP 1`] = `
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "properties": {
+        "file": {
+          "description": "Only threads of this layer: those the given host file owns. Without it, every layer.",
+          "type": "string",
+        },
         "key": {
           "description": "Only reviews of this key.",
           "type": "string",

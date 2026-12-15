@@ -111,9 +111,9 @@ export function registerAgentTools(ctx: DevframeNodeContext, projects: readonly 
     }
   })
 
-  tool('usages', 'read', 'Usages in code, paged: of one `key` (usages with a computed key under a prefix of it are marked `possible`), of one file (`path`), or all. Each usage has file, line, column and a code snippet.', AgentUsagesSchema, (query) => {
+  tool('usages', 'read', 'Usages in code, paged: of one `key` (usages with a computed key under a prefix of it are marked `possible`), of one file (`path`), of one layer (`file`), or all. Each usage has file, line, column and a code snippet.', AgentUsagesSchema, (query) => {
     const p = pick(query.project)
-    const { items, ...rest } = page(p.project.usages({ key: query.key, path: query.path }), query)
+    const { items, ...rest } = page(p.project.usages({ key: query.key, path: query.path, file: query.file }), query)
     return {
       ...rest,
       usages: usageViews(p, items),

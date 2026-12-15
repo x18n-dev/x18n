@@ -70,9 +70,9 @@ export function registerRpc(ctx: DevframeNodeContext, projects: readonly UiProje
     type: 'query',
     jsonSerializable: true,
     handler: (query: UsageQuery) => {
-      const { project, key, path } = v.parse(UsageQuerySchema, query)
+      const { project, key, path, file } = v.parse(UsageQuerySchema, query)
       const p = pickProject(projects, project)
-      return usageViews(p, p.project.usages({ key, path }))
+      return usageViews(p, p.project.usages({ key, path, file }))
     },
     dump: () => ({
       inputs: perProject(),

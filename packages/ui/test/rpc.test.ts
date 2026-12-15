@@ -400,6 +400,27 @@ const { t } = useI18n({ useScope: 'local' })
       })
       const after = wire(await context.rpc.invokeLocal('x18n:reviews', { project: name, key: 'title' })) as { file?: string, comments: unknown[] }[]
       expect(after[0]!.comments).toHaveLength(2)
+      // The review and usage filters name the layer too.
+      expect(wire(await context.rpc.invokeLocal('x18n:reviews', {
+        project: name,
+        key: 'title',
+        file: 'src/Banner.vue',
+      }))).toHaveLength(1)
+      expect(await context.rpc.invokeLocal('x18n:reviews', {
+        project: name,
+        key: 'title',
+        file: 'src/Other.vue',
+      })).toEqual([])
+      expect(wire(await context.rpc.invokeLocal('x18n:usages', {
+        project: name,
+        key: 'title',
+        file: 'src/Banner.vue',
+      }))).toHaveLength(1)
+      expect(await context.rpc.invokeLocal('x18n:usages', {
+        project: name,
+        key: 'title',
+        file: 'src/Other.vue',
+      })).toEqual([])
     }
     finally {
       ws.projects.forEach(p => p.project.dispose())

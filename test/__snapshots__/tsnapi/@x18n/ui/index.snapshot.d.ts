@@ -219,6 +219,7 @@ export interface PromptQuery extends ProjectQuery {
 }
 export interface ReviewQuery extends ProjectQuery {
   readonly key?: KeyString | undefined;
+  readonly file?: string | undefined;
   readonly locale?: LocaleCode | undefined;
   readonly open?: boolean | undefined;
 }
@@ -257,6 +258,7 @@ export interface UnusedDeletionView extends ApplyView {
 export interface UsageQuery extends ProjectQuery {
   readonly key?: KeyString | undefined;
   readonly path?: string | undefined;
+  readonly file?: string | undefined;
 }
 export interface UsageView {
   readonly key: KeyString | undefined;

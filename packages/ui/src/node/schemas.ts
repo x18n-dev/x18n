@@ -36,6 +36,7 @@ export const UsageQuerySchema: v.GenericSchema<UsageQuery> = v.object({
   project,
   key: v.optional(text('Only usages of this key.')),
   path: v.optional(text('Only usages in this file (path relative to the project root).')),
+  file: v.exactOptional(v.pipe(v.string(), v.description('Only usages the given host file owns, for a component\'s own block. Without it, every layer.'))),
 })
 
 export const PromptQuerySchema: v.GenericSchema<PromptQuery> = v.object({
@@ -126,6 +127,7 @@ const EditOpSchema = v.variant('type', [
 export const ReviewQuerySchema: v.GenericSchema<ReviewQuery> = v.object({
   project,
   key: v.optional(text('Only reviews of this key.')),
+  file: v.exactOptional(v.pipe(v.string(), v.description('Only threads of this layer: those the given host file owns. Without it, every layer.'))),
   locale: v.optional(text('Only reviews of this locale.')),
   open: v.optional(v.pipe(v.boolean(), v.description('Only unresolved comments, and only threads that have some.'))),
 })
@@ -207,6 +209,7 @@ export const AgentUsagesSchema: v.GenericSchema<AgentUsagesQuery> = v.object({
   project,
   key: v.optional(text('Only usages of this key.')),
   path: v.optional(text('Only usages in this file (path relative to the project root).')),
+  file: v.exactOptional(v.pipe(v.string(), v.description('Only usages the given host file owns, for a component\'s own block. Without it, every layer.'))),
   limit: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.description('Page size. Default 100.'))),
   cursor: v.optional(text('`nextCursor` of the previous page.')),
 })

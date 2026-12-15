@@ -46,6 +46,8 @@ export interface DiagnosticQuery extends ProjectQuery {
 export interface UsageQuery extends ProjectQuery {
   readonly key?: KeyString | undefined
   readonly path?: string | undefined
+  /** Only usages the given host file owns. Without it, every usage of the key, whichever layer reads it. */
+  readonly file?: string | undefined
 }
 
 export interface PromptQuery extends ProjectQuery {
@@ -80,6 +82,8 @@ export interface ApplyQuery extends PlanQuery {
 
 export interface ReviewQuery extends ProjectQuery {
   readonly key?: KeyString | undefined
+  /** Only threads of one layer: those the given host file owns. Without it, every layer. */
+  readonly file?: string | undefined
   readonly locale?: LocaleCode | undefined
   /** Only unresolved comments. */
   readonly open?: boolean | undefined
