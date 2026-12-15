@@ -294,7 +294,7 @@ describe('reviews', () => {
     await writeFile(join(dir, 'package.json'), JSON.stringify({
       dependencies: { 'vue-i18n': '*' },
     }))
-    await writeFile(join(dir, 'src/locales/en.json'), '{ "title": "App" }\n')
+    await writeFile(join(dir, 'src/locales/en.json'), '{ "title": "App", "dead": "Shared dead" }\n')
     await writeFile(join(dir, 'src/Banner.vue'), `<script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 
@@ -306,13 +306,13 @@ const { t } = useI18n({ useScope: 'local' })
 </template>
 
 <i18n locale="en">
-{ "title": "Sale" }
+{ "title": "Sale", "dead": "Block dead" }
 </i18n>
 <i18n locale="de">
-{ "title": "Ausverkauf alt" }
+{ "title": "Ausverkauf alt", "dead": "Block tot" }
 </i18n>
 `)
-    await writeFile(join(dir, 'src/Global.vue'), `<template>\n  <p>{{ $t('title') }}</p>\n</template>\n`)
+    await writeFile(join(dir, 'src/Global.vue'), `<template>\n  <p>{{ $t('title') }}</p>\n  <p>{{ $t('dead') }}</p>\n</template>\n`)
     await writeFile(join(dir, 'src/BlockOnly.vue'), `<script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 
@@ -379,7 +379,7 @@ const { t } = useI18n({ useScope: 'local' })
       })
       // The block takes the value; the shared file keeps its own message.
       expect(await readFile(join(dir, 'src/Banner.vue'), 'utf8')).toContain('Ausverkauf')
-      expect(JSON.parse(await readFile(join(dir, 'src/locales/en.json'), 'utf8'))).toEqual({ title: 'App' })
+      expect(JSON.parse(await readFile(join(dir, 'src/locales/en.json'), 'utf8'))).toEqual({ title: 'App', dead: 'Shared dead' })
       const yaml = await readFile(join(dir, '.x18n/reviews.yml'), 'utf8')
       expect(yaml).toContain('files:')
       expect(yaml).toContain('src/Banner.vue:')
@@ -423,6 +423,26 @@ const { t } = useI18n({ useScope: 'local' })
       })) as { usages: { path: string }[], otherUsages: unknown[] }
       expect(blockOnly.usages.map(usage => usage.path)).toEqual(['src/BlockOnly.vue'])
       expect(blockOnly.otherUsages).toEqual([])
+      // Unused is per message: the block's dead key is unused, the shared one is read by Global.vue.
+      const analysis = wire(await context.rpc.invokeLocal('x18n:analysis', { project: name })) as { unusedMessages: { key: string, file?: string }[] }
+      expect(analysis.unusedMessages).toEqual([
+        { key: 'dead', file: 'src/Banner.vue' },
+      ])
+      const unusedPlan = wire(await context.rpc.invokeLocal('x18n:delete-unused', { project: name })) as { deleted: { key: string, file?: string, messages: { locale: string }[] }[], kept: unknown[] }
+      expect(unusedPlan.deleted).toMatchObject([
+        {
+          key: 'dead',
+          file: 'src/Banner.vue',
+        },
+      ])
+      expect(unusedPlan.kept).toEqual([])
+      await context.rpc.invokeLocal('x18n:delete-unused', {
+        project: name,
+        confirm: true,
+      })
+      // The shared dead message keeps its value and its call.
+      expect(JSON.parse(await readFile(join(dir, 'src/locales/en.json'), 'utf8'))).toEqual({ title: 'App', dead: 'Shared dead' })
+      expect(await readFile(join(dir, 'src/Banner.vue'), 'utf8')).not.toContain('Block dead')
       // The agent's batch write names the file too.
       await context.agent.invoke('x18n:set_messages', {
         file: 'src/Banner.vue',
@@ -431,7 +451,7 @@ const { t } = useI18n({ useScope: 'local' })
         },
       })
       expect(await readFile(join(dir, 'src/Banner.vue'), 'utf8')).toContain('Neu')
-      expect(JSON.parse(await readFile(join(dir, 'src/locales/en.json'), 'utf8'))).toEqual({ title: 'App' })
+      expect(JSON.parse(await readFile(join(dir, 'src/locales/en.json'), 'utf8'))).toEqual({ title: 'App', dead: 'Shared dead' })
       // The agent tool names the same file.
       await context.agent.invoke('x18n:review', {
         key: 'title',

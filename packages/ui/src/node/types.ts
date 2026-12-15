@@ -282,6 +282,8 @@ export interface UsageView {
   readonly key: KeyString | undefined
   /** The source file that owns the message a file layer usage reads. */
   readonly file?: string | undefined
+  /** The host file of the message this call resolves to, undefined for the shared layer (and for a call whose key is missing). */
+  readonly messageFile?: string | undefined
   readonly raw: string
   readonly path: string
   /** 1-based. */
@@ -395,10 +397,10 @@ export interface ApplyView extends PlanView {
 }
 
 export interface UnusedDeletionView extends ApplyView {
-  /** Keys the plan deletes, sorted, with the locale and file of each message. */
-  readonly deleted: readonly { readonly key: KeyString, readonly messages: readonly { readonly locale: LocaleCode, readonly path: string }[] }[]
-  /** Unused keys left alone because fully dynamic usages in a scope may reach them, sorted. */
-  readonly kept: readonly { readonly key: KeyString, readonly usages: readonly UsageView[] }[]
+  /** Messages the plan deletes, sorted, with the host file of each message and the locale and file of each value. */
+  readonly deleted: readonly { readonly key: KeyString, readonly file?: string | undefined, readonly messages: readonly { readonly locale: LocaleCode, readonly path: string }[] }[]
+  /** Unused messages left alone because fully dynamic usages in a scope may reach them, sorted. */
+  readonly kept: readonly { readonly key: KeyString, readonly file?: string | undefined, readonly usages: readonly UsageView[] }[]
 }
 
 /** Shared state `x18n:state`: bumps on every change in any project. Mutable: it is the draft type of `mutate`. */

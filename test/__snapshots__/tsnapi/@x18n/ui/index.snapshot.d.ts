@@ -250,6 +250,7 @@ export interface UnusedDeletionQuery extends ProjectQuery, Confirmable {
 export interface UnusedDeletionView extends ApplyView {
   readonly deleted: readonly {
     readonly key: KeyString;
+    readonly file?: string | undefined;
     readonly messages: readonly {
       readonly locale: LocaleCode;
       readonly path: string;
@@ -257,6 +258,7 @@ export interface UnusedDeletionView extends ApplyView {
   }[];
   readonly kept: readonly {
     readonly key: KeyString;
+    readonly file?: string | undefined;
     readonly usages: readonly UsageView[];
   }[];
 }
@@ -268,6 +270,7 @@ export interface UsageQuery extends ProjectQuery {
 export interface UsageView {
   readonly key: KeyString | undefined;
   readonly file?: string | undefined;
+  readonly messageFile?: string | undefined;
   readonly raw: string;
   readonly path: string;
   readonly line: number;

@@ -291,14 +291,18 @@ function snippet(index: LineIndex, line: number, around = 2): Snippet {
   }
 }
 
-function usageView(p: UiProject, usage: Usage, possible = false): UsageView {
+function usageView(p: UiProject, usage: Usage, possible = false, ownerOf?: (usage: Usage) => string | undefined): UsageView {
   const index = lineIndex(p, usage.path)
   const position = index.position(usage.range.start)
+  const messageFile = ownerOf?.(usage)
   return {
     key: usage.key,
     ...usage.file === undefined
       ? {}
       : { file: usage.file },
+    ...messageFile === undefined
+      ? {}
+      : { messageFile },
     raw: usage.raw,
     path: usage.path,
     line: position.line + 1,
@@ -312,7 +316,21 @@ function usageView(p: UiProject, usage: Usage, possible = false): UsageView {
 }
 
 export function usageViews(p: UiProject, matches: readonly UsageMatch[]): UsageView[] {
-  return matches.map(m => usageView(p, m.usage, m.possible))
+  // The host file a call resolves to: its own file's layer when that layer holds the key, else the shared layer.
+  const owned = new Map<string, Set<KeyString>>()
+  const ownerOf = (usage: Usage): string | undefined => {
+    if (usage.file === undefined || usage.key === undefined)
+      return undefined
+    let keys = owned.get(usage.file)
+    if (!keys) {
+      keys = new Set(p.project.keys({ file: usage.file }))
+      owned.set(usage.file, keys)
+    }
+    return keys.has(usage.key)
+      ? usage.file
+      : undefined
+  }
+  return matches.map(m => usageView(p, m.usage, m.possible, ownerOf))
 }
 
 function wire(p: UiProject, diagnostics: readonly Diagnostic[]): WireDiagnostic[] {
@@ -515,6 +533,9 @@ export async function unusedDeletionView(p: UiProject, query: UnusedDeletionQuer
     deleted: deletion.keys,
     kept: deletion.kept.map(k => ({
       key: k.key,
+      ...k.file === undefined
+        ? {}
+        : { file: k.file },
       usages: k.usages.map(u => usageView(p, u, true)),
     })),
   }
