@@ -51,6 +51,7 @@ export interface KeyAtResult {
   readonly project: string;
   readonly key: string;
   readonly type: "key" | "subtree";
+  readonly file?: string | undefined;
   readonly range: Range;
 }
 export interface KeyInfoLocale {
@@ -67,6 +68,7 @@ export interface KeyInfoResult {
   readonly project: string;
   readonly key: string;
   readonly type: "key" | "subtree";
+  readonly file?: string | undefined;
   readonly label?: string | undefined;
   readonly range: Range;
   readonly locales: readonly KeyInfoLocale[];
@@ -75,6 +77,7 @@ export interface KeyInfoResult {
     readonly state: string;
   }[];
   readonly usages: number;
+  readonly totalUsages: number;
 }
 export interface LocaleProgress {
   readonly locale: string;
@@ -158,6 +161,7 @@ export interface ReviewCommentInfo {
 export interface ReviewsParams {
   readonly project?: string | undefined;
   readonly key?: string | undefined;
+  readonly file?: string | undefined;
   readonly locale?: string | undefined;
   readonly open?: boolean | undefined;
 }
@@ -167,6 +171,7 @@ export interface ReviewsResult {
 export interface ReviewThreadInfo {
   readonly project: string;
   readonly key: string;
+  readonly file?: string | undefined;
   readonly locale: string;
   readonly state: "changes-requested" | "approved" | "stale-approval" | "suggested" | "commented" | undefined;
   readonly comments: readonly ReviewCommentInfo[];
@@ -175,6 +180,7 @@ export interface ReviewThreadInfo {
 export interface SearchMatch {
   readonly project: string;
   readonly key: string;
+  readonly file?: string | undefined;
   readonly locale: string;
   readonly value: string;
   readonly definition: Location | undefined;
@@ -224,10 +230,12 @@ export interface UnusedDeletionResult {
     readonly project: string;
     readonly keys: readonly {
       readonly key: string;
+      readonly file?: string | undefined;
       readonly locations: readonly Location[];
     }[];
     readonly kept: readonly {
       readonly key: string;
+      readonly file?: string | undefined;
       readonly usages: readonly Location[];
     }[];
     readonly warnings: readonly string[];

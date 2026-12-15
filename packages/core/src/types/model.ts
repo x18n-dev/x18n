@@ -61,6 +61,15 @@ export interface LocaleInfo {
   readonly requiredOrdinalCategories: readonly Intl.LDMLPluralRule[]
 }
 
+/** One message: its key, and the source file that owns it when it belongs to the file layer. */
+export interface MessageRef {
+  readonly key: KeyString
+  readonly file: string | undefined
+}
+
+/** Which layer a message lives in: `global` for resources the whole project reads, `file` for a resource only its host source file reads. */
+export type MessageLayer = 'global' | 'file'
+
 /** Embedded resource inside a file, for example a Vue `<i18n>` block. */
 export interface ResourceBlock {
   readonly index: number
@@ -75,6 +84,10 @@ export interface Resource {
   readonly path: string
   readonly locale: LocaleCode
   readonly namespace: string | undefined
+  /** `file` when only `file` reads the messages of this resource. Orthogonal to namespace. */
+  readonly layer: MessageLayer
+  /** The source file that owns a `file` layer resource, such as the `.vue` file of an `<i18n>` block. Undefined for the global layer. */
+  readonly file: string | undefined
   readonly format: string
   readonly block: ResourceBlock | undefined
   /** True for read-only formats and for resources loaded with `execute: true`. */
@@ -135,6 +148,10 @@ export interface Usage {
   /** `t(`pages.${id}.title`)` gives 'prefix' with key `pages`. */
   readonly dynamic: false | 'prefix' | 'unknown'
   readonly locale: LocaleCode | undefined
+  /** `file` when the translate function came from a composer that reads the messages of its own file. */
+  readonly layer: MessageLayer
+  /** The source file whose messages a `file` layer usage reads. Always the file the usage was found in. */
+  readonly file: string | undefined
   /** Namespace that came from a scope or a factory, not from the raw text. */
   readonly scopeNamespace: string | undefined
   /** Key prefix that came from a scope or factory (`keyPrefix`), not from the raw text. */
@@ -150,13 +167,22 @@ export type EditOp
     readonly key: KeyString
     readonly locale: LocaleCode
     readonly value: MessageLeaf
+    /** The source file that owns the message in the file layer. Without it the key is a global one. */
+    readonly file?: string | undefined
     readonly replace?: boolean
     /** The value comes from a translator: recorded in the review file as machine-translated. `time` is filled in when planned. */
     readonly machine?: (MachineSource & { readonly time?: string | undefined }) | undefined
   }
   | { readonly type: 'rename', readonly from: KeyString, readonly to: KeyString, readonly usages?: boolean }
   | { readonly type: 'rename-prefix', readonly from: KeyString, readonly to: KeyString, readonly usages?: boolean }
-  | { readonly type: 'delete', readonly key: KeyString, readonly locales?: 'all' | readonly LocaleCode[] }
+  | {
+    readonly type: 'delete'
+    readonly key: KeyString
+    readonly locales?: 'all' | readonly LocaleCode[]
+    readonly file?: string | undefined
+    /** `global` takes the key out of the shared layer only, leaving a component block with the same spelling alone. */
+    readonly layer?: 'global' | undefined
+  }
   | { readonly type: 'extract', readonly items: readonly ExtractItem[] }
     /** Re-write resources with the configured sort and indent. */
   | { readonly type: 'format', readonly paths?: readonly string[] }
@@ -165,6 +191,8 @@ export type EditOp
     readonly type: 'review'
     readonly key: KeyString
     readonly locale: LocaleCode
+    /** The source file that owns the message in the file layer. Without it the key is a global one. */
+    readonly file?: string | undefined
     readonly review: ReviewType
     readonly text?: string | undefined
     /** The proposed value, required for `suggestion`. */
@@ -177,7 +205,7 @@ export type EditOp
     /** Sets the value of a suggestion and resolves it. */
   | { readonly type: 'apply-suggestion', readonly id: string }
     /** Records that translations are up to date with the current source value. Default: every translated locale. */
-  | { readonly type: 'mark-fresh', readonly key: KeyString, readonly locales?: readonly LocaleCode[] | undefined }
+  | { readonly type: 'mark-fresh', readonly key: KeyString, readonly locales?: readonly LocaleCode[] | undefined, readonly file?: string | undefined }
 
 export interface ExtractItem {
   readonly path: string
@@ -214,6 +242,8 @@ export interface Diagnostic {
   readonly severity: Severity
   readonly message: string
   readonly key: KeyString | undefined
+  /** The source file that owns the message, when the diagnostic is about a message of the file layer. */
+  readonly file?: string | undefined
   readonly locale: LocaleCode | undefined
   readonly location: Location | undefined
   readonly fixes: readonly Fix[]

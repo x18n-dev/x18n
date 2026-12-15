@@ -156,9 +156,12 @@ export async function search(query: string, options: GlobalOptions & SearchOptio
       nextCursor,
       matches: items.map(m => ({
         key: m.key,
+        ...m.file === undefined
+          ? {}
+          : { file: m.file },
         locale: m.locale,
         value: m.value,
-        usages: project.usages({ key: m.key }).map(u => ({
+        usages: (project.get(m.key, m.file)?.usages ?? []).map(u => ({
           possible: u.possible,
           ...locate(loaded, u.usage.path, u.usage.range.start, u.usage.range.end),
         })),
@@ -173,7 +176,9 @@ export async function search(query: string, options: GlobalOptions & SearchOptio
     if (workspace.projects.length > 1)
       out(`# ${p.name}`)
     for (const m of p.matches) {
-      out(`${m.key}  ${m.locale}  ${JSON.stringify(m.value)}`)
+      out(`${m.key}${m.file === undefined
+        ? ''
+        : `  ${m.file}`}  ${m.locale}  ${JSON.stringify(m.value)}`)
       for (const u of m.usages)
         out(`  ${u.file}:${u.line}:${u.column}${u.possible ? ' (possible)' : ''}`)
     }

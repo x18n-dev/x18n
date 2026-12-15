@@ -1037,8 +1037,8 @@ it('applies the resource and usage edits to the same original component', async 
   await project.apply(plan)
   expect(files.get(path)).toBe(preview)
   expect(preview).toContain(`<template><b>{{ $t('actions.save') }}</b></template>`)
-  expect(project.message('actions.undo', 'en')?.value).toBe('Keep')
-  expect(project.message('actions.save', 'en')?.value).toBe('Save')
+  expect(project.message('actions.undo', 'en', path)?.value).toBe('Keep')
+  expect(project.message('actions.save', 'en', path)?.value).toBe('Save')
 })
 
 it('follows the current key of each usage when a batch reuses its original key', async () => {

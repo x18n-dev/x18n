@@ -213,6 +213,24 @@ function posix(path: string): string {
     : path
 }
 
+/** The file that owns the message a key target names, when it belongs to the file layer. */
+function ownedFile(project: Project, path: string, target: KeyTarget): string | undefined {
+  if (target.type !== 'key')
+    return undefined
+  if (target.usage?.file !== undefined) {
+    // A call of a component with a block reads its own layer only when that layer holds the key.
+    return project.keys({ file: target.usage.file }).includes(target.key)
+      ? target.usage.file
+      : undefined
+  }
+  if (target.source !== 'resource')
+    return undefined
+  // A block message sits in the resource under the cursor, and `file` is the component that owns it.
+  return project.resources.find(resource => resource.layer === 'file' && resource.file !== undefined
+    && (resource.path === path || resource.file === path)
+    && project.keys({ file: resource.file }).includes(target.key))?.file
+}
+
 /** Hover links to client commands. A client lists the ones it runs in `hoverCommands`; others get no links. */
 const hoverLinks: readonly { readonly command: string, readonly title: string }[] = [
   { command: 'x18n.openKey', title: 'Open in UI' },
@@ -221,10 +239,15 @@ const hoverLinks: readonly { readonly command: string, readonly title: string }[
 ]
 
 /** Most clients open a `command:` link as a URL and fail, so links appear only for commands the client opted into. */
-function hoverSuffix(enabled: ReadonlySet<string>, usages: number, args: string): string {
-  const count = `${usages} usage${usages === 1
-    ? ''
-    : 's'}`
+function hoverSuffix(enabled: ReadonlySet<string>, usages: number, total: number, args: string): string {
+  // The key's total first, then how many of those calls resolve to the message this hover shows.
+  const count = total > usages
+    ? `${total} usage${total === 1
+      ? ''
+      : 's'} (${usages} in this layer)`
+    : `${usages} usage${usages === 1
+      ? ''
+      : 's'}`
   const links = hoverLinks
     .filter(link => enabled.has(link.command))
     .map(link => `[${link.title}](command:${link.command}?${args})`)
@@ -708,30 +731,44 @@ class Server {
     if (!target)
       return null
     const { project } = at.entry
+    const file = ownedFile(project, at.path, target)
     const label = target.type === 'key'
-      ? project.get(target.key)?.label
+      ? project.get(target.key, file)?.label
       : undefined
     const changes = target.type === 'key'
-      ? project.locales.map(locale => project.history(target.key, locale))
+      ? project.locales.map(locale => project.history(target.key, locale, file))
       : []
     const outdated = target.type === 'key'
       ? new Set(project.analyze().coverage.filter(c => c.outdated.includes(target.key)).map(c => c.locale))
       : new Set<string>()
     const threads = target.type === 'key'
-      ? project.reviews({ key: target.key, open: true })
+      ? project.reviews({
+          key: target.key,
+          ...file === undefined
+            ? {}
+            : { file },
+          open: true,
+        })
       : []
+    // Usage counts belong to the message the key resolves to, not to every layer of its spelling.
     const usages = target.type === 'subtree'
-      ? project.usages({ prefix: target.key })
-      : project.usages({ key: target.key })
+      ? project.usages({ prefix: target.key }).length
+      : project.get(target.key, file)?.usages.length ?? project.usages({ key: target.key }).length
+    const totalUsages = target.type === 'subtree'
+      ? usages
+      : project.usages({ key: target.key }).length
     return {
       project: at.entry.name,
       key: target.key,
       type: target.type,
+      ...file === undefined
+        ? {}
+        : { file },
       label,
       range: this.range(at.entry, at.path, target.range),
       locales: target.type === 'key'
         ? project.locales.map((locale, i) => {
-            const message = project.lookup(target.key, locale)
+            const message = project.lookup(target.key, locale, file)
             const change = changes[i]
             return {
               code: locale,
@@ -753,7 +790,8 @@ class Server {
         locale: t.locale,
         state: t.state!.replace('-', ' '),
       })),
-      usages: usages.length,
+      usages,
+      totalUsages,
     }
   }
 
@@ -765,19 +803,20 @@ class Server {
     if (!at || !target)
       return null
     const { project } = at.entry
+    const file = ownedFile(project, at.path, target)
     const label = target.type === 'key'
-      ? project.get(target.key)?.label
+      ? project.get(target.key, file)?.label
       : undefined
     const lines = [`**x18n** \`${target.key}\`${label === undefined
       ? ''
       : ` ${label.replace(/[\\`*_[\]|]/g, '\\$&')}`}`, '']
     if (target.type === 'key') {
-      const changes = project.locales.map(locale => project.history(target.key, locale))
+      const changes = project.locales.map(locale => project.history(target.key, locale, file))
       const dated = changes.some(Boolean)
       const outdated = new Set(project.analyze().coverage.filter(c => c.outdated.includes(target.key)).map(c => c.locale))
       lines.push(dated ? '| | | |' : '| | |', dated ? '| --- | --- | --- |' : '| --- | --- |')
       project.locales.forEach((locale, i) => {
-        const message = project.lookup(target.key, locale)
+        const message = project.lookup(target.key, locale, file)
         const value = display(message?.value)
         const state = message?.state
           ? ` _(${message.state.replace('-', ' ')})_`
@@ -795,17 +834,33 @@ class Server {
           : undefined
         lines.push(`| ${flag ?? ''} ${locale} | ${localeValueText(project, value).replace(/\|/g, '\\|')}${state} |${changed}`)
       })
-      const threads = project.reviews({ key: target.key, open: true })
+      const threads = project.reviews({
+        key: target.key,
+        ...file === undefined
+          ? {}
+          : { file },
+        open: true,
+      })
       if (threads.length > 0)
         lines.push('', `**Reviews** ${threads.map(t => `${t.locale}: ${t.state!.replace('-', ' ')}`).join(' · ')}`)
     }
+    // Usage counts belong to the message the key resolves to, not to every layer of its spelling.
     const usages = target.type === 'subtree'
-      ? project.usages({ prefix: target.key })
-      : project.usages({ key: target.key })
+      ? project.usages({ prefix: target.key }).length
+      : project.get(target.key, file)?.usages.length ?? project.usages({ key: target.key }).length
+    const totalUsages = target.type === 'subtree'
+      ? usages
+      : project.usages({ key: target.key }).length
     const args = encodeURIComponent(JSON.stringify([
-      { project: at.entry.name, key: target.key },
+      {
+        project: at.entry.name,
+        key: target.key,
+        ...file === undefined
+          ? {}
+          : { file },
+      },
     ]))
-    lines.push('', hoverSuffix(this.settings.hoverCommands, usages.length, args))
+    lines.push('', hoverSuffix(this.settings.hoverCommands, usages, totalUsages, args))
     return {
       contents: {
         kind: 'markdown',
@@ -831,7 +886,7 @@ class Server {
     for (const { usage } of entry.project.usages({ path })) {
       if (usage.key === undefined || usage.dynamic !== false || usage.range.start < start || usage.range.end > end)
         continue
-      const value = valueText(entry.project, entry.project.lookup(usage.key, locale)?.value, usage.paramValues)
+      const value = valueText(entry.project, entry.project.lookup(usage.key, locale, usage.file)?.value, usage.paramValues)
       hints.push({
         // After the closing quote, when the key has one: `<p translate>key</p>` has none.
         position: index.position(usage.range.end + (/['"`]/.test(text[usage.range.end] ?? '')
@@ -863,7 +918,19 @@ class Server {
       : ''
     const range = this.range(at.entry, at.path, slot)
     const { separator, fallback } = project.config.namespace
-    const keys = project.keys()
+    // A component that owns a block also completes its own keys.
+    const owner = project.resources.find(r => r.file === at.path)?.file
+    const blockKeys = owner === undefined
+      ? undefined
+      : new Set(project.keys({ file: owner }))
+    const keys = [
+      ...new Set([
+        ...project.keys(),
+        ...owner === undefined
+          ? []
+          : project.keys({ file: owner }),
+      ]),
+    ]
     const known = new Set(keys)
     return keys.flatMap((key) => {
       let insert = key
@@ -885,7 +952,10 @@ class Server {
           return []
         insert = insert.slice(prefix.length)
       }
-      const source = display(project.lookup(key, project.sourceLocale)?.value)
+      const file = blockKeys?.has(key)
+        ? owner
+        : undefined
+      const source = display(project.lookup(key, project.sourceLocale, file)?.value)
       return [
         {
           label: insert,
@@ -897,7 +967,14 @@ class Server {
           filterText: insert,
           // The full key and project root survive namespace stripping;
           // resolve uses them for the all-locale docs.
-          data: { project: at.entry.name, root: at.entry.root, key },
+          data: {
+            project: at.entry.name,
+            root: at.entry.root,
+            key,
+            ...file === undefined
+              ? {}
+              : { file },
+          },
         },
       ]
     })
@@ -910,7 +987,7 @@ class Server {
    */
   async resolveCompletionItem(item: CompletionItem): Promise<CompletionItem> {
     await this.ready
-    const data = item.data as { project?: string, root?: string, key?: string } | undefined
+    const data = item.data as { project?: string, root?: string, key?: string, file?: string } | undefined
     if (data?.key === undefined)
       return item
     const key = data.key as KeyString
@@ -926,7 +1003,7 @@ class Server {
       }
       return item
     }
-    if (entry.project.get(key) === undefined) {
+    if (entry.project.get(key, data.file) === undefined) {
       item.documentation = {
         kind: 'markdown',
         value: `**x18n** \`${key}\`\n\n_key no longer exists_`,
@@ -935,7 +1012,7 @@ class Server {
     }
     const lines = [`**x18n** \`${key}\``]
     for (const locale of entry.project.locales) {
-      const value = display(entry.project.lookup(key, locale)?.value)
+      const value = display(entry.project.lookup(key, locale, data.file)?.value)
       const flag = this.settings.showFlags
         ? entry.project.localeInfo(locale).flag
         : undefined
@@ -1195,7 +1272,7 @@ class Server {
     }
     if (typeof arg !== 'object' || arg === null)
       return null
-    const input = arg as { project?: string, key?: string, locale?: string, value?: string, to?: string, uri?: string, id?: string, review?: string, text?: string, suggestion?: string } // client-supplied; fields checked below
+    const input = arg as { project?: string, key?: string, file?: string, locale?: string, value?: string, to?: string, uri?: string, id?: string, review?: string, text?: string, suggestion?: string } // client-supplied; fields checked below
     if (params.command === commands.review || params.command === commands.resolveReview || params.command === commands.applySuggestion)
       return this.reviewCommand(params.command, input)
     if (params.command === commands.extract && typeof input.uri === 'string')
@@ -1211,6 +1288,9 @@ class Server {
       op = {
         type: 'set',
         key,
+        ...typeof input.file === 'string'
+          ? { file: input.file }
+          : {},
         locale: input.locale ?? entry.project.sourceLocale,
         value: input.value,
       }
@@ -1219,6 +1299,9 @@ class Server {
       op = {
         type: 'delete',
         key,
+        ...typeof input.file === 'string'
+          ? { file: input.file }
+          : {},
         locales: input.locale
           ? [input.locale]
           : 'all',
@@ -1239,7 +1322,7 @@ class Server {
   }
 
   /** Review commands write at once: a comment is not an edit to review in the editor. */
-  async reviewCommand(command: string, input: { project?: string, key?: string, locale?: string, id?: string, review?: string, text?: string, suggestion?: string }): Promise<{ revision: number } | null> {
+  async reviewCommand(command: string, input: { project?: string, key?: string, file?: string, locale?: string, id?: string, review?: string, text?: string, suggestion?: string }): Promise<{ revision: number } | null> {
     const entry = this.entryByName(input.project)
     if (!entry)
       return null
@@ -1250,6 +1333,9 @@ class Server {
       op = {
         type: 'review',
         key: project.parseKey(input.key),
+        ...typeof input.file === 'string'
+          ? { file: input.file }
+          : {},
         locale: input.locale,
         review,
         text: typeof input.text === 'string'
@@ -1287,10 +1373,15 @@ class Server {
         key: params.key === undefined
           ? undefined
           : entry.project.parseKey(params.key),
+        file: params.file,
         locale: params.locale,
         open: params.open,
       }).map((thread): P.ReviewThreadInfo => {
-        const node = entry.project.locations(thread.key).find(n => n.locale === thread.locale && n.leaf)
+        const message = entry.project.message(thread.key, thread.locale, thread.file)
+        const path = message === undefined
+          ? undefined
+          : entry.project.resources.find(r => r.id === message.resource)?.path
+        const node = entry.project.locations(thread.key).find(n => n.locale === thread.locale && n.leaf && (path === undefined || n.path === path))
         return {
           ...thread,
           project: entry.name,
@@ -1365,10 +1456,14 @@ class Server {
     const target = at && at.entry.project.keyAt(at.path, at.offset)
     if (!at || !target)
       return null
+    const file = ownedFile(at.entry.project, at.path, target)
     return {
       project: at.entry.name,
       key: target.key,
       type: target.type,
+      ...file === undefined
+        ? {}
+        : { file },
       range: this.range(at.entry, at.path, target.range),
     }
   }
@@ -1454,32 +1549,44 @@ class Server {
     const { entry, path } = found
     const locale = this.displayLocale(entry)
     const isResource = entry.project.nodes(path).length > 0
+    // The file layer that owns a key of this document: a component's inline block, or the component of a `src` block.
+    const ownerOf = (key: string): string | undefined => entry.project.resources.find(resource => resource.layer === 'file' && resource.file !== undefined
+      && (resource.path === path || resource.file === path)
+      && entry.project.keys({ file: resource.file }).includes(key))?.file
     const keys: P.FileKey[] = isResource
       ? entry.project.nodes(path).filter(n => n.leaf).map((n) => {
-          const info = entry.project.get(n.key)!
+          const file = ownerOf(n.key)
+          const info = entry.project.get(n.key, file)
           return {
             key: n.key,
             range: this.range(entry, path, n.range.key),
-            value: display(entry.project.message(n.key, locale)?.value),
-            missing: info.missing.length > 0,
+            value: display(entry.project.lookup(n.key, locale, file)?.value),
+            missing: (info?.missing.length ?? 0) > 0,
             dynamic: false,
-            usages: info.usages.length,
+            usages: info?.usages.length ?? 0,
           }
         })
-      : entry.project.usages({ path }).flatMap(({ usage }) => usage.key === undefined
-          ? []
-          : [
-              {
-                key: usage.key,
-                range: this.range(entry, path, usage.range),
-                value: display(entry.project.lookup(usage.key, locale)?.value),
-                missing: usage.dynamic === false && entry.project.lookup(usage.key, entry.project.sourceLocale) === undefined,
-                dynamic: usage.dynamic !== false,
-                ...usage.dynamic === false
-                  ? { usages: entry.project.usages({ key: usage.key }).length }
-                  : {},
-              },
-            ])
+      : entry.project.usages({ path }).flatMap(({ usage }) => {
+          if (usage.key === undefined)
+            return []
+          const key = usage.key
+          // Count the calls that resolve to the same message as this usage.
+          const file = usage.file !== undefined && entry.project.keys({ file: usage.file }).includes(key)
+            ? usage.file
+            : undefined
+          return [
+            {
+              key,
+              range: this.range(entry, path, usage.range),
+              value: display(entry.project.lookup(key, locale, usage.file)?.value),
+              missing: usage.dynamic === false && entry.project.lookup(key, entry.project.sourceLocale, usage.file) === undefined,
+              dynamic: usage.dynamic !== false,
+              ...usage.dynamic === false
+                ? { usages: entry.project.get(key, file)?.usages.length ?? entry.project.usages({ key }).length }
+                : {},
+            },
+          ]
+        })
     const hardStrings = entry.project.hardStrings(path).map(h => ({
       text: h.text,
       range: this.range(entry, path, h.range),
@@ -1505,10 +1612,18 @@ class Server {
           project: entry.name,
           keys: deletion.keys.map(k => ({
             key: k.key,
-            locations: nodes(k.key).map(node => this.entryLocation(entry, node)),
+            ...k.file === undefined
+              ? {}
+              : { file: k.file },
+            locations: k.messages.flatMap(m => nodes(k.key)
+              .filter(node => node.locale === m.locale && node.path === m.path)
+              .map(node => this.entryLocation(entry, node))),
           })),
           kept: deletion.kept.map(k => ({
             key: k.key,
+            ...k.file === undefined
+              ? {}
+              : { file: k.file },
             usages: k.usages.map(u => this.location(entry, u.path, u.range)),
           })),
           warnings: deletion.plan.warnings,
@@ -1569,14 +1684,21 @@ class Server {
     const found = this.projects.flatMap(entry => entry.project.search(params.query, params).map(match => ({ entry, match })))
     return found.sort((a, b) => b.match.score - a.match.score).slice(0, 100).map(({ entry, match }) => {
       const { project } = entry
-      const node = project.locations(match.key).find(node => node.locale === match.locale)
+      const nodes = project.locations(match.key).filter(node => node.locale === match.locale)
+      // A block message sits in the component, so prefer the node of the layer the match names.
+      const node = match.file === undefined
+        ? nodes[0]
+        : nodes.find(found => found.path === match.file) ?? nodes[0]
       return {
         project: entry.name,
         key: match.key,
+        ...match.file === undefined
+          ? {}
+          : { file: match.file },
         locale: match.locale,
         value: match.value,
         definition: node && this.entryLocation(entry, node),
-        usages: project.usages({ key: match.key }).map(m => this.location(entry, m.usage.path, m.usage.range)),
+        usages: (project.get(match.key, match.file)?.usages ?? []).map(m => this.location(entry, m.usage.path, m.usage.range)),
       }
     })
   }
@@ -1594,7 +1716,7 @@ class Server {
       decorations: entry.project.usages({ path }).flatMap(({ usage }) => {
         if (usage.key === undefined)
           return []
-        const stored = entry.project.lookup(usage.key, locale)?.value
+        const stored = entry.project.lookup(usage.key, locale, usage.file)?.value
         const value = valueText(entry.project, stored, usage.paramValues)
         const state = usage.dynamic !== false
           ? 'dynamic' as const

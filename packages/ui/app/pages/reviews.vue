@@ -8,12 +8,16 @@ import ReviewThread from '../components/ReviewThread.vue'
 import UiPage from '../components/ui/UiPage.vue'
 import UiToggle from '../components/ui/UiToggle.vue'
 import { t } from '../i18n'
+import { keyIdentity, keyRoute } from '../links'
 import { reviewStates } from '../review'
 import { currentProject, useLive, visibleLocales } from '../state'
 
 const threads = useLive((b, project) => b.reviews(project))
 const table = useLive((b, project) => b.keys(project))
-const values = computed(() => new Map((table.value?.rows ?? []).map(row => [row.key, row.values])))
+const values = computed(() => new Map((table.value?.rows ?? []).map(row => [
+  keyIdentity(row.key, row.file),
+  row.values,
+])))
 const showResolved = ref(false)
 const state = ref<ReviewState>()
 
@@ -62,10 +66,10 @@ const rows = computed(() => shown.value.filter(thread => !state.value || thread.
         <span class="i-ph-chat-circle-dots-duotone text-2xl color-faint" />
         {{ t('review.empty') }}
       </div>
-      <article v-for="thread in rows" :key="`${thread.key}:${thread.locale}`" class="grid grid-cols-[minmax(0,18rem)_1fr] gap-6 border-b border-base px-4 py-4 max-md:grid-cols-1" :data-thread="`${thread.key}:${thread.locale}`">
+      <article v-for="thread in rows" :key="`${keyIdentity(thread.key, thread.file)}:${thread.locale}`" class="grid grid-cols-[minmax(0,18rem)_1fr] gap-6 border-b border-base px-4 py-4 max-md:grid-cols-1" :data-thread="`${thread.key}:${thread.locale}:${thread.file ?? ''}`">
         <div class="grid content-start gap-2">
           <div class="flex items-center gap-2">
-            <NuxtLink :to="`/keys/${encodeURIComponent(thread.key)}`" class="focus-ring truncate font-mono text-xs font-medium hover:underline" :title="thread.key">
+            <NuxtLink :to="keyRoute(thread.key, thread.file)" class="focus-ring truncate font-mono text-xs font-medium hover:underline" :title="thread.key">
               {{ thread.key }}
             </NuxtLink>
             <span class="flex-auto" />
@@ -79,18 +83,18 @@ const rows = computed(() => shown.value.filter(thread => !state.value || thread.
                 <LocaleFlag :code="currentProject.sourceLocale" />{{ currentProject.sourceLocale }}
               </dt>
               <dd class="min-w-0 color-muted">
-                <MessageText :value="values.get(thread.key)?.[currentProject.sourceLocale]" />
+                <MessageText :value="values.get(keyIdentity(thread.key, thread.file))?.[currentProject.sourceLocale]" />
               </dd>
             </template>
             <dt class="inline-flex items-center gap-1.5 font-mono text-xs">
               <LocaleFlag :code="thread.locale" />{{ thread.locale }}
             </dt>
             <dd class="min-w-0">
-              <MessageText :value="values.get(thread.key)?.[thread.locale]" />
+              <MessageText :value="values.get(keyIdentity(thread.key, thread.file))?.[thread.locale]" />
             </dd>
           </dl>
         </div>
-        <ReviewThread :thread="thread" :current="values.get(thread.key)?.[thread.locale]" />
+        <ReviewThread :thread="thread" :current="values.get(keyIdentity(thread.key, thread.file))?.[thread.locale]" />
       </article>
     </template>
   </UiPage>

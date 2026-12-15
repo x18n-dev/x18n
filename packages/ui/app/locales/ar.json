@@ -132,7 +132,9 @@
     "openInEditor": "فتح في المحرر",
     "showAllLocales": "إظهار كل اللغات",
     "file": "الملف",
-    "description": "ملاحظة"
+    "description": "ملاحظة",
+    "otherLayers": "طبقات أخرى ({count})",
+    "sharedLayer": "مشترك"
   },
   "prompt": {
     "copy": "نسخ موجّه الترجمة",

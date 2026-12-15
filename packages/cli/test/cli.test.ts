@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { version } from '../package.json' with { type: 'json' }
@@ -35,6 +35,15 @@ function x18n(cwd: string, args: string[], input?: string): Promise<Result> {
       child.stdin!.end()
     }
   })
+}
+
+async function tempProject(files: Record<string, string>): Promise<string> {
+  const dir = await mkdtemp(join(work, 'project-'))
+  for (const [path, content] of Object.entries(files)) {
+    await mkdir(dirname(join(dir, path)), { recursive: true })
+    await writeFile(join(dir, path), content)
+  }
+  return dir
 }
 
 async function fixture(name: string): Promise<string> {
@@ -523,6 +532,205 @@ describe('x18n binary', { timeout: 30_000 }, () => {
     expect(missing.stderr).toContain('pass --locale <locale>')
   })
 
+  it('addresses a component block with --file', async () => {
+    const dir = await fixture('vue-i18n')
+    await writeFile(join(dir, 'src/Banner.vue'), `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <p>{{ t('title') }}</p>
+</template>
+
+<i18n locale="en">
+{ "title": "Sale" }
+</i18n>
+<i18n locale="de">
+{ "title": "Ausverkauf alt" }
+</i18n>
+`)
+    const author = ['--author', 'Ada <ada@example.com>']
+    expect((await x18n(dir, [
+      'review',
+      'suggest',
+      'title',
+      '--locale',
+      'de',
+      '--value',
+      'Ausverkauf',
+      '--file',
+      'src/Banner.vue',
+      ...author,
+    ])).code).toBe(0)
+    const threads = json(await x18n(dir, ['review', 'list', '--json'])).data.projects[0].threads
+    expect(threads).toMatchObject([
+      {
+        key: 'title',
+        file: 'src/Banner.vue',
+        locale: 'de',
+      },
+    ])
+    expect((await x18n(dir, ['review', 'list', 'title'])).stdout).toContain('title  src/Banner.vue  de')
+    expect((await x18n(dir, ['review', 'apply-suggestion', threads[0].comments[0].id])).code).toBe(0)
+    expect(await readFile(join(dir, 'src/Banner.vue'), 'utf8')).toContain('Ausverkauf')
+    // Neither the suggestion nor the shared file was touched.
+    expect(JSON.parse(await readFile(join(dir, 'src/locales/en.json'), 'utf8')).title).toBeUndefined()
+
+    expect((await x18n(dir, [
+      'set',
+      'title',
+      '--locale',
+      'en',
+      '--value',
+      'Sale 2',
+      '--file',
+      'src/Banner.vue',
+    ])).code).toBe(0)
+    expect(await readFile(join(dir, 'src/Banner.vue'), 'utf8')).toContain('Sale 2')
+
+    expect((await x18n(dir, [
+      'apply',
+      '-',
+      '--file',
+      'src/Banner.vue',
+    ], '{"en":{"title":"Sale 3"}}')).code).toBe(0)
+    expect(await readFile(join(dir, 'src/Banner.vue'), 'utf8')).toContain('Sale 3')
+
+    expect((await x18n(dir, [
+      'delete',
+      'title',
+      '--file',
+      'src/Banner.vue',
+    ])).code).toBe(0)
+    const banner = await readFile(join(dir, 'src/Banner.vue'), 'utf8')
+    expect(banner).not.toContain('Sale 3')
+    expect(banner).not.toContain('Ausverkauf')
+  })
+
+  it('check --json reports block messages per layer', async () => {
+    const jsonText = (value: object): string => `${JSON.stringify(value, null, 2)}\n`
+    const dir = await tempProject({
+      'package.json': jsonText({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': jsonText({ title: 'Shared title', dead: 'Shared dead', base: 'Base' }),
+      'src/Global.vue': '<template><p>{{ $t(\'title\') }}</p><p>{{ $t(\'dead\') }}</p></template>\n',
+      'src/Banner.vue': `<script setup lang="ts">\nimport { useI18n } from 'vue-i18n'\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('title') }}</p></template>\n<i18n locale="en">{ "title": "Banner title", "dead": "Banner dead" }</i18n>\n`,
+      'src/Footer.vue': `<script setup lang="ts">\nimport { useI18n } from 'vue-i18n'\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('title') }}</p></template>\n<i18n locale="en">{ "title": "Footer title", "dead": "Footer dead" }</i18n>\n`,
+      'src/Local.vue': `<script setup lang="ts">\nimport { useI18n } from 'vue-i18n'\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('title') }}</p><p>{{ t('new-local') }}</p></template>\n<i18n locale="en">{ "title": "Local title" }</i18n>\n`,
+      'src/GlobalBlock.vue': `<script setup lang="ts">\nimport { useI18n } from 'vue-i18n'\nconst { t } = useI18n({ useScope: 'global' })\n</script>\n<template><p>{{ t('base') }}</p><p>{{ t('only-global') }}</p></template>\n<i18n locale="en">{ "only-global": "Global block" }</i18n>\n`,
+      'src/Parent.vue': `<script setup lang="ts">\nimport { useI18n } from 'vue-i18n'\nconst { t } = useI18n({ useScope: 'parent' })\n</script>\n<template><p>{{ t('base') }}</p><p>{{ t('only-parent') }}</p></template>\n<i18n locale="en">{ "only-parent": "Parent block" }</i18n>\n`,
+    })
+    const result = await x18n(dir, ['check', '--json'])
+    expect(result.code).toBe(1)
+    const data = json(result)
+    expect(data.diagnostics.filter((d: { code: string }) => d.code === 'key-conflict')).toEqual([])
+    expect(data.diagnostics.filter((d: { code: string }) => d.code === 'missing-key').map((d: { key: string, file: string }) => [d.key, d.file]).sort()).toEqual([
+      ['new-local', 'src/Local.vue'],
+      ['only-global', 'src/GlobalBlock.vue'],
+      ['only-parent', 'src/Parent.vue'],
+    ])
+    expect(data.diagnostics.filter((d: { code: string }) => d.code === 'unused-key').map((d: { key: string, file: string }) => [d.key, d.file]).sort()).toEqual([
+      ['dead', 'src/Banner.vue'],
+      ['dead', 'src/Footer.vue'],
+      ['only-global', 'src/GlobalBlock.vue'],
+      ['only-parent', 'src/Parent.vue'],
+    ])
+    expect(data.diagnostics.filter((d: { code: string }) => d.code === 'missing-translation')).toEqual([])
+  })
+
+  it('check --fix writes a missing block key and a missing block locale into the component', async () => {
+    const jsonText = (value: object): string => `${JSON.stringify(value, null, 2)}\n`
+    const dir = await tempProject({
+      'package.json': jsonText({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': jsonText({ title: 'Shared' }),
+      'src/locales/de.json': jsonText({ title: 'Geteilt' }),
+      'src/Global.vue': '<template><p>{{ $t(\'title\') }}</p></template>\n',
+      'src/Local.vue': `<script setup lang="ts">\nimport { useI18n } from 'vue-i18n'\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('title') }}</p><p>{{ t('local-only') }}</p><p>{{ t('new-local') }}</p></template>\n<i18n locale="en">{ "title": "Local title", "local-only": "Local only" }</i18n>\n`,
+    })
+    const before = await readFile(join(dir, 'src/locales/de.json'), 'utf8')
+    const fixed = json(await x18n(dir, ['check', '--fix', '--json']))
+    expect(fixed.diagnostics.filter((d: { code: string }) => d.code === 'missing-key')).toEqual([])
+    const local = await readFile(join(dir, 'src/Local.vue'), 'utf8')
+    expect(local).toContain('new-local')
+    expect(local).toContain('<i18n locale="de">')
+    expect(JSON.parse(await readFile(join(dir, 'src/locales/en.json'), 'utf8'))).toEqual({ title: 'Shared' })
+    expect(await readFile(join(dir, 'src/locales/de.json'), 'utf8')).toBe(before)
+    // The new key itself now needs its de value; a second fix round fills that in the inserted block.
+    json(await x18n(dir, ['check', '--fix', '--json']))
+    const after = json(await x18n(dir, ['check', '--json']))
+    expect(after.diagnostics.filter((d: { code: string }) => d.code === 'missing-key')).toEqual([])
+    expect(after.diagnostics.filter((d: { code: string }) => d.code === 'missing-translation')).toEqual([])
+    expect(await readFile(join(dir, 'src/locales/de.json'), 'utf8')).toBe(before)
+  })
+
+  it('fixes a missing key of a global call in the shared layer, not its component block', async () => {
+    const jsonText = (value: object): string => `${JSON.stringify(value, null, 2)}\n`
+    const dir = await tempProject({
+      'package.json': jsonText({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': jsonText({ title: 'Shared' }),
+      'src/Global.vue': '<template><p>{{ $t(\'title\') }}</p><p>{{ $t(\'new-global\') }}</p></template>\n',
+      'src/Local.vue': `<script setup lang="ts">\nimport { useI18n } from 'vue-i18n'\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('title') }}</p></template>\n<i18n locale="en">{ "title": "Local title" }</i18n>\n`,
+    })
+    const fixed = json(await x18n(dir, ['check', '--fix', '--json']))
+    expect(fixed.diagnostics.filter((d: { code: string }) => d.code === 'missing-key')).toEqual([])
+    expect(JSON.parse(await readFile(join(dir, 'src/locales/en.json'), 'utf8'))).toEqual({ 'title': 'Shared', 'new-global': '' })
+    expect(await readFile(join(dir, 'src/Local.vue'), 'utf8')).not.toContain('new-global')
+  })
+
+  it('names the layer in search and delete --unused JSON', async () => {
+    const jsonText = (value: object): string => `${JSON.stringify(value, null, 2)}\n`
+    const dir = await tempProject({
+      'package.json': jsonText({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': jsonText({ title: 'Title shared', ghost: 'Shared ghost' }),
+      'src/Global.vue': '<template><p>{{ $t(\'title\') }}</p></template>\n',
+      'src/Banner.vue': `<script setup lang="ts">\nimport { useI18n } from 'vue-i18n'\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('title') }}</p></template>\n<i18n locale="en">{ "title": "Title banner", "dead": "Dead banner" }</i18n>\n`,
+    })
+    const search = json(await x18n(dir, ['search', 'Title', '--json'])).data.projects[0].matches
+    expect(search.map((m: { key: string, file?: string, value: string }) => [m.key, m.file, m.value])).toEqual([
+      ['title', undefined, 'Title shared'],
+      ['title', 'src/Banner.vue', 'Title banner'],
+    ].sort((a, b) => (a[1] ?? '').localeCompare(b[1] ?? '')))
+    expect(search.find((m: { file?: string }) => m.file === 'src/Banner.vue').usages).toHaveLength(1)
+
+    const plan = json(await x18n(dir, [
+      'delete',
+      '--unused',
+      '--dry-run',
+      '--json',
+    ]))
+    expect(plan.data.keys).toEqual(['dead', 'ghost'])
+    expect(plan.data.deleted).toEqual([
+      {
+        key: 'dead',
+        file: 'src/Banner.vue',
+        messages: [
+          { locale: 'en', file: 'src/Banner.vue' },
+        ],
+      },
+      {
+        key: 'ghost',
+        messages: [
+          { locale: 'en', file: 'src/locales/en.json' },
+        ],
+      },
+    ])
+    expect(plan.data.changes.map((c: { file: string }) => c.file).sort()).toEqual(['src/Banner.vue', 'src/locales/en.json'])
+
+    json(await x18n(dir, ['delete', '--unused', '--json']))
+    expect(JSON.parse(await readFile(join(dir, 'src/locales/en.json'), 'utf8'))).toEqual({ title: 'Title shared' })
+    expect(await readFile(join(dir, 'src/Banner.vue'), 'utf8')).toContain('Title banner')
+    expect(await readFile(join(dir, 'src/Banner.vue'), 'utf8')).not.toContain('Dead banner')
+  })
+
   it('doctor explains detected presets', async () => {
     const dir = await fixture('i18next')
     const projects = json(await x18n(dir, ['doctor', '--json'])).data.projects
@@ -615,20 +823,22 @@ describe('x18n binary', { timeout: 30_000 }, () => {
 
     const dry = await x18n(dir, ['check', '--fix', '--dry-run'])
     expect(dry.stderr).toContain('+     "titel": ""')
-    expect(dry.stderr).toContain('Would fix 1 problem in 1 file (dry run).\n2 problems only have an unsafe fix; run with --fix=unsafe to apply them.\n')
+    expect(dry.stderr).toContain('Would fix 2 problems in 2 files (dry run).\n2 problems only have an unsafe fix; run with --fix=unsafe to apply them.\n')
     expect(dry.stdout).toContain('missing-key')
+    expect(dry.stdout).toContain('missing-translation')
     expect(await readFile(en, 'utf8')).toBe(before)
 
     const safe = json(await x18n(dir, ['check', '--fix', '--json']))
     expect(safe.data.projects[0].fix).toEqual({
       applied: true,
-      fixed: 1,
+      fixed: 2,
       skipped: 2,
-      files: ['src/locales/en.json'],
+      files: ['src/locales/en.json', 'src/locales/de.json'],
       warnings: [],
     })
     expect(safe.diagnostics.map((d: { code: string }) => d.code)).not.toContain('missing-key')
     expect(JSON.parse(await readFile(en, 'utf8')).app.titel).toBe('')
+    expect(JSON.parse(await readFile(de, 'utf8')).pages.about.title).toBe('')
     expect(JSON.parse(await readFile(en, 'utf8'))).toHaveProperty('unused')
 
     const unsafe = await x18n(dir, [

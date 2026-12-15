@@ -618,6 +618,92 @@ describe('extraction per preset', () => {
     ])
     expect(() => extractItems(project, candidates)).toThrow(expect.objectContaining({ code: 'X18N4004' }))
   })
+  it('writes an extracted message into the block when the new call reads it', async () => {
+    const template = {
+      template: '{{ $t(\'{key}\', \'{text}\') }}',
+      kinds: ['vue-template-text'],
+    }
+    const legacy = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/main.ts': 'import { createI18n } from \'vue-i18n\'\nexport const i18n = createI18n({ messages: {} })\n',
+      'src/locales/en.json': json({ shared: 'x' }),
+      'src/App.vue': `<template>\n  <p>Hello there</p>\n</template>\n<i18n locale="en">\n{ "title": "T" }\n</i18n>\n`,
+    }, {
+      extract: {
+        templates: [template],
+      },
+    })
+    await extractAll(legacy.project)
+    // A legacy `$t` reads the component's block, so the extracted key joins the block.
+    expect(legacy.project.message('helloThere', 'en', 'src/App.vue')?.value).toBe('Hello there')
+    expect(legacy.project.message('helloThere', 'en')).toBeUndefined()
+    expect(legacy.files.get('src/locales/en.json')).not.toContain('helloThere')
+    expect(legacy.project.analyze().undefinedUsages).toEqual([])
+
+    // The `$t` of a Composition API project reads the shared messages, so the key stays there.
+    const shared = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/main.ts': 'import { createI18n } from \'vue-i18n\'\nexport const i18n = createI18n({ legacy: false })\n',
+      'src/locales/en.json': json({ shared: 'x' }),
+      'src/App.vue': `<template>\n  <p>Hello there</p>\n</template>\n<i18n locale="en">\n{ "title": "T" }\n</i18n>\n`,
+    }, {
+      extract: {
+        templates: [template],
+      },
+    })
+    await extractAll(shared.project)
+    expect(shared.project.message('helloThere', 'en')?.value).toBe('Hello there')
+    expect(shared.project.message('helloThere', 'en', 'src/App.vue')).toBeUndefined()
+    expect(shared.project.analyze().undefinedUsages).toEqual([])
+  })
+
+  it('reuses an extracted key that already lives in shared or block messages', async () => {
+    const template = {
+      template: '{{ $t(\'{key}\', \'{text}\') }}',
+      kinds: ['vue-template-text'],
+    }
+    const shared = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/main.ts': 'import { createI18n } from \'vue-i18n\'\nexport const i18n = createI18n({ messages: {} })\n',
+      'src/locales/en.json': json({ shared: 'x', helloThere: 'Hello there' }),
+      'src/App.vue': '<template>\n  <p>Hello there</p>\n</template>\n<i18n locale="en">\n{ "title": "T" }\n</i18n>\n',
+    }, {
+      extract: {
+        templates: [template],
+      },
+    })
+    await extractAll(shared.project)
+    // The shared message already holds the key, so the local call reuses it and no block copy is written.
+    expect(shared.project.message('helloThere', 'en')?.value).toBe('Hello there')
+    expect(shared.project.message('helloThere', 'en', 'src/App.vue')).toBeUndefined()
+    expect(shared.files.get('src/App.vue')).toContain('helloThere')
+    expect(shared.project.analyze().undefinedUsages).toEqual([])
+
+    const block = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/main.ts': 'import { createI18n } from \'vue-i18n\'\nexport const i18n = createI18n({ messages: {} })\n',
+      'src/locales/en.json': json({ shared: 'x' }),
+      'src/App.vue': '<template>\n  <p>Hello there</p>\n</template>\n<i18n locale="en">\n{ "title": "T", "helloThere": "Hello there" }\n</i18n>\n',
+    }, {
+      extract: {
+        templates: [template],
+      },
+    })
+    await extractAll(block.project)
+    // The block already holds the key, so the write stays in that block and no shared copy is added.
+    expect(block.project.message('helloThere', 'en', 'src/App.vue')?.value).toBe('Hello there')
+    expect(block.project.message('helloThere', 'en')).toBeUndefined()
+    expect(block.files.get('src/locales/en.json')).not.toContain('helloThere')
+    expect(block.project.analyze().undefinedUsages).toEqual([])
+  })
 })
 
 /* eslint-disable no-template-curly-in-string */

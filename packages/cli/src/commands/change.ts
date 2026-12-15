@@ -11,7 +11,7 @@ async function project(options: GlobalOptions): Promise<ReturnType<typeof single
   return singleProject(await openWorkspace(options))
 }
 
-export async function set(key: string, options: WriteOptions & { readonly locale?: string | undefined, readonly value?: string | undefined }): Promise<void> {
+export async function set(key: string, options: WriteOptions & { readonly locale?: string | undefined, readonly value?: string | undefined, readonly file?: string | undefined }): Promise<void> {
   if (options.value === undefined)
     throw errors.X18N4008({ reason: 'pass --value <text> (or --value - to read stdin)' })
   const loaded = await project(options)
@@ -25,11 +25,14 @@ export async function set(key: string, options: WriteOptions & { readonly locale
       key: loaded.project.parseKey(key),
       locale,
       value,
+      ...options.file === undefined
+        ? {}
+        : { file: options.file },
     },
   ]), options)
 }
 
-export async function apply(source: string, options: WriteOptions & { readonly force?: boolean | undefined }): Promise<number> {
+export async function apply(source: string, options: WriteOptions & { readonly force?: boolean | undefined, readonly file?: string | undefined }): Promise<number> {
   const loaded = await project(options)
   const p = loaded.project
   let data: JsonValue
@@ -41,7 +44,12 @@ export async function apply(source: string, options: WriteOptions & { readonly f
       ? error.message
       : String(error)}`, cause: error })
   }
-  const ops = parseMessageBatch(p, data)
+  const ops = parseMessageBatch(p, data).map(op => op.type === 'set' && options.file !== undefined
+    ? {
+        ...op,
+        file: options.file,
+      }
+    : op)
   const rejected = placeholderProblems(p, ops)
   if (rejected.length > 0 && !options.force) {
     if (options.json) {
@@ -81,6 +89,7 @@ export async function rename(from: string, to: string, options: WriteOptions & {
 
 interface DeleteOptions extends WriteOptions {
   readonly locale?: string | readonly string[] | undefined
+  readonly file?: string | undefined
   readonly unused?: boolean | undefined
   readonly namespace?: string | undefined
 }
@@ -101,6 +110,9 @@ export async function remove(key: string | undefined, options: DeleteOptions): P
       type: 'delete',
       key: loaded.project.parseKey(key),
       locales,
+      ...options.file === undefined
+        ? {}
+        : { file: options.file },
     },
   ]), options)
 }
@@ -147,6 +159,11 @@ async function removeUnused(glob: string | undefined, options: DeleteOptions): P
   const deletion = loaded.project.planUnused({ glob, namespace: options.namespace })
   const deleted = deletion.keys.map(k => ({
     key: k.key,
+    ...k.file === undefined
+      ? {}
+      : {
+          file: displayPath(loaded.root, k.file),
+        },
     messages: k.messages.map(m => ({
       locale: m.locale,
       file: displayPath(loaded.root, m.path),
@@ -154,6 +171,11 @@ async function removeUnused(glob: string | undefined, options: DeleteOptions): P
   }))
   const kept = deletion.kept.map(k => ({
     key: k.key,
+    ...k.file === undefined
+      ? {}
+      : {
+          file: displayPath(loaded.root, k.file),
+        },
     usages: k.usages.map(u => ({
       raw: u.raw,
       ...locate(loaded, u.path, u.range.start, u.range.end),
@@ -168,7 +190,7 @@ async function removeUnused(glob: string | undefined, options: DeleteOptions): P
         ...kept.map(k => `keep ${k.key}  may be used by ${k.usages.map(u => `${u.file}:${u.line}:${u.column}`).join(', ')}`),
         ...deletion.plan.warnings.map(w => `warning: ${w}`),
       ]
-      const count = `${deleted.length} unused key${deleted.length === 1
+      const count = `${new Set(deleted.map(k => k.key)).size} unused key${new Set(deleted.map(k => k.key)).size === 1
         ? ''
         : 's'} in ${files.size} file${files.size === 1
         ? ''

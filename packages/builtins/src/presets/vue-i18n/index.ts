@@ -1,8 +1,54 @@
-import type { CallSpec, KeyContext, Preset } from '@x18n/core'
+import type { CallSpec, ConfigContext, ConfigDraft, KeyContext, MessageLayer, Preset } from '@x18n/core'
 import { createLibraryPlugin } from '@x18n/core'
 // Detection and syntax adapted from i18n-ally (MIT), src/frameworks/*
 import { sfcBlocks } from '../../finders/sfc-blocks'
 import { braces, linked, messageLiteral } from '../../placeholders'
+
+/**
+ * The layer of a component's `<i18n>` blocks, read from its script.
+ *
+ * vue-i18n attaches a component's blocks only to a composer the component creates itself: `local` creates one with the
+ * blocks, `global` merges only `<i18n global>` blocks and otherwise uses the global composer, `isolated` creates an
+ * independent composer without the block, and `parent` returns the nearest ancestor's composer (or the global one when
+ * no ancestor has one) before registering the component's own block. A block therefore always stays the component's own
+ * message set here, even when its calls read the shared messages; it is then reported unused, which is the truth.
+ *
+ * A `parent` call reads as the shared layer: which ancestor composer it resolves to is the component tree, which this
+ * project does not track.
+ */
+function blockLayer(): MessageLayer {
+  return 'file'
+}
+
+/** A `createI18n()` call takes its messages from anywhere, so the entry file is where its options are written. */
+const entryFiles = [
+  'src/main.ts',
+  'src/main.js',
+  'src/i18n.ts',
+  'src/i18n.js',
+  'src/app.ts',
+  'src/app.js',
+  'src/plugins/i18n.ts',
+  'src/plugins/i18n.js',
+  'main.ts',
+  'main.js',
+  'i18n.ts',
+  'i18n.js',
+]
+
+/**
+ * Whether the project builds the Options API instance, which is `createI18n` without `legacy: false`. There a component
+ * reads its own `<i18n>` block through `$t`, and one without a composer call resolves it through its `$i18n`.
+ */
+async function legacyInstance(host: ConfigContext['host']): Promise<boolean> {
+  for (const path of entryFiles) {
+    const text = await host.readFile(path)
+    if (text === undefined || !text.includes('createI18n'))
+      continue
+    return !/legacy\s*:\s*false/.test(text)
+  }
+  return false
+}
 
 type Piece = { segment: string, end: number } | undefined
 
@@ -136,12 +182,22 @@ const vueI18nCalls: CallSpec[] = [
     factory: true,
     returns: ['t', 'tc'],
     params: vueI18nParams,
+    layer: {
+      option: 'useScope',
+      file: ['local'],
+      default: 'file',
+    },
   },
   {
     callee: 'useI18n',
     factory: true,
     returns: ['te'],
     text: false,
+    layer: {
+      option: 'useScope',
+      file: ['local'],
+      default: 'file',
+    },
   },
   {
     callee: 'useI18n',
@@ -150,6 +206,11 @@ const vueI18nCalls: CallSpec[] = [
     params: vueI18nParams,
     subtree: true,
     text: false,
+    layer: {
+      option: 'useScope',
+      file: ['local'],
+      default: 'file',
+    },
   },
 ]
 
@@ -190,8 +251,32 @@ export function vueI18n(): Preset {
           reserved: '@{}|',
         },
       }),
+      {
+        name: 'x18n:vue-i18n-legacy',
+        async config(draft: ConfigDraft, ctx) {
+          if (!await legacyInstance(ctx.host))
+            return
+          // `$t` in a component of the Options API instance reads the block that component declares.
+          draft.usage = {
+            ...draft.usage,
+            calls: draft.usage.calls.map((call) => {
+              if (call.layer !== undefined)
+                return call
+              const callees = [
+                call.callee,
+              ].flat()
+              if (!callees.some(name => name === '$t' || name === 'this.$t'))
+                return call
+              return {
+                ...call,
+                layer: { default: 'file' },
+              }
+            }),
+          }
+        },
+      },
       // vue-i18n passes `n` and `count` to plural messages.
-      sfcBlocks(),
+      sfcBlocks({ layerOf: blockLayer }),
     ],
   }
 }

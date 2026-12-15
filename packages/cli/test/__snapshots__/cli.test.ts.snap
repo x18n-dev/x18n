@@ -127,6 +127,7 @@ exports[`x18n binary > keeps the JSON contract of every read command > check 1`]
       "fixes": [
         {
           "title": "Add empty values in de",
+          "level": "safe",
           "ops": [
             {
               "type": "set",
@@ -138,6 +139,7 @@ exports[`x18n binary > keeps the JSON contract of every read command > check 1`]
         },
         {
           "title": "Copy the source value",
+          "level": "safe",
           "ops": [
             {
               "type": "set",

@@ -41,13 +41,27 @@ export function registerRpc(ctx: DevframeNodeContext, projects: readonly UiProje
     type: 'query',
     jsonSerializable: true,
     handler: (query: KeyQuery) => {
-      const { project, key } = v.parse(KeyQuerySchema, query)
-      return keyDetail(pickProject(projects, project), key)
+      const { project, key, file } = v.parse(KeyQuerySchema, query)
+      return keyDetail(pickProject(projects, project), key, file)
     },
     dump: () => ({
-      inputs: projects.flatMap(p => p.project.keys().map((key): [KeyQuery] => [
-        { project: p.name, key },
-      ])),
+      // Both layers: a component's own key has its own page.
+      inputs: projects.flatMap(p => [
+        ...p.project.keys().map((key): [KeyQuery] => [
+          { project: p.name, key },
+        ]),
+        ...[
+          ...new Set(p.project.resources.flatMap(r => r.layer === 'file' && r.file !== undefined
+            ? [r.file]
+            : [])),
+        ].flatMap(file => p.project.keys({ file }).map((key): [KeyQuery] => [
+          {
+            project: p.name,
+            key,
+            file,
+          },
+        ])),
+      ]),
       fallback: null,
     }),
   }))
@@ -56,9 +70,9 @@ export function registerRpc(ctx: DevframeNodeContext, projects: readonly UiProje
     type: 'query',
     jsonSerializable: true,
     handler: (query: UsageQuery) => {
-      const { project, key, path } = v.parse(UsageQuerySchema, query)
+      const { project, key, path, file } = v.parse(UsageQuerySchema, query)
       const p = pickProject(projects, project)
-      return usageViews(p, p.project.usages({ key, path }))
+      return usageViews(p, p.project.usages({ key, path, file }))
     },
     dump: () => ({
       inputs: perProject(),

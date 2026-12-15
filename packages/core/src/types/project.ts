@@ -13,6 +13,7 @@ import type {
   LocaleInfo,
   Message,
   MessageLeaf,
+  MessageRef,
   NodeRange,
   Resource,
   TextEdit,
@@ -27,6 +28,8 @@ export interface KeyQuery {
   /** Key glob: `*` inside a segment, `**` across segments. */
   readonly glob?: string | undefined
   readonly namespace?: string | undefined
+  /** Only keys of one layer: those the file owns, or the global ones without it. */
+  readonly file?: string | undefined
   /** Only keys missing (or empty) in this locale. */
   readonly missing?: LocaleCode | undefined
   /** Only keys without usages. */
@@ -43,6 +46,8 @@ export interface SearchOptions {
 /** A key found by its value: the best-matching locale, source first on ties. */
 export interface SearchMatch {
   readonly key: KeyString
+  /** The source file that owns the message, when it belongs to the file layer. */
+  readonly file?: string | undefined
   readonly locale: LocaleCode
   readonly value: string
   /** Higher is better; substring hits rank above fuzzy ones. */
@@ -60,6 +65,8 @@ export interface UsageQuery {
   /** Every usage of a key under this prefix (subtree). */
   readonly prefix?: KeyString | undefined
   readonly path?: string | undefined
+  /** Only usages the given file owns. Without it, every usage of the key, whichever layer reads it. */
+  readonly file?: string | undefined
 }
 
 export interface KeyInfo {
@@ -96,6 +103,8 @@ export interface Analysis {
   readonly diagnostics: readonly Diagnostic[]
   readonly coverage: readonly LocaleCoverage[]
   readonly unused: readonly KeyString[]
+  /** The unused messages by identity: a key one layer still reads is listed here for the layer that does not. */
+  readonly unusedMessages: readonly MessageRef[]
   /** Usages whose key is not defined in the source locale. */
   readonly undefinedUsages: readonly Usage[]
 }
@@ -110,23 +119,27 @@ export interface UnusedQuery {
 /** An unused key the plan deletes, with the messages it removes. */
 export interface UnusedKeyDeletion {
   readonly key: KeyString
+  /** The host file of the message's layer, undefined for the shared layer. */
+  readonly file?: string | undefined
   /** One entry per message, in locale order. */
   readonly messages: readonly { readonly locale: LocaleCode, readonly path: string }[]
 }
 
-/** An unused key left alone because fully dynamic usages in a scope (`keyPrefix`, namespace) may reach it. */
+/** An unused message left alone because fully dynamic usages in a scope (`keyPrefix`, namespace) may reach it. */
 export interface KeptUnusedKey {
   readonly key: KeyString
+  /** The host file of the message's layer, undefined for the shared layer. */
+  readonly file?: string | undefined
   readonly usages: readonly Usage[]
 }
 
-/** The bulk delete of unused keys, as data: review it (dry run), then pass `plan` to `apply`. */
+/** The bulk delete of unused messages, as data: review it (dry run), then pass `plan` to `apply`. */
 export interface UnusedDeletion {
-  /** Deletes `keys` in every locale, in place. Its warnings list the fully dynamic usages that may reach any key. */
+  /** Deletes each message (key and host file) in every locale, in place. Its warnings list the fully dynamic usages that may reach any key. */
   readonly plan: Plan
-  /** Sorted by key. */
+  /** Sorted by key and then host file. */
   readonly keys: readonly UnusedKeyDeletion[]
-  /** Sorted by key. */
+  /** Sorted by key and then host file. */
   readonly kept: readonly KeptUnusedKey[]
 }
 
@@ -232,12 +245,14 @@ export interface Project {
   readonly keys: (query?: KeyQuery) => KeyString[]
   /** Keys whose value in some locale matches the query, best first. */
   readonly search: (query: string, options?: SearchOptions) => SearchMatch[]
-  readonly get: (key: KeyString) => KeyInfo | undefined
-  readonly message: (key: KeyString, locale: LocaleCode) => Message | undefined
+  /** One message: the global layer, or the one the given file owns. */
+  readonly get: (key: KeyString, file?: string) => KeyInfo | undefined
+  /** The message of a key in a locale: the global layer, or the one the given file owns. */
+  readonly message: (key: KeyString, locale: LocaleCode, file?: string) => Message | undefined
   /** The text `message` renders with no runtime input, or undefined when it needs a param, a plural form or syntax this layer cannot decode. */
   readonly staticText: (key: KeyString, locale: LocaleCode) => StaticText | undefined
   /** The message a usage of `key` shows: the key's own, or one of its derived keys (`item` → `item_other`). */
-  readonly lookup: (key: KeyString, locale: LocaleCode) => Message | undefined
+  readonly lookup: (key: KeyString, locale: LocaleCode, file?: string) => Message | undefined
   /** Parses user input such as `common:save` or `save` into a key string. */
   readonly parseKey: (input: string) => KeyString
   readonly usages: (query?: UsageQuery) => UsageMatch[]
@@ -257,9 +272,9 @@ export interface Project {
   /** Loads history from the history providers, after `ready`. `watch` reloads it when a provider sees a change. Analysis runs again once it is loaded. */
   readonly loadHistory: (options?: { readonly watch?: boolean | undefined }) => Promise<void>
   /** When a message last changed. Undefined until history is loaded, and for messages without history. */
-  readonly history: (key: KeyString, locale: LocaleCode) => MessageChange | undefined
+  readonly history: (key: KeyString, locale: LocaleCode, file?: string) => MessageChange | undefined
   /** The value a message had at a time (ms), from the provider that knows the message. */
-  readonly valueAt: (key: KeyString, locale: LocaleCode, at: number) => MessageLeaf | undefined
+  readonly valueAt: (key: KeyString, locale: LocaleCode, at: number, file?: string) => MessageLeaf | undefined
   /** Review threads, in key order and then locale order. */
   readonly reviews: (filter?: ReviewFilter) => readonly ReviewThread[]
   /** The review file when reviews are on and a review store is registered. */

@@ -13,15 +13,15 @@ interface HistoryInput {
   readonly providers: readonly HistoryProvider[]
   readonly context: () => HistoryContext
   /** The current value of a message, to tell local changes. */
-  readonly current: (key: KeyString, locale: LocaleCode) => MessageLeaf | undefined
+  readonly current: (key: KeyString, locale: LocaleCode, file?: string) => MessageLeaf | undefined
   readonly onLoad: () => void
   readonly logger: Logger | undefined
 }
 
 export interface ProjectHistory {
   readonly load: (options: { readonly watch?: boolean | undefined }) => Promise<void>
-  readonly get: (key: KeyString, locale: LocaleCode) => MessageChange | undefined
-  readonly valueAt: (key: KeyString, locale: LocaleCode, at: number) => MessageLeaf | undefined
+  readonly get: (key: KeyString, locale: LocaleCode, file?: string) => MessageChange | undefined
+  readonly valueAt: (key: KeyString, locale: LocaleCode, at: number, file?: string) => MessageLeaf | undefined
   readonly dispose: () => void
 }
 
@@ -44,9 +44,11 @@ export function createHistory(input: HistoryInput): ProjectHistory {
   }
 
   // Providers are asked in order; the first one with an entry for the message wins.
-  const owner = (key: KeyString, locale: LocaleCode): { history: MessageHistory, change: MessageChange } | undefined => {
+  const owner = (key: KeyString, locale: LocaleCode, file?: string): { history: MessageHistory, change: MessageChange } | undefined => {
     for (const history of histories) {
-      const change = history.changes.get(key)?.get(locale)
+      const change = (file === undefined
+        ? history.changes
+        : history.files?.get(file))?.get(key)?.get(locale)
       if (change)
         return { history, change }
     }
@@ -70,16 +72,16 @@ export function createHistory(input: HistoryInput): ProjectHistory {
       }
       return loading
     },
-    get(key, locale) {
-      const change = owner(key, locale)?.change
+    get(key, locale, file) {
+      const change = owner(key, locale, file)?.change
       if (!change)
         return undefined
-      const current = input.current(key, locale)
+      const current = input.current(key, locale, file)
       return change.value !== undefined && current !== undefined && current !== change.value
         ? localChange
         : change
     },
-    valueAt: (key, locale, at) => owner(key, locale)?.history.valueAt?.(key, locale, at),
+    valueAt: (key, locale, at, file) => owner(key, locale, file)?.history.valueAt?.(key, locale, at, file),
     dispose() {
       watchers?.forEach(watcher => watcher.dispose())
       watchers = undefined

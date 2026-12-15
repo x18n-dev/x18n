@@ -305,7 +305,7 @@ describe('project usages', () => {
     const missing = analysis.diagnostics.find(d => d.code === 'missing-key')!
     expect(project.text('src/App.vue')!.slice(missing.location!.range.start, missing.location!.range.end)).toBe('missing.key')
     expect(project.keyAt('src/App.vue', project.text('src/App.vue')!.indexOf('b\')'))).toMatchObject({ type: 'key', key: 'b', source: 'usage' })
-    expect(project.message('local', 'en')?.value).toBe('L')
+    expect(project.message('local', 'en', 'src/App.vue')?.value).toBe('L')
   })
 
   it('scans Astro frontmatter, template expressions and scripts', async () => {

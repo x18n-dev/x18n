@@ -22,6 +22,7 @@ export const ProjectQuerySchema: v.GenericSchema<ProjectQuery> = v.object({ proj
 export const KeyQuerySchema: v.GenericSchema<KeyQuery> = v.object({
   project,
   key: text('Full key, for example `nav.home` or `common:save`.'),
+  file: v.exactOptional(v.pipe(v.string(), v.description('The source file that owns the message, for a component\'s own block. Without it the key is a shared one.'))),
 })
 
 export const DiagnosticQuerySchema: v.GenericSchema<DiagnosticQuery> = v.object({
@@ -35,6 +36,7 @@ export const UsageQuerySchema: v.GenericSchema<UsageQuery> = v.object({
   project,
   key: v.optional(text('Only usages of this key.')),
   path: v.optional(text('Only usages in this file (path relative to the project root).')),
+  file: v.exactOptional(v.pipe(v.string(), v.description('Only usages the given host file owns, for a component\'s own block. Without it, every layer.'))),
 })
 
 export const PromptQuerySchema: v.GenericSchema<PromptQuery> = v.object({
@@ -65,12 +67,15 @@ const reviewType = v.picklist([
   'suggestion',
 ])
 
+const file = v.exactOptional(v.pipe(v.string(), v.description('The source file that owns the message, for a component\'s own block. Without it the key is a shared one.')))
+
 const EditOpSchema = v.variant('type', [
   v.object({
     type: v.literal('set'),
     key: v.string(),
     locale: v.string(),
     value: leaf,
+    file,
   }),
   v.object({
     type: v.literal('rename'),
@@ -91,6 +96,7 @@ const EditOpSchema = v.variant('type', [
       v.literal('all'),
       v.array(v.string()),
     ])),
+    file,
   }),
   // The server fills in the author, id and time.
   v.object({
@@ -100,6 +106,7 @@ const EditOpSchema = v.variant('type', [
     review: reviewType,
     text: v.exactOptional(v.string()),
     suggestion: v.exactOptional(v.string()),
+    file,
   }),
   v.object({
     type: v.literal('resolve-review'),
@@ -113,12 +120,14 @@ const EditOpSchema = v.variant('type', [
     type: v.literal('mark-fresh'),
     key: v.string(),
     locales: v.exactOptional(v.array(v.string())),
+    file,
   }),
 ])
 
 export const ReviewQuerySchema: v.GenericSchema<ReviewQuery> = v.object({
   project,
   key: v.optional(text('Only reviews of this key.')),
+  file: v.exactOptional(v.pipe(v.string(), v.description('Only threads of this layer: those the given host file owns. Without it, every layer.'))),
   locale: v.optional(text('Only reviews of this locale.')),
   open: v.optional(v.pipe(v.boolean(), v.description('Only unresolved comments, and only threads that have some.'))),
 })
@@ -201,6 +210,7 @@ export const AgentUsagesSchema: v.GenericSchema<AgentUsagesQuery> = v.object({
   project,
   key: v.optional(text('Only usages of this key.')),
   path: v.optional(text('Only usages in this file (path relative to the project root).')),
+  file: v.exactOptional(v.pipe(v.string(), v.description('Only usages the given host file owns, for a component\'s own block. Without it, every layer.'))),
   limit: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.description('Page size. Default 100.'))),
   cursor: v.optional(text('`nextCursor` of the previous page.')),
 })
@@ -216,6 +226,7 @@ export const AgentCheckSchema: v.GenericSchema<AgentCheckQuery> = v.object({
 export const AgentSetSchema: v.GenericSchema<AgentSetQuery> = v.object({
   project,
   messages: v.pipe(v.record(v.string(), v.record(v.string(), leaf)), v.description('`{ "<locale>": { "<key>": "<value>" } }`, the same shape as `x18n apply`.')),
+  file: v.exactOptional(v.pipe(v.string(), v.description('The source file that owns the messages, for a component\'s own block. Without it the keys are shared ones.'))),
   force: v.optional(v.pipe(v.boolean(), v.description('Write values even when their placeholders differ from the source value.'))),
 })
 
@@ -233,6 +244,7 @@ export const AgentRenameSchema: v.GenericSchema<AgentRenameQuery> = v.object({
 export const AgentReviewSchema: v.GenericSchema<AgentReviewQuery> = v.object({
   project,
   key: text('Key of the reviewed message.'),
+  file: v.exactOptional(v.pipe(v.string(), v.description('The source file that owns the message, for a component\'s own block. Without it the key is a shared one.'))),
   locale: text('Locale of the reviewed message.'),
   review: v.pipe(reviewType, v.description('`request-change` for a wrong translation (say why in `text`), `suggestion` to propose a value (in `suggestion`), `approve` for a good one, `comment` for anything else.')),
   text: v.optional(text('The comment: what is wrong, or why.')),
@@ -242,6 +254,7 @@ export const AgentReviewSchema: v.GenericSchema<AgentReviewQuery> = v.object({
 export const AgentDeleteSchema: v.GenericSchema<AgentDeleteQuery> = v.object({
   project,
   key: text('Key (or parent of keys) to delete.'),
+  file: v.exactOptional(v.pipe(v.string(), v.description('The source file that owns the message, for a component\'s own block. Without it the key is a shared one.'))),
   locales: v.optional(v.pipe(v.array(v.string()), v.description('Only in these locales. Default: all.'))),
   confirm,
   answers,

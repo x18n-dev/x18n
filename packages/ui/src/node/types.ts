@@ -1,5 +1,5 @@
 import type { ExtractCandidate, ExtractSelection, ExtractSelectionInput } from '@x18n/builtins/extractors'
-import type { Decision, EditOp, FileChange, KeyString, LocaleCode, MessageLeaf, MessageState, PlaceholderProblem, Project, ProjectExplanation, ReviewState, ReviewThread, ReviewType, Severity, TextRange, UsageKind, WireDiagnostic } from '@x18n/core'
+import type { Decision, EditOp, FileChange, KeyString, LocaleCode, MessageLeaf, MessageRef, MessageState, PlaceholderProblem, Project, ProjectExplanation, ReviewState, ReviewThread, ReviewType, Severity, TextRange, UsageKind, WireDiagnostic } from '@x18n/core'
 // Puts `devframe` into every program that sees these types, so the augmentation below resolves (the SPA only imports `devframe/client`).
 import type {} from 'devframe'
 
@@ -30,6 +30,8 @@ export interface ProjectQuery {
 
 export interface KeyQuery extends ProjectQuery {
   readonly key: KeyString
+  /** The source file that owns the message, for a component's own block. Without it the key is a shared one. */
+  readonly file?: string | undefined
 }
 
 export interface DiagnosticQuery extends ProjectQuery {
@@ -44,6 +46,8 @@ export interface DiagnosticQuery extends ProjectQuery {
 export interface UsageQuery extends ProjectQuery {
   readonly key?: KeyString | undefined
   readonly path?: string | undefined
+  /** Only usages the given host file owns. Without it, every usage of the key, whichever layer reads it. */
+  readonly file?: string | undefined
 }
 
 export interface PromptQuery extends ProjectQuery {
@@ -78,6 +82,8 @@ export interface ApplyQuery extends PlanQuery {
 
 export interface ReviewQuery extends ProjectQuery {
   readonly key?: KeyString | undefined
+  /** Only threads of one layer: those the given host file owns. Without it, every layer. */
+  readonly file?: string | undefined
   readonly locale?: LocaleCode | undefined
   /** Only unresolved comments. */
   readonly open?: boolean | undefined
@@ -131,6 +137,8 @@ export interface AgentCheckQuery extends ProjectQuery, PageQuery {
 
 export interface AgentSetQuery extends ProjectQuery {
   readonly messages: Readonly<Record<LocaleCode, Readonly<Record<string, MessageLeaf>>>>
+  /** The source file that owns the messages, for a component's own block. Without it the keys are shared ones. */
+  readonly file?: string | undefined
   readonly force?: boolean | undefined
 }
 
@@ -147,6 +155,8 @@ export interface AgentRenameQuery extends ProjectQuery, Confirmable {
 
 export interface AgentReviewQuery extends ProjectQuery {
   readonly key: KeyString
+  /** The source file that owns the message in the file layer. Without it the key is a global one. */
+  readonly file?: string | undefined
   readonly locale: LocaleCode
   readonly review: ReviewType
   readonly text?: string | undefined
@@ -155,6 +165,8 @@ export interface AgentReviewQuery extends ProjectQuery {
 
 export interface AgentDeleteQuery extends ProjectQuery, Confirmable {
   readonly key: KeyString
+  /** The source file that owns the message in the file layer. Without it the key is a global one. */
+  readonly file?: string | undefined
   readonly locales?: readonly LocaleCode[] | undefined
 }
 
@@ -177,7 +189,7 @@ export interface HistoryView {
 /** The messages one revision changed. */
 export interface ChangeGroup extends HistoryView {
   /** The first keys by name, each with every locale the revision touched. */
-  readonly keys: readonly { readonly key: KeyString, readonly locales: readonly LocaleCode[] }[]
+  readonly keys: readonly { readonly key: KeyString, readonly file?: string | undefined, readonly locales: readonly LocaleCode[] }[]
   /** How many keys the revision changed in all. */
   readonly total: number
 }
@@ -232,6 +244,8 @@ export interface ProjectList {
 
 export interface KeyRow {
   readonly key: KeyString
+  /** The source file that owns the message, when it belongs to the file layer. */
+  readonly file?: string | undefined
   readonly namespace: string | undefined
   /** Display label of the key from the format. */
   readonly label: string | undefined
@@ -267,6 +281,10 @@ export interface Snippet {
 
 export interface UsageView {
   readonly key: KeyString | undefined
+  /** The source file that owns the message a file layer usage reads. */
+  readonly file?: string | undefined
+  /** The host file of the message this call resolves to, undefined for the shared layer (and for a call whose key is missing). */
+  readonly messageFile?: string | undefined
   readonly raw: string
   readonly path: string
   /** 1-based. */
@@ -303,15 +321,27 @@ export interface MessageView {
 export interface KeyDetail {
   readonly project: string
   readonly key: KeyString
+  /** The source file that owns this message, when it belongs to the file layer. */
+  readonly file?: string | undefined
   readonly namespace: string | undefined
   /** Display label of the key from the format. */
   readonly label: string | undefined
   readonly messages: readonly MessageView[]
   readonly missing: readonly LocaleCode[]
+  /** The calls that resolve to this message. */
   readonly usages: readonly UsageView[]
+  /** The calls of the same spelling that resolve to another layer of the project. */
+  readonly otherUsages: readonly KeyDetailUsageGroup[]
   readonly diagnostics: readonly WireDiagnostic[]
   /** Every thread, resolved comments included. */
   readonly reviews: readonly ReviewThread[]
+}
+
+/** The calls of one key spelling that resolve to one layer other than the message a detail page shows. */
+export interface KeyDetailUsageGroup {
+  /** The host file of the layer, undefined for the shared layer. */
+  readonly file: string | undefined
+  readonly usages: readonly UsageView[]
 }
 
 export interface DiagnosticCount {
@@ -335,6 +365,8 @@ export interface DiagnosticPage {
 export interface AnalysisView {
   readonly project: string
   readonly unused: readonly KeyString[]
+  /** The unused messages by identity: a key one layer still reads is listed here for the layer that does not. */
+  readonly unusedMessages: readonly MessageRef[]
   /** Usages whose key is not defined in the source locale. */
   readonly undefinedUsages: readonly UsageView[]
 }
@@ -366,10 +398,10 @@ export interface ApplyView extends PlanView {
 }
 
 export interface UnusedDeletionView extends ApplyView {
-  /** Keys the plan deletes, sorted, with the locale and file of each message. */
-  readonly deleted: readonly { readonly key: KeyString, readonly messages: readonly { readonly locale: LocaleCode, readonly path: string }[] }[]
-  /** Unused keys left alone because fully dynamic usages in a scope may reach them, sorted. */
-  readonly kept: readonly { readonly key: KeyString, readonly usages: readonly UsageView[] }[]
+  /** Messages the plan deletes, sorted, with the host file of each message and the locale and file of each value. */
+  readonly deleted: readonly { readonly key: KeyString, readonly file?: string | undefined, readonly messages: readonly { readonly locale: LocaleCode, readonly path: string }[] }[]
+  /** Unused messages left alone because fully dynamic usages in a scope may reach them, sorted. */
+  readonly kept: readonly { readonly key: KeyString, readonly file?: string | undefined, readonly usages: readonly UsageView[] }[]
 }
 
 /** Shared state `x18n:state`: bumps on every change in any project. Mutable: it is the draft type of `mutate`. */
