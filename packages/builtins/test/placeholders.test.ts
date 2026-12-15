@@ -183,6 +183,7 @@ describe('template search with builtin presets', () => {
         progress: 'Progress: {value}%',
         battery: 'Battery: {value}% remaining',
         download: 'Downloaded {value}% (2/4)',
+        offer: 'Save {value}% Today',
         discount: '折扣{rate}%起',
         range: 'Save {min}%-{max}%',
         link: 'Read a%2Fb at https://example.org/a%20b with {name}',
@@ -200,6 +201,7 @@ describe('template search with builtin presets', () => {
     expect(keys('Progress: 50%')).toEqual(['progress'])
     expect(keys('Battery: 50% remaining')).toEqual(['battery'])
     expect(keys('Downloaded 50% (2/4)')).toEqual(['download'])
+    expect(keys('Save 50% Today')).toEqual(['offer'])
     expect(keys('折扣80%起')).toEqual(['discount'])
     expect(keys('Save 5%-10%')).toEqual(['range'])
     expect(keys('Read a%2Fb at https://example.org/a%20b with Ada')).toEqual(link)
@@ -232,6 +234,7 @@ describe('template search with builtin presets', () => {
     ['php-gettext', 'Amount %1$s %3$*2$d', 'Amount Ada %3$*2$d'],
     ['php-gettext', 'Price %1$s %3$.*2$f', 'Price Ada %3$.*2$f'],
     ['android-strings', 'Hi %1$s, %2$tY', 'Hi Alice, %2$tY'],
+    ['android-strings', 'Hi %1$s, %2$TB', 'Hi Alice, %2$TB'],
     ['ruby-rails', 'Save %{rate}%%', 'Save 50%%'],
     ['ruby-rails', 'Hi %{name}, %<n>d', 'Hi Alice, %<n>d'],
     ['polyglot', '%{smart_count} car |||| %{smart_count} cars', '1 car |||| 2 cars'],

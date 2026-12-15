@@ -17,11 +17,14 @@ function canMatchPrintf(value: string): boolean {
     return true
   // Check for a conversion after the flags, width and precision. "50% of" has % o,
   // but "50% remaining" and "50% (2/4)" have literal percent signs.
-  // Include escapes and formats that find() skips, such as %ld and %2$tY.
   // A star can read the width or precision from a numbered argument (%3$.*2$f).
-  const conversions = /%(?:\d+\$)?(?:[-+ 0#,(<]|'.)*(?:[1-9]\d*|\*(?:\d+\$)?)?(?:\.(?:\d*|\*(?:\d+\$)?))?(?:ll?|[Ljz])?[%@a-iABCE-HnopsStTuXx]/g
-  for (const [format] of value.matchAll(conversions)) {
-    if (!/^%(?:[1-9]\d*\$)?s$/.test(format))
+  const prefixes = /%(?:\d+\$)?(?:[-+ 0#,(<]|'.)*(?:[1-9]\d*|\*(?:\d+\$)?)?(?:\.(?:\*(?:\d+\$)?|\d*))?/g
+  for (const match of value.matchAll(prefixes)) {
+    const tail = value.slice(match.index + match[0].length)
+    if (tail.startsWith('s') && /^%(?:[1-9]\d*\$)?$/.test(match[0]))
+      continue
+    // Android date and time conversions require a suffix. "Today" does not start one.
+    if (/^[tT][HIj-mMSLNpzZsQA-DbhaYydeRTrFc]/.test(tail) || /^(?:ll?|[Ljz])?[%@a-iABCE-HnopsSuXx]/.test(tail))
       return false
   }
   return true
