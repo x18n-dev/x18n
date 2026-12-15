@@ -77,6 +77,7 @@ export interface KeyInfoResult {
     readonly state: string;
   }[];
   readonly usages: number;
+  readonly totalUsages: number;
 }
 export interface LocaleProgress {
   readonly locale: string;

@@ -65,7 +65,10 @@ export interface KeyInfoResult {
   readonly range: Range
   readonly locales: readonly KeyInfoLocale[]
   readonly threads: readonly { readonly locale: string, readonly state: string }[]
+  /** Calls that resolve to this message: the layer named by `file`, or the shared message. */
   readonly usages: number
+  /** Every call of the key spelling, across all layers. */
+  readonly totalUsages: number
 }
 
 export interface TreeParams {

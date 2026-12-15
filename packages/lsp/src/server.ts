@@ -239,10 +239,14 @@ const hoverLinks: readonly { readonly command: string, readonly title: string }[
 ]
 
 /** Most clients open a `command:` link as a URL and fail, so links appear only for commands the client opted into. */
-function hoverSuffix(enabled: ReadonlySet<string>, usages: number, args: string): string {
-  const count = `${usages} usage${usages === 1
-    ? ''
-    : 's'}`
+function hoverSuffix(enabled: ReadonlySet<string>, usages: number, total: number, args: string): string {
+  const count = total > usages
+    ? `${usages} of ${total} usage${total === 1
+      ? ''
+      : 's'}`
+    : `${usages} usage${usages === 1
+      ? ''
+      : 's'}`
   const links = hoverLinks
     .filter(link => enabled.has(link.command))
     .map(link => `[${link.title}](command:${link.command}?${args})`)
@@ -749,6 +753,9 @@ class Server {
     const usages = target.type === 'subtree'
       ? project.usages({ prefix: target.key }).length
       : project.get(target.key, file)?.usages.length ?? project.usages({ key: target.key }).length
+    const totalUsages = target.type === 'subtree'
+      ? usages
+      : project.usages({ key: target.key }).length
     return {
       project: at.entry.name,
       key: target.key,
@@ -783,6 +790,7 @@ class Server {
         state: t.state!.replace('-', ' '),
       })),
       usages,
+      totalUsages,
     }
   }
 
@@ -839,6 +847,9 @@ class Server {
     const usages = target.type === 'subtree'
       ? project.usages({ prefix: target.key }).length
       : project.get(target.key, file)?.usages.length ?? project.usages({ key: target.key }).length
+    const totalUsages = target.type === 'subtree'
+      ? usages
+      : project.usages({ key: target.key }).length
     const args = encodeURIComponent(JSON.stringify([
       {
         project: at.entry.name,
@@ -848,7 +859,7 @@ class Server {
           : { file },
       },
     ]))
-    lines.push('', hoverSuffix(this.settings.hoverCommands, usages, args))
+    lines.push('', hoverSuffix(this.settings.hoverCommands, usages, totalUsages, args))
     return {
       contents: {
         kind: 'markdown',
@@ -1665,7 +1676,7 @@ class Server {
         locale: match.locale,
         value: match.value,
         definition: node && this.entryLocation(entry, node),
-        usages: project.usages({ key: match.key, file: match.file }).map(m => this.location(entry, m.usage.path, m.usage.range)),
+        usages: (project.get(match.key, match.file)?.usages ?? []).map(m => this.location(entry, m.usage.path, m.usage.range)),
       }
     })
   }

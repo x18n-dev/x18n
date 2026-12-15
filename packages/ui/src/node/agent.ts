@@ -96,12 +96,7 @@ export function registerAgentTools(ctx: DevframeNodeContext, projects: readonly 
           : { file: m.file },
         locale: m.locale,
         value: m.value,
-        usages: usageViews(p, p.project.usages({
-          key: m.key,
-          ...m.file === undefined
-            ? {}
-            : { file: m.file },
-        })).map(u => ({
+        usages: usageViews(p, p.project.get(m.key, m.file)?.usages ?? []).map(u => ({
           path: u.path,
           line: u.line,
           column: u.column,

@@ -73,12 +73,13 @@ const { t } = useI18n({ useScope: 'local' })
 <template>
   <p>{{ t('local.hint') }}</p>
   <p>{{ t('nav.about') }}</p>
+  <p>{{ t('app.title') }}</p>
 </template>
 
 <i18n lang="json">
 {
-  "en": { "local": { "hint": "Tasks are kept in memory" } },
-  "de": { "local": { "hint": "Aufgaben bleiben im Speicher" } }
+  "en": { "local": { "hint": "Tasks are kept in memory" }, "app": { "title": "Block title" } },
+  "de": { "local": { "hint": "Aufgaben bleiben im Speicher" }, "app": { "title": "Block-Titel" } }
 }
 </i18n>
 `)
@@ -348,6 +349,24 @@ describe('language server', () => {
     })
     // The shared key counts its global call in App.vue and the fallback call here.
     expect(shared.usages).toBe(2)
+    // The same spelling in two layers: the message's calls and the key's total.
+    const layered: { key: string, file?: string, usages: number, totalUsages: number } = await client.sendRequest(methods.keyInfo, {
+      uri: uri('src/DualBlock.vue'),
+      position: await position('src/DualBlock.vue', 'app.title'),
+    })
+    expect(layered).toMatchObject({
+      key: 'app.title',
+      file: 'src/DualBlock.vue',
+      usages: 1,
+      totalUsages: 2,
+    })
+    const layeredHover: { contents: { value: string } } = await client.sendRequest('textDocument/hover', {
+      textDocument: {
+        uri: uri('src/DualBlock.vue'),
+      },
+      position: await position('src/DualBlock.vue', 'app.title'),
+    })
+    expect(layeredHover.contents.value).toContain('1 of 2 usages')
 
     const locale: { locale: string, decorations: unknown[] } = await client.sendRequest(methods.decorations, {
       uri: uri('src/locales/en.json'),

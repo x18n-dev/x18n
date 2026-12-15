@@ -161,12 +161,7 @@ export async function search(query: string, options: GlobalOptions & { readonly 
           : { file: m.file },
         locale: m.locale,
         value: m.value,
-        usages: project.usages({
-          key: m.key,
-          ...m.file === undefined
-            ? {}
-            : { file: m.file },
-        }).map(u => ({
+        usages: (project.get(m.key, m.file)?.usages ?? []).map(u => ({
           possible: u.possible,
           ...locate(loaded, u.usage.path, u.usage.range.start, u.usage.range.end),
         })),
