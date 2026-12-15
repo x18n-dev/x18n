@@ -66,7 +66,7 @@ const rows = computed(() => shown.value.filter(thread => !state.value || thread.
         <span class="i-ph-chat-circle-dots-duotone text-2xl color-faint" />
         {{ t('review.empty') }}
       </div>
-      <article v-for="thread in rows" :key="`${thread.key}:${thread.locale}`" class="grid grid-cols-[minmax(0,18rem)_1fr] gap-6 border-b border-base px-4 py-4 max-md:grid-cols-1" :data-thread="`${thread.key}:${thread.locale}`">
+      <article v-for="thread in rows" :key="`${keyIdentity(thread.key, thread.file)}:${thread.locale}`" class="grid grid-cols-[minmax(0,18rem)_1fr] gap-6 border-b border-base px-4 py-4 max-md:grid-cols-1" :data-thread="`${thread.key}:${thread.locale}:${thread.file ?? ''}`">
         <div class="grid content-start gap-2">
           <div class="flex items-center gap-2">
             <NuxtLink :to="keyRoute(thread.key, thread.file)" class="focus-ring truncate font-mono text-xs font-medium hover:underline" :title="thread.key">
