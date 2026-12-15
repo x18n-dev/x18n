@@ -229,10 +229,12 @@ export interface UnusedDeletionResult {
     readonly project: string;
     readonly keys: readonly {
       readonly key: string;
+      readonly file?: string | undefined;
       readonly locations: readonly Location[];
     }[];
     readonly kept: readonly {
       readonly key: string;
+      readonly file?: string | undefined;
       readonly usages: readonly Location[];
     }[];
     readonly warnings: readonly string[];

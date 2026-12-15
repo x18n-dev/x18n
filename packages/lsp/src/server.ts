@@ -1598,10 +1598,18 @@ class Server {
           project: entry.name,
           keys: deletion.keys.map(k => ({
             key: k.key,
-            locations: nodes(k.key).map(node => this.entryLocation(entry, node)),
+            ...k.file === undefined
+              ? {}
+              : { file: k.file },
+            locations: k.messages.flatMap(m => nodes(k.key)
+              .filter(node => node.locale === m.locale && node.path === m.path)
+              .map(node => this.entryLocation(entry, node))),
           })),
           kept: deletion.kept.map(k => ({
             key: k.key,
+            ...k.file === undefined
+              ? {}
+              : { file: k.file },
             usages: k.usages.map(u => this.location(entry, u.path, u.range)),
           })),
           warnings: deletion.plan.warnings,

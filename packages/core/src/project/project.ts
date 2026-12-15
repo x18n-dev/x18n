@@ -2271,11 +2271,14 @@ export function createProject(options: CreateProjectOptions): Project {
     owns: path => fileTexts.has(path) || files.has(path) || usageEligible(path),
     plan: (ops, options) => planner.plan(ops, options?.answers),
     planUnused: query => planUnusedDeletion({
-      unused: analyze().unused,
+      unused: analyze().unusedMessages,
       usages: getAllUsages(ensureUsageIndex()),
       namespaced,
       ignoreKeys: config.ignoreKeys,
-      locations: key => project.locations(key),
+      messages: (key, file) => (get(key, file)?.messages ?? []).map(message => ({
+        locale: message.locale,
+        path: resourceStates.get(message.resource)?.resource.path ?? message.resource,
+      })),
       plan: ops => planner.plan(ops),
     }, query),
     planFixes: (diagnostics, query) => planFixes(diagnostics, {

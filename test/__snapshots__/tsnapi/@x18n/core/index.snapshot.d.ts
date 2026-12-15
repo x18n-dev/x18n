@@ -361,6 +361,7 @@ export interface JsonObject {
 }
 export interface KeptUnusedKey {
   readonly key: KeyString;
+  readonly file?: string | undefined;
   readonly usages: readonly Usage[];
 }
 export interface KeyContext {
@@ -1495,6 +1496,7 @@ export interface UnusedDeletion {
 }
 export interface UnusedKeyDeletion {
   readonly key: KeyString;
+  readonly file?: string | undefined;
   readonly messages: readonly {
     readonly locale: LocaleCode;
     readonly path: string;

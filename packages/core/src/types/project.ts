@@ -117,23 +117,27 @@ export interface UnusedQuery {
 /** An unused key the plan deletes, with the messages it removes. */
 export interface UnusedKeyDeletion {
   readonly key: KeyString
+  /** The host file of the message's layer, undefined for the shared layer. */
+  readonly file?: string | undefined
   /** One entry per message, in locale order. */
   readonly messages: readonly { readonly locale: LocaleCode, readonly path: string }[]
 }
 
-/** An unused key left alone because fully dynamic usages in a scope (`keyPrefix`, namespace) may reach it. */
+/** An unused message left alone because fully dynamic usages in a scope (`keyPrefix`, namespace) may reach it. */
 export interface KeptUnusedKey {
   readonly key: KeyString
+  /** The host file of the message's layer, undefined for the shared layer. */
+  readonly file?: string | undefined
   readonly usages: readonly Usage[]
 }
 
-/** The bulk delete of unused keys, as data: review it (dry run), then pass `plan` to `apply`. */
+/** The bulk delete of unused messages, as data: review it (dry run), then pass `plan` to `apply`. */
 export interface UnusedDeletion {
-  /** Deletes `keys` in every locale, in place. Its warnings list the fully dynamic usages that may reach any key. */
+  /** Deletes each message (key and host file) in every locale, in place. Its warnings list the fully dynamic usages that may reach any key. */
   readonly plan: Plan
-  /** Sorted by key. */
+  /** Sorted by key and then host file. */
   readonly keys: readonly UnusedKeyDeletion[]
-  /** Sorted by key. */
+  /** Sorted by key and then host file. */
   readonly kept: readonly KeptUnusedKey[]
 }
 

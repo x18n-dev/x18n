@@ -159,6 +159,11 @@ async function removeUnused(glob: string | undefined, options: DeleteOptions): P
   const deletion = loaded.project.planUnused({ glob, namespace: options.namespace })
   const deleted = deletion.keys.map(k => ({
     key: k.key,
+    ...k.file === undefined
+      ? {}
+      : {
+          file: displayPath(loaded.root, k.file),
+        },
     messages: k.messages.map(m => ({
       locale: m.locale,
       file: displayPath(loaded.root, m.path),
@@ -166,6 +171,11 @@ async function removeUnused(glob: string | undefined, options: DeleteOptions): P
   }))
   const kept = deletion.kept.map(k => ({
     key: k.key,
+    ...k.file === undefined
+      ? {}
+      : {
+          file: displayPath(loaded.root, k.file),
+        },
     usages: k.usages.map(u => ({
       raw: u.raw,
       ...locate(loaded, u.path, u.range.start, u.range.end),
@@ -180,7 +190,7 @@ async function removeUnused(glob: string | undefined, options: DeleteOptions): P
         ...kept.map(k => `keep ${k.key}  may be used by ${k.usages.map(u => `${u.file}:${u.line}:${u.column}`).join(', ')}`),
         ...deletion.plan.warnings.map(w => `warning: ${w}`),
       ]
-      const count = `${deleted.length} unused key${deleted.length === 1
+      const count = `${new Set(deleted.map(k => k.key)).size} unused key${new Set(deleted.map(k => k.key)).size === 1
         ? ''
         : 's'} in ${files.size} file${files.size === 1
         ? ''
