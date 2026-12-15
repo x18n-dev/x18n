@@ -93,7 +93,9 @@ export const printf: PlaceholderSyntax = byRegex(
   /%(?:(\d+)\$)?[-+ 0#]*(?:[1-9]\d*)?(?:\.\d+)?[sdifoxXeEgGc@]/g,
   '%s',
   '%',
-  value => !/%(?!(?:[1-9]\d*\$)?s)/.test(value),
+  // Allow %s and %1$s. Reject escapes and possible conversions, even ones find() misses like %.*f.
+  // A space can be a flag ("% o" in "50% of"), while the percent signs in {min}%-{max}% are literal.
+  value => !/%(?!(?:[1-9]\d*\$)?s)[-+ #,(<]*\.?[%a-zA-Z\d@*']/.test(value),
 )
 /**
  * `%(name)s`, `%s`, `%d`: Python percent formatting, as in gettext catalogs. No space flag, so `50% of` is text.

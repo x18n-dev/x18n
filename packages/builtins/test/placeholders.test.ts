@@ -154,12 +154,30 @@ describe('template search with builtin presets', () => {
     expect(project.usages({ key: matches[1]!.key }).map(m => m.usage.path)).toEqual(['src/View.vue'])
   })
 
-  it('keeps literal percent signs in Vue messages when the project also uses Python gettext', async () => {
+  // printf reads "% o" as a conversion with a space flag. Python's rule treats it and URL escapes as text.
+  it.each([
+    {
+      preset: 'Python gettext',
+      manifest: { 'requirements.txt': 'Django\n' },
+      share: ['share'],
+      link: ['link'],
+    },
+    {
+      preset: 'Joomla',
+      manifest: {
+        'composer.json': json({
+          require: { 'joomla/application': '*' },
+        }),
+      },
+      share: [],
+      link: [],
+    },
+  ])('keeps literal percent signs in Vue messages when the project also uses $preset', async ({ manifest, share, link }) => {
     const { project } = await createTestProject({
       'package.json': json({
         dependencies: { 'vue-i18n': '*' },
       }),
-      'requirements.txt': 'Django\n',
+      ...manifest,
       'locales/en.json': json({
         share: '50% of {name}',
         progress: 'Progress: {value}%',
@@ -176,11 +194,11 @@ describe('template search with builtin presets', () => {
       ],
     })
     const keys = (query: string) => project.search(query, { matchTemplates: true, exact: true }).map(m => m.key)
-    expect(keys('50% of Ada')).toEqual(['share'])
+    expect(keys('50% of Ada')).toEqual(share)
     expect(keys('Progress: 50%')).toEqual(['progress'])
     expect(keys('折扣80%起')).toEqual(['discount'])
     expect(keys('Save 5%-10%')).toEqual(['range'])
-    expect(keys('Read a%2Fb at https://example.org/a%20b with Ada')).toEqual(['link'])
+    expect(keys('Read a%2Fb at https://example.org/a%20b with Ada')).toEqual(link)
     expect(keys('Hi Ada 3')).toEqual([])
     expect(keys('Hi Ada %d')).toEqual([])
     expect(keys('Price Ada %.*f')).toEqual([])
@@ -205,6 +223,8 @@ describe('template search with builtin presets', () => {
     ['dotnet-resx', 'Hi {0}, use {{braces}}', 'Hi Alice, use {{braces}}'],
     ['php-gettext', 'ID %s costs %02d', 'ID A costs 42'],
     ['php-gettext', '%s uses %%s', 'Alice uses %name'],
+    ['php-gettext', '%s has %ld', 'Alice has %ld'],
+    ['android-strings', 'Hi %1$s, %2$tY', 'Hi Alice, %2$tY'],
     ['ruby-rails', 'Save %{rate}%%', 'Save 50%%'],
     ['ruby-rails', 'Hi %{name}, %<n>d', 'Hi Alice, %<n>d'],
     ['polyglot', '%{smart_count} car |||| %{smart_count} cars', '1 car |||| 2 cars'],
