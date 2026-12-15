@@ -15,7 +15,7 @@ import UiToggle from '../../components/ui/UiToggle.vue'
 import { applyEdit, describeProblem, setMessage } from '../../edit'
 import { t } from '../../i18n'
 import { isComposing } from '../../keyboard'
-import { keyRoute } from '../../links'
+import { keyIdentity, keyRoute } from '../../links'
 import { translatePrompt } from '../../prompt'
 import { messageStates, reviewStates } from '../../review'
 import { backend, currentProject, projectName, useLive, visibleLocales } from '../../state'
@@ -41,7 +41,19 @@ const isState = (value: unknown): value is MessageState => typeof value === 'str
 const stateFilter = ref<MessageState | ''>(isState(route.query.state)
   ? route.query.state
   : '')
-const nameOf = (row: KeyRow): string => row.label ?? row.key
+function nameOf(row: KeyRow): string {
+  return row.label ?? row.key
+}
+
+function titleOf(row: KeyRow): string {
+  return [
+    row.label === row.key
+      ? undefined
+      : row.label,
+    row.key,
+    row.file,
+  ].filter(value => value !== undefined).join('\n')
+}
 const sort = ref<'key' | 'recent'>('key')
 const sorts = computed(() => [
   {
@@ -812,7 +824,7 @@ function closeReview(): void {
       <div v-bind="wrapperProps">
         <div
           v-for="{ data: row, index } in list"
-          :key="row.key"
+          :key="keyIdentity(row.key, row.file)"
           class="grid border-b border-base"
           :class="index === active.row ? 'bg-hover' : ''"
           :style="{ gridTemplateColumns: columns, height: `${ROW_HEIGHT}px` }"
@@ -826,7 +838,7 @@ function closeReview(): void {
             :class="index === active.row && active.col === 0 ? 'outline outline-1 outline-[var(--x-fg)] -outline-offset-1' : ''"
             role="gridcell"
             data-col="0"
-            :title="row.label === undefined ? row.key : `${row.label}\n${row.key}`"
+            :title="titleOf(row)"
             @click="move(index, 0)"
             @dblclick="open(row)"
           >
@@ -841,7 +853,10 @@ function closeReview(): void {
               @dblclick.stop
             >
             <template v-else>
-              <span dir="ltr" class="truncate text-start">{{ nameOf(row) }}</span>
+              <span dir="ltr" class="min-w-0 flex flex-col justify-center gap-px">
+                <span class="truncate text-start leading-tight">{{ nameOf(row) }}</span>
+                <span v-if="row.file" class="truncate font-mono text-[10px] leading-none color-faint" :title="row.file">{{ row.file }}</span>
+              </span>
               <span v-if="row.unused" class="i-ph-ghost-duotone shrink-0 color-faint" :title="t('keys.unusedHint')" />
               <span v-if="row.diagnostics" class="badge shrink-0 border-current color-error" :title="t('keys.diagnosticsHint')">{{ row.diagnostics }}</span>
             </template>
