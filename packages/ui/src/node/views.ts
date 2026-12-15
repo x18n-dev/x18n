@@ -338,9 +338,13 @@ export function keyDetail(p: UiProject, key: KeyString, file?: string): KeyDetai
     ? usage.file
     : undefined
   const others = new Map<string | undefined, UsageMatch[]>()
+  const hasGlobal = project.get(info.key) !== undefined
   for (const match of project.usages({ key: info.key })) {
     const owner = resolvedFile(match.usage)
     if (owner === file)
+      continue
+    // A call whose key resolves to no message (missing-key) belongs to no layer's message list.
+    if (owner === undefined && !hasGlobal)
       continue
     const list = others.get(owner) ?? []
     list.push(match)

@@ -313,6 +313,21 @@ const { t } = useI18n({ useScope: 'local' })
 </i18n>
 `)
     await writeFile(join(dir, 'src/Global.vue'), `<template>\n  <p>{{ $t('title') }}</p>\n</template>\n`)
+    await writeFile(join(dir, 'src/BlockOnly.vue'), `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <p>{{ t('block-only') }}</p>
+</template>
+
+<i18n locale="en">
+{ "block-only": "Only in this block" }
+</i18n>
+`)
+    await writeFile(join(dir, 'src/Missing.vue'), `<template>\n  <p>{{ $t('block-only') }}</p>\n</template>\n`)
     const ws = await loadWorkspace({ cwd: dir, cache: false })
     const context = await createHostContext({
       cwd: dir,
@@ -400,6 +415,14 @@ const { t } = useI18n({ useScope: 'local' })
           ],
         },
       ])
+      // A call whose key is defined in no layer belongs to no message list.
+      const blockOnly = wire(await context.rpc.invokeLocal('x18n:key', {
+        project: name,
+        key: 'block-only',
+        file: 'src/BlockOnly.vue',
+      })) as { usages: { path: string }[], otherUsages: unknown[] }
+      expect(blockOnly.usages.map(usage => usage.path)).toEqual(['src/BlockOnly.vue'])
+      expect(blockOnly.otherUsages).toEqual([])
       // The agent's batch write names the file too.
       await context.agent.invoke('x18n:set_messages', {
         file: 'src/Banner.vue',
