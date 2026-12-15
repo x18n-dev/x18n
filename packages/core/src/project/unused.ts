@@ -114,7 +114,7 @@ export function planUnusedDeletion(options: UnusedDeletionOptions, query: Unused
     type: 'delete',
     key,
     ...file === undefined
-      ? {}
+      ? { layer: 'global' as const }
       : { file },
     locales: 'all',
   })))

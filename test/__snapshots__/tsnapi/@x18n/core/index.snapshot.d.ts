@@ -1648,6 +1648,7 @@ export type EditOp = {
   readonly key: KeyString;
   readonly locales?: "all" | readonly LocaleCode[];
   readonly file?: string | undefined;
+  readonly layer?: "global" | undefined;
 } | {
   readonly type: "extract";
   readonly items: readonly ExtractItem[];

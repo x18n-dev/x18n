@@ -547,7 +547,11 @@ class PlanBuilder {
         this.fileTarget(key, locale, file),
       ]
     }
-    let inLocale = this.state.resources.filter(s => s.resource.locale === locale && this.relativePath(key, s.resource) !== undefined)
+    // Without a file the write belongs to the shared layer: an inline component block is only a target when it is
+    // named. A `src` block is a locale file on disk, so a component-only project can still write it.
+    let inLocale = this.state.resources.filter(s => (s.resource.layer !== 'file' || s.resource.path !== s.resource.file)
+      && s.resource.locale === locale
+      && this.relativePath(key, s.resource) !== undefined)
     // When the source locale keeps the key in a namespace file (`lang/en/messages.php`), mirror that file
     // instead of using a file without the namespace (`lang/de.json`).
     const source = this.options.message(key, this.state.sourceLocale)
@@ -1373,12 +1377,17 @@ class PlanBuilder {
       : this.options.allKeys().filter(key => isKeyUnder(key, op.key, this.config.keySeparator))
     if (keys.length === 0)
       throw errors.X18N4006({ key: op.key })
+    const onlyGlobal = op.layer === 'global' && op.file === undefined
     for (const key of keys) {
       this.touched.add(key)
-      this.removeReviews(key, op.locales ?? 'all', op.file)
+      this.removeReviews(key, op.locales ?? 'all', op.file, !onlyGlobal)
       for (const [locale, list] of this.options.messages(key, op.file) ?? []) {
-        if (op.locales === undefined || op.locales === 'all' || op.locales.includes(locale))
-          list.forEach(m => this.deleteMessage(m))
+        if (op.locales === undefined || op.locales === 'all' || op.locales.includes(locale)) {
+          const messages = onlyGlobal
+            ? list.filter(m => this.stateById.get(m.resource)?.resource.layer !== 'file')
+            : list
+          messages.forEach(m => this.deleteMessage(m))
+        }
       }
       const used = this.options.usageMatches({ key }).filter(match => !match.possible).length
       if (used > 0) {
@@ -1443,13 +1452,13 @@ class PlanBuilder {
   }
 
   /** Threads go with a deleted key in every layer, or only in the layer that a delete names. */
-  removeReviews(key: KeyString, locales: 'all' | readonly LocaleCode[], file?: string): void {
+  removeReviews(key: KeyString, locales: 'all' | readonly LocaleCode[], file?: string, everyLayer = true): void {
     const draft = this.reviewDraft()
     if (!draft)
       return
     draft.remove(key, locales, file)
     // A delete without a file takes the key out of every layer, so every layer's threads go with it.
-    if (file !== undefined)
+    if (file !== undefined || !everyLayer)
       return
     for (const other of Object.keys(draft.data.files ?? {}))
       draft.remove(key, locales, other)

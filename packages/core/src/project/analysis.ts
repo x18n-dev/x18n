@@ -732,7 +732,10 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
         deps.unused = true
         return hasScanners
       },
-      keys: () => snap.allKeys,
+      // The shared layer only: file layer keys are read through `keysOf(file)`.
+      keys: () => [
+        ...messages.keys(),
+      ],
       keysOf: file => file === undefined
         ? [
             ...messages.keys(),

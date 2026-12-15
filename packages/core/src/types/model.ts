@@ -175,7 +175,14 @@ export type EditOp
   }
   | { readonly type: 'rename', readonly from: KeyString, readonly to: KeyString, readonly usages?: boolean }
   | { readonly type: 'rename-prefix', readonly from: KeyString, readonly to: KeyString, readonly usages?: boolean }
-  | { readonly type: 'delete', readonly key: KeyString, readonly locales?: 'all' | readonly LocaleCode[], readonly file?: string | undefined }
+  | {
+    readonly type: 'delete'
+    readonly key: KeyString
+    readonly locales?: 'all' | readonly LocaleCode[]
+    readonly file?: string | undefined
+    /** `global` takes the key out of the shared layer only, leaving a component block with the same spelling alone. */
+    readonly layer?: 'global' | undefined
+  }
   | { readonly type: 'extract', readonly items: readonly ExtractItem[] }
     /** Re-write resources with the configured sort and indent. */
   | { readonly type: 'format', readonly paths?: readonly string[] }
