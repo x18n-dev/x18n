@@ -920,6 +920,9 @@ class Server {
     const { separator, fallback } = project.config.namespace
     // A component that owns a block also completes its own keys.
     const owner = project.resources.find(r => r.file === at.path)?.file
+    const blockKeys = owner === undefined
+      ? undefined
+      : new Set(project.keys({ file: owner }))
     const keys = [
       ...new Set([
         ...project.keys(),
@@ -949,7 +952,10 @@ class Server {
           return []
         insert = insert.slice(prefix.length)
       }
-      const source = display(project.lookup(key, project.sourceLocale)?.value)
+      const file = blockKeys?.has(key)
+        ? owner
+        : undefined
+      const source = display(project.lookup(key, project.sourceLocale, file)?.value)
       return [
         {
           label: insert,
@@ -961,7 +967,14 @@ class Server {
           filterText: insert,
           // The full key and project root survive namespace stripping;
           // resolve uses them for the all-locale docs.
-          data: { project: at.entry.name, root: at.entry.root, key },
+          data: {
+            project: at.entry.name,
+            root: at.entry.root,
+            key,
+            ...file === undefined
+              ? {}
+              : { file },
+          },
         },
       ]
     })
@@ -974,7 +987,7 @@ class Server {
    */
   async resolveCompletionItem(item: CompletionItem): Promise<CompletionItem> {
     await this.ready
-    const data = item.data as { project?: string, root?: string, key?: string } | undefined
+    const data = item.data as { project?: string, root?: string, key?: string, file?: string } | undefined
     if (data?.key === undefined)
       return item
     const key = data.key as KeyString
@@ -990,7 +1003,7 @@ class Server {
       }
       return item
     }
-    if (entry.project.get(key) === undefined) {
+    if (entry.project.get(key, data.file) === undefined) {
       item.documentation = {
         kind: 'markdown',
         value: `**x18n** \`${key}\`\n\n_key no longer exists_`,
@@ -999,7 +1012,7 @@ class Server {
     }
     const lines = [`**x18n** \`${key}\``]
     for (const locale of entry.project.locales) {
-      const value = display(entry.project.lookup(key, locale)?.value)
+      const value = display(entry.project.lookup(key, locale, data.file)?.value)
       const flag = this.settings.showFlags
         ? entry.project.localeInfo(locale).flag
         : undefined
