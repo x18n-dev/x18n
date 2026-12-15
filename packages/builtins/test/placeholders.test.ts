@@ -229,6 +229,8 @@ describe('template search with builtin presets', () => {
     ['php-gettext', '%s uses %%s', 'Alice uses %name'],
     ['php-gettext', '%s has %ld', 'Alice has %ld'],
     ['php-gettext', '%s has %\'_5s', 'Alice has %\'_5s'],
+    ['php-gettext', 'Amount %1$s %3$*2$d', 'Amount Ada %3$*2$d'],
+    ['php-gettext', 'Price %1$s %3$.*2$f', 'Price Ada %3$.*2$f'],
     ['android-strings', 'Hi %1$s, %2$tY', 'Hi Alice, %2$tY'],
     ['ruby-rails', 'Save %{rate}%%', 'Save 50%%'],
     ['ruby-rails', 'Hi %{name}, %<n>d', 'Hi Alice, %<n>d'],

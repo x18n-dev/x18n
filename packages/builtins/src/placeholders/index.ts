@@ -17,8 +17,9 @@ function canMatchPrintf(value: string): boolean {
     return true
   // Check for a conversion after the flags, width and precision. "50% of" has % o,
   // but "50% remaining" and "50% (2/4)" have literal percent signs.
-  // Include escapes and formats that find() skips, such as %.*f, %ld and %2$tY.
-  const conversions = /%(?:\d+\$)?(?:[-+ 0#,(<]|'.)*(?:[1-9]\d*|\*)?(?:\.(?:\d*|\*))?(?:ll?|[Ljz])?[%@a-iABCE-HnopsStTuXx]/g
+  // Include escapes and formats that find() skips, such as %ld and %2$tY.
+  // A star can read the width or precision from a numbered argument (%3$.*2$f).
+  const conversions = /%(?:\d+\$)?(?:[-+ 0#,(<]|'.)*(?:[1-9]\d*|\*(?:\d+\$)?)?(?:\.(?:\d*|\*(?:\d+\$)?))?(?:ll?|[Ljz])?[%@a-iABCE-HnopsStTuXx]/g
   for (const [format] of value.matchAll(conversions)) {
     if (!/^%(?:[1-9]\d*\$)?s$/.test(format))
       return false
