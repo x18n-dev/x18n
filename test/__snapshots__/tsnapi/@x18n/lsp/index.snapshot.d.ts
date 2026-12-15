@@ -68,6 +68,7 @@ export interface KeyInfoResult {
   readonly project: string;
   readonly key: string;
   readonly type: "key" | "subtree";
+  readonly file?: string | undefined;
   readonly label?: string | undefined;
   readonly range: Range;
   readonly locales: readonly KeyInfoLocale[];
@@ -159,6 +160,7 @@ export interface ReviewCommentInfo {
 export interface ReviewsParams {
   readonly project?: string | undefined;
   readonly key?: string | undefined;
+  readonly file?: string | undefined;
   readonly locale?: string | undefined;
   readonly open?: boolean | undefined;
 }

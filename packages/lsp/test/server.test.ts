@@ -326,6 +326,14 @@ describe('language server', () => {
       key: 'local.hint',
       file: 'src/DualBlock.vue',
     })
+    const info: { key: string, file?: string } = await client.sendRequest(methods.keyInfo, {
+      uri: uri('src/DualBlock.vue'),
+      position: await position('src/DualBlock.vue', 'local.hint'),
+    })
+    expect(info).toMatchObject({
+      key: 'local.hint',
+      file: 'src/DualBlock.vue',
+    })
 
     const locale: { locale: string, decorations: unknown[] } = await client.sendRequest(methods.decorations, {
       uri: uri('src/locales/en.json'),
@@ -387,11 +395,12 @@ describe('language server', () => {
     })
     expect(plain).toBeNull()
 
-    const resource: { key: string, locales: { present: boolean }[] } = await client.sendRequest(methods.keyInfo, {
+    const resource: { key: string, file?: string, locales: { present: boolean }[] } = await client.sendRequest(methods.keyInfo, {
       uri: uri('src/locales/en.json'),
       position: await position('src/locales/en.json', '"greeting": "Hello {name}"', '"greeting": "Hello {name}"'.length),
     })
     expect(resource.key).toBe('app.greeting')
+    expect(resource.file).toBeUndefined()
     expect(resource.locales.filter(l => l.present)).toHaveLength(2)
 
     const subtree: { key: string, type: string, locales: unknown[] } = await client.sendRequest(methods.keyInfo, {
@@ -578,6 +587,38 @@ describe('language server', () => {
       position: await position('src/App.vue', 'app.greeting'),
     })
     expect(hover.contents.value).toContain('**Reviews** de: changes requested')
+    // A thread of a component block carries its file, and the filter keeps one layer.
+    await client.sendRequest('workspace/executeCommand', {
+      command: 'x18n.review',
+      arguments: [
+        {
+          key: 'local.hint',
+          file: 'src/DualBlock.vue',
+          locale: 'en',
+          review: 'comment',
+          text: 'Block note',
+        },
+      ],
+    })
+    const block = await client.sendRequest(methods.reviews, { key: 'local.hint' }) as ReviewsResult
+    expect(block.threads).toMatchObject([
+      {
+        key: 'local.hint',
+        file: 'src/DualBlock.vue',
+        locale: 'en',
+      },
+    ])
+    expect(relativeOf(block.threads[0]!.location!)).toBe('src/DualBlock.vue')
+    expect((await client.sendRequest(methods.reviews, {
+      key: 'local.hint',
+      file: 'src/App.vue',
+    }) as ReviewsResult).threads).toEqual([])
+    await client.sendRequest('workspace/executeCommand', {
+      command: 'x18n.resolveReview',
+      arguments: [
+        { id: block.threads[0]!.comments[0]!.id },
+      ],
+    })
     await client.sendRequest('workspace/executeCommand', {
       command: 'x18n.resolveReview',
       arguments: [

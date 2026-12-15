@@ -748,6 +748,9 @@ class Server {
       project: at.entry.name,
       key: target.key,
       type: target.type,
+      ...file === undefined
+        ? {}
+        : { file },
       label,
       range: this.range(at.entry, at.path, target.range),
       locales: target.type === 'key'
@@ -1339,10 +1342,15 @@ class Server {
         key: params.key === undefined
           ? undefined
           : entry.project.parseKey(params.key),
+        file: params.file,
         locale: params.locale,
         open: params.open,
       }).map((thread): P.ReviewThreadInfo => {
-        const node = entry.project.locations(thread.key).find(n => n.locale === thread.locale && n.leaf)
+        const message = entry.project.message(thread.key, thread.locale, thread.file)
+        const path = message === undefined
+          ? undefined
+          : entry.project.resources.find(r => r.id === message.resource)?.path
+        const node = entry.project.locations(thread.key).find(n => n.locale === thread.locale && n.leaf && (path === undefined || n.path === path))
         return {
           ...thread,
           project: entry.name,
