@@ -21,6 +21,11 @@ minimumReleaseAgeExclude:
   - '@x18n/lsp@0.1.5'
   - '@x18n/node@0.1.5'
   - '@x18n/ui@0.1.5'
+  - '@intlify/core-base@11.5.2'
+  - '@intlify/devtools-types@11.5.2'
+  - '@intlify/message-compiler@11.5.2'
+  - '@intlify/shared@11.5.2'
+  - vue-i18n@11.5.2
 
 trustPolicy: no-downgrade
 # Older releases of Nuxt and comark-docs dependencies predate provenance publishing;
@@ -71,6 +76,7 @@ shellEmulator: true
 
 packages:
   - packages/*
+  - test/conformance
   - docs
 
 # nuxt-og-image (via comark-docs) requires a satori without GHSA-wx4j-mvgx-mqwp.
@@ -80,6 +86,7 @@ overrides:
 allowBuilds:
   '@parcel/watcher': false
   '@vscode/vsce-sign': true
+  es5-ext: false
   esbuild: true
   keytar: false
   simple-git-hooks: true
@@ -153,6 +160,15 @@ catalogs:
     vue: ^3.5.44
   inlined:
     '@antfu/utils': ^9.3.0
+  runtime:
+    '@formatjs/icu-messageformat-parser': ^3.5.23
+    '@formatjs/intl': ^6.2.1
+    '@intlify/message-compiler': ^11.5.2
+    i18next: ^27.2.13
+    intl-messageformat: ^10.5.3
+    svelte-i18n: ^4.0.1
+    use-intl: ^4.16.2
+    vue-i18n: ^11.5.2
   testing:
     # 1.63 drives the browsers preinstalled in the dev container (chromium 1243).
     '@playwright/test': ~1.64.1

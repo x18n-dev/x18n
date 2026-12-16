@@ -1,0 +1,19 @@
+{
+  "name": "@x18n/conformance",
+  "type": "module",
+  "private": true,
+  "description": "Behavior conformance tests against real i18n runtimes",
+  "devDependencies": {
+    "@formatjs/icu-messageformat-parser": "catalog:runtime",
+    "@formatjs/intl": "catalog:runtime",
+    "@intlify/message-compiler": "catalog:runtime",
+    "@x18n/builtins": "workspace:*",
+    "@x18n/core": "workspace:*",
+    "i18next": "catalog:runtime",
+    "intl-messageformat": "catalog:runtime",
+    "svelte": "catalog:deps",
+    "svelte-i18n": "catalog:runtime",
+    "use-intl": "catalog:runtime",
+    "vue-i18n": "catalog:runtime"
+  }
+}
