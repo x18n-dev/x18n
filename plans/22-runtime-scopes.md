@@ -1,6 +1,6 @@
 # 22 - Runtime scopes and blocks (RFC)
 
-**Status**: draft, request for discussion. Tracked in [#203](https://github.com/x18n-dev/x18n/issues/203). Phases 1 and 2 are recorded below. This document records the survey to run before changing the core scope and block APIs. The conclusions belong in this document and in [decisions.md](./decisions.md) once settled. Implementation bugs and immediate follow-ups stay in [21-local-messages.md](./21-local-messages.md).
+**Status**: draft, request for discussion. Tracked in [#203](https://github.com/x18n-dev/x18n/issues/203). Phases 1 to 3 are recorded below. This document records the survey to run before changing the core scope and block APIs. The conclusions belong in this document and in [decisions.md](./decisions.md) once settled. Implementation bugs and immediate follow-ups stay in [21-local-messages.md](./21-local-messages.md).
 
 ## Context
 
@@ -354,17 +354,117 @@ Surveyed on 2026-12-16 from package source and documentation (evidence level 1).
 | API consequence | The preset must treat keys as flat (key separator off or literal) and provider context as a tree-dependent divergence. No namespace or component-layer concept is needed. |
 | Evidence | `react-intl` 12.2.3 `index.js` (`IntlProviderImpl`, `FormattedMessage`, `formatMessage`); `@formatjs/intl` 6.2.1; current react-intl preset and conformance adapter. |
 
+## Phase 3 results: framework and namespace containers
+
+Surveyed on 2026-12-16 from package source, types and documentation (evidence level 1). Current presets were compared against the runtime behavior.
+
+### laravel-vue-i18n 2.9.0
+
+| Field | Finding |
+| --- | --- |
+| Containers | Laravel translation files: nested PHP files `lang/{locale}/{namespace}.php` / `resources/lang/...` compiled by the Vite or Mix plugin into `php_{locale}.json`, and flat JSON files `lang/{locale}.json` keyed by whole sentences. |
+| Scope types | No namespaces at runtime. PHP file names become leading key segments (`auth.failed`); JSON keys are whole sentences. One active locale plus an optional fallback locale. |
+| Default scope | A call reads the shared `I18n` instance for the current locale; PHP keys may use `/` and are also tried with dots. With `fallbackMissingTranslations: true`, the fallback language map fills missing keys. |
+| Selection | Plugin options `lang`, `fallbackLang` (default `en`), `fallbackMissingTranslations`, `resolve` and `shared`; locale is reactive through `loadLanguage`/`loadLanguageAsync`. |
+| Block syntax | None. |
+| Lookup order | Active messages first; `trans` falls back to the fallback-missing map when enabled; missing returns the key. A PHP path is tried as written, then with `/` replaced by `.`. |
+| Ownership | PHP file paths and JSON sentence keys in one locale map; `php_{locale}.json` generated copies are ignored locales in x18n. |
+| Static readability | Literal keys and `lang`/`fallbackLang` config are readable. Async language loading, reactive `wTrans` updates and a dynamically chosen locale are runtime state. |
+| Write behavior | Writes go to `lang/{locale}.json` for extraction or to the matching PHP file for PHP keys; no block insertion. |
+| API consequence | Namespace-like prefixes come from PHP file layout, while JSON keys are flat sentences. The existing Laravel resource/key rules already match this; no new layer. |
+| Evidence | `laravel-vue-i18n` 2.9.0 `dist/index.mjs` (`DEFAULT_OPTIONS`, `I18n.trans`, `wTrans`, `findTranslation`, fallback loading); package README; current laravel-vue-i18n preset. |
+
+### @jsverse/transloco 8.4.1
+
+| Field | Finding |
+| --- | --- |
+| Containers | Locale JSON files or loader responses, optionally one folder per scope (`{namespaces}/{locale}.json`); loaded into `TranslocoService.translations` per scope and language. |
+| Scope types | Named scopes (lazy-loaded folders, loader scopes or aliases) and inline structural-directive scopes with `prefix`/`read`; provider scope via `provideTranslocoScope`/`TRANSLOCO_SCOPE` (multi provider). No component message layer. |
+| Default scope | `TranslocoService.translate(key)` uses the active language and the global key; a scope adds a prefix when `scopes.autoPrefixKeys` is on. Structural directives add `prefix.` to `t(...)` in their element; a provider scope and inline scope resolve through `ScopeResolver`. |
+| Selection | Literal structural-directive `prefix`/`read` or provider scope; literal/array key path (`scope.key`); `prepareTransloco` config for default/fallback languages; loader scope objects with alias. Scope selection is static from the template/provider, language selection is reactive. |
+| Block syntax | None. Scope loaders are folders or loader definitions, not SFC blocks. |
+| Lookup order | Active language, then configured fallback language(s); scope prefix is applied to the key, then the key is looked up in the loaded translation map; missing handler/fallback strategy handles the rest. |
+| Ownership | Translations live in the service map per language and scope; a scope folder's keys are namespaced by its camelCase alias (or an explicit alias). |
+| Static readability | Inline `prefix`/`read` and provider scopes are readable from templates/providers; scope loaders/config are project config. Dynamic keys and runtime scope objects are not static. |
+| Write behavior | Writes go to the scope's locale file or the global locale file; no block insertion. |
+| API consequence | Scope is a key prefix plus a loader folder, not a message layer. Preset config needs scope aliases/default language/fallback; provider scopes are project config data. |
+| Evidence | `@jsverse/transloco` 8.4.1 `fesm2022/jsverse-transloco.mjs` (`TranslocoService.translate`, `resolveLangAndScope`, `ScopeResolver`, `TranslocoDirective`, `provideTranslocoScope`); `lib/transloco.config.d.ts`; current transloco preset and scope scanner. |
+
+### @ngx-translate/core 18.1.0
+
+| Field | Finding |
+| --- | --- |
+| Containers | Per-language translation objects loaded by a `TranslateLoader` into `TranslateStore`; JSON/JS files or custom loaders. No namespace or SFC block. |
+| Scope types | Root `TranslateService` and child services created by `provideChildTranslateService()` in an Angular injector subtree; a child has its own store/loader and a parent pointer. Nested services form a hierarchy; an isolated subtree root has no parent. |
+| Default scope | The nearest `TranslateService` in the Angular injector. A child looks up its own store in the active language then fallback chain, then walks the parent chain; current language and fallback selection delegate to the root. |
+| Selection | Angular DI/injector hierarchy (`provideTranslateService` / `provideChildTranslateService`); literal or dynamic key argument to `translate`/`instant`/pipe; `fallbackLang` or `fallbackLangs` on the root. |
+| Block syntax | None. |
+| Lookup order | Child own store for the requested language (active then fallback chain), then parent chain; root resolves active language then fallback languages; missing handler or key fallback at the end. |
+| Ownership | Each service owns its `TranslateStore` and loader; a child can override a key for its injector subtree while the root keeps the shared message. |
+| Static readability | Loader/config and literal keys are readable. Angular injector hierarchy and `provideChildTranslateService` placement require project analysis; dynamic keys and runtime service overrides are unknown. |
+| Write behavior | Writes go to the language files loaded by the service/loader; no block insertion. |
+| API consequence | Child service hierarchy is an injector/subtree message scope, not an SFC block or namespace. It needs preset project data or a documented divergence; `keySeparator` and fallback language are preset config. |
+| Evidence | `@ngx-translate/core` 18.1.0 `fesm2022/ngx-translate-core.mjs` (`provideChildTranslateService`, `TranslateService.parent`, `getTextToInterpolate`, `getParsedResultForKey`, `use` delegation); `types/ngx-translate-core.d.ts`; package README. |
+
+### angular-i18next 22.0.0
+
+| Field | Finding |
+| --- | --- |
+| Containers | The i18next resource store loaded by angular-i18next; same namespace files and async namespace loading as i18next. |
+| Scope types | i18next namespaces plus Angular provider scopes: `I18NEXT_NAMESPACE` prefixes a namespace (`nsSeparator`), `I18NEXT_SCOPE` prefixes a key scope (`keySeparator`); both can be string or array and are resolved through the Angular injector hierarchy. `I18NEXT_INSTANCE` can supply a custom i18next instance. |
+| Default scope | `I18NextPipe` injects `ns` and `scope` from the nearest providers and prepends scope then namespace by default; `PrependScope`/`prependNamespace` options can turn either off. `I18NextService` direct calls do not use these provider prefixes. |
+| Selection | Provider tokens in a module/component subtree; literal pipe options `ns`, `prependScope`, `prependNamespace`; route `I18NEXT_NAMESPACE_RESOLVER` for lazy namespaces; `I18NEXT_INSTANCE` for a separate instance. |
+| Block syntax | None. |
+| Lookup order | i18next namespace and `fallbackNS` lookup, then the language fallback hierarchy; scope is prepended to the key before namespace resolution. Arrays fall back through their entries. |
+| Ownership | Language/namespace resources in the i18next store; provider scopes select the prefixed key, not a separate message store, unless a custom `I18NEXT_INSTANCE` is supplied. |
+| Static readability | Provider values and literal pipe options are readable; the preset scans project provider scopes and pipe spans. Runtime provider changes, route-loaded namespaces and dynamic keys are not static. |
+| Write behavior | Writes go to namespace locale files; no block insertion. |
+| API consequence | Namespace and scope prefixes are preset/Angular data. The provider/injector hierarchy is a project-scope input, not a core layer; `I18NEXT_INSTANCE` is instance isolation |
+| Evidence | `angular-i18next` 22.0.0 `fesm2022/angular-i18next.mjs` (`I18NextPipe.transform`, `prependScope`, `prependNamespace`, `I18NEXT_SCOPE`, `I18NEXT_NAMESPACE`); `types/angular-i18next.d.ts`; package README; current preset scanner and project scan. |
+
+### @angular/localize 22.3.3
+
+| Field | Finding |
+| --- | --- |
+| Containers | Per-locale translation files listed in `angular.json` (`i18n.locales`), in XLIFF 1.2/2.0, XMB/XTB, JSON or ARB; source messages extracted by `ng extract-i18n`; template `i18n` markers and `$localize` tagged strings. |
+| Scope types | None. One catalog per locale/build; message identity is a message id (custom `@@id` or computed from message text, meaning and legacy ids). |
+| Default scope | The active build/runtime locale catalog; `$localize.locale` or the compile-time locale determines the message table. No namespace, fallback locale or component scope. |
+| Selection | `angular.json` `i18n.sourceLocale` and `i18n.locales` file mapping; template `i18n` attributes and `$localize` metadata; locale chosen at build or `$localize` runtime loading. |
+| Block syntax | None; `i18n` template attributes and `$localize` are markers, not custom blocks. |
+| Lookup order | Exact message id lookup in the active locale catalog; computed ids can match legacy ids. Missing `$localize` translations throw a missing-translation error; no nested key path or fallback namespace. |
+| Ownership | Each locale file owns its translation targets keyed by message id; the source message and its id identify the entry; dots in ids are literal. |
+| Static readability | `i18n` markup, `$localize` metadata and custom ids are readable; computed ids depend on Angular's message-id algorithm; the locale and translation file set come from `angular.json`. |
+| Write behavior | Writes update locale translation files and source extraction files; placeholder markup is preserved; no block insertion. |
+| API consequence | Flat message ids (key separator off), `angular.json` as preset config, and compiler-owned message-id generation. No namespace or scope layer in core. |
+| Evidence | `@angular/localize` 22.3.3 `types/localize.d.ts` (`parseMetadata`, `parseMessage`, `translate`, custom and legacy ids, locale); current angular-localize preset and docs. |
+
+### typesafe-i18n 5.27.1
+
+| Field | Finding |
+| --- | --- |
+| Containers | Generated TypeScript/JS modules per locale: `src/i18n/{locale}/index.ts` and namespace folders `src/i18n/{locale}/{namespace}/index.ts`; runtime dictionaries expose message functions on `LL`/`$LL` proxies or framework adapters. |
+| Scope types | Locale plus namespace folder; the namespace name is a key-path segment (`dashboard.title`). No component-local, provider or isolated message scope in the runtime. |
+| Default scope | The active locale's generated dictionary; namespace selection is the generated key path. There is no automatic runtime fallback to the base locale; prefill/copy the base translation or manage a fallback in the app. |
+| Selection | Locale from the app/framework adapter and async load functions; namespace from the generated folder/key path; literal `LL.path()` calls. No per-call scope option. |
+| Block syntax | None. |
+| Lookup order | Resolve the function path in the loaded locale dictionary (`LL.dashboard.title()`); the function is absent or returns an empty string when that locale is not loaded; no locale fallback in the runtime. |
+| Ownership | One generated dictionary per locale/namespace; the proxy or adapter holds the active dictionary. |
+| Static readability | Generated objects, keys and literal `LL.*` calls are readable; async locale loading and dynamically selected locale are runtime state. |
+| Write behavior | Writes edit generated locale objects/modules or namespace files; no block insertion; generated types and `satisfies` wrappers must be preserved. |
+| API consequence | Namespace is a folder/key path and locale is a dictionary module. Flat generated files are preset resources; no message layer or namespace separator rule beyond nested object paths. |
+| Evidence | `typesafe-i18n` 5.27.1 `types/runtime/src/core.d.mts` (translation functions, namespaces), generator types (`namespaces`), package README (async locale loading, base fallback advice); current typesafe-i18n preset and docs. |
+
 ## Next survey plan
 
-Phases 1 and 2 establish the component-local and namespace/factory facts above. The remaining groups run in order, each producing one section in this document with evidence levels and conformance cases for every observed fact:
+Phases 1 to 3 establish the component-local, namespace/factory and framework/container facts above. The last survey group runs next, producing one section in this document with evidence levels and conformance cases for every observed fact:
 
-1. **Phase 3: framework and namespace containers** (`laravel-vue-i18n`, `transloco`, `ngx-translate`, `angular-i18next`, `angular-localize`, `typesafe-i18n`). Focus: directive/pipe/template containers, namespace selection, key prefixes and what a preset must supply as data or hooks.
-2. **Phase 4: file and module registries** (`i18next` `src`/module loading, `cargo-i18n`, `i18nice`, `ruby-rails`, `polyglot`, `svelte-i18n`). Focus: carriers, locale fallback, generated resources and static readability; only record differences from the common file case.
+1. **Phase 4: file and module registries** (`i18next` `src`/module loading, `cargo-i18n`, `i18nice`, `ruby-rails`, `polyglot`, `svelte-i18n`). Focus: carriers, locale fallback, generated resources and static readability; only record differences from the common file case.
 
-Follow-ups from Phases 1 and 2 before core API design:
+Follow-ups from Phases 1 to 3 before core API design:
 
 - Verify `src` block ownership and duplicate `src` references across components for vue-i18n, nuxt-i18n and fluent-vue.
 - Add namespace-specific conformance cases for i18next `fallbackNS`/`defaultNS`, next-intl strict namespace lookup, next-international flat scope and `#` plural keys, nuxt-i18n-micro route chunks, and react-intl flat key separators.
-- Keep `keySeparator`/`nsSeparator` as preset data: i18next uses both, next-intl uses dot-path namespace resolution, and react-intl treats dots as literal id characters.
-- Record provider/context scope (react-intl, react-i18next, next-intl nested providers) and active-route scope (nuxt-i18n-micro) as documented divergences unless a static scope hook is designed.
+- Keep `keySeparator`/`nsSeparator` as preset data: i18next uses both, next-intl uses dot-path namespace resolution, and react-intl and angular-localize treat dots as literal id characters.
+- Record provider/context scope (react-intl, react-i18next, next-intl nested providers), Angular child services/providers (ngx-translate, angular-i18next, transloco scopes) and active-route scope (nuxt-i18n-micro) as documented divergences or preset project data unless a static scope hook is designed.
+- Confirm message id handling for angular-localize and namespace-folder paths for typesafe-i18n in conformance/resource tests.
 - Keep the current core API unchanged until the open questions below are settled in a decisions entry.
