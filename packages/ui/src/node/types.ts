@@ -270,6 +270,13 @@ export interface KeyTable {
   readonly sourceLocale: LocaleCode
   readonly locales: readonly LocaleCode[]
   readonly rows: readonly KeyRow[]
+  /** Scanned files with at least one usage, including files with no definite key match. */
+  readonly sourceFiles?: readonly {
+    readonly path: string
+    /** Each message that a call in this file definitely reads, once per layer. */
+    readonly messages: readonly MessageRef[]
+    readonly dynamic: boolean
+  }[]
 }
 
 /** Lines of code around a position. */

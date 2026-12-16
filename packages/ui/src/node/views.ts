@@ -1,4 +1,4 @@
-import type { Answers, Diagnostic, EditOp, KeyString, LineIndex, LocaleCode, LocaleCoverage, MessageChange, MessageState, Plan, ReviewState, Usage, UsageMatch, WireDiagnostic } from '@x18n/core'
+import type { Answers, Diagnostic, EditOp, KeyString, LineIndex, LocaleCode, LocaleCoverage, MessageChange, MessageRef, MessageState, Plan, ReviewState, Usage, UsageMatch, WireDiagnostic } from '@x18n/core'
 import type { AnalysisView, ApplyView, DiagnosticCount, DiagnosticPage, DiagnosticQuery, ExplainView, HistoryView, KeyDetail, KeyTable, PlanView, ProjectSummary, Snippet, UiProject, UnusedDeletionQuery, UnusedDeletionView, UsageView } from './types'
 import { createLineIndex, errors, placeholderProblems, toWireDiagnostic } from '@x18n/core'
 import { diagnosticPageSize, localeProblemCodes } from './constants'
@@ -218,8 +218,21 @@ export function keyTable({ name, project }: UiProject): KeyTable {
       })
     }
   }
+  // Keep paths with only dynamic or undefined usages in the file picker.
+  const files = new Map<string, { messages: Set<MessageRef>, dynamic: boolean }>()
+  for (const { usage } of project.usages()) {
+    let source = files.get(usage.path)
+    if (!source) {
+      source = {
+        messages: new Set(),
+        dynamic: false,
+      }
+      files.set(usage.path, source)
+    }
+    source.dynamic ||= usage.dynamic !== false
+  }
   // Global keys first, then the keys each component owns, so a block message is listed with its file.
-  const entries: { readonly key: KeyString, readonly file: string | undefined }[] = [
+  const entries: MessageRef[] = [
     ...project.keys().map(key => ({ key, file: undefined })),
   ]
   for (const file of new Set(project.resources.flatMap(r => r.layer === 'file' && r.file !== undefined
@@ -229,41 +242,53 @@ export function keyTable({ name, project }: UiProject): KeyTable {
       entries.push({ key, file })
   }
   const now = Date.now()
+  const rows = entries.map((entry) => {
+    const { key, file } = entry
+    const info = project.get(key, file)
+    // A call can read a shared message even when its component owns other messages.
+    for (const { usage, possible } of info?.usages ?? []) {
+      if (!possible)
+        files.get(usage.path)!.messages.add(entry)
+    }
+    // A plain loop: no arrays per key, and no `Math.max(...spread)` on large projects.
+    let changedAt: number | undefined
+    for (const locale of project.locales) {
+      const at = project.history(key, locale, file)?.updatedAt
+      if (at !== undefined)
+        changedAt = Math.max(changedAt ?? -Infinity, Math.min(at, now))
+    }
+    const states: Record<LocaleCode, MessageState> = {}
+    for (const m of info?.messages ?? []) {
+      if (m.state)
+        states[m.locale] = m.state
+    }
+    return {
+      key,
+      ...file === undefined
+        ? {}
+        : { file },
+      namespace: info?.namespace,
+      label: info?.label,
+      values: Object.fromEntries((info?.messages ?? []).map(m => [m.locale, m.value])),
+      missing: missing.get(key) ?? [],
+      unused: unused.has(idOf(key, file)),
+      diagnostics: diagnostics.get(idOf(key, file)) ?? 0,
+      outdated: outdated.get(key) ?? [],
+      changedAt,
+      reviews: reviews.get(idOf(key, file)) ?? {},
+      states,
+    }
+  })
   return {
     project: name,
     sourceLocale: project.sourceLocale,
     locales: project.locales,
-    rows: entries.map(({ key, file }) => {
-      const info = project.get(key, file)
-      // A plain loop: no arrays per key, and no `Math.max(...spread)` on large projects.
-      let changedAt: number | undefined
-      for (const locale of project.locales) {
-        const at = project.history(key, locale, file)?.updatedAt
-        if (at !== undefined)
-          changedAt = Math.max(changedAt ?? -Infinity, Math.min(at, now))
-      }
-      const states: Record<LocaleCode, MessageState> = {}
-      for (const m of info?.messages ?? []) {
-        if (m.state)
-          states[m.locale] = m.state
-      }
-      return {
-        key,
-        ...file === undefined
-          ? {}
-          : { file },
-        namespace: info?.namespace,
-        label: info?.label,
-        values: Object.fromEntries((info?.messages ?? []).map(m => [m.locale, m.value])),
-        missing: missing.get(key) ?? [],
-        unused: unused.has(idOf(key, file)),
-        diagnostics: diagnostics.get(idOf(key, file)) ?? 0,
-        outdated: outdated.get(key) ?? [],
-        changedAt,
-        reviews: reviews.get(idOf(key, file)) ?? {},
-        states,
-      }
-    }),
+    rows,
+    sourceFiles: [...files].sort(([a], [b]) => a.localeCompare(b)).map(([path, source]) => ({
+      path,
+      messages: [...source.messages],
+      dynamic: source.dynamic,
+    })),
   }
 }
 
