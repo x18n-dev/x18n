@@ -5,7 +5,7 @@
 import type { ErrorCode } from '../../packages/core/src/index'
 import { existsSync } from 'node:fs'
 import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises'
-import { dirname, join, relative } from 'node:path'
+import { dirname, join } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { allChecks } from '../../packages/builtins/src/checks/index'
@@ -20,7 +20,6 @@ import vscodePackage from '../../packages/vscode/package.json' with { type: 'jso
 import vscodeStrings from '../../packages/vscode/package.nls.json' with { type: 'json' }
 import { presetGroups, ungroupedPresets } from '../preset-groups'
 import { checkNotes, configNotes, errorNotes, invalidResource, optInChecks } from './notes'
-import { translatedDirs, translatedPages } from './translate'
 
 const repo = fileURLToPath(new URL('../../', import.meta.url))
 const docs = fileURLToPath(new URL('../', import.meta.url))
@@ -1274,30 +1273,6 @@ async function presetGroupTables(): Promise<{ block?: string, problems: string[]
 
 /** ---- Run ---- */
 
-/** Files in the generated directories that this run does not write. */
-async function stalePaths(): Promise<string[]> {
-  const stale: string[] = []
-  for (const dir of generatedDirs) {
-    for (const file of existsSync(join(docs, dir))
-      ? await readdir(join(docs, dir))
-      : []) {
-      const path = `${dir}/${file}`
-      if (file.endsWith('.md') && !outputs.has(path))
-        stale.push(path)
-    }
-  }
-  for (const dir of await translatedDirs()) {
-    for (const file of existsSync(join(docs, dir))
-      ? await readdir(join(docs, dir), { recursive: true, withFileTypes: true })
-      : []) {
-      const path = `${dir}/${relative(join(docs, dir), join(file.parentPath, file.name))}`
-      if (file.isFile() && !outputs.has(path))
-        stale.push(path)
-    }
-  }
-  return stale
-}
-
 async function main(): Promise<void> {
   const check = process.argv.includes('--check')
   await configPage()
@@ -1311,15 +1286,16 @@ async function main(): Promise<void> {
   checkPages()
   const presetProblems = await markedPages()
 
-  // The translated pages are built from the English ones, including those generated above.
-  const english = new Map([...outputs].map(([path, content]) => [
-    path.slice('content/'.length),
-    content,
-  ]))
-  for (const [path, content] of await translatedPages(english))
-    outputs.set(path, content)
-
-  const stale = await stalePaths()
+  const stale: string[] = []
+  for (const dir of generatedDirs) {
+    for (const file of existsSync(join(docs, dir))
+      ? await readdir(join(docs, dir))
+      : []) {
+      const path = `${dir}/${file}`
+      if (file.endsWith('.md') && !outputs.has(path))
+        stale.push(path)
+    }
+  }
   const changed: string[] = []
   for (const [path, content] of outputs) {
     const file = join(docs, path)

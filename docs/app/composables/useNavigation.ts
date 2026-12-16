@@ -2,8 +2,6 @@ import type { NavigationMenuItem } from '@nuxt/ui/components/NavigationMenu.vue'
 import type { NavigationItem } from 'comark-content'
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
 import type { PageGroup } from '../../preset-groups'
-import type { DocsLocale } from '../utils/locales'
-import { docsLocales, localizePath } from '../utils/locales'
 
 export interface NavGroup {
   label: string
@@ -61,9 +59,7 @@ function childIsActive(target: string, route: RouteLocationNormalizedLoaded): bo
 }
 
 // Shadows the comark-docs layer's composable: a tab with `sections` may also
-// carry `children`, so it shows a dropdown and still drives the sidebar, each
-// locale gets its own tabs and sidebar (see `utils/locales.ts`), and there is
-// no GitHub tab (the header has a GitHub button).
+// carry `children`, so it shows a dropdown and still drives the sidebar.
 
 /** The `header.nav` groups from app.config; defaults to one tab per top-level navigation node. */
 function navGroups(navigation: NavigationItem[], base: string): NavGroup[] {
@@ -80,73 +76,58 @@ function navGroups(navigation: NavigationItem[], base: string): NavGroup[] {
   }))
 }
 
-/**
- * The navigation of the active locale: the children of its `/<slug>` node, or, for English, the tree
- * without the translated locales.
- */
-function localeNavigation(navigation: NavigationItem[], routeBase: string, locale: DocsLocale): NavigationItem[] {
-  if (locale.slug)
-    return navigation.find(item => item.path === `${routeBase}/${locale.slug}`)?.children ?? []
-  const translated = new Set(docsLocales.filter(l => l.slug).map(l => `${routeBase}/${l.slug}`))
-  return navigation.filter(item => !translated.has(item.path))
-}
-
-/** An internal link of a manual tab, in the active locale. */
-function localeLink(to: string, locale: DocsLocale): string {
-  return to.startsWith('http')
-    ? to
-    : localizePath(to, locale)
-}
-
-/** High-level navbar items, one per configured nav group. The GitHub link and the locale select are header buttons. */
+/** High-level navbar items, one per configured nav group (plus GitHub). */
 export function useMainNavigation(): ComputedRef<NavigationMenuItem[]> {
   const route = useRoute()
   const content = useDocsContent()
-  const active = useDocsLocale()
+  const { github } = useAppConfig()
   const navigation = inject<Ref<NavigationItem[]>>('navigation', ref([]))
 
   return computed<NavigationMenuItem[]>(() => {
-    const { locale, base } = active.value
-    const label = (text: string): string => locale.labels?.[text] ?? text
-    const nav = localeNavigation(navigation.value ?? [], content.value.routeBase, locale)
+    const base = content.value.base
     const seg = segmentOf(route.path, base)
 
     const bySegment = new Map<string, NavigationItem>()
-    for (const item of nav) bySegment.set(segmentOf(item.path, base), item)
+    for (const item of navigation.value ?? []) bySegment.set(segmentOf(item.path, base), item)
 
     const items: NavigationMenuItem[] = []
 
-    for (const group of navGroups(nav, base)) {
+    for (const group of navGroups(navigation.value ?? [], base)) {
       // Manual tab: an explicit app-route link, optionally with a dropdown.
       const node = group.sections?.map(s => bySegment.get(s)).find(Boolean)
       if (!group.to && !node)
         continue
-      const to = group.to
-        ? localeLink(group.to, locale)
-        : group.link === 'section'
-          ? node!.path
-          : firstLeaf(node!)
+      const to = group.to ?? (group.link === 'section'
+        ? node!.path
+        : firstLeaf(node!))
       items.push({
-        label: label(group.label),
+        label: group.label,
         to,
         active: group.sections?.length
           ? group.sections.includes(seg)
-          : seg === segmentOf(localeLink(group.activePath ?? group.to!, locale), base),
+          : seg === segmentOf(group.activePath ?? to, base),
         ...(group.children?.length && {
-          children: group.children.map((child) => {
-            const childTo = localeLink(child.to, locale)
-            return {
-              label: label(child.label),
-              to: childTo,
-              target: child.to.startsWith('http')
-                ? '_blank'
-                : undefined,
-              active: !child.to.startsWith('http') && childIsActive(child.activePath
-                ? localeLink(child.activePath, locale)
-                : childTo, route),
-            }
-          }),
+          children: group.children.map(child => ({
+            label: child.label,
+            to: child.to,
+            target: child.to.startsWith('http')
+              ? '_blank'
+              : undefined,
+            active: !child.to.startsWith('http') && childIsActive(child.activePath ?? child.to, route),
+          })),
         }),
+      })
+    }
+
+    const githubUrl
+      = github?.url || (github?.owner && github?.name
+        ? `https://github.com/${github.owner}/${github.name}`
+        : '')
+    if (githubUrl) {
+      items.push({
+        label: 'GitHub',
+        to: githubUrl,
+        target: '_blank',
       })
     }
 
@@ -220,15 +201,14 @@ function activeGroup(navigation: NavigationItem[], base: string, path: string): 
 export function useFilteredNavigation(): ComputedRef<NavigationItem[]> {
   const route = useRoute()
   const content = useDocsContent()
-  const active = useDocsLocale()
   const navigation = inject<Ref<NavigationItem[]>>('navigation', ref([]))
 
   return computed<NavigationItem[]>(() => {
-    const { locale, base } = active.value
-    const nav = localeNavigation(navigation.value ?? [], content.value.routeBase, locale)
+    const base = content.value.base
+    const nav = navigation.value ?? []
 
-    const group = activeGroup(nav, base, route.path)
-    const sections = group?.sections
+    const active = activeGroup(nav, base, route.path)
+    const sections = active?.sections
     // Manual tabs (no sections) have no content sidebar; fall back to the full tree.
     if (!sections?.length)
       return nav
@@ -237,8 +217,8 @@ export function useFilteredNavigation(): ComputedRef<NavigationItem[]> {
     if (sections.length === 1) {
       const node = nav.find(item => segmentOf(item.path, base) === sections[0])
       const pages = (node?.children ?? []).filter(child => child.path !== node?.path)
-      return node && group.groups?.length
-        ? groupPages(node, pages, group.groups, group.ungrouped ?? [], route.path)
+      return node && active.groups?.length
+        ? groupPages(node, pages, active.groups, active.ungrouped ?? [], route.path)
         : pages
     }
 
