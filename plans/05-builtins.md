@@ -116,13 +116,19 @@ The conformance suite in `test/conformance/` checks a preset's message and looku
 
 | Preset | Runtime package | Baseline major |
 | --- | --- | --- |
-| `vue-i18n` | `vue-i18n` (parser from `@intlify/message-compiler`) | 11 |
-| `i18next` | `i18next` | 27 |
+| `vue-i18n`, `nuxt-i18n` | `vue-i18n` (parser from `@intlify/message-compiler`) | 11 |
+| `i18next`, `react-i18next`, `svelte-i18next`, `angular-i18next` | `i18next` | 27 |
 | `next-intl` | `use-intl` | 4 |
-| `react-intl` | `@formatjs/intl` (parser from `@formatjs/icu-messageformat-parser`) | 6 |
+| `react-intl`, `ember-intl`, `adonisjs` | `@formatjs/intl` (shared ICU engine; parser from `@formatjs/icu-messageformat-parser`) | 6 |
 | `svelte-i18n` | `svelte-i18n` (parser from `intl-messageformat` 10) | 4 |
+| `lingui` | `@lingui/core` (parser from `@messageformat/parser`) | 6 |
+| `fluent-vue`, `fluent-react` | `@fluent/bundle` | 0 |
+| `polyglot` | `node-polyglot` | 2 |
+| `gravity-ui-i18n` | `@gravity-ui/i18n` | 1 |
+| `vscode-extension` | `@vscode/l10n` | 0 |
+| `nuxt-i18n-micro` | `@i18n-micro/core` | 2 |
 
-Presets without an adapter rely on hand-written fixture tests. A difference from the runtime is either an x18n bug or an intentional approximation listed with a reason in `test/conformance/support/divergences.ts`, which the suite asserts still differs. See [15-quality.md](./15-quality.md#tests) and issue #201.
+Presets without an adapter rely on hand-written fixture tests. The remaining presets need a runtime this Node package cannot load (Angular compiler, browser or extension host, PHP, Ruby, Python, Flutter/Dart, .NET/Android, Rust) or compile messages ahead of time (`paraglide`, `lit-localize`). A difference from the runtime is either an x18n bug or an intentional approximation listed with a reason in `test/conformance/support/divergences.ts`, which the suite asserts still differs. See [15-quality.md](./15-quality.md#tests) and issue #201.
 
 ## Checks
 
