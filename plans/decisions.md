@@ -123,7 +123,7 @@ Each entry: what was decided, what else was considered, and why. New decisions g
 - Why `--fix`: fixes are already ops on the diagnostics, so one generic flag covers every check, plugin checks included, and `--only` picks which. Why levels, as in Biome: a fix that only adds is safe in hooks and CI, a fix that deletes (unused keys, translations) loses data, so it takes an explicit opt-in.
 - `recommended` set: invalid keys and broken messages are errors; untranslated and unused keys are warnings. `strict` turns warnings into errors.
 - Untranslated keys are reported once per key, at the source entry.
-- The editor shows exactly the same diagnostics.
+- The editor shows the same diagnostics for each file. See [D49](#d49---keep-required-locales-separate-from-discovery-filters) for project diagnostics without a file.
 - Why: one mental model, the same as `tsc` and the TS errors in an editor.
 
 ## D21 - `x18n.config.ts` is primary; no editor overrides
@@ -306,3 +306,31 @@ Each entry: what was decided, what else was considered, and why. New decisions g
 - Decided: the node host's flush merges this session's entries into the file as it is on disk, so an entry no command read survives. `CacheStore.prune(prefix)` drops a namespace a run rebuilt from scratch: a full scan prunes `scan:`, a full git walk prunes `git-history:`, and translation answers are never pruned.
 - Considered: one file per namespace, as the issue suggested. That keeps `check` off the translation entries but still drops the ones a `translate --keys` or single-locale run never reads, since that run rewrites its own bucket from what it touched.
 - Why: flush used to write back only the entries the command read, so any source edit made the next `x18n check` delete every cached translation and the next translate paid the provider again. Merging fixes the scoped runs too; pruning only where a run rebuilds a whole namespace keeps the file bounded.
+
+## D49 - Keep required locales separate from discovery filters
+
+When the last resource for a locale disappears, that locale can disappear from coverage too. Use an opt-in `required-locales` check to declare which locales a project must provide. For example, `checks: { 'required-locales': ['error', { locales: ['en', 'fr'] }] }` requires both codes and allows extra locales.
+
+The source locale is required only when listed. One resource with the exact code in any namespace of the same project is enough. For example, if the project requires `fr-CA`, a fallback to `fr` can supply text but cannot satisfy that requirement.
+
+The top-level `locales` option filters discovery. A shared filter can include `fr` even in a project that only ships `en`. Treating the filter as a requirement breaks that project. We also considered a top-level `requiredLocales` list. Keeping the list under `checks` lets projects choose the severity in the same place.
+
+A discovered resource counts even if it is empty or fails to parse. Other diagnostics cover missing messages and parse errors. If `locales` or `ignoreLocales` excludes a required code, report the filter conflict. The check cannot tell whether the excluded resource exists.
+
+The enabled check requires a nonempty `locales` array of nonempty strings. It accepts custom codes and counts each code once. Validate the entire list when the check runs so a mistake cannot block unrelated commands such as `x18n keys`. If the list is invalid, report one error and stop this check for the project.
+
+Report one diagnostic per affected locale so readers can see and filter each result directly. A missing resource uses the configured severity. A filter conflict always produces an error because the check cannot evaluate that locale. The message names the root config or the plugin that set the filter when the project did not, since `ignoreLocales` merges additively and a project cannot clear an entry. Continue with the rest of the list.
+
+Declaring a required locale leaves the project's locale list and coverage unchanged. For example, if the last French resource disappears, report `fr` without adding a row with 0% coverage.
+
+These diagnostics have no key or file location. A missing resource or filter conflict identifies the affected locale. An invalid list applies to the whole project. The CLI, UI and MCP keep their existing filters, and the CLI keeps its baseline behavior. The language server publishes only diagnostics with a file location.
+
+## D50 - Search can match a complete message with substituted params
+
+A developer can copy `你好世界!` from the app when the stored message is `你好{name}!`. For [#162](https://github.com/x18n-dev/x18n/issues/162), template matching is opt-in. It matches the whole query against decoded fixed text and one or more ordinary placeholders identified by the project's syntax plugins. Each placeholder consumes at least one Unicode code point and may consume spaces and line breaks. A template needs at least one non-whitespace character of fixed text, so `第{page}页` qualifies and `{count} {name}` does not. Messages that require plural branch selection, expansion of another key or an explicit formatter are outside the initial scope.
+
+With the option enabled, search ranks whole stored values first, followed by stored-value substrings, whole template matches and fuzzy matches. A substring appears in the stored message. A template can explain the same text only if the app supplied the right parameters. Search keeps both results when they belong to different keys. Among templates, more non-whitespace code points of decoded fixed text rank higher. Search keeps the best locale per key, preferring the source locale on a tie. The `exact` option still disables fuzzy matching and can be combined with template matching.
+
+Plugins decide whether a message uses only supported placeholders. Search skips unsupported templates but can still match their stored text. Each occurrence matches independently, including repeated names and positional placeholders. Fixed text follows the existing case-insensitive search and preserves whitespace and punctuation.
+
+The CLI option is `--match-templates`. Core, LSP and MCP accept `matchTemplates: true`. Each result contains the stored value in its existing `value` field, so a caller can inspect the original template. The result format stays the same.

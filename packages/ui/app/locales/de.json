@@ -29,7 +29,9 @@
     "values": "Werte",
     "showAllLocales": "Alle Sprachen anzeigen",
     "file": "Datei",
-    "description": "Notiz"
+    "description": "Notiz",
+    "otherLayers": "Andere Ebenen ({count})",
+    "sharedLayer": "Geteilt"
   },
   "edit": {
     "dismiss": "Schließen",

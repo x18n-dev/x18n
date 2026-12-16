@@ -8,9 +8,17 @@ export function applyEdit(ops: readonly UiEditOp[], force = false): Promise<Appl
   return backend.value!.apply({ project: projectName.value, ops, force })
 }
 
-export function setMessage(key: string, locale: string, value: MessageLeaf, force = false): Promise<ApplyView> {
+export function setMessage(key: string, locale: string, value: MessageLeaf, file?: string, force = false): Promise<ApplyView> {
   return applyEdit([
-    { type: 'set', key, locale, value },
+    {
+      type: 'set',
+      key,
+      ...file === undefined
+        ? {}
+        : { file },
+      locale,
+      value,
+    },
   ], force)
 }
 

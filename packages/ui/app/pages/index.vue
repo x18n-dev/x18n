@@ -10,8 +10,9 @@ import UiPage from '../components/ui/UiPage.vue'
 import UiSection from '../components/ui/UiSection.vue'
 import UiStat from '../components/ui/UiStat.vue'
 import { formatPercent, languageName, t } from '../i18n'
+import { keyIdentity, keyRoute } from '../links'
 import { translatePrompt } from '../prompt'
-import { locales, currentProject as project, recentKeys } from '../state'
+import { locales, currentProject as project, recentKeys, useLive } from '../state'
 
 function share(locale: LocaleSummary, count: number): number {
   return locale.total === 0
@@ -56,7 +57,20 @@ function toggle(change: ChangeGroup): void {
 }
 
 const RECENT_LIMIT = 20
-const shownRecent = computed(() => recentKeys.value.slice(0, RECENT_LIMIT))
+const table = useLive((b, project) => b.keys(project))
+/** Where a recently changed key lives: the shared layer when it holds one, else the block that does. */
+const fileOfKey = computed(() => {
+  const map = new Map<string, string | undefined>()
+  for (const row of table.value?.rows ?? []) {
+    if (!map.has(row.key) || row.file === undefined)
+      map.set(row.key, row.file)
+  }
+  return map
+})
+const shownRecent = computed(() => recentKeys.value.slice(0, RECENT_LIMIT).map(key => ({
+  key,
+  file: fileOfKey.value.get(key),
+})))
 
 // The title button covers every locale that has work left; with none, it says there is nothing to do.
 const translatable = computed(() => (project.value?.locales ?? []).filter(l => l.code !== project.value?.sourceLocale))
@@ -156,9 +170,9 @@ const stats = computed(() => project.value && [
         </UiSection>
         <UiSection index="04" :title="t('overview.recent')">
           <div class="flex flex-wrap gap-1 px-4 py-3">
-            <ChangedValues v-for="key in shownRecent" :key="key" :project="project.name" :key-name="key">
-              <NuxtLink :to="`/keys/${encodeURIComponent(key)}`" class="focus-ring border border-base px-1.5 font-mono text-xs hover:border-inverse">
-                {{ key }}
+            <ChangedValues v-for="entry in shownRecent" :key="keyIdentity(entry.key, entry.file)" :project="project.name" :key-name="entry.key" :file="entry.file">
+              <NuxtLink :to="keyRoute(entry.key, entry.file)" class="focus-ring border border-base px-1.5 font-mono text-xs hover:border-inverse">
+                {{ entry.key }}
               </NuxtLink>
             </ChangedValues>
             <span v-if="!recentKeys.length" class="color-muted">{{ t('overview.noRecent') }}</span>
@@ -179,12 +193,12 @@ const stats = computed(() => project.value && [
         <div v-if="isOpen(change, i)" class="border-t border-base">
           <NuxtLink
             v-for="entry in change.keys"
-            :key="entry.key"
-            :to="`/keys/${encodeURIComponent(entry.key)}`"
+            :key="keyIdentity(entry.key, entry.file)"
+            :to="keyRoute(entry.key, entry.file)"
             class="focus-ring grid grid-cols-[minmax(0,20rem)_1fr] items-center gap-4 border-b border-base py-1.5 ps-10 pe-4 transition-colors last:border-b-0 hover:bg-hover"
           >
             <span dir="ltr" class="truncate font-mono text-xs">{{ entry.key }}</span>
-            <ChangedValues :project="project.name" :key-name="entry.key" :locales="entry.locales" />
+            <ChangedValues :project="project.name" :key-name="entry.key" :file="entry.file" :locales="entry.locales" />
           </NuxtLink>
           <p v-if="change.total > change.keys.length" class="py-1.5 ps-10 pe-4 text-xs color-muted">
             {{ t('history.more', { count: change.total - change.keys.length }) }}

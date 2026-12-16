@@ -563,7 +563,13 @@ const methodDocs = {
     kind: 'request',
     params: 'PositionParams',
     result: 'KeyAtResult | null',
-    doc: 'The key or key prefix at a position, in code or in a locale file.',
+    doc: 'The key or key prefix at a position, in code or in a locale file. `file` names the layer of the message, omitted for the global layer.',
+  },
+  keyInfo: {
+    kind: 'request',
+    params: 'PositionParams',
+    result: 'KeyInfoResult | null',
+    doc: 'The key under a position with its per-locale values, open review threads and usage count. `file` names the layer of the message, omitted for the global layer.',
   },
   tree: {
     kind: 'request',
@@ -599,7 +605,7 @@ const methodDocs = {
     kind: 'request',
     params: 'SearchParams',
     result: 'SearchMatch[]',
-    doc: 'Keys found by their value in any locale, best first: fuzzy unless `exact`, ignoring case. Each match has the matched value, its locale entry and the usages. At most 100.',
+    doc: 'Finds keys by their value in any locale, ignoring case, best first: fuzzy unless `exact`, and `matchTemplates` also finds messages with filled-in placeholders. Each match has the stored value, its locale entry, the usages and `file` for a message of the file layer. At most 100.',
   },
   decorations: {
     kind: 'request',
@@ -625,6 +631,12 @@ const methodDocs = {
     result: 'string',
     doc: 'The translate prompt for a locale, as markdown.',
   },
+  reviews: {
+    kind: 'request',
+    params: 'ReviewsParams',
+    result: 'ReviewsResult',
+    doc: 'Review threads, in key and locale order. `file` keeps the threads of one layer; `open` keeps unresolved ones. Each thread carries `file` when it belongs to the file layer.',
+  },
   explain: {
     kind: 'request',
     params: undefined,
@@ -640,12 +652,15 @@ const methodDocs = {
 } satisfies { readonly [K in keyof typeof lspMethods]: { kind: string, params: string | undefined, result: string | undefined, doc: string } }
 
 const commandDocs = {
-  set: { args: '{ project?, key, locale?, value }', doc: 'Sets one value. `locale` defaults to the source locale.' },
-  delete: { args: '{ project?, key, locale? }', doc: 'Deletes a key in one locale, or in all locales.' },
+  set: { args: '{ project?, key, file?, locale?, value }', doc: 'Sets one value. `locale` defaults to the source locale. With `file`, sets the message of that component block (the file layer).' },
+  delete: { args: '{ project?, key, file?, locale? }', doc: 'Deletes a key in one locale, or in all locales. With `file`, deletes only the message of that component block.' },
   deleteUnused: { args: '{ project? }', doc: 'Deletes the keys that `x18n/unusedDeletion` lists, in every locale, through `workspace/applyEdit`. Default: every project.' },
   renamePrefix: { args: '{ project?, key, to }', doc: 'Renames every key under a prefix, in locale files and code.' },
   extract: { args: '{ uri }', doc: 'Extracts every hard string of a file.' },
   migrateI18nAlly: { args: '{ uri }', doc: 'Returns the files that the migration from i18n-ally writes, as `MigrationResult`. Nothing is written.' },
+  review: { args: '{ project?, key, file?, locale, review, text?, suggestion? }', doc: 'Adds a review comment, written to disk at once. With `file`, the thread belongs to the message of that component block.' },
+  resolveReview: { args: '{ project?, id }', doc: 'Resolves a review comment.' },
+  applySuggestion: { args: '{ project?, id }', doc: 'Sets the suggested value and resolves the suggestion.' },
 } satisfies { readonly [K in keyof typeof lspCommands]: { args: string, doc: string } }
 
 async function lspPage(): Promise<void> {
@@ -777,7 +792,7 @@ With \`lsp-mode\`, register x18n as an add-on server so that it runs next to the
 
 ## Standard features
 
-The server treats keys as symbols. It supports go to definition, go to implementation, references, rename (with prepare), hover, inlay hints, completion of keys, code actions (quick fixes, extraction and inline), document symbols, workspace symbols, code lenses and diagnostics. Diagnostics are the same as the ones from \`x18n check\`.
+The server treats keys as symbols. It supports go to definition, go to implementation, references, rename (with prepare), hover, inlay hints, completion of keys, code actions (quick fixes, extraction and inline), document symbols, workspace symbols, code lenses and diagnostics. The server publishes diagnostics from the same checks as \`x18n check\` when they have a file location.
 
 ### Code actions
 
@@ -857,6 +872,16 @@ ${declaration(server, 'Settings')}
 \`\`\`
 
 A hover shows the value per locale and the number of usages. It links to \`x18n.openKey\`, \`x18n.copyTranslatePrompt\` and \`x18n.translateWithAgent\` only when the client lists them in \`hoverCommands\`, because a client that cannot run a \`command:\` URL opens it as a link and fails. The default is no links.
+
+## Message identity
+
+A message belongs to the global layer (the shared locale files) or to the file layer (one component's own block; its host file is the component). Key strings never name the layer: \`t('buy')\` is the same call for both.
+
+- \`file\` is the host file of the file layer, relative to the project root with \`/\`. Omitted, the message is a shared one.
+- Results carry it on \`KeyAtResult\`, \`KeyInfoResult\`, \`SearchMatch\` and \`ReviewThreadInfo\`. \`x18n/reviews\` also filters by \`file\`.
+- A client sends the \`file\` of the message it shows back verbatim in \`x18n.set\`, \`x18n.delete\` and \`x18n.review\`. Without it those commands act on the global layer. Commands that take a comment id (\`x18n.resolveReview\`, \`x18n.applySuggestion\`) need no \`file\`.
+- A file-layer call reads its own file's message when that layer holds the key, and the global layer otherwise. Results name the layer of the message a key resolves to, so a call that falls back carries no \`file\`. Usage counts name the calls that resolve to that message: \`KeyInfoResult.usages\` for the layer of the message, \`totalUsages\` for every call of the spelling, and the hover writes \`3 usages (1 in this layer)\` when they differ. The key page lists the other layers' calls too.
+- The field is additive. A client that ignores \`file\` keeps working against the global layer, and every request it sends keeps its meaning. The UI RPC and the MCP tools use the same identity, \`(key, file?)\`.
 
 ## Custom methods
 
@@ -1022,7 +1047,15 @@ function checkExample(id: string, severity: string): string {
   const property = /^[a-z]\w*$/i.test(id)
     ? id
     : `'${id}'`
-  return `\`\`\`ts [x18n.config.ts]\nimport { defineConfig } from '@x18n/core'\n\nexport default defineConfig({\n  checks: {\n    ${property}: '${severity}',\n  },\n})\n\`\`\``
+  const setting = id === 'required-locales'
+    ? `[
+      'error',
+      {
+        locales: ['en', 'fr'],
+      },
+    ]`
+    : `'${severity}'`
+  return `\`\`\`ts [x18n.config.ts]\nimport { defineConfig } from '@x18n/core'\n\nexport default defineConfig({\n  checks: {\n    ${property}: ${setting},\n  },\n})\n\`\`\``
 }
 
 function checkPages(): void {
@@ -1073,7 +1106,7 @@ ${invalidResource.notes}
 `)
   const reporterIds = Object.keys(reporters).map(id => code(id)).join(', ')
   page('content/9.checks/index.md', 'Checks', 'Every built-in check of x18n check, with its default severity.', `
-A check reads the project and reports diagnostics. A diagnostic is one reported issue with a code, a severity and optional fixes. \`x18n check\` runs every check, and the editor shows the same diagnostics.
+A check reads the project and reports diagnostics. A diagnostic is one reported issue with a code, a severity and optional fixes. \`x18n check\` runs every enabled check. The editor shows diagnostics that have a file location.
 
 The \`recommended\` set is every check that is not \`off\` below. Override the severity of a check in \`checks\`:
 

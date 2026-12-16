@@ -8,6 +8,7 @@ import UiPage from '../components/ui/UiPage.vue'
 import UiSegmented from '../components/ui/UiSegmented.vue'
 import VirtualList from '../components/VirtualList.vue'
 import { t } from '../i18n'
+import { keyIdentity, keyRoute } from '../links'
 import { backend, projectName, useLive } from '../state'
 
 const analysis = useLive((b, project) => b.analysis(project))
@@ -27,7 +28,14 @@ const undefinedByKey = computed(() => {
 })
 const dynamic = computed(() => (usages.value ?? []).filter(u => u.dynamic !== false))
 const all = computed(() => (usages.value ?? []).filter(u => !filter.value || u.path.includes(filter.value) || (u.key ?? u.raw).includes(filter.value)))
-const unused = computed(() => analysis.value?.unused ?? [])
+/** One row per unused message: the key and the file that owns it (none for the shared layer). */
+const unused = computed(() => [
+  ...(analysis.value?.unusedMessages ?? []),
+]
+  .sort((a, b) => a.key.localeCompare(b.key) || (a.file ?? '').localeCompare(b.file ?? '')))
+const undefinedKeys = computed(() => new Set((analysis.value?.undefinedUsages ?? []).flatMap(u => u.key === undefined
+  ? []
+  : [u.key])))
 
 // The bulk delete: a dry run first, then the write after the user confirms.
 const deletion = ref<UnusedDeletionView>()
@@ -65,7 +73,7 @@ const tabs = computed(() => [
   },
   {
     value: 'unused' as const,
-    label: t('usages.unused', { count: analysis.value?.unused.length ?? 0 }),
+    label: t('usages.unused', { count: unused.value.length }),
   },
   {
     value: 'dynamic' as const,
@@ -107,7 +115,7 @@ const tabs = computed(() => [
         <p class="flex-auto text-xs color-muted">
           {{ t('usages.unusedHint') }}
         </p>
-        <button v-if="backend?.capabilities.write && analysis?.unused.length && !deletion" class="btn-outline" :disabled="busy" @click="planDeletion">
+        <button v-if="backend?.capabilities.write && unused.length && !deletion" class="btn-outline" :disabled="busy" @click="planDeletion">
           {{ t('usages.deleteUnused') }}
         </button>
       </div>
@@ -142,11 +150,12 @@ const tabs = computed(() => [
           </button>
         </div>
       </div>
-      <VirtualList :items="unused" :estimate="29" :get-key="k => k">
-        <template #default="{ item: key }">
-          <NuxtLink :to="`/keys/${encodeURIComponent(key)}`" class="focus-ring flex items-center gap-2 border-b border-base px-4 py-1.5 font-mono text-xs transition-colors hover:bg-hover">
+      <VirtualList :items="unused" :estimate="29" :get-key="ref => keyIdentity(ref.key, ref.file)">
+        <template #default="{ item: ref }">
+          <NuxtLink :to="keyRoute(ref.key, ref.file)" class="focus-ring flex items-center gap-2 border-b border-base px-4 py-1.5 font-mono text-xs transition-colors hover:bg-hover">
             <span class="i-ph-ghost-duotone color-faint" />
-            {{ key }}
+            <span class="truncate">{{ ref.key }}</span>
+            <span class="shrink-0 text-[10px] color-faint">{{ ref.file ?? t('detail.sharedLayer') }}</span>
           </NuxtLink>
         </template>
       </VirtualList>
@@ -174,10 +183,13 @@ const tabs = computed(() => [
         <template #default="{ item: usage }">
           <div class="grid grid-cols-[minmax(0,22rem)_1fr] items-center gap-4 border-b border-base px-4 py-1 transition-colors hover:bg-hover">
             <FilePath :path="usage.path" :line="usage.line" />
-            <NuxtLink v-if="usage.key" :to="`/keys/${encodeURIComponent(usage.key)}`" class="truncate font-mono text-xs hover:underline">
-              {{ usage.key }}
-            </NuxtLink>
-            <span v-else class="truncate font-mono text-xs color-muted">{{ usage.raw }}</span>
+            <div class="flex min-w-0 items-center gap-2">
+              <NuxtLink v-if="usage.key" :to="keyRoute(usage.key, usage.messageFile)" class="truncate font-mono text-xs hover:underline">
+                {{ usage.key }}
+              </NuxtLink>
+              <span v-else class="truncate font-mono text-xs color-muted">{{ usage.raw }}</span>
+              <span v-if="usage.key && !undefinedKeys.has(usage.key)" class="shrink-0 text-[10px] color-faint">{{ usage.messageFile ?? t('detail.sharedLayer') }}</span>
+            </div>
           </div>
         </template>
       </VirtualList>

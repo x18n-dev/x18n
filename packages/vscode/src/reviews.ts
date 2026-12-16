@@ -97,10 +97,13 @@ export function useReviews(x18n: X18nClient, execute: (command: string, arg: obj
         : l10n.t('x18n: type a comment first.'))
       return
     }
-    const { project, key, locale } = thread.info
+    const { project, key, file, locale } = thread.info
     await execute(serverCommands.review, {
       project,
       key,
+      ...file === undefined
+        ? {}
+        : { file },
       locale,
       review,
       ...review === 'suggestion'

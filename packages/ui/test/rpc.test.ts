@@ -2,7 +2,7 @@ import type { Workspace } from '@x18n/node'
 import type { DevframeNodeContext } from 'devframe'
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { loadWorkspace } from '@x18n/node'
 import { createX18nDevframe } from '@x18n/ui'
@@ -17,6 +17,57 @@ let project: string
 
 /** What the client receives: JSON drops `undefined` fields. */
 const wire = (value: unknown): unknown => JSON.parse(JSON.stringify(value))
+
+async function withLayers(files: Record<string, string>, run: (context: DevframeNodeContext, name: string, dir: string) => Promise<void>): Promise<void> {
+  const dir = await mkdtemp(join(tmpdir(), 'x18n-layer-rpc-'))
+  for (const [path, content] of Object.entries(files)) {
+    await mkdir(dirname(join(dir, path)), { recursive: true })
+    await writeFile(join(dir, path), content)
+  }
+  const ws = await loadWorkspace({ cwd: dir, cache: false })
+  const context = await createHostContext({
+    cwd: dir,
+    mode: 'dev',
+    host: {
+      mountStatic: () => {},
+      resolveOrigin: () => 'http://localhost',
+      getStorageDir: () => join(dir, '.devframe'),
+    },
+  })
+  try {
+    await createX18nDevframe(ws.projects).setup(context)
+    await run(context, ws.projects[0]!.name, dir)
+  }
+  finally {
+    ws.projects.forEach(p => p.project.dispose())
+    await rm(dir, { recursive: true, force: true })
+  }
+}
+
+const pkg = JSON.stringify({
+  dependencies: { 'vue-i18n': '*' },
+})
+
+function layerFiles(): Record<string, string> {
+  return {
+    'package.json': pkg,
+    'src/locales/en.json': JSON.stringify({
+      'title': 'Shared title',
+      'dead': 'Shared dead',
+      'ghost': 'Shared ghost',
+      'shared-only': 'Shared only',
+    }),
+    'src/locales/de.json': JSON.stringify({
+      'title': 'Geteilter Titel',
+      'dead': 'Geteilt tot',
+      'ghost': 'Geteilt Geist',
+      'shared-only': 'Nur geteilt',
+    }),
+    'src/Global.vue': `<template>\n  <p>{{ $t('title') }}</p>\n  <p>{{ $t('dead') }}</p>\n</template>\n`,
+    'src/Banner.vue': `<script setup lang="ts">\nimport { useI18n } from 'vue-i18n'\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template>\n  <p>{{ t('title') }}</p>\n  <p>{{ t('title') }}</p>\n  <p>{{ t('ghost') }}</p>\n  <p>{{ t('shared-only') }}</p>\n</template>\n<i18n locale="en">{ "title": "Block title", "dead": "Block dead", "ghost": "Block ghost" }</i18n>\n<i18n locale="de">{ "title": "Block-Titel", "dead": "Block tot", "ghost": "Block Geist" }</i18n>\n`,
+    'src/Footer.vue': `<script setup lang="ts">\nimport { useI18n } from 'vue-i18n'\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template>\n  <p>{{ t('title') }}</p>\n</template>\n<i18n locale="en">{ "title": "Footer title", "dead": "Footer dead" }</i18n>\n<i18n locale="de">{ "title": "Footer-Titel", "dead": "Footer tot" }</i18n>\n`,
+  }
+}
 
 beforeAll(async () => {
   // A fixed directory name keeps the project name (and the snapshots) stable.
@@ -176,6 +227,24 @@ describe('agent tools', () => {
     }
   })
 
+  it('finds the stored message behind rendered text with matchTemplates', async () => {
+    const query = { query: 'Hello Ada', exact: true }
+    expect(await ctx.agent.invoke('x18n:search', query)).toMatchObject({ total: 0, matches: [] })
+    expect(await ctx.agent.invoke('x18n:search', { ...query, matchTemplates: true })).toMatchObject({
+      total: 1,
+      matches: [
+        {
+          key: 'app.greeting',
+          locale: 'en',
+          value: 'Hello {name}',
+          usages: [
+            { path: 'src/App.vue' },
+          ],
+        },
+      ],
+    })
+  })
+
   it('returns placeholder problems instead of writing', async () => {
     const before = await readFile(join(root, 'src/locales/de.json'), 'utf8')
     expect(wire(await ctx.agent.invoke('x18n:set_messages', {
@@ -287,6 +356,385 @@ describe('reviews', () => {
     })
     expect(JSON.parse(await readFile(join(root, 'src/locales/de.json'), 'utf8')).app.title).toBe('Meine Anwendung')
     expect(await ctx.rpc.invokeLocal('x18n:reviews', { project, open: true })).toEqual([])
+  })
+  it('reviews and marks a component block through the edit ops', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'x18n-file-layer-'))
+    await mkdir(join(dir, 'src/locales'), { recursive: true })
+    await writeFile(join(dir, 'package.json'), JSON.stringify({
+      dependencies: { 'vue-i18n': '*' },
+    }))
+    await writeFile(join(dir, 'src/locales/en.json'), '{ "title": "App", "dead": "Shared dead" }\n')
+    await writeFile(join(dir, 'src/Banner.vue'), `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <p>{{ t('title') }}</p>
+</template>
+
+<i18n locale="en">
+{ "title": "Sale", "dead": "Block dead" }
+</i18n>
+<i18n locale="de">
+{ "title": "Ausverkauf alt", "dead": "Block tot" }
+</i18n>
+`)
+    await writeFile(join(dir, 'src/Global.vue'), `<template>\n  <p>{{ $t('title') }}</p>\n  <p>{{ $t('dead') }}</p>\n</template>\n`)
+    await writeFile(join(dir, 'src/BlockOnly.vue'), `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <p>{{ t('block-only') }}</p>
+</template>
+
+<i18n locale="en">
+{ "block-only": "Only in this block" }
+</i18n>
+`)
+    await writeFile(join(dir, 'src/Missing.vue'), `<template>\n  <p>{{ $t('block-only') }}</p>\n</template>\n`)
+    const ws = await loadWorkspace({ cwd: dir, cache: false })
+    const context = await createHostContext({
+      cwd: dir,
+      mode: 'dev',
+      host: {
+        mountStatic: () => {},
+        resolveOrigin: () => 'http://localhost',
+        getStorageDir: () => join(dir, '.devframe'),
+      },
+    })
+    try {
+      await createX18nDevframe(ws.projects).setup(context)
+      const name = ws.projects[0]!.name
+      const applied = await context.rpc.invokeLocal('x18n:apply', {
+        project: name,
+        ops: [
+          {
+            type: 'review',
+            key: 'title',
+            locale: 'de',
+            review: 'suggestion',
+            suggestion: 'Ausverkauf',
+            file: 'src/Banner.vue',
+          },
+          {
+            type: 'mark-fresh',
+            key: 'title',
+            locales: ['de'],
+            file: 'src/Banner.vue',
+          },
+        ],
+      })
+      expect(applied).toMatchObject({ applied: true })
+      const threads = wire(await context.rpc.invokeLocal('x18n:reviews', { project: name, key: 'title' })) as { key: string, file?: string, comments: { id: string }[] }[]
+      expect(threads).toMatchObject([
+        {
+          key: 'title',
+          file: 'src/Banner.vue',
+        },
+      ])
+      await context.rpc.invokeLocal('x18n:apply', {
+        project: name,
+        ops: [
+          {
+            type: 'apply-suggestion',
+            id: threads[0]!.comments[0]!.id,
+          },
+        ],
+      })
+      // The block takes the value; the shared file keeps its own message.
+      expect(await readFile(join(dir, 'src/Banner.vue'), 'utf8')).toContain('Ausverkauf')
+      expect(JSON.parse(await readFile(join(dir, 'src/locales/en.json'), 'utf8'))).toEqual({ title: 'App', dead: 'Shared dead' })
+      const yaml = await readFile(join(dir, '.x18n/reviews.yml'), 'utf8')
+      expect(yaml).toContain('files:')
+      expect(yaml).toContain('src/Banner.vue:')
+      // The detail query names the file, and counts the calls that resolve to each layer.
+      const detail = wire(await context.rpc.invokeLocal('x18n:key', {
+        project: name,
+        key: 'title',
+        file: 'src/Banner.vue',
+      })) as { key: string, file?: string, usages: { path: string }[], otherUsages: { file?: string, usages: { path: string }[] }[] }
+      expect(detail).toMatchObject({
+        key: 'title',
+        file: 'src/Banner.vue',
+      })
+      expect(detail.usages.map(usage => usage.path)).toEqual(['src/Banner.vue'])
+      expect(detail.otherUsages).toMatchObject([
+        {
+          usages: [
+            { path: 'src/Global.vue' },
+          ],
+        },
+      ])
+      expect(detail.otherUsages[0]!.file).toBeUndefined()
+      const sharedDetail = wire(await context.rpc.invokeLocal('x18n:key', {
+        project: name,
+        key: 'title',
+      })) as { usages: { path: string }[], otherUsages: { file?: string, usages: { path: string }[] }[] }
+      expect(sharedDetail.usages.map(usage => usage.path)).toEqual(['src/Global.vue'])
+      expect(sharedDetail.otherUsages).toMatchObject([
+        {
+          file: 'src/Banner.vue',
+          usages: [
+            { path: 'src/Banner.vue' },
+          ],
+        },
+      ])
+      // A call whose key is defined in no layer belongs to no message list.
+      const blockOnly = wire(await context.rpc.invokeLocal('x18n:key', {
+        project: name,
+        key: 'block-only',
+        file: 'src/BlockOnly.vue',
+      })) as { usages: { path: string }[], otherUsages: unknown[] }
+      expect(blockOnly.usages.map(usage => usage.path)).toEqual(['src/BlockOnly.vue'])
+      expect(blockOnly.otherUsages).toEqual([])
+      // Unused is per message: the block's dead key is unused, the shared one is read by Global.vue.
+      const analysis = wire(await context.rpc.invokeLocal('x18n:analysis', { project: name })) as { unusedMessages: { key: string, file?: string }[] }
+      expect(analysis.unusedMessages).toEqual([
+        { key: 'dead', file: 'src/Banner.vue' },
+      ])
+      const unusedPlan = wire(await context.rpc.invokeLocal('x18n:delete-unused', { project: name })) as { deleted: { key: string, file?: string, messages: { locale: string }[] }[], kept: unknown[] }
+      expect(unusedPlan.deleted).toMatchObject([
+        {
+          key: 'dead',
+          file: 'src/Banner.vue',
+        },
+      ])
+      expect(unusedPlan.kept).toEqual([])
+      await context.rpc.invokeLocal('x18n:delete-unused', {
+        project: name,
+        confirm: true,
+      })
+      // The shared dead message keeps its value and its call.
+      expect(JSON.parse(await readFile(join(dir, 'src/locales/en.json'), 'utf8'))).toEqual({ title: 'App', dead: 'Shared dead' })
+      expect(await readFile(join(dir, 'src/Banner.vue'), 'utf8')).not.toContain('Block dead')
+      // The agent's batch write names the file too.
+      await context.agent.invoke('x18n:set_messages', {
+        file: 'src/Banner.vue',
+        messages: {
+          de: { title: 'Neu' },
+        },
+      })
+      expect(await readFile(join(dir, 'src/Banner.vue'), 'utf8')).toContain('Neu')
+      expect(JSON.parse(await readFile(join(dir, 'src/locales/en.json'), 'utf8'))).toEqual({ title: 'App', dead: 'Shared dead' })
+      // The agent tool names the same file.
+      await context.agent.invoke('x18n:review', {
+        key: 'title',
+        locale: 'de',
+        review: 'comment',
+        text: 'Note',
+        file: 'src/Banner.vue',
+      })
+      const after = wire(await context.rpc.invokeLocal('x18n:reviews', { project: name, key: 'title' })) as { file?: string, comments: unknown[] }[]
+      expect(after[0]!.comments).toHaveLength(2)
+      // The review and usage filters name the layer too.
+      expect(wire(await context.rpc.invokeLocal('x18n:reviews', {
+        project: name,
+        key: 'title',
+        file: 'src/Banner.vue',
+      }))).toHaveLength(1)
+      expect(await context.rpc.invokeLocal('x18n:reviews', {
+        project: name,
+        key: 'title',
+        file: 'src/Other.vue',
+      })).toEqual([])
+      expect(wire(await context.rpc.invokeLocal('x18n:usages', {
+        project: name,
+        key: 'title',
+        file: 'src/Banner.vue',
+      }))).toHaveLength(1)
+      expect(await context.rpc.invokeLocal('x18n:usages', {
+        project: name,
+        key: 'title',
+        file: 'src/Other.vue',
+      })).toEqual([])
+    }
+    finally {
+      ws.projects.forEach(p => p.project.dispose())
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('local message layers', () => {
+  it('lists one row per message with its own unused and diagnostic state', async () => {
+    await withLayers(layerFiles(), async (context, name) => {
+      const table = wire(await context.rpc.invokeLocal('x18n:keys', { project: name })) as {
+        rows: { key: string, file?: string, values: Record<string, string>, unused: boolean, diagnostics: number }[]
+      }
+      expect(table.rows.filter(row => row.key === 'title').map(row => [row.file, row.values])).toEqual([
+        [
+          undefined,
+          { en: 'Shared title', de: 'Geteilter Titel' },
+        ],
+        [
+          'src/Banner.vue',
+          { en: 'Block title', de: 'Block-Titel' },
+        ],
+        [
+          'src/Footer.vue',
+          { en: 'Footer title', de: 'Footer-Titel' },
+        ],
+      ])
+      const row = (key: string, file?: string) => table.rows.find(r => r.key === key && r.file === file)!
+      expect(row('dead')).toMatchObject({ unused: false, diagnostics: 0 })
+      expect(row('dead', 'src/Banner.vue')).toMatchObject({ unused: true, diagnostics: 1 })
+      expect(row('dead', 'src/Footer.vue')).toMatchObject({ unused: true, diagnostics: 1 })
+      expect(row('ghost')).toMatchObject({ unused: true, diagnostics: 1 })
+      expect(row('ghost', 'src/Banner.vue')).toMatchObject({ unused: false, diagnostics: 0 })
+      expect(row('shared-only')).toMatchObject({ unused: false, diagnostics: 0 })
+      expect(table.rows.filter(r => r.key === 'shared-only')).toHaveLength(1)
+    })
+  })
+
+  it('names the message each call resolves to in x18n:usages', async () => {
+    await withLayers(layerFiles(), async (context, name) => {
+      interface Usage { key: string, path: string, messageFile?: string }
+      const usages = wire(await context.rpc.invokeLocal('x18n:usages', { project: name })) as Usage[]
+      const of = (key: string, path?: string) => usages.filter(u => u.key === key && (path === undefined || u.path === path))
+      expect(of('title', 'src/Banner.vue')).toEqual([
+        expect.objectContaining({ messageFile: 'src/Banner.vue' }),
+        expect.objectContaining({ messageFile: 'src/Banner.vue' }),
+      ])
+      expect(of('title', 'src/Footer.vue')).toEqual([
+        expect.objectContaining({ messageFile: 'src/Footer.vue' }),
+      ])
+      expect(of('title', 'src/Global.vue')[0]!.messageFile).toBeUndefined()
+      // The block lacks shared-only, so the call falls back to the shared message.
+      const fallback = of('shared-only', 'src/Banner.vue')
+      expect(fallback).toHaveLength(1)
+      expect(fallback[0]!.messageFile).toBeUndefined()
+      expect(wire(await context.rpc.invokeLocal('x18n:usages', {
+        project: name,
+        key: 'title',
+        file: 'src/Banner.vue',
+      }))).toHaveLength(2)
+      expect(wire(await context.rpc.invokeLocal('x18n:usages', {
+        project: name,
+        key: 'shared-only',
+        file: 'src/Banner.vue',
+      }))).toHaveLength(1)
+    })
+  })
+
+  it('groups the other layers of a key and scopes its diagnostics', async () => {
+    await withLayers(layerFiles(), async (context, name) => {
+      interface Detail {
+        key: string
+        file?: string
+        usages: { path: string }[]
+        otherUsages: { file?: string, usages: { path: string }[] }[]
+        diagnostics: { code: string, file?: string }[]
+      }
+      const block = wire(await context.rpc.invokeLocal('x18n:key', {
+        project: name,
+        key: 'title',
+        file: 'src/Banner.vue',
+      })) as Detail
+      expect(block.usages).toHaveLength(2)
+      expect(block.otherUsages.map(group => [
+        group.file,
+        group.usages.map(u => u.path),
+      ])).toEqual([
+        [
+          undefined,
+          ['src/Global.vue'],
+        ],
+        [
+          'src/Footer.vue',
+          ['src/Footer.vue'],
+        ],
+      ])
+      const shared = wire(await context.rpc.invokeLocal('x18n:key', {
+        project: name,
+        key: 'title',
+      })) as Detail
+      expect(shared.usages).toHaveLength(1)
+      expect(shared.otherUsages.map(group => [group.file, group.usages.length])).toEqual([
+        ['src/Banner.vue', 2],
+        ['src/Footer.vue', 1],
+      ])
+      const dead = wire(await context.rpc.invokeLocal('x18n:key', {
+        project: name,
+        key: 'dead',
+        file: 'src/Banner.vue',
+      })) as Detail
+      expect(dead.diagnostics.map(d => [d.code, d.file])).toEqual([
+        ['unused-key', 'src/Banner.vue'],
+      ])
+      const sharedDead = wire(await context.rpc.invokeLocal('x18n:key', {
+        project: name,
+        key: 'dead',
+      })) as Detail
+      expect(sharedDead.diagnostics).toEqual([])
+    })
+  })
+
+  it('shows a duplicate inside one component on that file\'s row and detail', async () => {
+    await withLayers({
+      'package.json': pkg,
+      'src/Hello.vue': `<script setup lang="ts">\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('dup') }}</p></template>\n<i18n locale="en">{ "dup": "A" }</i18n>\n<i18n locale="en">{ "dup": "B" }</i18n>\n`,
+    }, async (context, name) => {
+      const table = wire(await context.rpc.invokeLocal('x18n:keys', { project: name })) as {
+        rows: { key: string, file?: string, diagnostics: number }[]
+      }
+      expect(table.rows.filter(r => r.key === 'dup')).toEqual([
+        expect.objectContaining({ file: 'src/Hello.vue', diagnostics: 1 }),
+      ])
+      const detail = wire(await context.rpc.invokeLocal('x18n:key', {
+        project: name,
+        key: 'dup',
+        file: 'src/Hello.vue',
+      })) as { diagnostics: { code: string, file?: string }[] }
+      expect(detail.diagnostics.map(d => [d.code, d.file])).toContainEqual(['key-conflict', 'src/Hello.vue'])
+    })
+  })
+
+  it('shows global and parent scope blocks as unread while calls resolve to shared', async () => {
+    await withLayers({
+      'package.json': pkg,
+      'src/locales/en.json': JSON.stringify({ base: 'Base' }),
+      'src/Global.vue': `<script setup lang="ts">\nconst { t } = useI18n({ useScope: 'global' })\n</script>\n<template><p>{{ t('base') }}</p><p>{{ t('only-global') }}</p></template>\n<i18n locale="en">{ "only-global": "Global block" }</i18n>\n`,
+      'src/Parent.vue': `<script setup lang="ts">\nconst { t } = useI18n({ useScope: 'parent' })\n</script>\n<template><p>{{ t('base') }}</p><p>{{ t('only-parent') }}</p></template>\n<i18n locale="en">{ "only-parent": "Parent block" }</i18n>\n`,
+    }, async (context, name) => {
+      const table = wire(await context.rpc.invokeLocal('x18n:keys', { project: name })) as {
+        rows: { key: string, file?: string, unused: boolean }[]
+      }
+      expect(table.rows.map(r => [r.key, r.file, r.unused]).sort()).toEqual([
+        ['base', undefined, false],
+        ['only-global', 'src/Global.vue', true],
+        ['only-parent', 'src/Parent.vue', true],
+      ])
+      const usages = wire(await context.rpc.invokeLocal('x18n:usages', { project: name })) as { key: string, messageFile?: string }[]
+      expect(usages.map(u => [u.key, u.messageFile])).toEqual([
+        ['base', undefined],
+        ['only-global', undefined],
+        ['base', undefined],
+        ['only-parent', undefined],
+      ])
+    })
+  })
+
+  it('reads a block message through the MCP get tool with file', async () => {
+    await withLayers(layerFiles(), async (context, name) => {
+      const block = wire(await context.agent.invoke('x18n:get', {
+        key: 'title',
+        project: name,
+        file: 'src/Banner.vue',
+      })) as { file?: string, messages: { locale: string, value: string }[] }
+      expect(block.file).toBe('src/Banner.vue')
+      expect(block.messages.find(m => m.locale === 'en')?.value).toBe('Block title')
+      const shared = wire(await context.agent.invoke('x18n:get', {
+        key: 'title',
+        project: name,
+      })) as { file?: string, messages: { locale: string, value: string }[] }
+      expect(shared.file).toBeUndefined()
+      expect(shared.messages.find(m => m.locale === 'en')?.value).toBe('Shared title')
+    })
   })
 })
 

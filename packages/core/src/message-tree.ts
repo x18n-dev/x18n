@@ -42,8 +42,11 @@ export const indexName: RegExp = /^(?:0|[1-9]\d*)$/
 
 /** The child at `segment`: an array has only its items, by index, and no `length`. */
 export function childOf(node: MessageTree | readonly MessageNode[], segment: string): MessageNode | undefined {
-  if (!Array.isArray(node))
-    return (node as MessageTree)[segment]
+  if (!Array.isArray(node)) {
+    return Object.hasOwn(node, segment)
+      ? (node as MessageTree)[segment]
+      : undefined
+  }
   return indexName.test(segment)
     ? node[Number(segment)]
     : undefined
@@ -74,7 +77,7 @@ function cloneNode(node: MessageNode): MutableNode {
 export function cloneTree(tree: MessageTree): MutableTree {
   const out: MutableTree = {}
   for (const [segment, child] of Object.entries(tree))
-    out[segment] = cloneNode(child)
+    assign(out, segment, cloneNode(child))
   return out
 }
 
@@ -83,17 +86,23 @@ type Container = MutableTree | MutableNode[]
 const isContainer = (node: MutableNode | undefined): node is Container => typeof node === 'object' && node !== null
 
 function childIn(container: Container, segment: string): MutableNode | undefined {
-  if (!Array.isArray(container))
-    return container[segment]
-  return indexName.test(segment)
-    ? container[Number(segment)]
-    : undefined
+  return childOf(container, segment) as MutableNode | undefined
 }
 
 /** Puts `value` at `segment`. Past the end of an array the gap is filled with empty messages. */
 function assign(container: Container, segment: string, value: MutableNode): void {
   if (!Array.isArray(container)) {
-    container[segment] = value
+    if (segment === '__proto__') {
+      Object.defineProperty(container, segment, {
+        value,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      })
+    }
+    else {
+      container[segment] = value
+    }
     return
   }
   const index = Number(segment)
@@ -213,7 +222,7 @@ function sortNode(node: MessageNode, compare: (a: string, b: string) => number):
 export function sortTree(tree: MessageTree, compare: (a: string, b: string) => number): MessageTree {
   const out: MutableTree = {}
   for (const segment of Object.keys(tree).sort(compare))
-    out[segment] = sortNode(tree[segment]!, compare) as MutableNode
+    assign(out, segment, sortNode(tree[segment]!, compare) as MutableNode)
   return out
 }
 

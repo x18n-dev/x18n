@@ -134,8 +134,22 @@ describe('every i18n-ally framework is detected and understood', () => {
       'src/App.vue': '<template><p>{{ $t(\'hello\', { name }) }}</p></template>\n<fluent locale="en">\nlocal = Local\n</fluent>\n',
     })
     expect(detected(project)).toEqual(['fluent-vue'])
-    expect(project.keys()).toEqual(['bye', 'hello', 'local'])
+    expect(project.keys()).toEqual(['bye', 'hello'])
+    // The `<fluent>` block is the component's own bundle, so nothing else lists its keys.
+    expect(project.keys({ file: 'src/App.vue' })).toEqual(['local'])
     expect(project.analyze().diagnostics.map(d => `${d.code}:${d.key}`)).toContain('placeholder-mismatch:hello')
+  })
+
+  it('keeps a <fluent> block out of the shared ftl messages', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('fluent-vue'),
+      'locales/en.ftl': 'hello = Hello\n',
+      'src/App.vue': '<template><p>{{ $t(\'hello\') }}</p></template>\n<fluent locale="en">\nhello = Local hello\n</fluent>\n',
+    })
+    // The same key in two layers is two messages, so this is not a conflict.
+    expect(project.analyze().diagnostics.filter(d => d.code === 'key-conflict')).toEqual([])
+    expect(project.message('hello', 'en')?.value).toBe('Hello')
+    expect(project.message('hello', 'en', 'src/App.vue')?.value).toBe('Local hello')
   })
 
   it('polyglot, globalize, i18n-js and ember-intl', async () => {

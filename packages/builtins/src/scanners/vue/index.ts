@@ -1,7 +1,7 @@
 import type { AttributeNode, DirectiveNode, ElementNode, TemplateChildNode } from '@vue/compiler-core'
 import type { CallSpec, HardString, Plugin, Scanner, ScanResult, TextRange, UsageCandidate } from '@x18n/core'
-import type { ExpressionSpan } from '../shared/js'
-import { isTextAttribute, loadParser, scanExpressions, scanSource } from '../shared/js'
+import type { ExpressionSpan, ScanScope } from '../shared/js'
+import { createScanScope, isTextAttribute, loadParser, scanExpressions, scanSource } from '../shared/js'
 import { loadVueParser, parseSfc } from '../shared/vue-compiler'
 
 // Raw template AST node types of @vue/compiler-core.
@@ -35,7 +35,7 @@ class TemplateScan {
   readonly out: Collected = { usages: [], keySlots: [], hardStrings: [] }
   readonly expressions: ExpressionSpan[] = []
 
-  constructor(readonly parse: Awaited<ReturnType<typeof loadParser>>, readonly calls: readonly CallSpec[], readonly textAttributes: readonly string[] | undefined) {}
+  constructor(readonly parse: Awaited<ReturnType<typeof loadParser>>, readonly calls: readonly CallSpec[], readonly textAttributes: readonly string[] | undefined, readonly scope: ScanScope) {}
 
   expression(content: string, offset: number): void {
     if (content.trim())
@@ -155,6 +155,7 @@ class TemplateScan {
       merge(this.out, scanExpressions(this.parse, this.expressions, {
         calls: this.calls,
         filename: 'template.ts',
+        scope: this.scope,
       }))
     }
   }
@@ -171,7 +172,9 @@ export function vue(): Plugin {
         loadParser(),
       ])
       const sfc = parseSfc(baseParse, file.text)
-      const template = new TemplateScan(parseJs, ctx.calls, ctx.config.extract.attributes)
+      // Scripts first, so template expressions see the composer a script declares.
+      const scope = createScanScope()
+      const template = new TemplateScan(parseJs, ctx.calls, ctx.config.extract.attributes, scope)
       for (const script of sfc.scripts) {
         const lang = script.lang ?? 'js'
         merge(template.out, scanSource(parseJs, script.content, {
@@ -179,6 +182,7 @@ export function vue(): Plugin {
           ignoreCallees: ctx.config.extract.ignoreCallees,
           textAttributes: ctx.config.extract.attributes,
           offset: script.offset,
+          scope,
           filename: `script.${lang === 'tsx' || lang === 'jsx'
             ? lang
             : lang === 'ts'

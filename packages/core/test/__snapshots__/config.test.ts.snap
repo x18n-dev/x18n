@@ -621,6 +621,29 @@ exports[`schemas > config schema 1`] = `
                 ],
                 "type": "string",
               },
+              "layer": {
+                "additionalProperties": false,
+                "properties": {
+                  "default": {
+                    "enum": [
+                      "file",
+                      "global",
+                    ],
+                    "type": "string",
+                  },
+                  "file": {
+                    "items": {
+                      "type": "string",
+                    },
+                    "type": "array",
+                  },
+                  "option": {
+                    "type": "string",
+                  },
+                },
+                "required": [],
+                "type": "object",
+              },
               "namespace": {
                 "anyOf": [
                   {
@@ -1182,6 +1205,29 @@ exports[`schemas > plugin schema 1`] = `
                   "accessor",
                 ],
                 "type": "string",
+              },
+              "layer": {
+                "additionalProperties": false,
+                "properties": {
+                  "default": {
+                    "enum": [
+                      "file",
+                      "global",
+                    ],
+                    "type": "string",
+                  },
+                  "file": {
+                    "items": {
+                      "type": "string",
+                    },
+                    "type": "array",
+                  },
+                  "option": {
+                    "type": "string",
+                  },
+                },
+                "required": [],
+                "type": "object",
               },
               "namespace": {
                 "anyOf": [

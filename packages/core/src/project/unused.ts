@@ -1,15 +1,16 @@
 import type { KeyPattern } from '../types/config'
-import type { EditOp, KeyString, Usage } from '../types/model'
-import type { KeptUnusedKey, Plan, ResourceNode, UnusedDeletion, UnusedKeyDeletion, UnusedQuery } from '../types/project'
+import type { EditOp, KeyString, MessageRef, Usage } from '../types/model'
+import type { KeptUnusedKey, Plan, UnusedDeletion, UnusedKeyDeletion, UnusedQuery } from '../types/project'
 import { keyMatcher, splitKey } from '../keys'
 
 export interface UnusedDeletionOptions {
-  /** `analyze().unused`: already leaves out keys that static, prefix and derived usages, `keysInUse` and references reach. */
-  readonly unused: readonly KeyString[]
+  /** `analyze().unusedMessages`: already leaves out keys that static, prefix and derived usages, `keysInUse` and references reach. */
+  readonly unused: readonly MessageRef[]
   readonly usages: readonly Usage[]
   readonly namespaced: boolean
   readonly ignoreKeys: readonly KeyPattern[]
-  readonly locations: (key: KeyString) => readonly ResourceNode[]
+  /** The messages of one layer, in locale order. */
+  readonly messages: (key: KeyString, file: string | undefined) => readonly { readonly locale: string, readonly path: string }[]
   readonly plan: (ops: readonly EditOp[]) => Plan
 }
 
@@ -79,26 +80,44 @@ export function planUnusedDeletion(options: UnusedDeletionOptions, query: Unused
   const match = query.glob
     ? keyMatcher([query.glob])
     : undefined
-  const candidates = [...options.unused].filter(key => !ignored(key)
-    && (match === undefined || match(key))
-    && (query.namespace === undefined || splitKey(key, options.namespaced).namespace === query.namespace)).sort()
+  const candidates = [...options.unused]
+    .filter(ref => !ignored(ref.key)
+      && (match === undefined || match(ref.key))
+      && (query.namespace === undefined || splitKey(ref.key, options.namespaced).namespace === query.namespace))
+    .sort((a, b) => a.key.localeCompare(b.key) || (a.file ?? '').localeCompare(b.file ?? ''))
 
   const reach = dynamicReach(options.usages, options.namespaced)
   const keys: UnusedKeyDeletion[] = []
   const kept: KeptUnusedKey[] = []
-  for (const key of candidates) {
-    const usages = reach.reaching(key)
+  for (const ref of candidates) {
+    const usages = reach.reaching(ref.key)
     if (usages.length > 0) {
-      kept.push({ key, usages })
+      kept.push({
+        key: ref.key,
+        ...ref.file === undefined
+          ? {}
+          : { file: ref.file },
+        usages,
+      })
       continue
     }
     keys.push({
-      key,
-      messages: options.locations(key).filter(node => node.leaf).map(node => ({ locale: node.locale, path: node.path })),
+      key: ref.key,
+      ...ref.file === undefined
+        ? {}
+        : { file: ref.file },
+      messages: options.messages(ref.key, ref.file),
     })
   }
 
-  const plan = options.plan(keys.map(({ key }) => ({ type: 'delete', key, locales: 'all' })))
+  const plan = options.plan(keys.map(({ key, file }) => ({
+    type: 'delete',
+    key,
+    ...file === undefined
+      ? { layer: 'global' as const }
+      : { file },
+    locales: 'all',
+  })))
   if (reach.unscoped.length === 0 || keys.length === 0)
     return { plan, keys, kept }
   return {

@@ -46,11 +46,14 @@ export interface X18nClient {
 export interface KeyRef {
   readonly project?: string | undefined
   readonly key: string
+  /** The source file that owns the message, when it belongs to the file layer. */
+  readonly file?: string | undefined
 }
 
 export function isKeyRef(value: unknown): value is KeyRef {
   return typeof value === 'object' && value !== null && 'key' in value && typeof value.key === 'string'
     && (!('project' in value) || value.project === undefined || typeof value.project === 'string')
+    && (!('file' in value) || value.file === undefined || typeof value.file === 'string')
 }
 
 /** The project whose root holds `path` (the deepest one wins, as in the server). */

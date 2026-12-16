@@ -4,10 +4,13 @@ import type { MessageLeaf, ReviewType } from '@x18n/core'
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { applyEdit } from '../edit'
 import { t } from '../i18n'
+import { isComposing } from '../keyboard'
 import { reviewTypeOrder, reviewTypes } from '../review'
 
-const { reviewKey, locale, current, initialType = 'comment' } = defineProps<{
+const { reviewKey, file, locale, current, initialType = 'comment' } = defineProps<{
   reviewKey: string
+  /** The source file that owns the reviewed message, for a component block. */
+  file?: string | undefined
   locale: string
   /** The review type selected when it opens. */
   initialType?: ReviewType
@@ -40,6 +43,13 @@ watch(type, async (next) => {
     textField.value?.focus()
 })
 
+function onKey(event: KeyboardEvent, action: () => void): void {
+  if (isComposing(event))
+    return
+  event.preventDefault()
+  action()
+}
+
 async function send(): Promise<void> {
   if (!canSend.value)
     return
@@ -49,6 +59,9 @@ async function send(): Promise<void> {
       {
         type: 'review',
         key: reviewKey,
+        ...file === undefined
+          ? {}
+          : { file },
         locale,
         review: type.value,
         ...text.value.trim() && {
@@ -66,7 +79,7 @@ async function send(): Promise<void> {
 </script>
 
 <template>
-  <form class="border border-inverse bg-base" :aria-label="t('review.add')" @submit.prevent="send" @keydown.escape.prevent="emit('close')">
+  <form class="border border-inverse bg-base" :aria-label="t('review.add')" @submit.prevent="send" @keydown.escape="onKey($event, () => emit('close'))">
     <div class="flex flex-wrap gap-1 border-b border-base p-1" role="tablist" :aria-label="t('review.type')">
       <button
         v-for="value in reviewTypeOrder"
@@ -89,7 +102,7 @@ async function send(): Promise<void> {
       class="block w-full border-b border-base bg-transparent px-3 py-2 font-mono text-sm outline-none placeholder:color-faint"
       :placeholder="t('review.suggestionPlaceholder')"
       :aria-label="t('review.suggestionPlaceholder')"
-      @keydown.enter.prevent="send"
+      @keydown.enter="onKey($event, send)"
     >
     <textarea
       ref="textField"
@@ -99,7 +112,7 @@ async function send(): Promise<void> {
       rows="2"
       :placeholder="t('review.textPlaceholder')"
       :aria-label="t('review.textPlaceholder')"
-      @keydown.enter.exact.prevent="send"
+      @keydown.enter.exact="onKey($event, send)"
     />
     <div class="flex items-center gap-2 border-t border-base py-1 ps-3 pe-1">
       <span class="flex-auto font-mono text-[11px] color-faint">{{ t('review.hint') }}</span>

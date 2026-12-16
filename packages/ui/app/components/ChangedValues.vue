@@ -10,6 +10,8 @@ import MessageText from './MessageText.vue'
 const props = defineProps<{
   project: string
   keyName: string
+  /** The source file that owns the message, for a component's own block. */
+  file?: string | undefined
   /** The locales the table lists; every locale of the project by default. */
   locales?: readonly string[] | undefined
 }>()
@@ -19,7 +21,7 @@ const detail = ref<KeyDetail | null>()
 
 /** Read on every open, so the table shows the messages as they are now. */
 async function load(): Promise<void> {
-  detail.value = await backend.value?.key(props.project, props.keyName)
+  detail.value = await backend.value?.key(props.project, props.keyName, props.file)
 }
 </script>
 

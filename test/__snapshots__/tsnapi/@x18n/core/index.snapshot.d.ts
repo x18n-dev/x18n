@@ -7,6 +7,7 @@ export interface Analysis {
   readonly diagnostics: readonly Diagnostic[];
   readonly coverage: readonly LocaleCoverage[];
   readonly unused: readonly KeyString[];
+  readonly unusedMessages: readonly MessageRef[];
   readonly undefinedUsages: readonly Usage[];
 }
 export interface Answers {
@@ -73,6 +74,11 @@ export interface CallSpec {
   readonly kind?: "call" | "selector" | "accessor" | undefined;
   readonly key?: number | ArgSource | undefined;
   readonly namespace?: ArgSource | string | undefined;
+  readonly layer?: {
+    readonly option?: string | undefined;
+    readonly file?: readonly string[] | undefined;
+    readonly default?: "file" | "global" | undefined;
+  } | undefined;
   readonly keyPrefix?: ArgSource | undefined;
   readonly params?: ParamsSource | undefined;
   readonly defaultValue?: readonly ArgSource[] | undefined;
@@ -110,13 +116,16 @@ export interface CheckContext {
   readonly options: JsonObject;
   readonly hasScanners: boolean;
   readonly keys: () => readonly KeyString[];
+  readonly keysOf: (_?: string) => readonly KeyString[];
+  readonly layers: () => readonly string[];
   readonly messages: (_?: LocaleCode) => Iterable<Message>;
-  readonly message: (_: KeyString, _: LocaleCode) => Message | undefined;
-  readonly duplicates: (_: KeyString, _: LocaleCode) => readonly Message[];
+  readonly message: (_: KeyString, _: LocaleCode, _?: string) => Message | undefined;
+  readonly duplicates: (_: KeyString, _: LocaleCode, _?: string) => readonly Message[];
   readonly formOf: (_: KeyString) => PluralForm | undefined;
   readonly usages: () => Iterable<Usage>;
   readonly coverage: () => readonly LocaleCoverage[];
   readonly unused: () => readonly KeyString[];
+  readonly unusedMessages: () => readonly MessageRef[];
   readonly removed: (_: KeyString) => boolean;
   readonly dynamicUsages: (_: KeyString) => readonly Usage[];
   readonly undefinedUsages: () => readonly Usage[];
@@ -128,7 +137,7 @@ export interface CheckContext {
   readonly hardStrings: () => Iterable<HardString & {
     readonly path: string;
   }>;
-  readonly history: (_: KeyString, _: LocaleCode) => MessageChange | undefined;
+  readonly history: (_: KeyString, _: LocaleCode, _?: string) => MessageChange | undefined;
   readonly reviews: (_?: ReviewFilter) => readonly ReviewThread[];
 }
 export interface CheckIds {}
@@ -164,6 +173,7 @@ export interface Diagnostic {
   readonly severity: Severity;
   readonly message: string;
   readonly key: KeyString | undefined;
+  readonly file?: string | undefined;
   readonly locale: LocaleCode | undefined;
   readonly location: Location | undefined;
   readonly fixes: readonly Fix[];
@@ -171,6 +181,7 @@ export interface Diagnostic {
 export interface DiagnosticInput {
   readonly message: string;
   readonly key?: KeyString | undefined;
+  readonly file?: string | undefined;
   readonly locale?: LocaleCode | undefined;
   readonly location?: Location | undefined;
   readonly severity?: Severity | undefined;
@@ -238,10 +249,15 @@ export interface FileWrite {
   readonly path: string;
   readonly content: string;
 }
+export interface FinderCache {
+  get: <T>(_: string, _: () => T) => T;
+}
 export interface FinderContext {
   readonly host: Host;
   readonly config: ResolvedConfig;
   readonly extensions: readonly string[];
+  readonly cache: FinderCache;
+  readonly changed?: readonly string[] | undefined;
 }
 export interface Fix {
   readonly title: string;
@@ -265,6 +281,8 @@ export interface FixSummary {
 }
 export interface Format {
   readonly id: string;
+  readonly flatKeys?: boolean | undefined;
+  readonly editKeys?: ((_: string, _: readonly TextEdit[], _: FormatContext) => readonly TextEdit[] | undefined) | undefined;
   readonly extensions: readonly string[];
   readonly parse: (_: string, _: FormatContext) => ParseResult;
   readonly edit?: ((_: string, _: readonly MessageOp[], _: FormatContext) => readonly TextEdit[]) | undefined;
@@ -343,6 +361,7 @@ export interface JsonObject {
 }
 export interface KeptUnusedKey {
   readonly key: KeyString;
+  readonly file?: string | undefined;
   readonly usages: readonly Usage[];
 }
 export interface KeyContext {
@@ -371,6 +390,7 @@ export interface KeyInfo {
 export interface KeyQuery {
   readonly glob?: string | undefined;
   readonly namespace?: string | undefined;
+  readonly file?: string | undefined;
   readonly missing?: LocaleCode | undefined;
   readonly unused?: boolean | undefined;
 }
@@ -430,6 +450,7 @@ export interface LocaleFinder {
   readonly id: string;
   readonly override?: boolean | undefined;
   readonly find: (_: FinderContext) => Promise<readonly ResourceCandidate[]>;
+  readonly holdsBlock?: ((_: string) => boolean) | undefined;
   readonly resolveNew?: ((_: {
     readonly locale: LocaleCode;
     readonly namespace: string | undefined;
@@ -519,13 +540,18 @@ export interface MessageDiagnostic {
 }
 export interface MessageHistory {
   readonly changes: ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, MessageChange>>;
-  readonly valueAt?: ((_: KeyString, _: LocaleCode, _: number) => MessageLeaf | undefined) | undefined;
+  readonly files?: ReadonlyMap<string, ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, MessageChange>>> | undefined;
+  readonly valueAt?: ((_: KeyString, _: LocaleCode, _: number, _?: string) => MessageLeaf | undefined) | undefined;
 }
 export interface MessageLiteral {
   readonly syntax: string;
   readonly text: string;
   readonly value: string;
   readonly range: TextRange;
+}
+export interface MessageRef {
+  readonly key: KeyString;
+  readonly file: string | undefined;
 }
 export interface MessageSyntax {
   readonly literals?: readonly LiteralSyntax[] | undefined;
@@ -582,6 +608,7 @@ export interface PlaceholderProblem {
 export interface PlaceholderSyntax {
   readonly id: string;
   readonly find: (_: string) => readonly Placeholder[];
+  readonly canMatchTemplate?: ((_: string, _: readonly Placeholder[]) => boolean) | undefined;
   readonly validate?: ((_: string) => readonly string[]) | undefined;
   readonly example?: string | undefined;
   readonly reference?: boolean | undefined;
@@ -591,6 +618,7 @@ export interface Plan {
   readonly id: string;
   readonly revision: number;
   readonly ops: readonly EditOp[];
+  readonly answers?: Answers | undefined;
   readonly changes: readonly FileChange[];
   readonly decisions: readonly Decision[];
   readonly warnings: readonly string[];
@@ -728,10 +756,10 @@ export interface Project {
   readonly extractTemplates: readonly ExtractTemplate[];
   readonly keys: (_?: KeyQuery) => KeyString[];
   readonly search: (_: string, _?: SearchOptions) => SearchMatch[];
-  readonly get: (_: KeyString) => KeyInfo | undefined;
-  readonly message: (_: KeyString, _: LocaleCode) => Message | undefined;
+  readonly get: (_: KeyString, _?: string) => KeyInfo | undefined;
+  readonly message: (_: KeyString, _: LocaleCode, _?: string) => Message | undefined;
   readonly staticText: (_: KeyString, _: LocaleCode) => StaticText | undefined;
-  readonly lookup: (_: KeyString, _: LocaleCode) => Message | undefined;
+  readonly lookup: (_: KeyString, _: LocaleCode, _?: string) => Message | undefined;
   readonly parseKey: (_: string) => KeyString;
   readonly usages: (_?: UsageQuery) => UsageMatch[];
   readonly keyAt: (_: string, _: number) => KeyTarget | undefined;
@@ -754,8 +782,8 @@ export interface Project {
   readonly loadHistory: (_?: {
     readonly watch?: boolean | undefined;
   }) => Promise<void>;
-  readonly history: (_: KeyString, _: LocaleCode) => MessageChange | undefined;
-  readonly valueAt: (_: KeyString, _: LocaleCode, _: number) => MessageLeaf | undefined;
+  readonly history: (_: KeyString, _: LocaleCode, _?: string) => MessageChange | undefined;
+  readonly valueAt: (_: KeyString, _: LocaleCode, _: number, _?: string) => MessageLeaf | undefined;
   readonly reviews: (_?: ReviewFilter) => readonly ReviewThread[];
   readonly reviewFile: string | undefined;
   readonly reviewAuthor: () => Promise<ReviewAuthor | undefined>;
@@ -771,7 +799,9 @@ export interface Project {
   readonly localeInfo: (_: LocaleCode) => LocaleInfo;
   readonly text: (_: string) => string | undefined;
   readonly owns: (_: string) => boolean;
-  readonly plan: (_: readonly EditOp[]) => Plan;
+  readonly plan: (_: readonly EditOp[], _?: {
+    readonly answers?: Answers | undefined;
+  }) => Plan;
   readonly planUnused: (_?: UnusedQuery) => UnusedDeletion;
   readonly planFixes: (_: readonly Diagnostic[], _?: FixQuery) => FixPlan;
   readonly apply: (_: Plan, _?: {
@@ -1000,6 +1030,8 @@ export interface Resource {
   readonly path: string;
   readonly locale: LocaleCode;
   readonly namespace: string | undefined;
+  readonly layer: MessageLayer;
+  readonly file: string | undefined;
   readonly format: string;
   readonly block: ResourceBlock | undefined;
   readonly readonly: boolean;
@@ -1015,6 +1047,8 @@ export interface ResourceCandidate {
   readonly path: string;
   readonly locale: LocaleCode;
   readonly namespace: string | undefined;
+  readonly layer?: MessageLayer | undefined;
+  readonly file?: string | undefined;
   readonly format?: string | undefined;
   readonly block?: ResourceBlock | undefined;
   readonly readonly?: boolean | undefined;
@@ -1077,6 +1111,9 @@ export interface ReviewData {
       readonly [locale: LocaleCode]: MachineRecord;
     };
   } | undefined;
+  readonly files?: {
+    readonly [file: string]: ReviewLayer;
+  } | undefined;
 }
 export interface ReviewEdit {
   readonly type: ReviewType | "resolve-review" | "apply-suggestion";
@@ -1096,11 +1133,36 @@ export interface ReviewFile {
   readonly threads?: ReviewData["threads"] | undefined;
   readonly sources?: ReviewData["sources"] | undefined;
   readonly machine?: ReviewData["machine"] | undefined;
+  readonly files?: {
+    readonly [file: string]: {
+      readonly threads?: ReviewData["threads"] | undefined;
+      readonly sources?: ReviewData["sources"] | undefined;
+      readonly machine?: ReviewData["machine"] | undefined;
+    };
+  } | undefined;
 }
 export interface ReviewFilter {
   readonly key?: KeyString | undefined;
+  readonly file?: string | undefined;
   readonly locale?: LocaleCode | undefined;
   readonly open?: boolean | undefined;
+}
+export interface ReviewLayer {
+  readonly threads: {
+    readonly [key: KeyString]: {
+      readonly [locale: LocaleCode]: readonly ReviewComment[];
+    };
+  };
+  readonly sources: {
+    readonly [key: KeyString]: {
+      readonly [locale: LocaleCode]: string;
+    };
+  };
+  readonly machine?: {
+    readonly [key: KeyString]: {
+      readonly [locale: LocaleCode]: MachineRecord;
+    };
+  } | undefined;
 }
 export interface ReviewOptions {
   readonly enabled?: boolean | undefined;
@@ -1114,6 +1176,7 @@ export interface ReviewStore {
 }
 export interface ReviewThread {
   readonly key: KeyString;
+  readonly file?: string | undefined;
   readonly locale: LocaleCode;
   readonly comments: readonly ThreadComment[];
   readonly state: ReviewState | undefined;
@@ -1152,12 +1215,14 @@ export interface Scope {
 }
 export interface SearchMatch {
   readonly key: KeyString;
+  readonly file?: string | undefined;
   readonly locale: LocaleCode;
   readonly value: string;
   readonly score: number;
 }
 export interface SearchOptions {
   readonly exact?: boolean | undefined;
+  readonly matchTemplates?: boolean | undefined;
 }
 export interface SerializableConfig {
   readonly $schema?: string | undefined;
@@ -1433,6 +1498,7 @@ export interface UnusedDeletion {
 }
 export interface UnusedKeyDeletion {
   readonly key: KeyString;
+  readonly file?: string | undefined;
   readonly messages: readonly {
     readonly locale: LocaleCode;
     readonly path: string;
@@ -1458,6 +1524,8 @@ export interface Usage {
   readonly kind: UsageKind;
   readonly dynamic: false | "prefix" | "unknown";
   readonly locale: LocaleCode | undefined;
+  readonly layer: MessageLayer;
+  readonly file: string | undefined;
   readonly scopeNamespace: string | undefined;
   readonly scopePrefix: string | undefined;
 }
@@ -1473,6 +1541,7 @@ export interface UsageCandidate {
   readonly text?: boolean | undefined;
   readonly kind: UsageKind;
   readonly dynamic: false | "prefix" | "unknown";
+  readonly layer?: MessageLayer | undefined;
   readonly namespace?: string | undefined;
   readonly keyPrefix?: string | undefined;
   readonly unreadableNamespace?: boolean | undefined;
@@ -1502,6 +1571,7 @@ export interface UsageQuery {
   readonly key?: KeyString | undefined;
   readonly prefix?: KeyString | undefined;
   readonly path?: string | undefined;
+  readonly file?: string | undefined;
 }
 export interface UserConfig extends Omit<SerializableConfig, "presets" | "plugins" | "checks" | "history" | "ignoreKeys"> {
   readonly presets?: "auto" | readonly PresetOption[] | undefined;
@@ -1560,6 +1630,7 @@ export type EditOp = {
   readonly key: KeyString;
   readonly locale: LocaleCode;
   readonly value: MessageLeaf;
+  readonly file?: string | undefined;
   readonly replace?: boolean;
   readonly machine?: (MachineSource & {
     readonly time?: string | undefined;
@@ -1578,6 +1649,8 @@ export type EditOp = {
   readonly type: "delete";
   readonly key: KeyString;
   readonly locales?: "all" | readonly LocaleCode[];
+  readonly file?: string | undefined;
+  readonly layer?: "global" | undefined;
 } | {
   readonly type: "extract";
   readonly items: readonly ExtractItem[];
@@ -1588,6 +1661,7 @@ export type EditOp = {
   readonly type: "review";
   readonly key: KeyString;
   readonly locale: LocaleCode;
+  readonly file?: string | undefined;
   readonly review: ReviewType;
   readonly text?: string | undefined;
   readonly suggestion?: string | undefined;
@@ -1604,6 +1678,7 @@ export type EditOp = {
   readonly type: "mark-fresh";
   readonly key: KeyString;
   readonly locales?: readonly LocaleCode[] | undefined;
+  readonly file?: string | undefined;
 };
 export type ErrorCode = keyof typeof errorDefinitions;
 export type FileChange = {
@@ -1638,6 +1713,7 @@ export type KeyTarget = {
   readonly source: "resource";
 };
 export type LocaleCode = string;
+export type MessageLayer = "global" | "file";
 export type MessageLeaf = string | number | boolean | null;
 export type MessageNode = MessageLeaf | MessageTree | readonly MessageNode[];
 export type MessageOp = {
