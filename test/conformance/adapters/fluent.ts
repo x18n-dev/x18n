@@ -1,6 +1,6 @@
 import type { Fixture, RenderQuery, RenderResult, RuntimeAdapter, RuntimeInstance } from './types'
 import { FluentBundle, FluentResource } from '@fluent/bundle'
-import { isRecord } from './shared'
+import { flattenMessages, isRecord } from './shared'
 import { packageVersion } from './version'
 
 function collectVars(node: unknown, found: Set<string>): void {
@@ -21,26 +21,34 @@ function collectVars(node: unknown, found: Set<string>): void {
   }
 }
 
-function fluentPlaceholders(message: string): string[] {
+function fluentPlaceholders(message: string): { readonly placeholders: string[], readonly valid: boolean } {
   const resource = new FluentResource(`message = ${message}`)
+  const bundle = new FluentBundle('en')
+  const valid = bundle.addResource(resource).length === 0
   const found = new Set<string>()
   collectVars(resource.body, found)
-  return [...found].sort()
+  return {
+    placeholders: [...found].sort(),
+    valid,
+  }
 }
 
-function toFluentResource(messages: Readonly<Record<string, unknown>>): string {
-  return Object.entries(messages)
-    .filter((entry): entry is [string, string] => typeof entry[1] === 'string')
-    .map(([key, value]) => `${key} = ${value}`)
+interface FluentRuntime {
+  readonly bundle: FluentBundle
+  readonly ids: ReadonlyMap<string, string>
+}
+
+function createBundle(locale: string, messages: Readonly<Record<string, unknown>>): FluentRuntime {
+  const entries = Object.entries(flattenMessages(messages))
+  const ids = new Map(entries.map(([key], index) => [key, `m${index}`]))
+  const resource = entries
+    .map(([key, value]) => `${ids.get(key)!} = ${value}`)
     .join('\n')
-}
-
-function createBundle(locale: string, messages: Readonly<Record<string, unknown>>): FluentBundle {
   const bundle = new FluentBundle(locale)
-  const errors = bundle.addResource(new FluentResource(toFluentResource(messages)))
+  const errors = bundle.addResource(new FluentResource(resource))
   if (errors.length)
     throw new Error(`Fluent syntax errors for ${locale}: ${errors.map(String).join(', ')}`)
-  return bundle
+  return { bundle, ids }
 }
 
 export const fluentAdapter: RuntimeAdapter = {
@@ -55,10 +63,7 @@ export const fluentAdapter: RuntimeAdapter = {
   supportsPluralCategories: false,
   parseMessage(message) {
     try {
-      return {
-        placeholders: fluentPlaceholders(message),
-        valid: true,
-      }
+      return fluentPlaceholders(message)
     }
     catch {
       return {
@@ -68,10 +73,10 @@ export const fluentAdapter: RuntimeAdapter = {
     }
   },
   create(fixture: Fixture): RuntimeInstance {
-    const bundles = new Map<string, FluentBundle>()
+    const runtimes = new Map<string, FluentRuntime>()
     for (const locale of fixture.locales) {
       try {
-        bundles.set(locale, createBundle(locale, fixture.messages[locale] ?? {}))
+        runtimes.set(locale, createBundle(locale, fixture.messages[locale] ?? {}))
       }
       catch {
         // A fixture message with syntax the bundle rejects counts as missing for this locale.
@@ -79,12 +84,17 @@ export const fluentAdapter: RuntimeAdapter = {
     }
     return {
       has(key, locale) {
-        return bundles.get(locale)?.hasMessage(key) ?? false
+        const runtime = runtimes.get(locale)
+        const id = runtime?.ids.get(key)
+        return id !== undefined && (runtime?.bundle.hasMessage(id) ?? false)
       },
       render(query: RenderQuery): RenderResult {
-        const bundle = bundles.get(query.locale)
-        const message = bundle?.getMessage(query.key)
-        if (!bundle || !message || message.value === null) {
+        const runtime = runtimes.get(query.locale)
+        const id = runtime?.ids.get(query.key)
+        const message = runtime && id !== undefined
+          ? runtime.bundle.getMessage(id)
+          : undefined
+        if (!runtime || !message || message.value === null) {
           return {
             text: query.key,
             missing: true,
@@ -97,7 +107,7 @@ export const fluentAdapter: RuntimeAdapter = {
               ? value.toISOString()
               : value
           }
-          const text = bundle.formatPattern(message.value, args)
+          const text = runtime.bundle.formatPattern(message.value, args)
           return {
             text,
             missing: false,

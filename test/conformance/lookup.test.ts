@@ -11,15 +11,23 @@ const directFixture = {
       shared: 'Shared EN',
       onlyEn: 'Only EN',
       self: 'self',
+      nested: { label: 'Nested EN' },
     },
     fr: {
       shared: 'Partagé FR',
       onlyFr: 'Seulement FR',
       self: 'self',
+      nested: { label: 'Nested FR' },
     },
   },
 }
-const directKeys = ['shared', 'onlyEn', 'onlyFr', 'self'] as const
+const directKeys = [
+  'shared',
+  'onlyEn',
+  'onlyFr',
+  'self',
+  'nested.label',
+] as const
 
 describe.each(adapters)('$id key lookup', (adapter) => {
   it('finds the keys of each locale exactly where x18n finds them', async () => {
