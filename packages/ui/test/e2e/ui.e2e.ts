@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test'
 import { execFile } from 'node:child_process'
 import { chmod, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -70,12 +71,12 @@ test('fills the German gap in the selected source file and keeps unrelated gaps 
   }
 })
 
-test('edits a value in the grid and writes the locale file', async ({ page }) => {
+test('saves grid edits on Enter and leaves focus in search on blur', async ({ page }) => {
   const { root, dispose } = await fixture()
   const { info, child } = await startUi(root)
   try {
     await page.goto(info.link!)
-    await page.getByRole('link', { name: 'Keys', exact: true }).click()
+    await openKeys(page)
     const cell = page.locator('[data-key="nav.about"] [data-locale="de"]')
     await cell.dblclick()
     await page.getByLabel('Value of nav.about in de').fill('Über uns')
@@ -89,6 +90,232 @@ test('edits a value in the grid and writes the locale file', async ({ page }) =>
       }
     }).toBe('Über uns')
     await expect(cell).toContainText('Über uns')
+    await expect(page.getByRole('grid')).toBeFocused()
+
+    // Clicking search saves the edit, but subsequent keystrokes belong to search.
+    await cell.dblclick()
+    await page.getByLabel('Value of nav.about in de').fill('Info')
+    const search = page.getByRole('textbox', { name: 'Search keys and values' })
+    await search.click()
+    await expect(cell).toContainText('Info')
+    await expect(search).toBeFocused()
+    await page.keyboard.type('refund')
+    await page.keyboard.press('Enter')
+    await expect(search).toHaveValue('refund')
+    await expect(page.getByRole('grid')).toBeFocused()
+    expect(JSON.parse(await readFile(join(root, 'src/locales/de.json'), 'utf8')).nav.about).toBe('Info')
+    expect(await readFile(join(root, 'src/App.vue'), 'utf8')).toContain(`v-t="'nav.about'"`)
+  }
+  finally {
+    child.kill()
+    await dispose()
+  }
+})
+
+// Release each save after the next interaction, regardless of network speed.
+async function controlReplies(page: Page) {
+  let replies = Promise.resolve()
+  await page.routeWebSocket('**/*', (socket) => {
+    const server = socket.connectToServer()
+    server.onMessage(async (message) => {
+      await replies
+      socket.send(message)
+    })
+  })
+  return () => {
+    const gate = Promise.withResolvers<void>()
+    replies = gate.promise
+    return gate.resolve
+  }
+}
+
+test('a pending save respects later clicks and edits when grid rows move', async ({ page }) => {
+  const { root, dispose } = await fixture()
+  const { info, child } = await startUi(root)
+  try {
+    const holdReplies = await controlReplies(page)
+    await page.goto(info.link!)
+    await openKeys(page)
+    // Fixing the placeholder removes the first row from this filtered list.
+    await page.getByText('With problems').click()
+    const cell = page.locator('[data-key="app.greeting"] [data-locale="de"]')
+    await cell.dblclick()
+    await page.getByLabel('Value of app.greeting in de').fill('Hallo {name}')
+    const releaseTab = holdReplies()
+    await page.keyboard.press('Tab')
+    const next = page.locator('[data-key="nav.about"] [data-locale="en"]')
+    await next.click()
+    releaseTab()
+    await expect(cell).toHaveCount(0)
+    await page.keyboard.press('Enter')
+    await expect(page.getByLabel('Value of nav.about in en')).toBeFocused()
+
+    // Without a later click, Tab advances to the next locale.
+    await page.getByLabel('Value of nav.about in en').fill('About us')
+    await page.keyboard.press('Tab')
+    await expect(next).toContainText('About us')
+    await expect(page.getByRole('grid')).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(page.getByLabel('Value of nav.about in de')).toBeFocused()
+
+    // A click outside the grid can leave no element focused.
+    await page.getByLabel('Value of nav.about in de').fill('Info')
+    const releaseEnter = holdReplies()
+    await page.keyboard.press('Enter')
+    await page.getByText('Arrows or j/k to move').click()
+    releaseEnter()
+    await expect(next).toHaveCount(0)
+    await expect(page.getByRole('grid')).not.toBeFocused()
+
+    // The first edit changes the search order while the second draft is still open.
+    await page.getByText('With problems').click()
+    await page.getByLabel('Search keys and values').fill('y')
+    await expect(page.getByRole('grid')).toHaveAttribute('aria-rowcount', '2')
+    const title = page.locator('[data-key="app.title"] [data-locale="en"]')
+    await title.dblclick()
+    await page.getByLabel('Value of app.title in en').fill('Discover my app')
+    const releaseBlur = holdReplies()
+    await page.locator('[data-key="unused"] [data-locale="en"]').dblclick()
+    const draft = page.getByLabel('Value of unused in en')
+    await draft.fill('Joyful work')
+    releaseBlur()
+    await expect(title).toContainText('Discover my app')
+    await expect(page.locator('[data-key="unused"]')).toHaveAttribute('data-row', '0')
+    await expect(draft).toBeFocused()
+    await expect(draft).toHaveValue('Joyful work')
+    await page.keyboard.press('Escape')
+    expect(JSON.parse(await readFile(join(root, 'src/locales/en.json'), 'utf8')).unused).toBe('Nobody uses me')
+
+    // Reverse the order while the other row has a rename in progress.
+    await page.locator('[data-key="unused"] [data-locale="en"]').dblclick()
+    await page.getByLabel('Value of unused in en').fill('No one needs this key')
+    const releaseRename = holdReplies()
+    const key = page.locator('[data-key="app.title"]')
+    await key.locator('[data-col="0"]').click()
+    await page.keyboard.press('r')
+    const name = page.getByLabel('New name for app.title')
+    await name.fill('app.heading')
+    releaseRename()
+    await expect(key).toHaveAttribute('data-row', '0')
+    await expect(name).toBeFocused()
+    await expect(name).toHaveValue('app.heading')
+    await page.keyboard.press('Escape')
+    await expect(key).toContainText('app.title')
+  }
+  finally {
+    child.kill()
+    await dispose()
+  }
+})
+
+for (const action of ['Tab', 'a click', 'a double-click']) {
+  test(`keeps a filtered draft until the user leaves with ${action}`, async ({ page }) => {
+    const { root, dispose } = await fixture()
+    const { info, child } = await startUi(root)
+    try {
+      const holdReplies = await controlReplies(page)
+      await page.goto(info.link!)
+      await openKeys(page)
+      await page.getByText('With problems').click()
+      const row = page.locator('[data-key="app.greeting"]')
+      await row.locator('[data-locale="de"]').dblclick()
+      await page.getByLabel('Value of app.greeting in de').fill('Hallo {name}')
+      const release = holdReplies()
+      await row.locator('[data-locale="en"]').dblclick()
+      const draft = page.getByLabel('Value of app.greeting in en')
+      await draft.fill('Hi {name}')
+      release()
+      await expect(row).toContainText('Hallo {name}')
+      await expect(draft).toBeFocused()
+      await expect(draft).toHaveValue('Hi {name}')
+      const english = join(root, 'src/locales/en.json')
+      expect(JSON.parse(await readFile(english, 'utf8')).app.greeting).toBe('Hello {name}')
+
+      // Tab advances on the replacement row. A click must reach the row under the pointer.
+      if (action === 'Tab') {
+        await page.keyboard.press('Tab')
+      }
+      else if (action === 'a double-click') {
+        // The second click lands in blank space after the last row moves up.
+        await page.locator('[data-key="unused"] [data-locale="en"]').dblclick()
+      }
+      else {
+        await page.locator('[data-key="nav.about"] [data-locale="en"]').click()
+      }
+      await expect(row).toHaveCount(0)
+      if (action === 'a double-click') {
+        await expect(page.getByLabel('Value of unused in en')).toBeFocused()
+      }
+      else {
+        await expect(page.getByRole('grid')).toBeFocused()
+        await page.keyboard.press('Enter')
+        const target = action === 'Tab'
+          ? 'linked in de'
+          : 'nav.about in en'
+        await expect(page.getByLabel(`Value of ${target}`)).toBeFocused()
+      }
+      await expect.poll(() => readFile(english, 'utf8')).toContain('Hi {name}')
+    }
+    finally {
+      child.kill()
+      await dispose()
+    }
+  })
+}
+
+test('file changes follow the visible editor without scrolling back to an offscreen selection', async ({ page }) => {
+  const { root, dispose } = await fixture()
+  const english = join(root, 'src/locales/en.json')
+  const values: Record<string, unknown> = JSON.parse(await readFile(english, 'utf8'))
+  const { info, child } = await startUi(root)
+  try {
+    await page.goto(info.link!)
+    await openKeys(page)
+    const grid = page.getByRole('grid')
+    await grid.locator('[data-row="0"]').waitFor()
+    const count = Number(await grid.getAttribute('aria-rowcount'))
+
+    // The default cursor has never been selected. Keep reading at the top.
+    for (let i = 0; i < 100; i++)
+      values[`aaa${i}`] = `Text ${i}`
+    await writeFile(english, JSON.stringify(values))
+    await expect(grid).toHaveAttribute('aria-rowcount', String(count + 100))
+    await expect(grid).toHaveJSProperty('scrollTop', 0)
+    const cell = grid.locator('[data-key="aaa0"] [data-locale="en"]')
+    await cell.click()
+    await grid.evaluate(el => el.scrollTo(0, 1600))
+    await expect(cell).toHaveCount(0)
+    values.a = 'First'
+    await writeFile(english, JSON.stringify(values))
+    await expect(grid).toHaveAttribute('aria-rowcount', String(count + 101))
+    await expect(grid).toHaveJSProperty('scrollTop', 1600)
+
+    // Move an open editor past the old end of the virtual list.
+    await grid.evaluate(el => el.scrollTo(0, 0))
+    await cell.dblclick()
+    const draft = page.getByLabel('Value of aaa0 in en')
+    await draft.fill('Keep writing')
+    for (let i = 0; i < 120; i++)
+      values[`a${i}`] = `More ${i}`
+    await writeFile(english, JSON.stringify(values))
+    await expect(grid).toHaveAttribute('aria-rowcount', String(count + 221))
+    await expect(draft).toBeInViewport()
+    await expect(draft).toBeFocused()
+    await page.keyboard.type(' here')
+    await expect(draft).toHaveValue('Keep writing here')
+    await page.keyboard.press('Escape')
+    await expect(cell).toContainText('Text 0')
+
+    // A key removed from the file must not leave an invisible editor swallowing keys.
+    await page.keyboard.press('Enter')
+    await draft.fill('Unfinished')
+    delete values.aaa0
+    await writeFile(english, JSON.stringify(values))
+    await expect(draft).toHaveCount(0)
+    await expect(grid).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(page.getByLabel('Value of aaa1 in en')).toBeFocused()
+    expect(await readFile(english, 'utf8')).not.toContain('Unfinished')
   }
   finally {
     child.kill()
@@ -558,7 +785,7 @@ function layerProject(): Record<string, string> {
   }
 }
 
-async function openKeys(page: import('@playwright/test').Page): Promise<void> {
+async function openKeys(page: Page): Promise<void> {
   await page.getByRole('link', { name: 'Keys', exact: true }).click()
 }
 
@@ -585,6 +812,10 @@ test('lists shared and block messages as separate rows and opens each detail', a
     await expect(page.locator('[data-key="dead"]')).toHaveCount(0)
     await page.getByRole('button', { name: 'Clear source file' }).click()
     await expect(titleRows).toHaveCount(3)
+    await banner.locator('[data-locale="en"]').dblclick()
+    await expect(page.getByLabel('Value of title in en')).toBeFocused()
+    await expect(banner.getByRole('textbox')).toHaveValue('Block title')
+    await page.keyboard.press('Escape')
 
     await banner.locator('[data-col="0"]').dblclick()
     await expect(page).toHaveURL(/\/keys\/title\?file=src%2FBanner\.vue$/)
