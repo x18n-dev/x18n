@@ -50,6 +50,27 @@ const knownDivergences: readonly KnownDivergence[] = [
     reason: 'x18n requires an `other` plural case, while @messageformat/parser accepts a plural without one.',
     issue: trackingIssue,
   },
+  {
+    capability: 'scope',
+    runtime: 'vue-i18n',
+    caseId: 'scope-partial-locale-global-reachable',
+    reason: 'x18n marks a shared message unused even though a local call falls back to it in a locale the block lacks.',
+    issue: '#203',
+  },
+  {
+    capability: 'scope',
+    runtime: 'vue-i18n',
+    caseId: 'scope-global-block-visible-globally',
+    reason: 'x18n treats an `<i18n global>` block as a file layer block, while vue-i18n merges it into the global composer.',
+    issue: '#203',
+  },
+  {
+    capability: 'scope',
+    runtime: 'vue-i18n',
+    caseId: 'scope-parent-reads-ancestor',
+    reason: 'x18n reads `useScope: parent` as the global layer, while vue-i18n resolves it through the component tree.',
+    issue: '#203',
+  },
   ...i18nextRuntimes.flatMap(runtime => i18nextZeroLocales.map(locale => ({
     capability: 'plural',
     runtime,
