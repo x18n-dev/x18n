@@ -160,13 +160,16 @@ One table per runtime or runtime family, with evidence and the API consequence.
 
 ## Questions to settle
 
-- Does `file` remain the right layer name, or is a component or container layer a better neutral term once non-Vue runtimes are included?
-- Should block layer selection be per block instead of per component? What is the smallest hook a locale finder or preset needs?
-- Should core represent a block that belongs to the global layer, and if so how do queries, conflicts, writes and deletes address it?
-- Should `Resource.file` remain the owner field, and how should a shared `src` container be represented?
-- How should a call whose reachable layer changes by locale be modeled? A declared layer plus fallback reachability, a per-locale resolution, or a conservative answer?
-- Should block insertion be a finder hook, a format hook or a separate capability? Core must only choose the target and ask for the edit.
-- Which runtime quirks become documented divergences instead of core fields, for example component tree scope, composables returning composers or dynamic scope options?
+Settled in [decisions.md](./decisions.md):
+
+- Layer naming and block selection: D51.
+- Block insertion hook: D52.
+- Global layer blocks and their addressing: D53.
+- `src` ownership: D54.
+- Locale-dependent reachability: D55.
+- Extraction and call binding: D56.
+- Core versus preset responsibilities: D57.
+- Documented divergences and conformance gates: D58.
 
 ## Relation to follow-ups and conformance
 
@@ -556,7 +559,7 @@ Surveyed on 2026-12-16 from package source, types, runtime docs and current pres
 
 ## Next survey plan
 
-All four survey phases are recorded. No new core API should be designed from a single runtime; settle the open questions below in a decisions entry, then split the core/preset refactor into small PRs in this order:
+All four survey phases are recorded, and the open questions are proposed as D51 to D58 in [decisions.md](./decisions.md). Split the core/preset refactor into small PRs after those decisions are agreed:
 
 1. Generic block insertion hook: remove core planner's Vue block and format hardcoding and let the finder/preset provide insertion.
 2. Per-block layer plus `<i18n global>` / `globalSFCScope`, then align `src` ownership with plan D5.
@@ -571,4 +574,3 @@ Follow-ups from the survey before or alongside the refactor:
 - Keep `keySeparator`/`nsSeparator` as preset data: i18next uses both, next-intl uses dot-path namespace resolution, and react-intl and angular-localize treat dots as literal id characters.
 - Record provider/context scope (react-intl, react-i18next, next-intl nested providers), Angular child services/providers (ngx-translate, angular-i18next, transloco scopes) and active-route scope (nuxt-i18n-micro) as documented divergences or preset project data unless a static scope hook is designed.
 - Confirm message id handling for angular-localize and namespace-folder paths for typesafe-i18n in conformance/resource tests.
-- Keep the current core API unchanged until the open questions below are settled in a decisions entry.

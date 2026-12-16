@@ -334,3 +334,51 @@ With the option enabled, search ranks whole stored values first, followed by sto
 Plugins decide whether a message uses only supported placeholders. Search skips unsupported templates but can still match their stored text. Each occurrence matches independently, including repeated names and positional placeholders. Fixed text follows the existing case-insensitive search and preserves whitespace and punctuation.
 
 The CLI option is `--match-templates`. Core, LSP and MCP accept `matchTemplates: true`. Each result contains the stored value in its existing `value` field, so a caller can inspect the original template. The result format stays the same.
+
+## D51 - Keep the global and file layers, and choose a block's layer per block
+
+- Decided: keep `MessageLayer` as `global` and `file`. `file` is the layer of a message read by one source file, and `global` is the shared layer. A block's layer is decided per block at discovery, not per component: a normal component block (`<i18n>` or `<fluent>`) is `file`, while a global block (`<i18n global>` or all blocks under `globalSFCScope`) is `global`. The preset supplies a block-level judgement hook; the built-in finder passes it the component scripts and the block metadata. `Resource.file` stays the host source file for a `file` resource and is undefined for a `global` one.
+- Considered: renaming the layers to `container` or `component`; keeping one layer per component; adding a third block layer.
+- Why: vue-i18n and fluent-vue both bind component-local messages to one host file, while a global block is merged into the shared layer and has no single host. The two layers remain cross-runtime invariants, while `component` would not fit files and namespaces.
+
+## D52 - Block insertion is a locale finder hook
+
+- Decided: core chooses the edit target (locale, namespace, layer and host file or block) and asks the locale finder to insert a new block or a new locale in an existing block when no resource can hold the edit. The finder or preset supplies the block tag, attributes, insertion range and format. Core MUST NOT know `<i18n>`, `</i18n>` or a fallback format id. The hook returns text edits in the same plan, so stale-plan and round-trip rules still apply.
+- Considered: a format hook; a separate block-writer capability; keeping the block writer in the planner.
+- Why: the finder already owns block discovery, block ranges and the host file layout. Formats own the content inside a block. Core only needs to choose the target and request the edit.
+
+## D53 - A global block is a global resource with a block location
+
+- Decided: a block whose layer is `global` is a `Resource` with `layer: 'global'`, `file: undefined`, and its existing `path`, `block` index and `block` range pointing at the source file where it is written. Queries and diagnostics address it by its message identity and layer; writes and deletes edit its block location. A preset config option such as `globalSFCScope` turns the component's blocks into global resources. No separate block identity exists outside the resource path and block index.
+- Considered: keeping the block as a `file` resource and aliasing it into the global lookup; adding a third block layer; synthesizing a global resource file.
+- Why: vue-i18n merges a global block into the global composer, so it must reach and collide with shared messages. Its source location is still the SFC block, which `Resource.block` already describes.
+
+## D54 - `src` blocks follow host ownership and block scope
+
+- Decided: a `src` resource is `file` layer only when exactly one component references it and every referencing block belongs to the local scope of that component. Several referencing components, or any referencing global block, make the shared resource `global`. A component with both local and global blocks decides ownership per block reference; global blocks never become `file`. The resource is still emitted once per path and locale, and ambient references resolve to the global layer. The rule applies to vue-i18n, nuxt-i18n and fluent-vue block finders that support `src`.
+- Considered: first referencer wins; single host always means `file`; always treating `src` as global.
+- Why: this follows plan D5 and vue-i18n's composer registration. It removes directory-order dependence and makes a global block's merge into the shared layer independent of how many components reference it.
+
+## D55 - Reachability is evaluated per locale
+
+- Decided: a usage keeps its declared layer and host file, and message resolution is evaluated for each project locale through the layer lookup order, including fallback from the file layer to the global layer. A shared message reached by a file-layer usage in any project locale is used. A file-layer usage reports a missing key only when neither its file layer nor the global layer supplies the key in the locale being checked. `unused` and `unusedMessages` aggregate reachability across project locales, while diagnostics and edits still name the message identity `(key, file?)`. Coverage reports per locale using the same resolution.
+- Considered: treating a usage's layer as locale-independent; duplicating usages per layer; resolving only the source locale.
+- Why: vue-i18n can read a local block in one locale and fall back to the global message in another. Ignoring that produces false unused and missing claims.
+
+## D56 - Extraction and per-call scope come from the scanner binding
+
+- Decided: the scanner or preset resolves the translate-function binding (literal `useScope`, factory or hook defaults, component block presence, scope options) into the usage's layer and host file. Access through a returned composer carries that binding. `extract` writes a new key into the layer of the replaced call, not from `CallSpec.layer` alone. `CallSpec.layer` remains the declared fallback for calls without a statically known binding; a dynamic binding resolves conservatively to `global` and is recorded as a divergence.
+- Considered: choosing the extraction target from the call spec's default; resolving the binding in each check; adding syntax to core.
+- Why: the scanner already owns binding resolution for usages, so extraction and checks should use the same answer. Dynamic bindings cannot be guessed safely.
+
+## D57 - Presets own library syntax, config and project scope data
+
+- Decided: core carries only runtime-neutral concepts: layers, resource identity, lookup order, analysis and edit target selection, plugin capabilities and diagnostics. Each preset supplies its own block syntax and insertion shape, compiler config such as `globalSFCScope`, namespace and key separator rules, namespace path semantics, flat-key rules, locale-root and path transforms, generated module layouts, and project-level scope data. The survey set includes: i18next separator/default/fallback and backend resource patterns; next-intl strict namespace paths; react-intl and angular-localize flat ids; laravel, ruby-rails and i18nice locale roots and key prefixes; typesafe-i18n generated modules; Angular provider/scope scanning; and nuxt/i18n route-prefix data. Core MUST NOT learn a library's block tag, namespace syntax, option name or file format.
+- Considered: core types for namespaces, SFC blocks, scope options and compiler config; one generic config parser in core.
+- Why: the same word means different things across the surveyed runtimes (namespace vs prefix vs path vs flat id vs tree context), so any shared core type would encode one library's shape. Presets already own syntax, config and resource discovery.
+
+## D58 - Tree-dependent scope stays a documented divergence, with conformance gates
+
+- Decided: component-tree, provider/context and runtime-selected scope stay documented divergences unless a preset's static project scan can prove a value. This includes vue-i18n `useScope: parent` (until component-tree input exists), React provider/context scope for react-intl, react-i18next and next-intl, runtime provider/instance changes in Angular libraries, nuxt-i18n-micro's active route, and dynamic `useScope` options or composers returned from helpers. Every survey fact marked observed becomes a conformance case; each known divergence lists its tracking issue and MUST be removed when x18n and the runtime agree. Namespace-specific conformance cases listed in `plans/22-runtime-scopes.md` land alongside or before the refactor.
+- Considered: modeling component trees, React context and runtime providers in core; leaving divergences untracked.
+- Why: static claims must stay honest, and a tracked divergence turns a future runtime change or fix into a visible test result.
