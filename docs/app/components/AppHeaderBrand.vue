@@ -1,17 +1,14 @@
 <script setup lang="ts">
 // Shadows the comark-docs layer's AppHeaderBrand: drops the Vercel OSS mark
-// and shows the full x18n logo with its name. The logo links to the home page
-// of the active locale, and the header (rendered on every page) sets its head.
+// and shows the full x18n logo with its name.
 const { header } = useAppConfig()
 const cms = useDocsContent()
-const active = useDocsLocale()
-useDocsLocaleHead()
 </script>
 
 <template>
   <div class="flex shrink-0 items-center gap-2.5">
     <NuxtLink
-      :to="prefixLink(localizePath(header?.to || '/', active.locale), cms.routeBase)"
+      :to="prefixLink(header?.to || '/', cms.base)"
       :aria-label="header?.logo?.alt || header?.title"
       class="flex items-center gap-2 text-highlighted! lg:mr-3"
     >
