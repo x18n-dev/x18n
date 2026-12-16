@@ -18,6 +18,20 @@ let project: string
 /** What the client receives: JSON drops `undefined` fields. */
 const wire = (value: unknown): unknown => JSON.parse(JSON.stringify(value))
 
+async function uiContext(ws: Workspace): Promise<DevframeNodeContext> {
+  const context = await createHostContext({
+    cwd: ws.root,
+    mode: 'dev',
+    host: {
+      mountStatic: () => {},
+      resolveOrigin: () => 'http://localhost',
+      getStorageDir: () => join(ws.root, '.devframe'),
+    },
+  })
+  await createX18nDevframe(ws.projects).setup(context)
+  return context
+}
+
 async function withLayers(files: Record<string, string>, run: (context: DevframeNodeContext, name: string, dir: string) => Promise<void>): Promise<void> {
   const dir = await mkdtemp(join(tmpdir(), 'x18n-layer-rpc-'))
   for (const [path, content] of Object.entries(files)) {
@@ -25,17 +39,8 @@ async function withLayers(files: Record<string, string>, run: (context: Devframe
     await writeFile(join(dir, path), content)
   }
   const ws = await loadWorkspace({ cwd: dir, cache: false })
-  const context = await createHostContext({
-    cwd: dir,
-    mode: 'dev',
-    host: {
-      mountStatic: () => {},
-      resolveOrigin: () => 'http://localhost',
-      getStorageDir: () => join(dir, '.devframe'),
-    },
-  })
   try {
-    await createX18nDevframe(ws.projects).setup(context)
+    const context = await uiContext(ws)
     await run(context, ws.projects[0]!.name, dir)
   }
   finally {
@@ -75,16 +80,7 @@ beforeAll(async () => {
   await cp(join(fixtures, 'vue-i18n'), root, { recursive: true })
   workspace = await loadWorkspace({ cwd: root, cache: false })
   project = workspace.projects[0]!.name
-  ctx = await createHostContext({
-    cwd: root,
-    mode: 'dev',
-    host: {
-      mountStatic: () => {},
-      resolveOrigin: () => 'http://localhost',
-      getStorageDir: () => join(root, '.devframe'),
-    },
-  })
-  await createX18nDevframe(workspace.projects).setup(ctx)
+  ctx = await uiContext(workspace)
 })
 
 afterAll(async () => {
@@ -99,6 +95,42 @@ describe('rpc functions', () => {
 
   it('lists keys with values and flags', async () => {
     expect(wire(await ctx.rpc.invokeLocal('x18n:keys', { project }))).toMatchSnapshot()
+  })
+
+  it('groups definite keys by source file, including plural forms and files without a definite match', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'x18n-source-files-'))
+    await cp(join(fixtures, 'i18next'), dir, { recursive: true })
+    await writeFile(join(dir, 'src/App.tsx'), [
+      'i18next.t("common:item", { count: 1 })',
+      'i18next.t("common:item", { count: 2 })',
+      'i18next.t("common:save")',
+      'i18next.t(key)',
+    ].join('\n'))
+    // eslint-disable-next-line no-template-curly-in-string -- the fixture contains a dynamic key
+    await writeFile(join(dir, 'src/Dynamic.ts'), 'i18next.t(`common:item_${suffix}`)')
+    await writeFile(join(dir, 'src/Undefined.ts'), 'i18next.t("common:absent")')
+    const ws = await loadWorkspace({ cwd: dir, cache: false })
+    try {
+      const context = await uiContext(ws)
+      const table = await context.rpc.invokeLocal('x18n:keys', {})
+      expect(table.sourceFiles).toEqual([
+        {
+          path: 'src/App.tsx',
+          messages: [
+            { key: 'common:item_one' },
+            { key: 'common:item_other' },
+            { key: 'common:save' },
+          ],
+          dynamic: true,
+        },
+        { path: 'src/Dynamic.ts', messages: [], dynamic: true },
+        { path: 'src/Undefined.ts', messages: [], dynamic: false },
+      ])
+    }
+    finally {
+      ws.projects.forEach(p => p.project.dispose())
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 
   it('details one key with usages and diagnostics', async () => {
@@ -591,6 +623,25 @@ describe('local message layers', () => {
     })
   })
 
+  it('keeps both messages when a file reads the same key from two layers', async () => {
+    const file = 'src/Both.vue'
+    await withLayers({
+      ...layerFiles(),
+      [file]: `<script setup>
+const { t } = useI18n({ useScope: 'local' })
+</script>
+<template>{{ t('title') }} {{ t('title') }} {{ $t('title') }} {{ t('shared-only') }}</template>
+<i18n locale="en">{ "title": "Local title" }</i18n>`,
+    }, async (context, name) => {
+      const table = await context.rpc.invokeLocal('x18n:keys', { project: name })
+      expect(table.sourceFiles?.find(source => source.path === file)?.messages).toEqual([
+        { key: 'shared-only' },
+        { key: 'title' },
+        { key: 'title', file },
+      ])
+    })
+  })
+
   it('names the message each call resolves to in x18n:usages', async () => {
     await withLayers(layerFiles(), async (context, name) => {
       interface Usage { key: string, path: string, messageFile?: string }
@@ -752,17 +803,8 @@ describe('generated extraction RPC', () => {
       ],
     }))
     const ws = await loadWorkspace({ cwd: dir, cache: false })
-    const context = await createHostContext({
-      cwd: dir,
-      mode: 'dev',
-      host: {
-        mountStatic: () => {},
-        resolveOrigin: () => 'http://localhost',
-        getStorageDir: () => join(dir, '.devframe'),
-      },
-    })
     try {
-      await createX18nDevframe(ws.projects).setup(context)
+      const context = await uiContext(ws)
       const candidates = await context.rpc.invokeLocal('x18n:extract-selections', {})
       expect(wire(candidates)).toMatchSnapshot()
       expect(candidates).toHaveLength(2)

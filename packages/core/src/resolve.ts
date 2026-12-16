@@ -130,6 +130,22 @@ function mergeFallbacks(base: ResolvedConfig['localeFallbacks'], layer: Resolved
       }
 }
 
+/** The origin key of one `ignoreLocales` entry: the list merges across layers, so its last writer is not the writer of every code. */
+function ignoreLocaleKey(code: string): string {
+  return `ignoreLocales.${code}`
+}
+
+/** Where `ignoreLocales` got `code`: the layer that added it, else the last layer that wrote the list. */
+export function ignoreLocaleOrigin(origins: Record<string, ConfigOrigin>, code: string): ConfigOrigin | undefined {
+  return origins[ignoreLocaleKey(code)] ?? origins.ignoreLocales
+}
+
+/** Records the layer of each `ignoreLocales` entry a config layer adds. */
+function markIgnoreLocales(codes: readonly string[], origin: ConfigOrigin, origins: Record<string, ConfigOrigin>): void {
+  for (const code of codes)
+    origins[ignoreLocaleKey(code)] = origin
+}
+
 /** Applies a user config layer: scalars replace, lists of rules append. */
 function applyLayer(draft: ConfigDraft, layer: UserConfig, origin: ConfigOrigin, origins: Record<string, ConfigOrigin>): void {
   const mark = (key: string): void => {
@@ -148,6 +164,7 @@ function applyLayer(draft: ConfigDraft, layer: UserConfig, origin: ConfigOrigin,
       ...draft.ignoreLocales,
       ...layer.ignoreLocales,
     ]
+    markIgnoreLocales(layer.ignoreLocales, origin, origins)
     mark('ignoreLocales')
   }
   if (layer.localeFallbacks !== undefined) {
@@ -462,7 +479,12 @@ async function runConfigHooks(plugins: readonly Plugin[], draft: ConfigDraft, ct
       key,
       JSON.stringify(value),
     ]))
+    const before = new Set(draft.ignoreLocales)
     await plugin.config(draft, ctx)
+    for (const code of draft.ignoreLocales) {
+      if (!before.has(code))
+        origins[ignoreLocaleKey(code)] = `plugin:${plugin.name}`
+    }
     for (const [key, value] of Object.entries(draft)) {
       if (snapshot[key] !== JSON.stringify(value))
         origins[key] = `plugin:${plugin.name}`

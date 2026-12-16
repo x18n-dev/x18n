@@ -2,7 +2,7 @@ import type { Format, Plugin, Preset, PresetEntry } from '../src'
 import { toJsonSchema } from '@valibot/to-json-schema'
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import { buildJsonSchema } from '../scripts/schema'
-import { createMemoryHost, defineConfig, definePlugin, definePreset, isX18nError, resolveConfig } from '../src'
+import { createMemoryHost, defineConfig, definePlugin, definePreset, ignoreLocaleOrigin, isX18nError, resolveConfig } from '../src'
 import { ConfigSchema, PluginFileSchema } from '../src/schema'
 
 function format(id: string, extensions: string[]): Format {
@@ -216,6 +216,34 @@ describe('resolveConfig', () => {
     })
     expect(setup.config.origins).toMatchObject({ resources: 'plugin:defaults', sourceLocale: 'user', usage: 'user' })
     expect(setup.config.usage.calls.map(c => c.callee)).toEqual(['t', 'tr'])
+  })
+
+  it('records the origin of each ignoreLocales code, not only of the list', async () => {
+    const setup = await resolveConfig({
+      host: createMemoryHost(),
+      parent: {
+        ignoreLocales: ['fr'],
+      },
+      config: {
+        ignoreLocales: ['ja'],
+        plugins: [
+          {
+            name: 'acme',
+            config(draft) {
+              draft.ignoreLocales = [...draft.ignoreLocales, 'de']
+            },
+          },
+        ],
+      },
+      builtins: { plugins: [], presets: {} },
+    })
+    // Plugin config hooks run first, then the root config, then the project config.
+    expect(setup.config.ignoreLocales).toEqual(['de', 'fr', 'ja'])
+    expect(setup.config.origins.ignoreLocales).toBe('user')
+    expect(ignoreLocaleOrigin(setup.config.origins, 'fr')).toBe('parent')
+    expect(ignoreLocaleOrigin(setup.config.origins, 'ja')).toBe('user')
+    expect(ignoreLocaleOrigin(setup.config.origins, 'de')).toBe('plugin:acme')
+    expect(ignoreLocaleOrigin(setup.config.origins, 'zh')).toBe('user')
   })
 
   it('lets the first format claim an extension and records the loser', async () => {

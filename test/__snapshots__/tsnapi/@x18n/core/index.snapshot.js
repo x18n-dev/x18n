@@ -23,6 +23,7 @@ export function extensionOf(_) {}
 export function fuzzyScore(_, _) {}
 export function globToRegExp(_, _) {}
 export function hashText(_) {}
+export function ignoreLocaleOrigin(_, _) {}
 export function isJsonObject(_) {}
 export function isKeyUnder(_, _, _) {}
 export function isMessageLeaf(_) {}
