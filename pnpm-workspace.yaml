@@ -161,11 +161,18 @@ catalogs:
   inlined:
     '@antfu/utils': ^9.3.0
   runtime:
+    '@fluent/bundle': ^0.19.1
     '@formatjs/icu-messageformat-parser': ^3.5.23
     '@formatjs/intl': ^6.2.1
+    '@gravity-ui/i18n': ^1.8.0
+    '@i18n-micro/core': ^2.1.0
     '@intlify/message-compiler': ^11.5.2
+    '@lingui/core': ^6.13.0
+    '@messageformat/parser': ^5.2.0
+    '@vscode/l10n': ^0.0.18
     i18next: ^27.2.13
     intl-messageformat: ^10.5.3
+    node-polyglot: ^2.6.0
     svelte-i18n: ^4.0.1
     use-intl: ^4.16.2
     vue-i18n: ^11.5.2
@@ -178,6 +185,7 @@ catalogs:
     vscode-jsonrpc: ^9.0.3
   types:
     '@types/node': ^26.6.5
+    '@types/node-polyglot': ^2.5.0
     '@types/vscode': ~1.140.0
   vscode:
     '@vscode/test-electron': ^3.1.0

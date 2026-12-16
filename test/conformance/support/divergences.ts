@@ -6,35 +6,51 @@ export interface KnownDivergence {
   readonly issue?: string | undefined
 }
 
+const icuSyntaxRuntimes = [
+  'react-intl',
+  'svelte-i18n',
+  'next-intl',
+  'lingui',
+  'ember-intl',
+  'adonisjs',
+]
+const i18nextRuntimes = [
+  'i18next',
+  'react-i18next',
+  'svelte-i18next',
+  'angular-i18next',
+]
+const i18nextZeroLocales = ['en', 'fr', 'ja', 'pl', 'ru']
+
 /**
  * Cases where x18n deliberately makes a different static claim than the runtime accepts.
  * A listed case MUST still differ; when the two sides agree, delete the entry.
  */
 const knownDivergences: readonly KnownDivergence[] = [
-  {
+  ...icuSyntaxRuntimes.map(runtime => ({
     capability: 'syntax',
-    runtime: 'react-intl',
+    runtime,
     caseId: 'syntax-icu-bare-closing-brace',
-    reason: 'x18n reports a bare closing brace as invalid syntax, while FormatJS parses it as literal text.',
-  },
-  {
-    capability: 'syntax',
-    runtime: 'svelte-i18n',
-    caseId: 'syntax-icu-bare-closing-brace',
-    reason: 'x18n reports a bare closing brace as invalid syntax, while intl-messageformat parses it as literal text.',
-  },
-  {
-    capability: 'syntax',
-    runtime: 'next-intl',
-    caseId: 'syntax-icu-bare-closing-brace',
-    reason: 'x18n reports a bare closing brace as invalid syntax, while intl-messageformat parses it as literal text.',
-  },
-  ...['en', 'fr', 'ja', 'pl', 'ru'].map(locale => ({
-    capability: 'plural',
-    runtime: 'i18next',
-    caseId: `plural-i18next-${locale}`,
-    reason: 'i18next selects the optional _zero suffix for count 0 whenever it exists, while x18n reports the CLDR categories of the locale.',
+    reason: 'x18n reports a bare closing brace as invalid syntax, while the ICU parser accepts it as literal text.',
   })),
+  {
+    capability: 'static',
+    runtime: 'lingui',
+    caseId: 'static-icu-quoted-tag',
+    reason: 'x18n treats ICU quoted `<` as a literal, while Lingui keeps the quotes around a tag-like text.',
+  },
+  {
+    capability: 'syntax',
+    runtime: 'lingui',
+    caseId: 'syntax-icu-plural-without-other',
+    reason: 'x18n requires an `other` plural case, while @messageformat/parser accepts a plural without one.',
+  },
+  ...i18nextRuntimes.flatMap(runtime => i18nextZeroLocales.map(locale => ({
+    capability: 'plural',
+    runtime,
+    caseId: `plural-${runtime}-${locale}`,
+    reason: 'i18next selects the optional _zero suffix for count 0 whenever it exists, while x18n reports the CLDR categories of the locale.',
+  }))),
 ]
 
 export function divergenceFor(capability: string, runtime: string, caseId: string): KnownDivergence | undefined {

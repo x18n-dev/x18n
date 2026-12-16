@@ -1,4 +1,4 @@
-type RuntimeFamily = 'vue-i18n' | 'i18next' | 'icu'
+import type { RuntimeFamily } from '../adapters/types'
 
 type MessageCapability = 'placeholders' | 'static' | 'syntax'
 
@@ -169,6 +169,54 @@ export const messageCases: readonly MessageCase[] = [
     capability: 'placeholders',
     family: 'icu',
     message: 'Use \'{name}\' with {name}',
+  },
+  {
+    id: 'placeholders-braces-named',
+    capability: 'placeholders',
+    family: 'braces',
+    message: 'Hello {name}',
+  },
+  {
+    id: 'placeholders-braces-positional',
+    capability: 'placeholders',
+    family: 'braces',
+    message: 'Hi {0} < 5',
+  },
+  {
+    id: 'placeholders-fluent-var',
+    capability: 'placeholders',
+    family: 'fluent',
+    message: 'Hello { $name }',
+  },
+  {
+    id: 'placeholders-fluent-two-vars',
+    capability: 'placeholders',
+    family: 'fluent',
+    message: 'Hi { $user-name }, welcome back { $name }',
+  },
+  {
+    id: 'placeholders-polyglot-name',
+    capability: 'placeholders',
+    family: 'polyglot',
+    message: 'Hello %{name}',
+  },
+  {
+    id: 'placeholders-polyglot-two',
+    capability: 'placeholders',
+    family: 'polyglot',
+    message: 'You have %{count} items for %{user}',
+  },
+  {
+    id: 'placeholders-gravity-name',
+    capability: 'placeholders',
+    family: 'gravity',
+    message: 'Hello {{name}}',
+  },
+  {
+    id: 'placeholders-gravity-two',
+    capability: 'placeholders',
+    family: 'gravity',
+    message: 'Hi {{name}}, you have {{count}}',
   },
 
   // Syntax validity. Only ICU adapters have an x18n validator to compare against.
