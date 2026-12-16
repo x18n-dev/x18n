@@ -37,6 +37,7 @@ export function transloco(): Preset {
               '[`\'"]({key})[`\'"][\\s\\n]*\\|[\\s\\n]*transloco\\b',
               '[^\\w\\d]t\\([\\s\\n]*[\'"`]({key})[\'"`]',
               '[^*\\w\\d]transloco=[\'"`]({key})[\'"`]',
+              '\\[transloco\\]=["\']\'({key})\'["\']',
             ],
           },
         ],
