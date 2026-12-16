@@ -91,7 +91,7 @@ Generated into `src/generated/meta.ts` by `vscode-ext-gen` (`--scope x18n --loca
 
 ## Localization
 
-The extension follows the VS Code display language, in the languages of the UI: `de`, `es`, `fr`, `ja`, `ko`, `pt-br`, `ru`, `tr`, `zh-cn`, `zh-tw` (VS Code locale ids), with English as the source.
+The extension follows the VS Code display language, in the languages of the UI: `ar`, `de`, `es`, `fr`, `ja`, `ko`, `pt-br`, `ru`, `tr`, `zh-cn`, `zh-tw` (VS Code locale ids), with English as the source.
 - `package.json` strings are `%key%` references to `package.nls.json`, translated in `package.nls.<locale>.json`.
 - Runtime strings go through `l10n.t` with `{0}` arguments, translated in `l10n/bundle.l10n.<locale>.json`. VS Code has no plural forms, so messages put counts after a label (`Usages: {0}`).
 - Every runtime `l10n.t` of the extension is the one in `src/model/l10n.ts`, so `src/model` stays free of the `vscode` API. `src/language.ts` points it at `vscode.l10n.t`, or, when `x18n.language` names a language, at that language's bundle, and reloads the views when the setting changes. Command titles and setting descriptions always follow VS Code's display language.

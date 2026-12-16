@@ -20,11 +20,18 @@ export function fluentVue(): Preset {
               'this.$t',
               'this.$ta',
             ],
+            // fluent-vue reads the bundle the component provides, so a call reads its own file first.
+            layer: {
+              default: 'file',
+            },
           },
           {
             callee: 'useFluent',
             factory: true,
             returns: ['$t', '$ta', 'format', 'formatAttrs'],
+            layer: {
+              default: 'file',
+            },
           },
         ],
         regex: [

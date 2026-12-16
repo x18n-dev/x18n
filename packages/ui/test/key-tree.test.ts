@@ -10,6 +10,28 @@ const keys = [
 ]
 
 describe('key tree', () => {
+  it('puts a file layer key under the file that owns it', () => {
+    const rows = treeRows([
+      'title',
+      { key: 'title', file: 'src/components/Banner.vue' },
+    ], new Set(['src/components/Banner.vue']), false)
+    expect(rows.map(r => [r.label, r.depth, r.key, r.file])).toEqual([
+      [
+        'src/components/Banner.vue',
+        0,
+        undefined,
+        undefined,
+      ],
+      [
+        'title',
+        1,
+        'title',
+        'src/components/Banner.vue',
+      ],
+      ['title', 0, 'title', undefined],
+    ])
+  })
+
   it('folds keys into folders, a folder that is a key keeps both', () => {
     const rows = treeRows(keys, new Set())
     expect(rows.map(r => [r.label, r.depth, r.branch, r.key])).toEqual([

@@ -17,6 +17,17 @@ describe('frameUrl', () => {
     expect(fragment.get('route')).toBe('/keys/app.title')
   })
 
+  it('carries the host file of a block message in the route', () => {
+    const url = new URL(frameUrl('http://127.0.0.1:5173/', {
+      token: '123456',
+      theme: 'dark',
+      lang: 'en',
+      key: 'title',
+      file: 'src/components/Banner.vue',
+    }))
+    expect(new URLSearchParams(url.hash.slice(1)).get('route')).toBe('/keys/title?file=src%2Fcomponents%2FBanner.vue')
+  })
+
   it('maps color theme kinds', () => {
     expect([1, 2, 3, 4].map(uiTheme)).toEqual([
       'light',

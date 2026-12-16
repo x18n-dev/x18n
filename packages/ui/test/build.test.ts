@@ -47,11 +47,11 @@ it('writes a static report with the SPA and the dumped data', async () => {
     expect(keys.sourceFiles).toEqual([
       {
         path: 'src/App.vue',
-        keys: [
-          'app.greeting',
-          'app.title',
-          'nav.about',
-          'nav.home',
+        messages: [
+          { key: 'app.greeting' },
+          { key: 'app.title' },
+          { key: 'nav.about' },
+          { key: 'nav.home' },
         ],
         dynamic: true,
       },

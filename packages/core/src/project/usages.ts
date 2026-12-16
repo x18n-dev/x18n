@@ -162,6 +162,10 @@ export function createUsageResolver(
         kind: candidate.kind,
         dynamic,
         locale: candidate.locale,
+        layer: candidate.layer ?? 'global',
+        file: candidate.layer === 'file'
+          ? path
+          : undefined,
         scopeNamespace,
         scopePrefix,
       }, candidate)

@@ -25,8 +25,10 @@ interface HistoryContext {
 
 interface MessageHistory {
   readonly changes: ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, MessageChange>>
+  /** The same for the messages a source file owns, by that file. */
+  readonly files?: ReadonlyMap<string, ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, MessageChange>>>
   /** The value a message had at a time, for translate prompts of stale messages. */
-  readonly valueAt?: (key: KeyString, locale: LocaleCode, at: number) => MessageLeaf | undefined
+  readonly valueAt?: (key: KeyString, locale: LocaleCode, at: number, file?: string) => MessageLeaf | undefined
 }
 
 interface MessageChange {
@@ -41,8 +43,13 @@ interface MessageChange {
 ```
 
 - Providers are asked in order: inline `history.providers` first, then those of plugins in plugin order. For each message the first provider with an entry wins.
-- `messagesIn` runs the resource's format and transforms, so providers never parse files. Embedded resources (Vue `<i18n>` blocks) have no history: their block position in old file versions is unknown.
-- History loads asynchronously, apart from `ready`: `await project.loadHistory({ watch? })`, then `project.history(key, locale)`, `project.valueAt(key, locale, at)` and `CheckContext.history(key, locale)` read it synchronously. Loading bumps `revision`, so analysis runs again. Surfaces load it only when they show it.
+- `messagesIn` runs the resource's format and transforms, so providers never parse files. An inline block (Vue `<i18n>`,
+  a `<fluent>` bundle) has no history: its position in old file versions is unknown. A block that reads a `src` file has
+  that file's history, stored under the component that owns it.
+- History loads asynchronously, apart from `ready`: `await project.loadHistory({ watch? })`, then
+  `project.history(key, locale, file?)`, `project.valueAt(key, locale, at, file?)` and `CheckContext.history(key, locale, file?)`
+  read it synchronously. Without `file` they read the shared layer. Loading bumps `revision`, so analysis runs again.
+  Surfaces load it only when they show it.
 - A current value that differs from the provider's `value` changed locally: `history()` returns `updatedAt: Infinity` for it. Editing a source message flags its translations right away, and editing a translation clears the flag, without reloading history.
 
 ## Stale rule

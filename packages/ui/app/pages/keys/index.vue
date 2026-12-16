@@ -15,6 +15,8 @@ import UiSegmented from '../../components/ui/UiSegmented.vue'
 import UiToggle from '../../components/ui/UiToggle.vue'
 import { applyEdit, describeProblem, setMessage } from '../../edit'
 import { t } from '../../i18n'
+import { isComposing } from '../../keyboard'
+import { keyIdentity, keyRoute } from '../../links'
 import { translatePrompt } from '../../prompt'
 import { messageStates, reviewStates } from '../../review'
 import { backend, currentProject, projectName, useLive, visibleLocales } from '../../state'
@@ -31,8 +33,8 @@ const sourceFiles = computed(() => table.value?.project === projectName.value
   ? table.value?.sourceFiles ?? []
   : [])
 const sourceFile = computed(() => sourceFiles.value.find(file => file.path === sourcePath.value))
-const sourceKeys = computed(() => sourcePath.value
-  ? new Set(sourceFile.value?.keys)
+const sourceMessages = computed(() => sourcePath.value
+  ? new Set(sourceFile.value?.messages.map(({ key, file }) => keyIdentity(key, file)))
   : undefined)
 
 const search = ref('')
@@ -50,7 +52,19 @@ const isState = (value: unknown): value is MessageState => typeof value === 'str
 const stateFilter = ref<MessageState | ''>(isState(route.query.state)
   ? route.query.state
   : '')
-const nameOf = (row: KeyRow): string => row.label ?? row.key
+function nameOf(row: KeyRow): string {
+  return row.label ?? row.key
+}
+
+function titleOf(row: KeyRow): string {
+  return [
+    row.label === row.key
+      ? undefined
+      : row.label,
+    row.key,
+    row.file,
+  ].filter(value => value !== undefined).join('\n')
+}
 const sort = ref<'key' | 'recent'>('key')
 const sorts = computed(() => [
   {
@@ -103,7 +117,7 @@ const haystacks = computed(() => new Map((table.value?.rows ?? []).map(row => [
 ])))
 
 const filtered = computed<KeyRow[]>(() => (table.value?.rows ?? []).filter(row =>
-  (!sourceKeys.value || sourceKeys.value.has(row.key))
+  (!sourceMessages.value || sourceMessages.value.has(keyIdentity(row.key, row.file)))
   && (!namespace.value || row.namespace === namespace.value)
   && (!missingIn.value || !locales.value.includes(missingIn.value) || row.missing.includes(missingIn.value))
   && (!unusedOnly.value || row.unused)
@@ -161,8 +175,8 @@ const { list, containerProps, wrapperProps, scrollTo } = useVirtualList(rows, { 
 
 // Spreadsheet-like cursor: column 0 is the key, then one column per locale.
 const active = ref({ row: 0, col: 0 })
-const editing = ref<{ key: string, locale: string, draft: string }>()
-const problem = ref<{ key: string, locale: string, value: string, message: string }>()
+const editing = ref<{ key: string, file?: string | undefined, locale: string, draft: string }>()
+const problem = ref<{ key: string, file?: string | undefined, locale: string, value: string, message: string }>()
 const renaming = ref<{ key: string, draft: string }>()
 const searchInput = useTemplateRef<HTMLInputElement>('searchInput')
 const editor = useTemplateRef<HTMLInputElement[]>('editor')
@@ -209,6 +223,7 @@ async function startEdit(row: KeyRow, locale: string): Promise<void> {
   const value = row.values[locale]
   editing.value = {
     key: row.key,
+    file: row.file,
     locale,
     draft: value === undefined || value === null
       ? ''
@@ -223,11 +238,12 @@ async function commit(force = false): Promise<void> {
   if (!edit)
     return
   editing.value = undefined
-  const result = await setMessage(edit.key, edit.locale, edit.draft, force)
+  const result = await setMessage(edit.key, edit.locale, edit.draft, edit.file, force)
   problem.value = result.applied
     ? undefined
     : {
         key: edit.key,
+        file: edit.file,
         locale: edit.locale,
         value: edit.draft,
         message: result.problems.map(describeProblem).join('; '),
@@ -244,12 +260,17 @@ async function forceSave(): Promise<void> {
   const p = problem.value
   if (!p)
     return
-  editing.value = { key: p.key, locale: p.locale, draft: p.value }
+  editing.value = {
+    key: p.key,
+    file: p.file,
+    locale: p.locale,
+    draft: p.value,
+  }
   await commit(true)
 }
 
 function open(row: KeyRow): void {
-  void router.push(`/keys/${encodeURIComponent(row.key)}`)
+  void router.push(keyRoute(row.key, row.file))
 }
 
 function activate(): void {
@@ -294,6 +315,8 @@ function onKey(event: KeyboardEvent): void {
 function onEditorKey(event: KeyboardEvent): void {
   // The grid's own keymap must not see keys typed into the editor.
   event.stopPropagation()
+  if (isComposing(event))
+    return
   if (event.key === 'Escape') {
     event.preventDefault()
     cancel()
@@ -316,7 +339,7 @@ const menu = shallowRef<{ at: MenuPosition, row: KeyRow, locale: string | undefi
 const menuDetail = shallowRef<KeyDetail | null>()
 const failure = ref<string>()
 const renameInput = useTemplateRef<HTMLInputElement[]>('renameInput')
-const reviewing = shallowRef<{ at: MenuPosition, key: string, locale: string, current: MessageLeaf | undefined, type: ReviewType }>()
+const reviewing = shallowRef<{ at: MenuPosition, key: string, file?: string | undefined, locale: string, current: MessageLeaf | undefined, type: ReviewType }>()
 const reviewPanel = useTemplateRef<HTMLElement>('reviewPanel')
 
 onClickOutside(reviewPanel, () => closeReview())
@@ -349,7 +372,7 @@ function openMenu(index: number, col: number, at: MenuPosition): void {
   move(index, col)
   menu.value = { at, row, locale: locales.value[col - 1] }
   menuDetail.value = undefined
-  void b.key(projectName.value, row.key).then((detail) => {
+  void b.key(projectName.value, row.key, row.file).then((detail) => {
     if (menu.value?.row === row)
       menuDetail.value = detail
   }, () => {
@@ -494,7 +517,14 @@ function keyItems(row: KeyRow): MenuItem[] {
             danger: true,
             confirm: t('menu.confirm'),
             action: () => run([
-              { type: 'delete', key: row.key, locales: 'all' },
+              {
+                type: 'delete',
+                key: row.key,
+                ...row.file === undefined
+                  ? {}
+                  : { file: row.file },
+                locales: 'all',
+              },
             ]),
           },
         ]
@@ -558,6 +588,9 @@ function valueItems(row: KeyRow, locale: string): MenuItem[] {
           {
             type: 'review',
             key: row.key,
+            ...row.file === undefined
+              ? {}
+              : { file: row.file },
             locale,
             review: 'approve',
           },
@@ -588,6 +621,9 @@ function valueItems(row: KeyRow, locale: string): MenuItem[] {
         {
           type: 'mark-fresh',
           key: row.key,
+          ...row.file === undefined
+            ? {}
+            : { file: row.file },
           locales: [locale],
         },
       ]),
@@ -604,6 +640,9 @@ function valueItems(row: KeyRow, locale: string): MenuItem[] {
         {
           type: 'delete',
           key: row.key,
+          ...row.file === undefined
+            ? {}
+            : { file: row.file },
           locales: [locale],
         },
       ]),
@@ -660,8 +699,15 @@ async function commitRename(): Promise<void> {
     follow = undefined
 }
 
+function onSearchKey(event: KeyboardEvent): void {
+  if (!isComposing(event))
+    containerProps.ref.value?.focus()
+}
+
 function onRenameKey(event: KeyboardEvent): void {
   event.stopPropagation()
+  if (isComposing(event))
+    return
   if (event.key === 'Escape') {
     event.preventDefault()
     renaming.value = undefined
@@ -682,6 +728,7 @@ function openReview(row: KeyRow, locale: string, type: ReviewType): void {
       y: Math.max(8, Math.min(at.y, innerHeight - 216)),
     },
     key: row.key,
+    file: row.file,
     locale,
     current: row.values[locale],
     type,
@@ -699,9 +746,9 @@ function closeReview(): void {
 <template>
   <div class="h-full flex flex-col">
     <div class="shrink-0 flex flex-wrap items-center gap-3 border-b border-base px-4 py-2">
-      <label class="input w-80 flex items-center gap-2 focus-within:border-inverse">
+      <label class="input w-full flex items-center gap-2 md:w-80 focus-within:border-inverse">
         <span class="i-ph-magnifying-glass-duotone color-faint" />
-        <input ref="searchInput" v-model="search" class="flex-auto bg-transparent outline-none" :placeholder="t('keys.search')" :aria-label="t('keys.search')" @keydown.escape="containerProps.ref.value?.focus()" @keydown.enter="containerProps.ref.value?.focus()">
+        <input ref="searchInput" v-model="search" class="flex-auto bg-transparent outline-none" :placeholder="t('keys.search')" :aria-label="t('keys.search')" @keydown.escape="onSearchKey" @keydown.enter="onSearchKey">
         <kbd class="badge">/</kbd>
       </label>
       <SourceFileFilter
@@ -790,7 +837,7 @@ function closeReview(): void {
         <div class="label flex items-center px-4" role="columnheader">
           {{ t('keys.key') }}
         </div>
-        <div v-for="locale in locales" :key="locale" class="flex items-center gap-2 border-l border-base px-3" role="columnheader">
+        <div v-for="locale in locales" :key="locale" class="flex items-center gap-2 border-s border-base px-3" role="columnheader">
           <LocaleFlag :code="locale" />
           <span class="label color-base">{{ locale }}</span>
           <span v-if="locale === currentProject?.sourceLocale" class="badge">{{ t('overview.source') }}</span>
@@ -799,7 +846,7 @@ function closeReview(): void {
       <div v-bind="wrapperProps">
         <div
           v-for="{ data: row, index } in list"
-          :key="row.key"
+          :key="keyIdentity(row.key, row.file)"
           class="grid border-b border-base"
           :class="index === active.row ? 'bg-hover' : ''"
           :style="{ gridTemplateColumns: columns, height: `${ROW_HEIGHT}px` }"
@@ -813,7 +860,7 @@ function closeReview(): void {
             :class="index === active.row && active.col === 0 ? 'outline outline-1 outline-[var(--x-fg)] -outline-offset-1' : ''"
             role="gridcell"
             data-col="0"
-            :title="row.label === undefined ? row.key : `${row.label}\n${row.key}`"
+            :title="titleOf(row)"
             @click="move(index, 0)"
             @dblclick="open(row)"
           >
@@ -828,7 +875,10 @@ function closeReview(): void {
               @dblclick.stop
             >
             <template v-else>
-              <span class="truncate">{{ nameOf(row) }}</span>
+              <span dir="ltr" class="min-w-0 flex flex-col justify-center gap-px">
+                <span class="truncate text-start leading-tight">{{ nameOf(row) }}</span>
+                <span v-if="row.file" class="truncate font-mono text-[10px] leading-none color-faint" :title="row.file">{{ row.file }}</span>
+              </span>
               <span v-if="row.unused" class="i-ph-ghost-duotone shrink-0 color-faint" :title="t('keys.unusedHint')" />
               <span v-if="row.diagnostics" class="badge shrink-0 border-current color-error" :title="t('keys.diagnosticsHint')">{{ row.diagnostics }}</span>
             </template>
@@ -836,7 +886,7 @@ function closeReview(): void {
           <div
             v-for="(locale, col) in locales"
             :key="locale"
-            class="flex min-w-0 items-center border-l border-base px-3"
+            class="flex min-w-0 items-center border-s border-base px-3"
             :class="index === active.row && active.col === col + 1 ? 'outline outline-1 outline-[var(--x-fg)] -outline-offset-1' : ''"
             role="gridcell"
             :data-locale="locale"
@@ -848,14 +898,15 @@ function closeReview(): void {
               v-if="editing && editing.key === row.key && editing.locale === locale"
               ref="editor"
               v-model="editing.draft"
+              dir="auto"
               class="w-full bg-transparent outline-none"
               :aria-label="t('keys.editValue', { key: row.key, locale })"
               @keydown="onEditorKey"
               @blur="commit()"
             >
             <template v-else>
-              <span class="truncate" :title="String(row.values[locale] ?? '')"><MessageText :value="row.values[locale]" inline /></span>
-              <span class="ml-auto flex shrink-0 gap-2 pl-2 empty:hidden">
+              <span class="truncate" dir="auto" :title="String(row.values[locale] ?? '')"><MessageText :value="row.values[locale]" inline /></span>
+              <span class="ms-auto flex shrink-0 gap-2 ps-2 empty:hidden">
                 <span v-if="row.states[locale]" :class="messageStates[row.states[locale]].color" :title="t(messageStates[row.states[locale]].label)"><span class="block" :class="messageStates[row.states[locale]].icon" /></span>
                 <span v-if="row.reviews[locale]" :class="reviewStates[row.reviews[locale]].color" :title="t(reviewStates[row.reviews[locale]].label)"><span class="block" :class="reviewStates[row.reviews[locale]].icon" /></span>
                 <span v-if="row.outdated.includes(locale)" class="color-warn" :title="t('history.outdatedHint')"><span class="i-ph-clock-counter-clockwise-duotone block" /></span>
@@ -881,7 +932,7 @@ function closeReview(): void {
 
     <Teleport v-if="reviewing" to="body">
       <div ref="reviewPanel" class="fixed z-50 w-96 shadow-lg" :style="{ left: `${reviewing.at.x}px`, top: `${reviewing.at.y}px` }">
-        <ReviewComposer :review-key="reviewing.key" :locale="reviewing.locale" :current="reviewing.current" :initial-type="reviewing.type" @close="closeReview" />
+        <ReviewComposer :review-key="reviewing.key" :file="reviewing.file" :locale="reviewing.locale" :current="reviewing.current" :initial-type="reviewing.type" @close="closeReview" />
       </div>
     </Teleport>
   </div>

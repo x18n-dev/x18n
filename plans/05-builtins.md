@@ -112,7 +112,7 @@ Detection uses the dependencies listed. "Parity" means the i18n-ally framework w
 
 ## Checks
 
-`x18n check` and the editor report the same diagnostics ([06-cli.md](./06-cli.md), [07-lsp.md](./07-lsp.md)). "Invalid", "untranslated" and "unused" keys map to these checks:
+The [CLI](./06-cli.md) and [language server](./07-lsp.md) use the same checks. The language server publishes only diagnostics with a file location.
 
 | Id | `recommended` | Reports |
 | --- | --- | --- |
@@ -127,6 +127,7 @@ Detection uses the dependencies listed. "Parity" means the i18n-ally framework w
 | `redundant-translation` | warning | A message in a locale with a fallback (`localeFallbacks`) that equals the message it falls back to. The fix deletes it. |
 | `unused-key` | warning | A key with no usage, after `keysInUse`, derived keys and dynamic prefixes. Skipped when the project has no scanners. |
 | `locale-code-conflict` | warning | Two locale codes that differ only in spelling (`zh_CN` and `zh-CN`). |
+| `required-locales` | off | A required locale has no resource in the project, or a discovery filter excludes it. See [D49](./decisions.md#d49---keep-required-locales-separate-from-discovery-filters). |
 | `dynamic-key` | off | A fully dynamic key (`t(key)`) that no check can follow. Off: a dynamic key is a legitimate pattern, and nothing in the message files fixes it. |
 | `identical-to-source` | info | Target equals source (often untranslated copy). Skips locales of the source language, values without letters once placeholders and tags are removed, URLs, e-mail addresses, short all-caps words and `doNotTranslate` glossary terms. Info, not warning: cognates ("Plugins" in German) still match, and `strict` must not fail on them. |
 | `key-style` | off | Key does not match a naming rule (options: `case`, `pattern`). Off: without options it has no rule, and the array form that sets them also sets the severity. |

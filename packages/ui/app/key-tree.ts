@@ -6,8 +6,16 @@ export interface KeyRowItem {
   readonly depth: number
   /** Set when the line is a key itself; a folder that is also a key has both. */
   readonly key: string | undefined
+  /** The source file that owns the key, when it belongs to the file layer. */
+  readonly file?: string | undefined
   readonly branch: boolean
   readonly open: boolean
+}
+
+/** A key to list, with the file that owns it when it belongs to the file layer. */
+export interface KeyEntry {
+  readonly key: string
+  readonly file?: string | undefined
 }
 
 interface Node {
@@ -27,15 +35,37 @@ function prefixes(key: string): { id: string, label: string }[] {
   }))
 }
 
-/** Keys as a tree, folders by `.` and `:`; `all` opens every folder, otherwise only those in `open`. A key in `labels` shows its label. */
-export function treeRows(keys: readonly string[], open: ReadonlySet<string>, all = false, labels: ReadonlyMap<string, string> = new Map()): KeyRowItem[] {
+/**
+ * Keys as a tree, folders by `.` and `:`; `all` opens every folder, otherwise only those in `open`. A key in `labels`
+ * shows its label. A key of the file layer sits under a folder named after the file that owns it, so the same spelling
+ * in two layers is two lines.
+ */
+export function treeRows(keys: readonly (string | KeyEntry)[], open: ReadonlySet<string>, all = false, labels: ReadonlyMap<string, string> = new Map()): KeyRowItem[] {
   const root = new Map<string, Node>()
-  for (const key of keys) {
+  const owner = new Map<string, string>()
+  for (const entry of keys) {
+    const { key, file } = typeof entry === 'string'
+      ? { key: entry, file: undefined }
+      : entry
     let level = root
     let node: Node | undefined
+    if (file !== undefined) {
+      const fileNode = level.get(file) ?? {
+        id: file,
+        label: file,
+        key: undefined,
+        children: new Map(),
+      }
+      level.set(file, fileNode)
+      level = fileNode.children
+      node = fileNode
+    }
     for (const { id, label } of prefixes(key)) {
+      const scoped = file === undefined
+        ? id
+        : `${file}\u0000${id}`
       node = level.get(label) ?? {
-        id,
+        id: scoped,
         label,
         key: undefined,
         children: new Map(),
@@ -43,8 +73,11 @@ export function treeRows(keys: readonly string[], open: ReadonlySet<string>, all
       level.set(label, node)
       level = node.children
     }
-    if (node)
+    if (node) {
       node.key = key
+      if (file !== undefined)
+        owner.set(node.id, file)
+    }
   }
   const rows: KeyRowItem[] = []
   const labelOf = (node: Node): string => (node.key === undefined
@@ -61,6 +94,11 @@ export function treeRows(keys: readonly string[], open: ReadonlySet<string>, all
         label: labelOf(node),
         depth,
         key: node.key,
+        ...owner.has(node.id)
+          ? {
+              file: owner.get(node.id),
+            }
+          : {},
         branch,
         open: branch && isOpen,
       })

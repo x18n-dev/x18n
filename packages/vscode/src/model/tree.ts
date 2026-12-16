@@ -263,7 +263,13 @@ export function reviewItems(result: ReviewsResult): Item[] {
     if (!thread.state)
       return []
     const state = reviewState(thread.state)
-    const ref = { project: thread.project, key: thread.key }
+    const ref = {
+      project: thread.project,
+      key: thread.key,
+      ...thread.file === undefined
+        ? {}
+        : { file: thread.file },
+    }
     return [
       {
         label: thread.key,

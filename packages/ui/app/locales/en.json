@@ -138,7 +138,9 @@
     "openInEditor": "Open in editor",
     "showAllLocales": "Show all locales",
     "file": "File",
-    "description": "Note"
+    "description": "Note",
+    "otherLayers": "Other layers ({count})",
+    "sharedLayer": "Shared"
   },
   "prompt": {
     "copy": "Copy translate prompt",

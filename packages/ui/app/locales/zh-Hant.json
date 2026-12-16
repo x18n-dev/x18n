@@ -29,7 +29,9 @@
     "values": "值",
     "showAllLocales": "顯示所有語言",
     "file": "檔案",
-    "description": "備註"
+    "description": "備註",
+    "otherLayers": "其他層（{count}）",
+    "sharedLayer": "共享"
   },
   "edit": {
     "dismiss": "關閉",

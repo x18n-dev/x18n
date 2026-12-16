@@ -29,7 +29,9 @@
     "values": "Valores",
     "showAllLocales": "Mostrar todos os idiomas",
     "file": "Arquivo",
-    "description": "Nota"
+    "description": "Nota",
+    "otherLayers": "Outras camadas ({count})",
+    "sharedLayer": "Compartilhado"
   },
   "edit": {
     "dismiss": "Dispensar",

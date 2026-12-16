@@ -1,4 +1,4 @@
-import type { ArgSource, CallSpec, HardString, ParamsSource, ScanResult, TextRange, UsageCandidate } from '@x18n/core'
+import type { ArgSource, CallSpec, HardString, MessageLayer, ParamsSource, ScanResult, TextRange, UsageCandidate } from '@x18n/core'
 import type { CallExpression, Comment, JSXElement, JSXOpeningElement, Node, ObjectExpression, Program, TSSignature } from 'oxc-parser'
 
 /** Where a callee name came from: a declared spec, or a factory binding with its namespace and prefix. */
@@ -38,6 +38,8 @@ function storeValue(binding: Binding): Binding {
 
 interface Binding {
   readonly spec: CallSpec
+  /** Which layer the usages of this binding read: `file` for a composer that reads its own component's messages. */
+  readonly layer: MessageLayer
   /** Every spec the factory declares: a member such as `t.raw` can answer on its own (`CallSpec.text`). */
   readonly specs?: readonly CallSpec[] | undefined
   readonly namespace?: string | undefined
@@ -48,10 +50,12 @@ interface Binding {
   readonly unreadableKeyPrefix?: boolean | undefined
 }
 
-/** The namespace and key prefix a usage carries. */
+/** The namespace, key prefix and layer a usage carries. */
 interface KeyBase {
   readonly namespace: string | undefined
   readonly keyPrefix: string | undefined
+  /** `file` when the call reads the messages of its own file. */
+  readonly layer: MessageLayer
   /** The description written beside the key (`CallSpec.description`). */
   readonly description?: string | undefined
   readonly unreadableNamespace?: boolean | undefined
@@ -254,6 +258,7 @@ function createKeyUsage(
     dynamic,
     namespace: base.namespace,
     keyPrefix: base.keyPrefix,
+    layer: base.layer,
     unreadableNamespace: base.unreadableNamespace,
     unreadableKeyPrefix: base.unreadableKeyPrefix,
   }
@@ -295,6 +300,11 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
+/** The layer a call reads when it passes no layer option: the spec's own default. */
+function defaultLayer(layer: CallSpec['layer']): MessageLayer {
+  return layer?.default ?? 'global'
+}
+
 function compileCalls(calls: readonly CallSpec[]): CompiledCalls {
   let cached = compiledCallsCache.get(calls)
   if (cached)
@@ -315,7 +325,10 @@ function compileCalls(calls: readonly CallSpec[]): CompiledCalls {
       declaredBindings.set(name, bindings)
     }
     list.push(spec)
-    bindings.push({ spec })
+    bindings.push({
+      spec,
+      layer: defaultLayer(spec.layer),
+    })
     needles.add(name)
     const dot = name.lastIndexOf('.')
     if (dot !== -1)
@@ -492,6 +505,25 @@ class FileScan {
     return source
       ? this.stringArg(this.argValues(args, source, fallback)[0])
       : undefined
+  }
+
+  /**
+   * `file` when the call passes the layer option with one of the values that read the usage's own file, or when it passes no
+   * option and the library's layer defaults to its own file. A value that cannot be read stays `global`.
+   */
+  layerArg(args: readonly ArgValue[], source: CallSpec['layer']): MessageLayer {
+    if (source === undefined)
+      return 'global'
+    const fallback = source.default ?? 'global'
+    if (source.option === undefined)
+      return fallback
+    const argument = this.argValues(args, { arg: 0, property: source.option }, 0)[0]
+    if (argument === undefined)
+      return fallback
+    const value = this.stringArg(argument)
+    return value !== undefined && source.file?.includes(value) === true
+      ? 'file'
+      : 'global'
   }
 
   /** True when the call passes the source as a value `stringArg` cannot read (`useTranslations(namespace)`). */
@@ -872,6 +904,7 @@ class FileScan {
       : undefined
     const base: KeyBase = {
       namespace: namespace ?? binding.namespace,
+      layer: binding.layer,
       keyPrefix: keyPrefix ?? binding.keyPrefix,
       unreadableNamespace: binding.unreadableNamespace,
       unreadableKeyPrefix: binding.unreadableKeyPrefix,
@@ -1025,6 +1058,7 @@ class FileScan {
   pickFactory(args: readonly ArgValue[], specs: readonly CallSpec[]): Binding {
     const resolved = specs.map((spec) => {
       const namespace = this.namespaceArg(args, spec.namespace, 0)
+      const layer = this.layerArg(args, spec.layer)
       const keyPrefix = spec.keyPrefix
         ? this.stringArg(this.argValues(args, spec.keyPrefix, 0)[0])
         : undefined
@@ -1045,6 +1079,7 @@ class FileScan {
           specs,
           namespace,
           keyPrefix,
+          layer,
           unreadableNamespace,
           unreadableKeyPrefix,
         },
@@ -1155,6 +1190,7 @@ class FileScan {
     this.bind(name, {
       spec: { ...spec, types: undefined },
       namespace,
+      layer: defaultLayer(spec.layer),
     })
   }
 
@@ -1177,8 +1213,12 @@ class FileScan {
     if (imported === node.local.name)
       return
     const spec = this.declared.get(imported)?.[0]
-    if (spec)
-      this.bind(node.local.name, { spec })
+    if (spec) {
+      this.bind(node.local.name, {
+        spec,
+        layer: defaultLayer(spec.layer),
+      })
+    }
     // `import { get as read } from 'svelte/store'`
     const reader = this.readers.get(imported)
     if (reader !== undefined && imported === reader)
@@ -1442,6 +1482,8 @@ export function scanExpressions(
   options: {
     readonly calls: readonly CallSpec[]
     readonly filename: string
+    /** Bindings the parts of one component share, so a template call sees what its script declares. */
+    readonly scope?: ScanScope | undefined
   },
 ): ScanResult {
   if (expressions.length === 0)
@@ -1463,6 +1505,7 @@ export function scanExpressions(
         filename: options.filename,
         expression: true,
         hardStrings: false,
+        scope: options.scope,
       })
     }
     catch {
@@ -1487,7 +1530,7 @@ export function scanExpressions(
   const batch = parts.join('')
   const parsed = parse(options.filename, batch, { sourceType: 'module', range: false })
   if (parsed.errors.length === 0 && parsed.program.body.length === candidates.length && parsed.comments.length === 0) {
-    const scan = new FileScan(batch, 0, compiled, false)
+    const scan = new FileScan(batch, 0, compiled, false, undefined, undefined, options.scope)
     for (let i = 0; i < candidates.length; i++) {
       scan.offset = deltas[i]!
       scan.walk(parsed.program.body[i]!, parsed.program, 'body')
@@ -1504,12 +1547,15 @@ export function scanExpressions(
         filename: options.filename,
         expression: true,
         hardStrings: false,
+        scope: options.scope,
       })
       usages.push(...res.usages)
       if (res.keySlots)
         keySlots.push(...res.keySlots)
     }
-    catch {}
+    catch {
+      // A template expression that does not parse gives no usages; the rest of the file still does.
+    }
   }
   return { usages, keySlots, hardStrings: [] }
 }

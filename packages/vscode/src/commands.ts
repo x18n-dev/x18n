@@ -125,7 +125,13 @@ export function useCommands({ client, x18n, openUi, displayLocale }: CommandDeps
       position: editor.selection.active,
     })
     return at
-      ? { project: at.project, key: at.key }
+      ? {
+          project: at.project,
+          key: at.key,
+          ...at.file === undefined
+            ? {}
+            : { file: at.file },
+        }
       : undefined
   }
 
@@ -181,9 +187,13 @@ export function useCommands({ client, x18n, openUi, displayLocale }: CommandDeps
       const projects = new Set(matches.map(m => m.project))
       pick.items = matches.map(match => ({
         label: match.value,
-        description: projects.size > 1
-          ? `${match.project} · ${match.key}`
-          : match.key,
+        description: [
+          projects.size > 1
+            ? match.project
+            : '',
+          match.file ?? '',
+          match.key,
+        ].filter(Boolean).join(' · '),
         detail: `${match.locale} · ${l10n.t('Usages: {0}', match.usages.length)}`,
         // The server matches fuzzily; the quick pick's own filter would hide some matches.
         alwaysShow: true,
@@ -276,6 +286,9 @@ export function useCommands({ client, x18n, openUi, displayLocale }: CommandDeps
       await execute(serverCommands.set, {
         project: info.name,
         key: ref.key,
+        ...ref.file === undefined
+          ? {}
+          : { file: ref.file },
         locale,
         value,
       })
@@ -297,6 +310,9 @@ export function useCommands({ client, x18n, openUi, displayLocale }: CommandDeps
     await execute(serverCommands.review, {
       project: info.name,
       key: ref.key,
+      ...ref.file === undefined
+        ? {}
+        : { file: ref.file },
       locale,
       review: choice.review,
       ...choice.review === 'suggestion'
@@ -321,8 +337,15 @@ export function useCommands({ client, x18n, openUi, displayLocale }: CommandDeps
   register(commands.deleteKey, async (arg) => {
     const ref = await resolveRef(arg)
     const remove = l10n.t('Delete')
-    if (ref && await window.showWarningMessage(l10n.t('Delete {0} from every locale?', ref.key), { modal: true }, remove) === remove)
-      await execute(serverCommands.delete, { project: ref.project, key: ref.key })
+    if (ref && await window.showWarningMessage(l10n.t('Delete {0} from every locale?', ref.key), { modal: true }, remove) === remove) {
+      await execute(serverCommands.delete, {
+        project: ref.project,
+        key: ref.key,
+        ...ref.file === undefined
+          ? {}
+          : { file: ref.file },
+      })
+    }
   })
 
   // The server plans with `x18n/unusedDeletion` (the dry run), and the edit lands in the editor, where undo works.

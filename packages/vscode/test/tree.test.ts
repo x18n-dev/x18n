@@ -356,4 +356,38 @@ describe('reviewItems', () => {
       ['suggests "Anmelden"', 'suggestion · Ada · 2026-10-15'],
     ])
   })
+
+  it('carries the host file of a block thread in its ref', () => {
+    const items = reviewItems({
+      threads: [
+        {
+          project: 'app',
+          key: 'title',
+          file: 'src/Banner.vue',
+          locale: 'de',
+          state: 'changes-requested',
+          location: {
+            uri: 'file:///w/src/Banner.vue',
+            range: range(2),
+          },
+          comments: [
+            {
+              author: { name: 'Ada' },
+              time: '2026-10-15T09:12:00Z',
+              resolved: false,
+              stale: false,
+              id: 'a',
+              type: 'request-change',
+              text: 'Too formal',
+              suggestion: undefined,
+            },
+          ],
+        },
+      ],
+    })
+    expect(items[0]).toMatchObject({
+      label: 'title',
+      ref: { project: 'app', key: 'title', file: 'src/Banner.vue' },
+    })
+  })
 })

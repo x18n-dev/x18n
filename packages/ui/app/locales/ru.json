@@ -29,7 +29,9 @@
     "values": "Значения",
     "showAllLocales": "Показать все локали",
     "file": "Файл",
-    "description": "Заметка"
+    "description": "Заметка",
+    "otherLayers": "Другие слои ({count})",
+    "sharedLayer": "Общие"
   },
   "edit": {
     "dismiss": "Закрыть",

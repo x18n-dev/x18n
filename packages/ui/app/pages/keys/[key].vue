@@ -24,13 +24,25 @@ import { backend, currentProject, locales, projectName, showAllLocales, useLive,
 
 const route = useRoute()
 const key = computed(() => String(route.params.key))
-const detail = useLive((b, project) => b.key(project, key.value))
+const file = computed(() => typeof route.query.file === 'string'
+  ? route.query.file
+  : undefined)
+const detail = useLive((b, project) => b.key(project, key.value, file.value))
 
 const rows = computed(() => visibleLocales.value.map(locale => ({
   locale: locale.code,
   message: detail.value?.messages.find(m => m.locale === locale.code),
   thread: detail.value?.reviews.find(r => r.locale === locale.code),
 })))
+const otherUsageCount = computed(() => (detail.value?.otherUsages ?? []).reduce((sum, group) => sum + group.usages.length, 0))
+const usageTotal = computed(() => (detail.value?.usages.length ?? 0) + otherUsageCount.value)
+/** `own/total` when the spelling is used in other layers too, else `own`. */
+const usageTitle = computed(() => {
+  const own = detail.value?.usages.length ?? 0
+  return usageTotal.value > own
+    ? `${own}/${usageTotal.value}`
+    : String(own)
+})
 const reviewing = ref<string>()
 const canReview = computed(() => backend.value?.capabilities.write === true && currentProject.value?.reviews !== undefined)
 const hiddenCount = computed(() => locales.value.length - visibleLocales.value.length)
@@ -43,7 +55,7 @@ async function save(force = false): Promise<void> {
   const edit = editing.value
   if (!edit)
     return
-  const result = await setMessage(key.value, edit.locale, edit.draft, force)
+  const result = await setMessage(key.value, edit.locale, edit.draft, file.value, force)
   if (result.applied) {
     editing.value = undefined
     problem.value = undefined
@@ -79,13 +91,13 @@ function openUsage(usage: UsageView): void {
 
 <template>
   <div class="mx-auto h-full w-full flex max-w-6xl border-x border-base xl:max-w-[90rem]">
-    <aside class="hidden w-72 shrink-0 flex-col border-r border-base xl:flex">
+    <aside class="hidden w-72 shrink-0 flex-col border-e border-base xl:flex">
       <KeySidebar />
     </aside>
     <div class="min-w-0 flex-auto of-y-auto">
       <header class="flex items-center gap-3 border-b border-base px-4 py-4">
         <NuxtLink to="/keys" class="btn-icon" :aria-label="t('detail.back')">
-          <span class="i-ph-arrow-left-duotone" />
+          <span class="i-ph-arrow-left-duotone rtl:-scale-x-100" />
         </NuxtLink>
         <div class="grid gap-1">
           <span class="label">{{ t('detail.label') }}</span>
@@ -95,6 +107,7 @@ function openUsage(usage: UsageView): void {
           <span v-if="detail?.label !== undefined" class="break-all font-mono text-xs color-muted">{{ key }}</span>
         </div>
         <span v-if="detail?.namespace" class="badge self-end">{{ detail.namespace }}</span>
+        <span v-if="detail?.file" class="self-end font-mono text-xs color-muted">{{ detail.file }}</span>
       </header>
 
       <p v-if="detail === null" class="px-4 py-3 color-muted">
@@ -128,7 +141,7 @@ function openUsage(usage: UsageView): void {
               <p v-if="row.message?.description" class="flex items-start gap-1.5 whitespace-pre-line text-xs color-muted">
                 <span class="i-ph-note-duotone mt-0.5 shrink-0" :title="t('detail.description')" /><span class="sr-only">{{ t('detail.description') }}</span>{{ row.message.description }}
               </p>
-              <dl v-if="row.message?.sourceThen !== undefined" class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 border-l-2 border-[var(--x-warn)] py-0.5 pl-3 text-xs">
+              <dl v-if="row.message?.sourceThen !== undefined" class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 border-s-2 border-[var(--x-warn)] py-0.5 ps-3 text-xs">
                 <dt class="label">
                   {{ t('history.sourceThen') }}
                 </dt>
@@ -155,7 +168,7 @@ function openUsage(usage: UsageView): void {
             </div>
             <div v-if="row.thread?.comments.length || reviewing === row.locale" class="col-span-2 col-start-2 grid gap-3 pb-1">
               <ReviewThread v-if="row.thread?.comments.length" :thread="row.thread" :current="row.message?.value" />
-              <ReviewComposer v-if="reviewing === row.locale" :review-key="key" :locale="row.locale" :current="row.message?.value" @close="reviewing = undefined" />
+              <ReviewComposer v-if="reviewing === row.locale" :review-key="key" :file="file" :locale="row.locale" :current="row.message?.value" @close="reviewing = undefined" />
             </div>
           </div>
           <button v-if="hiddenCount" class="btn-ghost h-9 w-full justify-start px-4" @click="showAllLocales">
@@ -176,8 +189,8 @@ function openUsage(usage: UsageView): void {
           </div>
         </UiSection>
 
-        <UiSection index="03" :title="t('detail.usages', { count: detail.usages.length })">
-          <p v-if="!detail.usages.length" class="px-4 py-3 color-muted">
+        <UiSection index="03" :title="t('detail.usages', { count: usageTitle })">
+          <p v-if="usageTotal === 0" class="px-4 py-3 color-muted">
             {{ t('detail.noUsages') }}
           </p>
           <div v-for="(usage, i) in detail.usages" :key="i" class="grid gap-2 border-b border-base px-4 py-3 last:border-b-0">
@@ -191,6 +204,28 @@ function openUsage(usage: UsageView): void {
             </div>
             <CodeSnippet :usage="usage" />
           </div>
+          <template v-if="detail.otherUsages.length">
+            <p class="border-t border-base px-4 py-2 text-xs color-muted">
+              {{ t('detail.otherLayers', { count: otherUsageCount }) }}
+            </p>
+            <div v-for="group in detail.otherUsages" :key="group.file ?? 'shared'" class="border-b border-base last:border-b-0">
+              <p class="flex items-center gap-1.5 bg-hover px-4 py-1.5 font-mono text-xs color-muted">
+                <span v-if="group.file" class="i-ph-file-text-duotone" />
+                {{ group.file ?? t('detail.sharedLayer') }}
+              </p>
+              <div v-for="(usage, i) in group.usages" :key="i" class="grid gap-2 border-t border-base px-4 py-3">
+                <div class="flex items-center gap-2">
+                  <FilePath :path="usage.path" :line="usage.line" :column="usage.column" />
+                  <span v-if="usage.possible" class="badge">{{ t('detail.possible') }}</span>
+                  <span class="flex-auto" />
+                  <button v-if="backend?.capabilities.openInEditor" class="btn-ghost h-7" @click="openUsage(usage)">
+                    <span class="i-ph-arrow-square-out-duotone" /> {{ t('detail.openInEditor') }}
+                  </button>
+                </div>
+                <CodeSnippet :usage="usage" />
+              </div>
+            </div>
+          </template>
         </UiSection>
       </template>
     </div>

@@ -10,6 +10,8 @@ export interface ReviewOptions extends GlobalOptions {
   readonly text?: string | undefined
   readonly value?: string | undefined
   readonly author?: string | undefined
+  /** The source file that owns the message, for a component block. */
+  readonly file?: string | undefined
   readonly open?: boolean | undefined
   readonly dryRun?: boolean | undefined
   /** Batch approval filters. */
@@ -163,7 +165,9 @@ async function list(target: string | undefined, options: ReviewOptions): Promise
   if (threads.length === 0)
     out(options.open ? 'No open reviews.' : 'No reviews.')
   for (const thread of threads) {
-    out(`${thread.key}  ${thread.locale}${thread.state
+    out(`${thread.key}${thread.file === undefined
+      ? ''
+      : `  ${thread.file}`}  ${thread.locale}${thread.state
       ? `  ${thread.state.replace('-', ' ')}`
       : ''}`)
     for (const c of thread.comments) {
@@ -202,6 +206,9 @@ export async function review(action: string, target: string | undefined, options
     op = {
       type: 'review',
       key: project.parseKey(required(target, '<key>')),
+      ...options.file === undefined
+        ? {}
+        : { file: options.file },
       locale,
       review: type,
       text: type === 'request-change'
@@ -229,6 +236,9 @@ export async function review(action: string, target: string | undefined, options
     op = {
       type: 'mark-fresh',
       key: project.parseKey(required(target, '<key>')),
+      ...options.file === undefined
+        ? {}
+        : { file: options.file },
       locales,
     }
   }

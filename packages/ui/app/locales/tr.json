@@ -138,7 +138,9 @@
     "openInEditor": "Düzenleyicide aç",
     "showAllLocales": "Tüm yerel ayarları göster",
     "file": "Dosya",
-    "description": "Not"
+    "description": "Not",
+    "otherLayers": "Diğer katmanlar ({count})",
+    "sharedLayer": "Paylaşılan"
   },
   "prompt": {
     "copy": "Çeviri istemini kopyala",

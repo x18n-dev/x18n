@@ -9,7 +9,9 @@ import type {
   LocaleInfo,
   Location,
   Message,
+  MessageLayer,
   MessageLeaf,
+  MessageRef,
   MessageState,
   MessageTree,
   NodeRange,
@@ -55,6 +57,10 @@ export interface ResourceCandidate {
   readonly path: string
   readonly locale: LocaleCode
   readonly namespace: string | undefined
+  /** `file` when only one source file reads the messages of this resource. Default `global`. */
+  readonly layer?: MessageLayer | undefined
+  /** The source file that owns a `file` layer resource. */
+  readonly file?: string | undefined
   /** Format id hint; otherwise picked by extension. */
   readonly format?: string | undefined
   readonly block?: ResourceBlock | undefined
@@ -70,12 +76,34 @@ export interface FinderContext {
   readonly config: ResolvedConfig
   /** Extensions of every registered format. */
   readonly extensions: readonly string[]
+  /**
+   * State that lasts between the discoveries of this project, so a finder does not read and parse the same file twice.
+   * The project owns the store: one finder instance serves every project of a workspace.
+   */
+  readonly cache: FinderCache
+  /**
+   * The paths that changed since the last discovery, when a change caused this one. A finder MAY use it to skip files
+   * that did not change, and MUST still answer with every candidate it has, as it does without it. Undefined asks for a
+   * discovery from scratch.
+   */
+  readonly changed?: readonly string[] | undefined
+}
+
+/** One entry per finder, of the type that finder asks for, kept by the project. */
+export interface FinderCache {
+  get: <T>(key: string, create: () => T) => T
 }
 
 export interface LocaleFinder {
   readonly id: string
   readonly override?: boolean | undefined
   readonly find: (ctx: FinderContext) => Promise<readonly ResourceCandidate[]>
+  /**
+   * True when a file holds a block this finder reads. A changed file that holds none yet is a plain source file, so the
+   * project asks this before deciding whether the change needs a discovery. A cheap test on the text: the finder decides,
+   * and the project never reads the syntax of a library.
+   */
+  readonly holdsBlock?: ((text: string) => boolean) | undefined
   /**
    * Where a new resource for (locale, namespace) should go. Used by edits that create files.
    * `model` is the existing resource the new one would otherwise mirror: the key's source file when it has one.
@@ -156,6 +184,10 @@ export interface LazyScanner extends ScannerEntry {
 
 export interface Format {
   readonly id: string
+  /** Each key occupies one property, even when its name contains the key separator. */
+  readonly flatKeys?: boolean | undefined
+  /** Adjust key replacements for compound names. Return undefined to use the ordinary edit operations. */
+  readonly editKeys?: ((text: string, edits: readonly TextEdit[], ctx: FormatContext) => readonly TextEdit[] | undefined) | undefined
   /** File extensions without the dot. */
   readonly extensions: readonly string[]
   readonly parse: (text: string, ctx: FormatContext) => ParseResult
@@ -197,6 +229,8 @@ export interface UsageCandidate {
   readonly text?: boolean | undefined
   readonly kind: UsageKind
   readonly dynamic: false | 'prefix' | 'unknown'
+  /** `file` when the translate function reads the messages of its own file. Default `global`. */
+  readonly layer?: MessageLayer | undefined
   readonly namespace?: string | undefined
   readonly keyPrefix?: string | undefined
   /** The namespace comes from code the scanner cannot read: only a key written with its namespace (`ns:key`) resolves. */
@@ -256,6 +290,8 @@ export interface Extractor {
 export interface DiagnosticInput {
   readonly message: string
   readonly key?: KeyString | undefined
+  /** The source file that owns the message, when the diagnostic is about a message of the file layer. */
+  readonly file?: string | undefined
   readonly locale?: LocaleCode | undefined
   /** Defaults to the message range of `key` in `locale` (or the source locale). */
   readonly location?: Location | undefined
@@ -290,8 +326,10 @@ export interface MessageChange {
 
 export interface MessageHistory {
   readonly changes: ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, MessageChange>>
+  /** The same for the messages a source file owns, by that file. */
+  readonly files?: ReadonlyMap<string, ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, MessageChange>>> | undefined
   /** The value a message had at a time, for translate prompts of stale messages. */
-  readonly valueAt?: ((key: KeyString, locale: LocaleCode, at: number) => MessageLeaf | undefined) | undefined
+  readonly valueAt?: ((key: KeyString, locale: LocaleCode, at: number, file?: string) => MessageLeaf | undefined) | undefined
 }
 
 export interface HistoryContext {
@@ -330,15 +368,28 @@ export interface CheckContext {
   /** True when at least one scanner is registered. */
   readonly hasScanners: boolean
   readonly keys: () => readonly KeyString[]
+  /** The keys of one layer: the global one without `file`, else those the file owns. */
+  readonly keysOf: (file?: string) => readonly KeyString[]
+  /** The source files that own `file` layer messages, sorted. Each one is a layer of its own. */
+  readonly layers: () => readonly string[]
   readonly messages: (locale?: LocaleCode) => Iterable<Message>
-  readonly message: (key: KeyString, locale: LocaleCode) => Message | undefined
-  /** Every resource message of a key in a locale, more than one when duplicated across files. */
-  readonly duplicates: (key: KeyString, locale: LocaleCode) => readonly Message[]
+  /** A message of the key: the global layer first, then any file layer. A `file` reads that layer's message only. */
+  readonly message: (key: KeyString, locale: LocaleCode, file?: string) => Message | undefined
+  /**
+   * Every resource message of a key in a locale, more than one when duplicated across files. With `file`, the messages of
+   * that file's layer only, which is where a duplicate inside one component shows up.
+   */
+  readonly duplicates: (key: KeyString, locale: LocaleCode, file?: string) => readonly Message[]
   /** The plural form a key is, from the `{plural}` and `{ordinal}` derived-key rules. */
   readonly formOf: (key: KeyString) => PluralForm | undefined
   readonly usages: () => Iterable<Usage>
   readonly coverage: () => readonly LocaleCoverage[]
   readonly unused: () => readonly KeyString[]
+  /**
+   * The unused messages by identity: a key and the file that owns it, or the global layer. A key that one layer still reads
+   * is listed here for the layer that does not, which a delete can then take on its own.
+   */
+  readonly unusedMessages: () => readonly MessageRef[]
   /** True for an array item that a delete emptied: it keeps its index, and it is not a message to report. */
   readonly removed: (key: KeyString) => boolean
   /** Fully dynamic usages in a scope (`keyPrefix`, namespace) that may reach the key. `planUnused` keeps a key they reach. */
@@ -353,7 +404,7 @@ export interface CheckContext {
   readonly text: (path: string) => string | undefined
   readonly hardStrings: () => Iterable<HardString & { readonly path: string }>
   /** When a message last changed, from the history providers. Undefined until history is loaded. */
-  readonly history: (key: KeyString, locale: LocaleCode) => MessageChange | undefined
+  readonly history: (key: KeyString, locale: LocaleCode, file?: string) => MessageChange | undefined
   readonly reviews: (filter?: ReviewFilter) => readonly ReviewThread[]
 }
 
@@ -455,6 +506,11 @@ export interface Reporter {
 export interface PlaceholderSyntax {
   readonly id: string
   readonly find: (value: string) => readonly Placeholder[]
+  /**
+   * Opt these occurrences into whole-message search. Literal spans are blanked, preserving offsets.
+   * Called once per message, even with no occurrences, so a rule can reject unsupported syntax.
+   */
+  readonly canMatchTemplate?: ((syntaxText: string, occurrences: readonly Placeholder[]) => boolean) | undefined
   /** Syntax errors in a value, for the `invalid-syntax` check. */
   readonly validate?: ((value: string) => readonly string[]) | undefined
   /** Text used in prompts, for example `{name}`. */

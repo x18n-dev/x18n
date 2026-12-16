@@ -23,7 +23,7 @@ Bare `x18n` prints `x18n status` followed by the main commands. It never starts 
 | --- | --- |
 | `x18n status` | Locales with coverage, resource count, key count, diagnostics summary. |
 | `x18n keys [glob]` | List keys. `--missing <locale>`, `--unused`, `--namespace`, `--values` (include values per locale). |
-| `x18n search <query>` | Keys by value in any locale, fuzzy, best first, with usages. `--exact` for substring matches only. |
+| `x18n search <query>` | Keys by value in any locale, best first, with usages. `--exact` turns off fuzzy matching. `--match-templates` also matches complete messages with substituted params. |
 | `x18n get <key>` | All values, resources, usages and reviews of one key. |
 | `x18n usages [key]` | Usages of a key, or all usages. `--file <path>` limits to a file. |
 | `x18n locales` | Locale codes as found, with display names, flags and resources. |
@@ -31,7 +31,7 @@ Bare `x18n` prints `x18n status` followed by the main commands. It never starts 
 
 ### Check
 
-`x18n check [...files]` is to i18n what `tsc --noEmit` is to types. It reports invalid, untranslated and unused keys (the check table in [05-builtins.md](./05-builtins.md)). The editor shows exactly the same diagnostics. File paths limit the report to their diagnostics, which is how a staged task such as lint-staged calls it: the checks still read the whole project, so `unused-key` and `missing-translation` see every usage and locale. `--fix`, `--update-baseline` and the baseline follow the same scope, and a diagnostic without a location stays, because no file holds it.
+`x18n check [...files]` runs the [checks](./05-builtins.md#checks) on the whole project. File paths limit the report to diagnostics in those files plus diagnostics without a location. This lets a staged task such as lint-staged narrow the output while `unused-key` and `missing-translation` still see every usage and locale. `--fix` uses the same selection. The language server publishes only diagnostics with a file location.
 
 ```
 src/pages/Home.vue:12:15 - error missing-key: "home.titel" is not defined in en.
@@ -56,7 +56,7 @@ Found 1 error and 1 warning in 2 files.
 | `--fix=unsafe` | Also apply the `unsafe` fixes, which delete. |
 | `--dry-run` | With `--fix`: print the plan, write nothing. |
 
-While the baseline file exists, `check` reports and fails only on diagnostics it does not hold. After applying the check, locale and file path filters, `data.baseline` in `--json` counts matched (`suppressed`) and unmatched (`fixed`) occurrences of known diagnostics. An entry is a path relative to the workspace root, a check id, a key, a locale and a message, with a count; no line, so moving code keeps it known, while one more identical diagnostic in the same file is new. The file is sorted for small diffs. The editor still shows every diagnostic. The idea comes from [i18next-cli](https://github.com/i18next/i18next-cli) `lint --update-baseline` and ESLint bulk suppressions.
+While the baseline file exists, `check` reports and fails only on diagnostics it does not hold. After applying the check, locale and file path filters, `data.baseline` in `--json` counts matched (`suppressed`) and unmatched (`fixed`) occurrences of known diagnostics. Each entry records a workspace-relative path, check id, optional key and locale, message and count. Moving code within a file keeps it known. One more identical diagnostic in that file is new. A diagnostic without a file uses the project directory as its baseline path. A check limited to files can still report it after `--update-baseline`. The file is sorted for small diffs. The CLI baseline does not filter editor diagnostics. The idea comes from [i18next-cli](https://github.com/i18next/i18next-cli) `lint --update-baseline` and ESLint bulk suppressions.
 
 Without `--fix`, `x18n check` is read-only. Each fix of a diagnostic has a level ([03-plugins.md](./03-plugins.md)): `safe` fixes only add, `unsafe` fixes can lose data, and fixes without a level are offered in the editor only. The built-ins:
 
