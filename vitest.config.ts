@@ -80,6 +80,14 @@ export default defineConfig({
           ]
         : [],
       {
+        resolve: { alias },
+        test: {
+          name: 'conformance',
+          root: './test/conformance',
+          include: ['**/*.test.ts'],
+        },
+      },
+      {
         test: {
           name: 'playgrounds',
           root: './test',

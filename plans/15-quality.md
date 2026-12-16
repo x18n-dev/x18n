@@ -38,8 +38,11 @@
 | ui | Component tests where logic lives in the UI; Playwright e2e for the dev server (including auth refusal) and the static build on one fixture; local mode in 1.x. |
 | vscode | `@vscode/test-electron` e2e: activation, in-place decorations, rename on a typed key literal reaches x18n while tsserver is active, references without duplicates, UI panel. |
 | API | tsnapi snapshots per published package. |
+| conformance | Private test workspace under `test/conformance/`. Runs x18n's message and lookup claims against real runtime packages and compares normalized observations, with no expected output stored in a case. Baseline versions run in `pnpm test`; `pnpm test:conformance` runs only this project. Intentional differences are listed with a reason in `test/conformance/support/divergences.ts` and are asserted to still differ. |
 
 Test behaviour, not implementation: assert outputs and file contents, avoid module mocks; the host interface is the seam.
+
+Runtime conformance packages live in the `runtime` pnpm catalog and the private `@x18n/conformance` workspace package, never in published packages. Tested baselines for 18 Node-loadable presets are listed in [05-builtins.md](./05-builtins.md#runtime-conformance). Adapters use the runtime's own parser and Node entry; a mismatch or a passing known divergence names the case, runtime version and both observations. Where a runtime exposes no presence query (`@vscode/l10n`), the adapter reads the bundle configured for the runtime and records the approximation beside it. The previous-major compatibility matrix is a follow-up.
 
 ## Performance budgets
 
