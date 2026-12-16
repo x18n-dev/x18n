@@ -22,6 +22,7 @@
     "svelte": "catalog:deps",
     "svelte-i18n": "catalog:runtime",
     "use-intl": "catalog:runtime",
+    "vue": "catalog:frontend",
     "vue-i18n": "catalog:runtime"
   }
 }
