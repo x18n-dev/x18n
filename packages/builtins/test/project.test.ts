@@ -215,6 +215,7 @@ describe('project read path', () => {
         type: 'delete',
         key: 'save',
         locales: ['en-US'],
+        layer: 'global',
       },
     ])
   })

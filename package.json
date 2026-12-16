@@ -34,6 +34,7 @@
     "postinstall": "turbo run codegen",
     "prepare": "git config core.hooksPath .githooks && simple-git-hooks && skills sync -y -a universal --exclude @x18n/cli --no-cleanup",
     "bench": "tsx scripts/bench.ts",
+    "test:conformance": "vitest run --project conformance",
     "test:real-world": "pnpm run build && X18N_REAL_WORLD=1 vitest run --project real-world"
   },
   "scripts-info": {
@@ -52,6 +53,7 @@
     "postinstall": "Generate files that typecheck needs",
     "prepare": "Set up git hooks and skills",
     "bench": "Measure the performance budgets on a generated fixture",
+    "test:conformance": "Run the runtime conformance tests only",
     "test:real-world": "Run x18n on real projects cloned from GitHub at pinned commits"
   },
   "devDependencies": {

@@ -110,6 +110,26 @@ Detection uses the dependencies listed. "Parity" means the i18n-ally framework w
 | `ember-intl` | ember-intl | `t` helper | 3 |
 | `polyglot`, `globalize`, `i18n-tag`, `ui5`, `php-gettext`, `php-joomla`, `jekyll`, `ruby-i18n-js` | as in i18n-ally | port of the i18n-ally definition | 3 |
 
+### Runtime conformance
+
+The conformance suite in `test/conformance/` checks a preset's message and lookup behavior against the real runtime package. The adapters are the manifest of covered runtimes and tested baseline majors. Exact versions come from the `runtime` catalogue and lockfile, and failures print the resolved version.
+
+| Preset | Runtime package | Baseline major |
+| --- | --- | --- |
+| `vue-i18n`, `nuxt-i18n` | `vue-i18n` (parser from `@intlify/message-compiler`) | 11 |
+| `i18next`, `react-i18next`, `svelte-i18next`, `angular-i18next` | `i18next` | 27 |
+| `next-intl` | `use-intl` | 4 |
+| `react-intl`, `ember-intl`, `adonisjs` | `@formatjs/intl` (shared ICU engine; parser from `@formatjs/icu-messageformat-parser`) | 6 |
+| `svelte-i18n` | `svelte-i18n` (parser from `intl-messageformat` 10) | 4 |
+| `lingui` | `@lingui/core` (parser from `@messageformat/parser`) | 6 |
+| `fluent-vue`, `fluent-react` | `@fluent/bundle` | 0 |
+| `polyglot` | `node-polyglot` | 2 |
+| `gravity-ui-i18n` | `@gravity-ui/i18n` | 1 |
+| `vscode-extension` | `@vscode/l10n` | 0 |
+| `nuxt-i18n-micro` | `@i18n-micro/core` | 2 |
+
+Presets without an adapter rely on hand-written fixture tests. The remaining presets need a runtime this Node package cannot load (Angular compiler, browser or extension host, PHP, Ruby, Python, Flutter/Dart, .NET/Android, Rust) or compile messages ahead of time (`paraglide`, `lit-localize`). A difference from the runtime is either an x18n bug or an intentional approximation listed with a reason in `test/conformance/support/divergences.ts`, which the suite asserts still differs. See [15-quality.md](./15-quality.md#tests) and issue #201.
+
 ## Checks
 
 The [CLI](./06-cli.md) and [language server](./07-lsp.md) use the same checks. The language server publishes only diagnostics with a file location.

@@ -305,7 +305,7 @@ function redundantMessage(ctx: CheckContext, message: Message, file: string | un
             key: message.key,
             locales: [message.locale],
             ...file === undefined
-              ? {}
+              ? { layer: 'global' as const }
               : { file },
           },
         ],
@@ -482,7 +482,7 @@ export const unusedKey: Check = {
                 key,
                 locales: 'all',
                 ...file === undefined
-                  ? {}
+                  ? { layer: 'global' as const }
                   : { file },
               },
             ],
@@ -550,11 +550,12 @@ export const paramMismatch: Check = {
     for (const usage of ctx.usages()) {
       if (!usage.params || usage.key === undefined || usage.dynamic !== false)
         continue
-      let source = sources.get(usage.key)
+      const sourceId = `${usage.layer}\u0000${usage.file ?? ''}\u0000${usage.key}`
+      let source = sources.get(sourceId)
       if (source === undefined) {
         const message = readMessage(ctx, usage.key, ctx.sourceLocale, usage.file)
         if (typeof message?.value !== 'string') {
-          sources.set(usage.key, null)
+          sources.set(sourceId, null)
           continue
         }
         const found = ctx.placeholders(message.value)
@@ -563,7 +564,7 @@ export const paramMismatch: Check = {
           used: new Set(found.filter(p => !references.has(p.syntax)).map(p => p.name.split('.')[0]!)),
           nested: found.some(p => references.has(p.syntax)),
         }
-        sources.set(usage.key, source)
+        sources.set(sourceId, source)
       }
       if (!source || source.used.size === 0)
         continue
