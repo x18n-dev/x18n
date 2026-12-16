@@ -1,6 +1,6 @@
 # 22 - Runtime scopes and blocks (RFC)
 
-**Status**: draft, request for discussion. Tracked in [#203](https://github.com/x18n-dev/x18n/issues/203). Phase 1 (component-local runtimes) is recorded below. This document records the survey to run before changing the core scope and block APIs. The conclusions belong in this document and in [decisions.md](./decisions.md) once settled. Implementation bugs and immediate follow-ups stay in [21-local-messages.md](./21-local-messages.md).
+**Status**: draft, request for discussion. Tracked in [#203](https://github.com/x18n-dev/x18n/issues/203). Phases 1 and 2 are recorded below. This document records the survey to run before changing the core scope and block APIs. The conclusions belong in this document and in [decisions.md](./decisions.md) once settled. Implementation bugs and immediate follow-ups stay in [21-local-messages.md](./21-local-messages.md).
 
 ## Context
 
@@ -254,12 +254,117 @@ Compiler: `unplugin-fluent-vue` 1.4.1.
 | API consequence | Do not infer a component-local message layer from fluent-react. Provider/context scope is a documented divergence unless a future preset exposes a static scope hook. |
 | Evidence | `fluent-react` 0.9.0 `src/provider.js`, `src/localization.js`, `src/localized.js`, `src/with_localization.js`; package README. Source-level, not executed in this pass. |
 
+## Phase 2 results: namespace and factory scope
+
+Surveyed on 2026-12-16 from package source and documentation (evidence level 1). The conformance suite already runs these families for lookup, plurals and message syntax where an adapter exists; namespace-specific cases are listed as follow-ups below.
+
+### i18next 27.2.13
+
+| Field | Finding |
+| --- | --- |
+| Containers | Resource store keyed by language and namespace; JSON/YAML/JSON5 files or async backends; no SFC blocks. |
+| Scope types | Namespaces, default namespace, fallback namespace, instance scope (independent `createInstance()` stores), and `getFixedT(lng, ns, keyPrefix)` bindings. |
+| Default scope | A key without a namespace uses `defaultNS` (`translation` by default). `ns` option or an `ns:key` prefix selects another namespace; `fallbackNS` appends namespaces. |
+| Selection | Literal `ns` option or `ns:key` key prefix; `getFixedT` binds language, namespace and `keyPrefix`; init config supplies `defaultNS`, `fallbackNS`, `keySeparator` and `nsSeparator`. |
+| Block syntax | None. |
+| Lookup order | Requested namespaces in order, then `fallbackNS`; within each namespace, the language fallback hierarchy, then plural/context suffixes on the key. `keySeparator` splits nested keys and `nsSeparator` splits a leading namespace. |
+| Ownership | A message belongs to one language and namespace in the resource store. Multiple instances are isolated stores. |
+| Static readability | Literal options, key prefixes and init config are readable. A namespace chosen at runtime, an async backend loading a namespace, or a composer from an arbitrary instance is dynamic. |
+| Write behavior | Writes go to a locale and namespace resource; no block insertion. |
+| API consequence | Namespaces and their separator/default/fallback belong to core capabilities with preset data. Instance isolation and async loading are runtime concerns, not message layers. |
+| Evidence | `i18next` 27.2.13 `dist/esm/i18next.js` (`extractFromKey`, `resolve`, `getFixedT`, `ResourceStore`); existing i18next conformance adapter. |
+
+### react-i18next 18.0.3
+
+| Field | Finding |
+| --- | --- |
+| Containers | The same i18next resource store, plus React context from `I18nextProvider` that supplies an instance and `defaultNS` to a subtree; `Trans`, `Translation` and `withTranslation` HOCs. |
+| Scope types | i18next namespaces and `keyPrefix`, plus provider context (instance and `defaultNS` chosen by the nearest provider). No component-local message block. |
+| Default scope | Call `ns` option or `ns:key` prefix wins; otherwise the provider `defaultNS`, then the instance `defaultNS` (`translation`). `useTranslation(ns, options)` binds `ns` and `keyPrefix`; `nsMode: 'fallback'` keeps all namespaces as fallbacks. |
+| Selection | Literal `ns` and `keyPrefix` arguments or props; `I18nextProvider` context tree; `withTranslation` HOC scope; runtime options. |
+| Block syntax | None. |
+| Lookup order | i18next lookup for the bound namespaces, `fallbackNS` and language hierarchy; `keyPrefix` is prepended to the key. |
+| Ownership | Messages belong to the i18next instance's language/namespace resources; a provider can switch the instance or `defaultNS` for its subtree. |
+| Static readability | Literal hook/props/HOC options are readable. Provider instance/defaultNS and dynamically computed options require the component tree or runtime state. |
+| Write behavior | Writes to namespace resources; no block insertion. |
+| API consequence | Namespace selection is preset/call data and `keyPrefix` is a prefix binding. Provider instance/defaultNS changes are a tree-dependent divergence, not a new message layer. |
+| Evidence | `react-i18next` 18.0.3 `react-i18next.js` (`useTranslation`, `getFixedT`, `I18nextProvider`, `withTranslation`); current react-i18next preset. |
+
+### next-intl 4.17.3 (use-intl 4.16.2 core)
+
+| Field | Finding |
+| --- | --- |
+| Containers | Locale message JSON files loaded into an `use-intl` provider / Nuxt-style `NextIntlClientProvider` context; no SFC blocks. |
+| Scope types | Nested namespace path (for example `UserProfile`) plus provider context. A namespace is a subtree of the message tree, not a separate store. |
+| Default scope | Without a namespace the whole message tree is the scope. A namespace argument selects a dot-separated subtree; a key missing in that subtree does not fall back to the root subtree. |
+| Selection | Literal namespace argument/property on `useTranslations` / `getTranslations`; locale and messages come from the provider or server request. Nested providers inherit parent messages when `messages` is omitted and replace them when given. |
+| Block syntax | None. |
+| Lookup order | Resolve the namespace path, then resolve the key path inside it. ICU syntax applies to values; locale fallback is an application/server configuration concern in the core library. |
+| Ownership | Messages live in the provider's message tree; a nested provider can replace the tree for a subtree. The same key in two providers is context-dependent. |
+| Static readability | Literal namespace and key paths are readable. Provider messages and request locale selection are tree- or request-dependent; a dynamic namespace is unknown. |
+| Write behavior | Writes go to locale message files under the namespace's nested path; no block insertion. |
+| API consequence | Namespace is a path prefix inside a message tree with strict subtree boundary semantics, not a separate namespace key space. The preset's `keyPrefix` reading must preserve the boundary and missing behavior. |
+| Evidence | `use-intl` 4.16.2 `dist/esm/production/core-Cxn36Mfw.js` and `react-2PCyGrJC.js` (nested path resolution, strict namespace error, provider message inheritance); current next-intl preset. |
+
+### next-international 1.3.1
+
+| Field | Finding |
+| --- | --- |
+| Containers | Locale modules (TS or JSON) flattened to dot-separated flat keys; React context provider loaded from `createI18n(locales)`. |
+| Scope types | Flat scope prefix from `useScopedI18n(scope)` / `createScopedI18n(scope)`; unscoped `useI18n()`. No nested message-tree namespace lookup. |
+| Default scope | Unscoped calls read the flat key directly. A scoped call reads `${scope}.${key}`; it does not try the unscoped key when the scoped one is missing. |
+| Selection | Literal scope argument to the scoped hook/factory; locale content and fallback locale come from `I18nProvider` props and Next config. Locale fallback is a flat spread of fallback locale content with the active locale overriding it. |
+| Block syntax | None. |
+| Lookup order | Flat lookup in active locale content, then fallback locale content; `#` suffixed plural keys (`key#one`, `key#other`, `#zero`) are selected with `Intl.PluralRules`. Missing keys return the key. |
+| Ownership | Messages belong to a locale module's flat map; the provider supplies the active content and fallback map. |
+| Static readability | Literal scoped key and scope argument are readable. Provider locale/loading and dynamic scope arguments are runtime state. |
+| Write behavior | Writes update flat locale modules; plural forms are keys with `#` suffixes, not nested plural objects; no block insertion. |
+| API consequence | Scope is a string prefix on flat keys, not a namespace tree. Plural `#` suffixes need preset-derived-key handling if conformance covers them; provider locale switching stays runtime state. |
+| Evidence | `next-international` 1.3.1 `dist/index.js` (`flattenLocale`, `createT`, `createScopedUsei18n`, `createI18nProvider`); current next-international preset. |
+
+### nuxt-i18n-micro 4.1.5 (@i18n-micro/core 2.1.0)
+
+| Field | Finding |
+| --- | --- |
+| Containers | `TranslationStorage` chunks keyed `locale:route` (for example `en:index`, `de:about`) with nested trees; locale JSON/YAML files and route/namespace folders under `translationDir`. |
+| Scope types | Locale content per route chunk, fallback locale, and the active Nuxt route; page files also give a route-name prefix (`pages/products-id`). No component-local or isolated composer. |
+| Default scope | `t(key, params, default, route?)` reads the active locale, then the fallback locale; the active route selects a chunk. `has` checks only the active locale. |
+| Selection | Active Nuxt route or an explicit `route` argument; `translationDir` and page file layout determine resource folders; no `useScope` option. |
+| Block syntax | None. |
+| Lookup order | Active route chunk for the active locale, then fallback locale; route chunk and base resources may merge; missing returns `default \|\| key`. |
+| Ownership | Chunks are keyed by locale and route, so a page route can own a message subtree while shared resources serve all routes. Multiple routes can share equivalent keys in different chunks. |
+| Static readability | Page file path and Nuxt config are readable (the preset adds an optional `pages.{route}` prefix). The active runtime route and dynamic route arguments are not readable statically. |
+| Write behavior | Writes go to locale/namespace files or the route chunk; no block insertion. |
+| API consequence | Route/page scope is a config- and layout-derived prefix or chunk selection, not a message layer. Keep it as preset scope/prefix data and record active-route selection as a divergence. |
+| Evidence | `@i18n-micro/core` 2.1.0 `README.md` (storage model, `BaseI18n.t`, fallback and route); current nuxt-i18n-micro preset page scanner and resources. |
+
+### react-intl 12.2.3 (@formatjs/intl 6.2.1)
+
+| Field | Finding |
+| --- | --- |
+| Containers | Flat message maps supplied to `IntlProvider`; locale data from props; no SFC blocks or namespace folders in the runtime. |
+| Scope types | Provider/context scope; nested `IntlProvider` replaces locale/messages for a subtree. Message ids are flat keys, including dots in the id string. |
+| Default scope | The nearest ancestor `IntlProvider` context. `FormattedMessage` / `intl.formatMessage` reads a flat id; `defaultMessage` on the call is a fallback when the id is missing. |
+| Selection | React context tree and provider props; no namespace selection option. `defineMessages` groups ids only for declaration. |
+| Block syntax | None. |
+| Lookup order | Exact flat id lookup in the provider's messages map; missing uses `defaultMessage` or the id. No nested key path, namespace fallback or locale fallback in the core runtime. |
+| Ownership | The provider owns the messages map; the same id can differ in two provider subtrees. There is no `src` block ownership. |
+| Static readability | Literal `id`/`defaultMessage` are readable. Provider messages/locale and dynamic ids are tree- or runtime-dependent. Dot-separated ids are literal characters, not nested paths. |
+| Write behavior | Writes go to flat locale message files or JS maps; no block insertion. |
+| API consequence | The preset must treat keys as flat (key separator off or literal) and provider context as a tree-dependent divergence. No namespace or component-layer concept is needed. |
+| Evidence | `react-intl` 12.2.3 `index.js` (`IntlProviderImpl`, `FormattedMessage`, `formatMessage`); `@formatjs/intl` 6.2.1; current react-intl preset and conformance adapter. |
+
 ## Next survey plan
 
-Phase 1 establishes the component-local facts above. The remaining groups run in order, each producing one section in this document with evidence levels and conformance cases for every observed fact:
+Phases 1 and 2 establish the component-local and namespace/factory facts above. The remaining groups run in order, each producing one section in this document with evidence levels and conformance cases for every observed fact:
 
-1. **Phase 2: namespace and factory scope** (`i18next`, `react-i18next`, `next-intl`, `next-international`, `nuxt-i18n-micro`, `react-intl`). Focus: namespace fallback, default namespace, factory options, whether one call can change namespace/layer, and file/module resource carriers.
-2. **Phase 3: framework and namespace containers** (`laravel-vue-i18n`, `transloco`, `ngx-translate`, `angular-i18next`, `angular-localize`, `typesafe-i18n`). Focus: directive/pipe/template containers, namespace selection, key prefixes and what a preset must supply as data or hooks.
-3. **Phase 4: file and module registries** (`i18next` `src`/module loading, `cargo-i18n`, `i18nice`, `ruby-rails`, `polyglot`, `svelte-i18n`). Focus: carriers, locale fallback, generated resources and static readability; only record differences from the common file case.
+1. **Phase 3: framework and namespace containers** (`laravel-vue-i18n`, `transloco`, `ngx-translate`, `angular-i18next`, `angular-localize`, `typesafe-i18n`). Focus: directive/pipe/template containers, namespace selection, key prefixes and what a preset must supply as data or hooks.
+2. **Phase 4: file and module registries** (`i18next` `src`/module loading, `cargo-i18n`, `i18nice`, `ruby-rails`, `polyglot`, `svelte-i18n`). Focus: carriers, locale fallback, generated resources and static readability; only record differences from the common file case.
 
-Before Phase 2 ends, verify the two remaining Phase 1 unverified items: `src` block ownership in vue-i18n / nuxt-i18n / fluent-vue, and duplicate `src` references across components. Keep the current core API unchanged until the open questions below are settled in a decisions entry.
+Follow-ups from Phases 1 and 2 before core API design:
+
+- Verify `src` block ownership and duplicate `src` references across components for vue-i18n, nuxt-i18n and fluent-vue.
+- Add namespace-specific conformance cases for i18next `fallbackNS`/`defaultNS`, next-intl strict namespace lookup, next-international flat scope and `#` plural keys, nuxt-i18n-micro route chunks, and react-intl flat key separators.
+- Keep `keySeparator`/`nsSeparator` as preset data: i18next uses both, next-intl uses dot-path namespace resolution, and react-intl treats dots as literal id characters.
+- Record provider/context scope (react-intl, react-i18next, next-intl nested providers) and active-route scope (nuxt-i18n-micro) as documented divergences unless a static scope hook is designed.
+- Keep the current core API unchanged until the open questions below are settled in a decisions entry.
