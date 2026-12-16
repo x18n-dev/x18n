@@ -567,6 +567,29 @@ const { t } = useI18n({ useScope: 'local' })
     ])
   })
 
+  it('compares params of the shared and block messages of one key against their own placeholders', async () => {
+    const { project: p } = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': json({ greet: 'Hello {user}' }),
+      'src/Global.vue': '<template><p>{{ $t(\'greet\', { name: \'Ada\' }) }}</p><p>{{ $t(\'greet\', { user: \'Ada\' }) }}</p></template>\n',
+      'src/Hello.vue': `<script setup lang="ts">
+const { t } = useI18n({ useScope: 'local' })
+</script>
+<template><p>{{ t('greet', { user: 'Ada' }) }}</p><p>{{ t('greet', { name: 'Ada' }) }}</p></template>
+<i18n locale="en">
+{ "greet": "Hi {name}" }
+</i18n>
+`,
+    })
+    const problems = p.analyze().diagnostics.filter(d => d.code === 'param-mismatch')
+    expect(problems.map(d => [d.location?.path, d.message]).sort()).toEqual([
+      ['src/Global.vue', 'The params of "greet" differ from its placeholders in en: missing user; unused name.'],
+      ['src/Hello.vue', 'The params of "greet" differ from its placeholders in en: missing name; unused user.'],
+    ])
+  })
+
   it('compares params against the placeholders of the block source', async () => {
     const { project: p } = await createTestProject({
       'package.json': json({
