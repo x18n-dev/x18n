@@ -174,7 +174,8 @@ exports[`x18n binary > keeps the JSON contract of every read command > check 1`]
             {
               "type": "delete",
               "key": "unused",
-              "locales": "all"
+              "locales": "all",
+              "layer": "global"
             }
           ]
         }
@@ -203,7 +204,8 @@ exports[`x18n binary > keeps the JSON contract of every read command > check 1`]
             {
               "type": "delete",
               "key": "linked",
-              "locales": "all"
+              "locales": "all",
+              "layer": "global"
             }
           ]
         }
