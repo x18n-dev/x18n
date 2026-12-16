@@ -4,17 +4,22 @@ import type { MessageLeaf, ReviewType } from '@x18n/core'
 import { computed, nextTick, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { applyEdit } from '../edit'
 import { t } from '../i18n'
+import { isComposing } from '../keyboard'
 import { reviewTypeOrder, reviewTypes } from '../review'
 
-const { reviewKey, locale, current } = defineProps<{
+const { reviewKey, file, locale, current, initialType = 'comment' } = defineProps<{
   reviewKey: string
+  /** The source file that owns the reviewed message, for a component block. */
+  file?: string | undefined
   locale: string
+  /** The review type selected when it opens. */
+  initialType?: ReviewType
   /** Starts the suggested value, so a suggestion edits the current one. */
   current?: MessageLeaf | undefined
 }>()
 const emit = defineEmits<{ close: [] }>()
 
-const type = ref<ReviewType>('comment')
+const type = ref<ReviewType>(initialType)
 const text = ref('')
 const suggestion = ref(current === undefined || current === null
   ? ''
@@ -27,7 +32,9 @@ const canSend = computed(() => !sending.value && (type.value === 'suggestion'
   ? suggestion.value !== '' && suggestion.value !== String(current ?? '')
   : type.value === 'approve' || text.value.trim() !== ''))
 
-onMounted(() => textField.value?.focus())
+onMounted(() => type.value === 'suggestion'
+  ? valueField.value?.select()
+  : textField.value?.focus())
 watch(type, async (next) => {
   await nextTick()
   if (next === 'suggestion')
@@ -35,6 +42,13 @@ watch(type, async (next) => {
   else
     textField.value?.focus()
 })
+
+function onKey(event: KeyboardEvent, action: () => void): void {
+  if (isComposing(event))
+    return
+  event.preventDefault()
+  action()
+}
 
 async function send(): Promise<void> {
   if (!canSend.value)
@@ -45,6 +59,9 @@ async function send(): Promise<void> {
       {
         type: 'review',
         key: reviewKey,
+        ...file === undefined
+          ? {}
+          : { file },
         locale,
         review: type.value,
         ...text.value.trim() && {
@@ -62,7 +79,7 @@ async function send(): Promise<void> {
 </script>
 
 <template>
-  <form class="border border-inverse bg-base" :aria-label="t('review.add')" @submit.prevent="send" @keydown.escape.prevent="emit('close')">
+  <form class="border border-inverse bg-base" :aria-label="t('review.add')" @submit.prevent="send" @keydown.escape="onKey($event, () => emit('close'))">
     <div class="flex flex-wrap gap-1 border-b border-base p-1" role="tablist" :aria-label="t('review.type')">
       <button
         v-for="value in reviewTypeOrder"
@@ -85,18 +102,19 @@ async function send(): Promise<void> {
       class="block w-full border-b border-base bg-transparent px-3 py-2 font-mono text-sm outline-none placeholder:color-faint"
       :placeholder="t('review.suggestionPlaceholder')"
       :aria-label="t('review.suggestionPlaceholder')"
-      @keydown.enter.prevent="send"
+      @keydown.enter="onKey($event, send)"
     >
     <textarea
       ref="textField"
       v-model="text"
+      dir="auto"
       class="block min-h-14 w-full resize-none bg-transparent px-3 py-2 text-sm outline-none placeholder:color-faint [field-sizing:content]"
       rows="2"
       :placeholder="t('review.textPlaceholder')"
       :aria-label="t('review.textPlaceholder')"
-      @keydown.enter.exact.prevent="send"
+      @keydown.enter.exact="onKey($event, send)"
     />
-    <div class="flex items-center gap-2 border-t border-base py-1 pl-3 pr-1">
+    <div class="flex items-center gap-2 border-t border-base py-1 ps-3 pe-1">
       <span class="flex-auto font-mono text-[11px] color-faint">{{ t('review.hint') }}</span>
       <button type="button" class="btn-ghost h-7" @click="emit('close')">
         <span class="i-ph-x" /> {{ t('edit.cancel') }}

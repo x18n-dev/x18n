@@ -2,6 +2,7 @@ import type { ErrorInfo } from '../errors'
 import type { CapabilityConflict } from '../plugins'
 import type { PromptData, PromptOptions } from '../project/prompt'
 import type { PresetExplanation } from '../resolve'
+import type { StaticText } from '../static-text'
 import type { ExtractTemplate, ResolvedConfig } from './config'
 import type { FileEvent } from './host'
 import type {
@@ -12,19 +13,23 @@ import type {
   LocaleInfo,
   Message,
   MessageLeaf,
+  MessageRef,
   NodeRange,
   Resource,
   TextEdit,
   TextRange,
   Usage,
 } from './model'
-import type { HardString, LocaleCoverage, MessageChange, PlaceholderSyntax, Reporter, ScanResult } from './plugin'
-import type { ReviewAuthor, ReviewFilter, ReviewThread } from './review'
+import type { HardString, LocaleCoverage, MessageChange, MessageSyntax, PlaceholderSyntax, Reporter, ScanResult, Scope } from './plugin'
+import type { ApprovalPlan, ApprovalQuery, MachineRecord, ReviewAuthor, ReviewFilter, ReviewThread } from './review'
+import type { TranslationJob, TranslationOptions, TranslationRun, Translator } from './translate'
 
 export interface KeyQuery {
   /** Key glob: `*` inside a segment, `**` across segments. */
   readonly glob?: string | undefined
   readonly namespace?: string | undefined
+  /** Only keys of one layer: those the file owns, or the global ones without it. */
+  readonly file?: string | undefined
   /** Only keys missing (or empty) in this locale. */
   readonly missing?: LocaleCode | undefined
   /** Only keys without usages. */
@@ -32,13 +37,17 @@ export interface KeyQuery {
 }
 
 export interface SearchOptions {
-  /** Only values containing the query; by default a fuzzy (subsequence) match also counts. Both ignore case. */
+  /** Disable fuzzy (subsequence) matches. Stored-value substrings and enabled template matches still count. */
   readonly exact?: boolean | undefined
+  /** Also find messages whose fixed text and ordinary placeholders match the whole query, ignoring case. */
+  readonly matchTemplates?: boolean | undefined
 }
 
 /** A key found by its value: the best-matching locale, source first on ties. */
 export interface SearchMatch {
   readonly key: KeyString
+  /** The source file that owns the message, when it belongs to the file layer. */
+  readonly file?: string | undefined
   readonly locale: LocaleCode
   readonly value: string
   /** Higher is better; substring hits rank above fuzzy ones. */
@@ -56,6 +65,8 @@ export interface UsageQuery {
   /** Every usage of a key under this prefix (subtree). */
   readonly prefix?: KeyString | undefined
   readonly path?: string | undefined
+  /** Only usages the given file owns. Without it, every usage of the key, whichever layer reads it. */
+  readonly file?: string | undefined
 }
 
 export interface KeyInfo {
@@ -92,6 +103,8 @@ export interface Analysis {
   readonly diagnostics: readonly Diagnostic[]
   readonly coverage: readonly LocaleCoverage[]
   readonly unused: readonly KeyString[]
+  /** The unused messages by identity: a key one layer still reads is listed here for the layer that does not. */
+  readonly unusedMessages: readonly MessageRef[]
   /** Usages whose key is not defined in the source locale. */
   readonly undefinedUsages: readonly Usage[]
 }
@@ -106,24 +119,44 @@ export interface UnusedQuery {
 /** An unused key the plan deletes, with the messages it removes. */
 export interface UnusedKeyDeletion {
   readonly key: KeyString
+  /** The host file of the message's layer, undefined for the shared layer. */
+  readonly file?: string | undefined
   /** One entry per message, in locale order. */
   readonly messages: readonly { readonly locale: LocaleCode, readonly path: string }[]
 }
 
-/** An unused key left alone because fully dynamic usages in a scope (`keyPrefix`, namespace) may reach it. */
+/** An unused message left alone because fully dynamic usages in a scope (`keyPrefix`, namespace) may reach it. */
 export interface KeptUnusedKey {
   readonly key: KeyString
+  /** The host file of the message's layer, undefined for the shared layer. */
+  readonly file?: string | undefined
   readonly usages: readonly Usage[]
 }
 
-/** The bulk delete of unused keys, as data: review it (dry run), then pass `plan` to `apply`. */
+/** The bulk delete of unused messages, as data: review it (dry run), then pass `plan` to `apply`. */
 export interface UnusedDeletion {
-  /** Deletes `keys` in every locale, in place. Its warnings list the fully dynamic usages that may reach any key. */
+  /** Deletes each message (key and host file) in every locale, in place. Its warnings list the fully dynamic usages that may reach any key. */
   readonly plan: Plan
-  /** Sorted by key. */
+  /** Sorted by key and then host file. */
   readonly keys: readonly UnusedKeyDeletion[]
-  /** Sorted by key. */
+  /** Sorted by key and then host file. */
   readonly kept: readonly KeptUnusedKey[]
+}
+
+/** Which fixes `planFixes` applies. */
+export interface FixQuery {
+  /** Also apply `unsafe` fixes (`x18n check --fix=unsafe`). */
+  readonly unsafe?: boolean | undefined
+}
+
+/** The fixes of many diagnostics, as one plan: review it (dry run), then pass `plan` to `apply`. */
+export interface FixPlan {
+  /** Deletes first, then the other ops, each planned once. */
+  readonly plan: Plan
+  /** The diagnostics whose fix is in the plan. */
+  readonly fixed: readonly Diagnostic[]
+  /** Diagnostics left out because their only bulk fix is `unsafe` and the query does not allow it. */
+  readonly skipped: readonly Diagnostic[]
 }
 
 export interface ProjectExplanation {
@@ -165,6 +198,8 @@ export interface Plan {
   readonly id: string
   readonly revision: number
   readonly ops: readonly EditOp[]
+  /** File choices already made for this preview. */
+  readonly answers?: Answers | undefined
   readonly changes: readonly FileChange[]
   readonly decisions: readonly Decision[]
   readonly warnings: readonly string[]
@@ -203,15 +238,21 @@ export interface Project {
   readonly namespaced: boolean
   readonly reporters: ReadonlyMap<string, Reporter>
   readonly placeholderSyntaxes: readonly PlaceholderSyntax[]
+  /** How message text decodes to the text it renders, merged from every plugin. */
+  readonly messageSyntax: MessageSyntax
   /** Extraction templates: config `extract.templates` first, then those of presets. */
   readonly extractTemplates: readonly ExtractTemplate[]
   readonly keys: (query?: KeyQuery) => KeyString[]
   /** Keys whose value in some locale matches the query, best first. */
   readonly search: (query: string, options?: SearchOptions) => SearchMatch[]
-  readonly get: (key: KeyString) => KeyInfo | undefined
-  readonly message: (key: KeyString, locale: LocaleCode) => Message | undefined
+  /** One message: the global layer, or the one the given file owns. */
+  readonly get: (key: KeyString, file?: string) => KeyInfo | undefined
+  /** The message of a key in a locale: the global layer, or the one the given file owns. */
+  readonly message: (key: KeyString, locale: LocaleCode, file?: string) => Message | undefined
+  /** The text `message` renders with no runtime input, or undefined when it needs a param, a plural form or syntax this layer cannot decode. */
+  readonly staticText: (key: KeyString, locale: LocaleCode) => StaticText | undefined
   /** The message a usage of `key` shows: the key's own, or one of its derived keys (`item` → `item_other`). */
-  readonly lookup: (key: KeyString, locale: LocaleCode) => Message | undefined
+  readonly lookup: (key: KeyString, locale: LocaleCode, file?: string) => Message | undefined
   /** Parses user input such as `common:save` or `save` into a key string. */
   readonly parseKey: (input: string) => KeyString
   readonly usages: (query?: UsageQuery) => UsageMatch[]
@@ -220,6 +261,10 @@ export interface Project {
   readonly nodes: (path: string) => readonly ResourceNode[]
   /** The nodes of a key (or parent) in every locale, source locale first. */
   readonly locations: (key: KeyString) => readonly ResourceNode[]
+  /** Source spelling of a static key and the scope that determines it. An unrepresentable key has no spelling. */
+  readonly sourceKeyAt: (path: string, range: TextRange, key: KeyString) => { raw: string | undefined, scope: Omit<Scope, 'range'> }
+  /** Source spellings in input order, accounting for all messages added by the selection. */
+  readonly sourceKeysAt: (selections: readonly { path: string, range: TextRange, key: KeyString }[]) => readonly (string | undefined)[]
   /** Completion positions in a source file. */
   readonly keySlots: (path: string) => readonly TextRange[]
   readonly hardStrings: (path?: string) => readonly (HardString & { readonly path: string })[]
@@ -227,15 +272,25 @@ export interface Project {
   /** Loads history from the history providers, after `ready`. `watch` reloads it when a provider sees a change. Analysis runs again once it is loaded. */
   readonly loadHistory: (options?: { readonly watch?: boolean | undefined }) => Promise<void>
   /** When a message last changed. Undefined until history is loaded, and for messages without history. */
-  readonly history: (key: KeyString, locale: LocaleCode) => MessageChange | undefined
+  readonly history: (key: KeyString, locale: LocaleCode, file?: string) => MessageChange | undefined
   /** The value a message had at a time (ms), from the provider that knows the message. */
-  readonly valueAt: (key: KeyString, locale: LocaleCode, at: number) => MessageLeaf | undefined
+  readonly valueAt: (key: KeyString, locale: LocaleCode, at: number, file?: string) => MessageLeaf | undefined
   /** Review threads, in key order and then locale order. */
   readonly reviews: (filter?: ReviewFilter) => readonly ReviewThread[]
   /** The review file when reviews are on and a review store is registered. */
   readonly reviewFile: string | undefined
   /** Author of new reviews: config `review.author`, else the host identity. */
   readonly reviewAuthor: () => Promise<ReviewAuthor | undefined>
+  /** Where a machine-translated message came from, while no human changed or approved its value. */
+  readonly machine: (key: KeyString, locale: LocaleCode) => MachineRecord | undefined
+  /** Plans many approvals at once (`x18n review approve <glob>`). The query MUST narrow the selection. */
+  readonly planApprovals: (query: ApprovalQuery) => ApprovalPlan
+  /** The translators of the plugins, by id, in plugin order. */
+  readonly translators: ReadonlyMap<string, Translator>
+  /** Selects, routes and estimates a translation run. No translator is called. */
+  readonly planTranslation: (options: TranslationOptions) => Promise<TranslationJob>
+  /** Runs a planned job. Events stream as batches finish; `result` holds the plan to apply. */
+  readonly translate: (job: TranslationJob, options?: { readonly signal?: AbortSignal | undefined }) => TranslationRun
   /** Parts of a translate or review prompt for an agent or LLM; render with `renderPrompt`. */
   readonly prompt: (kind: 'translate' | 'review', locale: LocaleCode, options?: PromptOptions) => PromptData
   readonly explain: () => ProjectExplanation
@@ -243,9 +298,12 @@ export interface Project {
   readonly text: (path: string) => string | undefined
   /** True when the path is a resource file or a scanned source file. */
   readonly owns: (path: string) => boolean
-  readonly plan: (ops: readonly EditOp[]) => Plan
+  /** Preview the whole batch with the supplied decisions. Unanswered decisions use their defaults for the preview. */
+  readonly plan: (ops: readonly EditOp[], options?: { readonly answers?: Answers | undefined }) => Plan
   /** Plans the deletion of the unused keys (`analyze().unused`), minus `ignoreKeys` and keys a scoped fully dynamic usage may reach. */
   readonly planUnused: (query?: UnusedQuery) => UnusedDeletion
+  /** Plans the first fix of each diagnostic that has a `safe` fix, or also an `unsafe` one with `unsafe: true` (`x18n check --fix`). */
+  readonly planFixes: (diagnostics: readonly Diagnostic[], query?: FixQuery) => FixPlan
   readonly apply: (plan: Plan, options?: { readonly answers?: Answers | undefined }) => Promise<ApplyResult>
   /** Re-reads the given files. Hosts with `watch` call this; the LSP calls it for open buffers. */
   readonly update: (events: readonly FileEvent[]) => Promise<ProjectChange | undefined>

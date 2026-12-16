@@ -101,6 +101,14 @@ Commands that write files (\`set\`, \`apply\`, \`rename\`, \`delete\`, \`fill\`,
 2. Or set \`execute: true\` on the resource pattern. x18n then runs the file in Node, and the messages become read-only.`,
   },
 
+  X18N2005: {
+    title: 'Locale file could not be executed',
+    notes: `The resource pattern has \`execute: true\`, so x18n ran the file in Node, and the file threw. A file run this way gets no framework globals: auto-imported helpers such as \`defineI18nLocale\` are not defined unless the file imports them.
+
+1. Fix the error that the message names, or import what the file uses.
+2. Or make the file a static \`export default { ... }\` and drop \`execute: true\`.`,
+  },
+
   X18N3001: {
     title: 'Source file could not be scanned',
     notes: `A scanner failed to parse a source file, so x18n did not find the usages in it.
@@ -120,11 +128,10 @@ Commands that write files (\`set\`, \`apply\`, \`rename\`, \`delete\`, \`fill\`,
   },
 
   X18N4002: {
-    title: 'Rename target already exists',
-    notes: `A rename target already exists in at least one locale. x18n does not merge two keys.
+    title: 'Rename target conflicts with another message',
+    notes: `A rename stops if the destination already exists or if writing it would replace another message. For example, renaming \`save\` to \`undo.label\` would erase the translation at \`undo\` in a nested resource. The error lists the conflicting files. All files keep their original text.
 
-1. Run \`x18n get <to>\` to see the existing key.
-2. Delete or rename it first, then run the rename again.`,
+Choose another destination or move the blocking message first. When several files qualify for the new key, you can choose a file that can hold both messages. Two groups can share a destination when all their messages fit.`,
   },
 
   X18N4003: {
@@ -210,6 +217,31 @@ Commands that write files (\`set\`, \`apply\`, \`rename\`, \`delete\`, \`fill\`,
 1. Run \`x18n review list --open\` to list open suggestions.
 2. To change the value yourself, use \`x18n set\`.`,
   },
+
+  X18N5006: {
+    title: 'Batch approval is not narrowed',
+    notes: `\`x18n review approve\` with filters approves many messages at once, so it MUST say which ones: a key glob, \`--namespace\`, \`--machine\`, \`--state\`, \`--thread\` or \`--from <file>\`.
+
+1. To approve what a translator wrote, run \`x18n review approve --machine --dry-run\` first, then without \`--dry-run\`.
+2. To approve every key on purpose, pass \`'**'\` as the glob.`,
+  },
+
+  X18N6001: {
+    title: 'No translator',
+    notes: `\`x18n translate\` calls the translators of plugins, and the project has none for this locale.
+
+1. Add a translator plugin, such as \`@x18n/translator-ai\`, to \`plugins\`.
+2. If you set \`translate.translators\` or \`translate.locales\`, check that they list its id. \`x18n translators\` prints the ids and the chain per locale.
+3. Without a translator, an agent can still translate with \`x18n prompt translate\`.`,
+  },
+
+  X18N6002: {
+    title: 'Unknown translator',
+    notes: `A translator id in \`translate.translators\`, \`translate.locales\` or \`--translator\` matches no translator of the plugins.
+
+1. Run \`x18n translators\` to list the ids.
+2. A translator plugin can set its own id, for example \`translatorAi({ model, id: 'fast' })\`.`,
+  },
 }
 
 /** Extra text on the page of a check. */
@@ -223,6 +255,13 @@ It needs a preset that tells where the params of a call are; the i18next presets
 
 The check skips a call whose params it cannot read, such as a variable or a spread (\`t('greet', opts)\`), and a key whose source message is not a string, such as a plural key that only has \`greet_one\` and \`greet_other\`.`,
   'missing-translation': 'The check reports one diagnostic per key, at the entry in the source locale, and lists the locales that lack the key. An empty string is not missing: the `empty-translation` check reports it.',
+  'required-locales': `If the last French resource disappears, French can disappear from coverage too. List \`fr\` here to report that loss. One French resource in any namespace of the project is enough. Extra locales are allowed. The check leaves the locale list and coverage unchanged.
+
+List each required code exactly as it appears in the project. Include the source locale if you require it. A fallback to \`fr\` cannot satisfy \`fr-CA\`. Empty resources and resources with parse errors count as present. See [missing-translation](/checks/missing-translation) for missing messages and [invalid-resource](/checks/invalid-resource) for parse errors.
+
+Use a non-empty array of non-empty strings. An invalid list produces one error. If the top-level \`locales\` or \`ignoreLocales\` filter excludes a required code, the check reports an error for that code and continues. The error names the root config or the plugin that set the filter, when the project did not. Only missing resources use the configured severity.
+
+Each affected locale gets one diagnostic. These diagnostics have no file location, so use the CLI, the UI's Diagnostics page or MCP to see them.`,
   'unused-key': `A key counts as used when:
 
 - a usage names it,

@@ -1,6 +1,7 @@
 import type { EditOp, Format, HistoryProvider, KeyString, LocaleCode, MessageChange, Plugin, Project, ReviewEdit, UserConfig } from '@x18n/core'
 import { renderPrompt } from '@x18n/core'
 import { describe, expect, it } from 'vitest'
+import { parse } from 'yaml'
 import { createTestProject, json } from './_utils'
 
 const locales = {
@@ -46,6 +47,267 @@ function review(key: KeyString, locale: LocaleCode, type: Extract<EditOp, { type
 }
 
 describe('reviews', () => {
+  it('keeps a block review in the file layer', async () => {
+    const { project, files } = await setup({
+      'package.json': JSON.stringify({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/Banner.vue': `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <p>{{ t('title') }}</p>
+</template>
+
+<i18n locale="en">
+{ "title": "Sale" }
+</i18n>
+`,
+    })
+    await run(project, {
+      type: 'review',
+      key: 'title',
+      locale: 'en',
+      review: 'comment',
+      text: 'Check this',
+      id: 'cccccc',
+      file: 'src/Banner.vue',
+    })
+    const yaml = files.get('.x18n/reviews.yml')!
+    expect(yaml).toContain('files:')
+    expect(yaml).toContain('src/Banner.vue:')
+    // The review belongs to the block, so a filter that names only the key still finds it, and the thread says which file.
+    expect(project.reviews({ key: 'title', file: 'src/Banner.vue' })).toHaveLength(1)
+    expect(project.reviews({ key: 'title' }).map(thread => [thread.key, thread.file])).toEqual([
+      ['title', 'src/Banner.vue'],
+    ])
+  })
+
+  it('keeps the threads of the other layer when a delete names a file', async () => {
+    const { project } = await setup({
+      'package.json': JSON.stringify({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/Banner.vue': `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <p>{{ t('save') }}</p>
+</template>
+
+<i18n locale="en">
+{ "save": "Save block" }
+</i18n>
+`,
+    })
+    await run(project, review('save', 'en', 'comment', { text: 'shared note', id: 'aaaaaa' }))
+    await run(project, {
+      type: 'review',
+      key: 'save',
+      locale: 'en',
+      review: 'comment',
+      text: 'block note',
+      id: 'bbbbbb',
+      author: ada,
+      time,
+      file: 'src/Banner.vue',
+    })
+    await run(project, {
+      type: 'delete',
+      key: 'save',
+      locales: 'all',
+      file: 'src/Banner.vue',
+    })
+    expect(project.message('save', 'en')?.value).toBe('Save')
+    expect(project.message('save', 'en', 'src/Banner.vue')).toBeUndefined()
+    // Only the deleted layer's thread goes: the shared `save` is still there, and so is its review.
+    expect(project.reviews({ key: 'save' }).map(thread => [thread.file, thread.comments[0]?.text])).toEqual([
+      [undefined, 'shared note'],
+    ])
+  })
+
+  it('reports a change request on a block message with its file', async () => {
+    const { project } = await setup({
+      'package.json': JSON.stringify({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/Banner.vue': `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <p>{{ t('save') }}</p>
+</template>
+
+<i18n locale="en">
+{ "save": "Save block" }
+</i18n>
+<i18n locale="de">
+{ "save": "Block speichern" }
+</i18n>
+`,
+    })
+    await run(project, {
+      type: 'review',
+      key: 'save',
+      locale: 'de',
+      review: 'request-change',
+      text: 'Use "Sichern".',
+      id: 'cccccc',
+      author: ada,
+      time,
+      file: 'src/Banner.vue',
+    })
+    const diagnostic = project.analyze().diagnostics.find(d => d.code === 'review-changes-requested')!
+    expect(diagnostic).toMatchObject({
+      key: 'save',
+      file: 'src/Banner.vue',
+      locale: 'de',
+      location: { path: 'src/Banner.vue' },
+    })
+  })
+
+  it('moves and deletes threads in every layer when no file is named', async () => {
+    const { project } = await setup({
+      'package.json': JSON.stringify({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/Banner.vue': `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <p>{{ t('save') }}</p>
+</template>
+
+<i18n locale="en">
+{ "save": "Save block" }
+</i18n>
+<i18n locale="de">
+{ "save": "Block speichern" }
+</i18n>
+`,
+    })
+    await run(project, review('save', 'de', 'comment', { text: 'shared note', id: 'aaaaaa' }))
+    await run(project, {
+      type: 'review',
+      key: 'save',
+      locale: 'de',
+      review: 'comment',
+      text: 'block note',
+      id: 'bbbbbb',
+      author: ada,
+      time,
+      file: 'src/Banner.vue',
+    })
+    expect(project.reviews({ key: 'save' }).map(t => [t.file, t.comments[0]?.text]).sort((a, b) => (a[0] ?? '').localeCompare(b[0] ?? ''))).toEqual([
+      [undefined, 'shared note'],
+      ['src/Banner.vue', 'block note'],
+    ])
+
+    await run(project, { type: 'rename', from: 'save', to: 'store' })
+    expect(project.message('store', 'en', 'src/Banner.vue')?.value).toBe('Save block')
+    expect(project.message('store', 'en')?.value).toBe('Save')
+    expect(project.reviews({ key: 'store' }).map(t => [t.key, t.file]).sort((a, b) => (a[1] ?? '').localeCompare(b[1] ?? ''))).toEqual([
+      ['store', undefined],
+      ['store', 'src/Banner.vue'],
+    ])
+    expect(project.reviews({ key: 'save' })).toEqual([])
+
+    await run(project, { type: 'delete', key: 'store' })
+    expect(project.message('store', 'en', 'src/Banner.vue')).toBeUndefined()
+    expect(project.message('store', 'en')).toBeUndefined()
+    expect(project.reviews()).toEqual([])
+  })
+
+  it('applies a suggestion to the block message it names, not the shared one', async () => {
+    const { project, files } = await setup({
+      'package.json': JSON.stringify({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/Banner.vue': `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <p>{{ t('save') }}</p>
+</template>
+
+<i18n locale="de">
+{ "save": "Block speichern" }
+</i18n>
+`,
+    })
+    await run(project, {
+      type: 'review',
+      key: 'save',
+      locale: 'de',
+      review: 'suggestion',
+      suggestion: 'Sichern',
+      id: 'dddddd',
+      author: ada,
+      time,
+      file: 'src/Banner.vue',
+    })
+    await run(project, {
+      type: 'apply-suggestion',
+      id: 'dddddd',
+    })
+    expect(project.message('save', 'de', 'src/Banner.vue')?.value).toBe('Sichern')
+    expect(project.message('save', 'de')?.value).toBe('Speichern')
+    expect(files.get('locales/de.json')).toContain('Speichern')
+  })
+
+  it('marks a block message fresh in its own layer', async () => {
+    const { project, files } = await setup({
+      'package.json': JSON.stringify({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/Banner.vue': `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <p>{{ t('save') }}</p>
+</template>
+
+<i18n locale="en">
+{ "save": "Save block" }
+</i18n>
+<i18n locale="de">
+{ "save": "Block speichern" }
+</i18n>
+`,
+    })
+    await run(project, {
+      type: 'mark-fresh',
+      key: 'save',
+      locales: ['de'],
+      file: 'src/Banner.vue',
+    })
+    const data = parse(files.get('.x18n/reviews.yml')!) as {
+      files?: Record<string, { sources?: Record<string, Record<string, string>> }>
+      sources?: Record<string, Record<string, string>>
+    }
+    // The source record belongs to the block, and the shared layer records nothing.
+    expect(data.files?.['src/Banner.vue']?.sources?.save?.de).toBeDefined()
+    expect(data.sources?.save?.de).toBeUndefined()
+  })
+
   it('writes comments to .x18n/reviews.yml, sorted by key', async () => {
     const { project, files } = await setup()
     await run(project, review('save', 'de', 'comment', { text: 'Fine?', id: 'aaaaaa' }), review('login.title', 'de', 'request-change', { text: 'Too formal, use "Anmelden".', id: 'bbbbbb' }))
@@ -325,6 +587,62 @@ describe('source records', () => {
     })
     expect(files.get('.x18n/reviews.yml')).toContain('sources:\n  login.title:\n    de: ')
     expect(stale(project)).toEqual(['save'])
+  })
+
+  it('records a target against the source of its own layer', async () => {
+    /** The source a shared target records, when a block message of the same spelling was set in the same plan. */
+    async function sourceOfSharedTarget(blockSource: string | undefined): Promise<string | undefined> {
+      const { project, files } = await setup({
+        'package.json': JSON.stringify({
+          dependencies: { 'vue-i18n': '*' },
+        }),
+        'src/Banner.vue': `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <p>{{ t('login.title') }}</p>
+</template>
+
+<i18n locale="en">
+{ "login.title": "Block" }
+</i18n>
+`,
+      })
+      files.set('.x18n/reviews.yml', 'x18n: 1\n')
+      await project.update([
+        { type: 'create', path: '.x18n/reviews.yml' },
+      ])
+      const ops: EditOp[] = blockSource === undefined
+        ? []
+        : [
+            {
+              type: 'set',
+              key: 'login.title',
+              locale: 'en',
+              value: blockSource,
+              file: 'src/Banner.vue',
+            },
+          ]
+      await run(project, ...ops, {
+        type: 'set',
+        key: 'login.title',
+        locale: 'de',
+        value: 'Einloggen',
+      })
+      const data = parse(files.get('.x18n/reviews.yml')!) as {
+        readonly sources?: Record<string, Record<string, string>>
+      }
+      return data.sources?.['login.title']?.de
+    }
+
+    const alone = await sourceOfSharedTarget(undefined)
+    const withBlock = await sourceOfSharedTarget('Block title')
+    expect(alone).toBeDefined()
+    // The block's new source must not stand in for the shared message's source.
+    expect(withBlock).toBe(alone)
   })
 })
 

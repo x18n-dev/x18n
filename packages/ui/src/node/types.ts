@@ -1,5 +1,5 @@
-import type { ExtractCandidate } from '@x18n/builtins/extractors'
-import type { Decision, EditOp, FileChange, KeyString, LocaleCode, MessageLeaf, MessageState, PlaceholderProblem, Project, ProjectExplanation, ReviewState, ReviewThread, ReviewType, Severity, TextRange, UsageKind, WireDiagnostic } from '@x18n/core'
+import type { ExtractCandidate, ExtractSelection, ExtractSelectionInput } from '@x18n/builtins/extractors'
+import type { Decision, EditOp, FileChange, KeyString, LocaleCode, MessageLeaf, MessageRef, MessageState, PlaceholderProblem, Project, ProjectExplanation, ReviewState, ReviewThread, ReviewType, Severity, TextRange, UsageKind, WireDiagnostic } from '@x18n/core'
 // Puts `devframe` into every program that sees these types, so the augmentation below resolves (the SPA only imports `devframe/client`).
 import type {} from 'devframe'
 
@@ -30,11 +30,24 @@ export interface ProjectQuery {
 
 export interface KeyQuery extends ProjectQuery {
   readonly key: KeyString
+  /** The source file that owns the message, for a component's own block. Without it the key is a shared one. */
+  readonly file?: string | undefined
+}
+
+export interface DiagnosticQuery extends ProjectQuery {
+  /** Only diagnostics with one of these codes. */
+  readonly codes?: readonly string[] | undefined
+  /** Only diagnostics of this locale. */
+  readonly locale?: LocaleCode | undefined
+  /** Zero-based page of `diagnosticPageSize` items; default 0. */
+  readonly page?: number | undefined
 }
 
 export interface UsageQuery extends ProjectQuery {
   readonly key?: KeyString | undefined
   readonly path?: string | undefined
+  /** Only usages the given host file owns. Without it, every usage of the key, whichever layer reads it. */
+  readonly file?: string | undefined
 }
 
 export interface PromptQuery extends ProjectQuery {
@@ -56,6 +69,8 @@ export type UiEditOp = Exclude<EditOp, { readonly type: 'extract' | 'format' }>
 
 export interface PlanQuery extends ProjectQuery {
   readonly ops: readonly UiEditOp[]
+  /** Decision id to option id for this preview. */
+  readonly answers?: Readonly<Record<string, string>> | undefined
 }
 
 export interface ApplyQuery extends PlanQuery {
@@ -67,6 +82,8 @@ export interface ApplyQuery extends PlanQuery {
 
 export interface ReviewQuery extends ProjectQuery {
   readonly key?: KeyString | undefined
+  /** Only threads of one layer: those the given host file owns. Without it, every layer. */
+  readonly file?: string | undefined
   readonly locale?: LocaleCode | undefined
   /** Only unresolved comments. */
   readonly open?: boolean | undefined
@@ -77,6 +94,10 @@ export interface ExtractQuery extends ProjectQuery {
 }
 
 export type ExtractPlanItem = Pick<ExtractCandidate, 'path' | 'range' | 'original' | 'key' | 'value' | 'replacement' | 'imports'>
+
+export interface ExtractSelectionQuery extends ProjectQuery {
+  readonly items: readonly ExtractSelectionInput[]
+}
 
 export interface ExtractApplyQuery extends ProjectQuery {
   readonly items: readonly ExtractPlanItem[]
@@ -104,6 +125,7 @@ export interface AgentKeysQuery extends ProjectQuery, PageQuery {
 export interface AgentSearchQuery extends ProjectQuery, PageQuery {
   readonly query: string
   readonly exact?: boolean | undefined
+  readonly matchTemplates?: boolean | undefined
 }
 
 export interface AgentUsagesQuery extends UsageQuery, PageQuery {}
@@ -115,6 +137,8 @@ export interface AgentCheckQuery extends ProjectQuery, PageQuery {
 
 export interface AgentSetQuery extends ProjectQuery {
   readonly messages: Readonly<Record<LocaleCode, Readonly<Record<string, MessageLeaf>>>>
+  /** The source file that owns the messages, for a component's own block. Without it the keys are shared ones. */
+  readonly file?: string | undefined
   readonly force?: boolean | undefined
 }
 
@@ -131,6 +155,8 @@ export interface AgentRenameQuery extends ProjectQuery, Confirmable {
 
 export interface AgentReviewQuery extends ProjectQuery {
   readonly key: KeyString
+  /** The source file that owns the message in the file layer. Without it the key is a global one. */
+  readonly file?: string | undefined
   readonly locale: LocaleCode
   readonly review: ReviewType
   readonly text?: string | undefined
@@ -139,6 +165,8 @@ export interface AgentReviewQuery extends ProjectQuery {
 
 export interface AgentDeleteQuery extends ProjectQuery, Confirmable {
   readonly key: KeyString
+  /** The source file that owns the message in the file layer. Without it the key is a global one. */
+  readonly file?: string | undefined
   readonly locales?: readonly LocaleCode[] | undefined
 }
 
@@ -161,7 +189,7 @@ export interface HistoryView {
 /** The messages one revision changed. */
 export interface ChangeGroup extends HistoryView {
   /** The first keys by name, each with every locale the revision touched. */
-  readonly keys: readonly { readonly key: KeyString, readonly locales: readonly LocaleCode[] }[]
+  readonly keys: readonly { readonly key: KeyString, readonly file?: string | undefined, readonly locales: readonly LocaleCode[] }[]
   /** How many keys the revision changed in all. */
   readonly total: number
 }
@@ -189,7 +217,7 @@ export interface DiagnosticCounts {
   readonly warnings: number
   /** Infos and hints. */
   readonly infos: number
-  readonly byCode: readonly { readonly code: string, readonly severity: Severity, readonly count: number }[]
+  readonly byCode: readonly DiagnosticCount[]
 }
 
 export interface ProjectSummary {
@@ -216,6 +244,8 @@ export interface ProjectList {
 
 export interface KeyRow {
   readonly key: KeyString
+  /** The source file that owns the message, when it belongs to the file layer. */
+  readonly file?: string | undefined
   readonly namespace: string | undefined
   /** Display label of the key from the format. */
   readonly label: string | undefined
@@ -251,6 +281,10 @@ export interface Snippet {
 
 export interface UsageView {
   readonly key: KeyString | undefined
+  /** The source file that owns the message a file layer usage reads. */
+  readonly file?: string | undefined
+  /** The host file of the message this call resolves to, undefined for the shared layer (and for a call whose key is missing). */
+  readonly messageFile?: string | undefined
   readonly raw: string
   readonly path: string
   /** 1-based. */
@@ -287,21 +321,52 @@ export interface MessageView {
 export interface KeyDetail {
   readonly project: string
   readonly key: KeyString
+  /** The source file that owns this message, when it belongs to the file layer. */
+  readonly file?: string | undefined
   readonly namespace: string | undefined
   /** Display label of the key from the format. */
   readonly label: string | undefined
   readonly messages: readonly MessageView[]
   readonly missing: readonly LocaleCode[]
+  /** The calls that resolve to this message. */
   readonly usages: readonly UsageView[]
+  /** The calls of the same spelling that resolve to another layer of the project. */
+  readonly otherUsages: readonly KeyDetailUsageGroup[]
   readonly diagnostics: readonly WireDiagnostic[]
   /** Every thread, resolved comments included. */
   readonly reviews: readonly ReviewThread[]
 }
 
+/** The calls of one key spelling that resolve to one layer other than the message a detail page shows. */
+export interface KeyDetailUsageGroup {
+  /** The host file of the layer, undefined for the shared layer. */
+  readonly file: string | undefined
+  readonly usages: readonly UsageView[]
+}
+
+export interface DiagnosticCount {
+  readonly code: string
+  readonly severity: Severity
+  readonly count: number
+}
+
+/** One page of the diagnostics that match a query, errors first. */
+export interface DiagnosticPage {
+  readonly project: string
+  /** Diagnostics that match the query, on every page. */
+  readonly total: number
+  readonly page: number
+  readonly pageSize: number
+  /** Counts per code of the diagnostics that match the locale, whatever the codes asked for. */
+  readonly byCode: readonly DiagnosticCount[]
+  readonly items: readonly WireDiagnostic[]
+}
+
 export interface AnalysisView {
   readonly project: string
-  readonly diagnostics: readonly WireDiagnostic[]
   readonly unused: readonly KeyString[]
+  /** The unused messages by identity: a key one layer still reads is listed here for the layer that does not. */
+  readonly unusedMessages: readonly MessageRef[]
   /** Usages whose key is not defined in the source locale. */
   readonly undefinedUsages: readonly UsageView[]
 }
@@ -333,10 +398,10 @@ export interface ApplyView extends PlanView {
 }
 
 export interface UnusedDeletionView extends ApplyView {
-  /** Keys the plan deletes, sorted, with the locale and file of each message. */
-  readonly deleted: readonly { readonly key: KeyString, readonly messages: readonly { readonly locale: LocaleCode, readonly path: string }[] }[]
-  /** Unused keys left alone because fully dynamic usages in a scope may reach them, sorted. */
-  readonly kept: readonly { readonly key: KeyString, readonly usages: readonly UsageView[] }[]
+  /** Messages the plan deletes, sorted, with the host file of each message and the locale and file of each value. */
+  readonly deleted: readonly { readonly key: KeyString, readonly file?: string | undefined, readonly messages: readonly { readonly locale: LocaleCode, readonly path: string }[] }[]
+  /** Unused messages left alone because fully dynamic usages in a scope may reach them, sorted. */
+  readonly kept: readonly { readonly key: KeyString, readonly file?: string | undefined, readonly usages: readonly UsageView[] }[]
 }
 
 /** Shared state `x18n:state`: bumps on every change in any project. Mutable: it is the draft type of `mutate`. */
@@ -352,11 +417,14 @@ declare module 'devframe' {
     'x18n:key': (query: KeyQuery) => KeyDetail | null
     'x18n:usages': (query: UsageQuery) => UsageView[]
     'x18n:analysis': (query: ProjectQuery) => AnalysisView
+    'x18n:diagnostics': (query: DiagnosticQuery) => DiagnosticPage
     'x18n:explain': () => ExplainList
     'x18n:reviews': (query: ReviewQuery) => ReviewThread[]
     'x18n:translate-prompt': (query: PromptQuery) => string
     'x18n:plan': (query: PlanQuery) => PlanView
     'x18n:apply': (query: ApplyQuery) => Promise<ApplyView>
+    'x18n:extract-selections': (query: ExtractQuery) => ExtractSelection[]
+    'x18n:extract-selected': (query: ExtractSelectionQuery) => Promise<ApplyView>
     'x18n:extract-candidates': (query: ExtractQuery) => ExtractCandidate[]
     'x18n:extract-apply': (query: ExtractApplyQuery) => Promise<ApplyView>
     'x18n:delete-unused': (query: UnusedDeletionQuery) => Promise<UnusedDeletionView>

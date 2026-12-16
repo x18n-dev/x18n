@@ -23,7 +23,7 @@ Bare `x18n` prints `x18n status` followed by the main commands. It never starts 
 | --- | --- |
 | `x18n status` | Locales with coverage, resource count, key count, diagnostics summary. |
 | `x18n keys [glob]` | List keys. `--missing <locale>`, `--unused`, `--namespace`, `--values` (include values per locale). |
-| `x18n search <query>` | Keys by value in any locale, fuzzy, best first, with usages. `--exact` for substring matches only. |
+| `x18n search <query>` | Keys by value in any locale, best first, with usages. `--exact` turns off fuzzy matching. `--match-templates` also matches complete messages with substituted params. |
 | `x18n get <key>` | All values, resources, usages and reviews of one key. |
 | `x18n usages [key]` | Usages of a key, or all usages. `--file <path>` limits to a file. |
 | `x18n locales` | Locale codes as found, with display names, flags and resources. |
@@ -31,7 +31,7 @@ Bare `x18n` prints `x18n status` followed by the main commands. It never starts 
 
 ### Check
 
-`x18n check` is to i18n what `tsc --noEmit` is to types. It reports invalid, untranslated and unused keys (the check table in [05-builtins.md](./05-builtins.md)). The editor shows exactly the same diagnostics.
+`x18n check [...files]` runs the [checks](./05-builtins.md#checks) on the whole project. File paths limit the report to diagnostics in those files plus diagnostics without a location. This lets a staged task such as lint-staged narrow the output while `unused-key` and `missing-translation` still see every usage and locale. `--fix` uses the same selection. The language server publishes only diagnostics with a file location.
 
 ```
 src/pages/Home.vue:12:15 - error missing-key: "home.titel" is not defined in en.
@@ -50,12 +50,24 @@ Found 1 error and 1 warning in 2 files.
 | `--only <checkIds>` / `--skip <checkIds>` | Narrow the checks. |
 | `--max-warnings <n>` | Fail when there are more than `n` warnings. |
 | `--reporter <id>` | `pretty` (default), `json`, `markdown`, `github`, `sarif`. Repeatable, with `--output <file>`. |
-| `--update-baseline` | Write the reported diagnostics into the baseline. Entries that `--only`, `--skip` or `--locale` leave out stay. |
+| `--update-baseline` | Write the reported diagnostics into the baseline. Entries that `--only`, `--skip`, `--locale` or file paths leave out stay. |
 | `--baseline <file>` | Baseline file (default `.x18n/check-baseline.json` in the workspace root). |
+| `--fix` | Apply the `safe` fixes of the reported diagnostics (after `--locale`, `--only` and `--skip`, baseline or not) in one plan, then report what is left. |
+| `--fix=unsafe` | Also apply the `unsafe` fixes, which delete. |
+| `--dry-run` | With `--fix`: print the plan, write nothing. |
 
-While the baseline file exists, `check` reports and fails only on diagnostics it does not hold, and says how many it left out and how many of its entries no longer occur (`data.baseline` in `--json`). An entry is a path relative to the workspace root, a check id, a key, a locale and a message, with a count; no line, so moving code keeps it known, while one more identical diagnostic in the same file is new. The file is sorted for small diffs. The editor still shows every diagnostic. The idea comes from [i18next-cli](https://github.com/i18next/i18next-cli) `lint --update-baseline` and ESLint bulk suppressions.
+While the baseline file exists, `check` reports and fails only on diagnostics it does not hold. After applying the check, locale and file path filters, `data.baseline` in `--json` counts matched (`suppressed`) and unmatched (`fixed`) occurrences of known diagnostics. Each entry records a workspace-relative path, check id, optional key and locale, message and count. Moving code within a file keeps it known. One more identical diagnostic in that file is new. A diagnostic without a file uses the project directory as its baseline path. A check limited to files can still report it after `--update-baseline`. The file is sorted for small diffs. The CLI baseline does not filter editor diagnostics. The idea comes from [i18next-cli](https://github.com/i18next/i18next-cli) `lint --update-baseline` and ESLint bulk suppressions.
 
-`x18n check` is read-only and has no `--fix`. Fixes go through explicit commands (`x18n delete`, `x18n fill`, `x18n rename`, ...) or through editor code actions.
+Without `--fix`, `x18n check` is read-only. Each fix of a diagnostic has a level ([03-plugins.md](./03-plugins.md)): `safe` fixes only add, `unsafe` fixes can lose data, and fixes without a level are offered in the editor only. The built-ins:
+
+| Check | Fix | Level |
+| --- | --- | --- |
+| `missing-key` | Add the key to the source locale with its default value or `''` (`replace: false`) | safe |
+| `unused-key` | Delete the key in every locale | unsafe; none when a scoped fully dynamic usage may reach it, as `delete --unused` keeps it |
+| `redundant-translation` | Delete the message from the locale | unsafe |
+| `missing-translation`, `review-changes-requested` | Add empty values or copy the source; resolve the review | editor only |
+
+So `x18n check --fix --only missing-key` adds the keys code uses, and `x18n check --fix=unsafe --only missing-key,unused-key` also deletes the ones it does not, like an extractor's `--clean`. The fixes go through `Project.planFixes` ([02-core.md](./02-core.md)). The summary goes to stderr, so stdout keeps only the report; `--json` adds `fix` to each project: `{ applied, fixed, skipped, files, warnings }`, where `skipped` counts the diagnostics whose only bulk fix is `unsafe`. `--fix` does not run with `--watch`. Fixes also go through explicit commands (`x18n delete`, `x18n fill`, `x18n rename`, ...) and editor code actions.
 
 ### Change
 
@@ -82,7 +94,7 @@ All write commands support `--dry-run`, which prints the plan (files and edits) 
 
 ### Reviews
 
-`x18n review list [key] | comment <key> | approve <key> | request-change <key> --text | suggest <key> --value | resolve <id> | apply-suggestion <id> | mark-fresh <key>`, with `--locale`, `--text`, `--author`, `--open` and `--dry-run`. See [12-reviews.md](./12-reviews.md).
+`x18n review list [key] | comment <key> | approve <key> | request-change <key> --text | suggest <key> --value | resolve <id> | apply-suggestion <id> | mark-fresh <key>`, with `--locale`, `--text`, `--author`, `--open` and `--dry-run`. `approve` and `apply-suggestion` also run in batches, with a glob and filters ([12-reviews.md](./12-reviews.md#batch-approval)).
 
 ### Typegen (1.x)
 

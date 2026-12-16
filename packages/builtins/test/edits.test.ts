@@ -334,6 +334,99 @@ describe('in-place edits', () => {
     expect(JSON.parse(files.get('locales/de.json')!)).toEqual({ a: 'Ä', b: '' })
   })
 
+  it('replace: false skips a set under a message, also one planned earlier in the same plan', async () => {
+    const { project, files } = await createTestProject({
+      'locales/en.json': json({ a: 'A' }),
+    }, {
+      resources: [
+        { pattern: 'locales/{locale}.json' },
+      ],
+    })
+    const plan = await write(project, [
+      {
+        type: 'set',
+        key: 'a.b',
+        locale: 'en',
+        value: '',
+        replace: false,
+      },
+      {
+        type: 'set',
+        key: 'x',
+        locale: 'en',
+        value: '',
+        replace: false,
+      },
+      {
+        type: 'set',
+        key: 'x.y',
+        locale: 'en',
+        value: '',
+        replace: false,
+      },
+    ])
+    expect(plan.warnings).toEqual([
+      '"a.b" is not added: "a" is a message in locales/en.json, and adding "a.b" would replace it.',
+      '"x.y" is not added: "x" is a message in locales/en.json, and adding "x.y" would replace it.',
+    ])
+    expect(plan.keys).toEqual(['x'])
+    expect(JSON.parse(files.get('locales/en.json')!)).toEqual({ a: 'A', x: '' })
+  })
+
+  it('replace: false skips a set over other keys; the default replaces them with a warning', async () => {
+    const { project } = await createTestProject({
+      'locales/en.json': json({
+        a: { b: 'B' },
+      }),
+    }, {
+      resources: [
+        { pattern: 'locales/{locale}.json' },
+      ],
+    })
+    const skipped = project.plan([
+      {
+        type: 'set',
+        key: 'a',
+        locale: 'en',
+        value: '',
+        replace: false,
+      },
+    ])
+    expect(skipped.warnings).toEqual(['"a" is not added: it is a parent of other keys in locales/en.json, and adding it would replace them.'])
+    expect(skipped.changes).toEqual([])
+    const replaced = project.plan([
+      {
+        type: 'set',
+        key: 'a',
+        locale: 'en',
+        value: '',
+      },
+    ])
+    expect(replaced.warnings).toEqual(['"a" is a parent of other keys in locales/en.json; they are replaced.'])
+    expect(replaced.changes).toHaveLength(1)
+  })
+
+  it('replace: false adds a key beside a message in a flat resource', async () => {
+    const { project, files } = await createTestProject({
+      'locales/en.json': json({ 'a': 'A', 'm.n': 'N' }),
+    }, {
+      resources: [
+        { pattern: 'locales/{locale}.json' },
+      ],
+    })
+    const plan = await write(project, [
+      {
+        type: 'set',
+        key: 'a.b',
+        locale: 'en',
+        value: '',
+        replace: false,
+      },
+    ])
+    expect(plan.warnings).toEqual([])
+    expect(JSON.parse(files.get('locales/en.json')!)).toEqual({ 'a': 'A', 'm.n': 'N', 'a.b': '' })
+  })
+
   it('refuses stale plans and read-only resources', async () => {
     const { project, files } = await createTestProject({
       'locales/en.json': json({ a: 'A' }),
@@ -526,7 +619,10 @@ describe('rename', () => {
     expect(plan.warnings).toEqual([])
   })
 
-  it('keeps the winning value and warns when copies of a key meet in one place', async () => {
+  it.each([
+    { type: 'rename', from: 'home.title', to: 'other.title' },
+    { type: 'rename-prefix', from: 'home', to: 'other' },
+  ] as const)('keeps the winning value and warns when copies meet during $type', async (op) => {
     const { project, files } = await createTestProject({
       'locales/en/home.json': json({ title: 'Namespace' }),
       'locales/en.json': json({
@@ -539,9 +635,7 @@ describe('rename', () => {
       ],
     })
     expect(project.message('home.title', 'en')?.value).toBe('Namespace')
-    const plan = await write(project, [
-      { type: 'rename', from: 'home.title', to: 'other.title' },
-    ])
+    const plan = await write(project, [op])
     expect(JSON.parse(files.get('locales/en.json')!)).toEqual({
       other: { title: 'Namespace' },
     })
@@ -634,6 +728,22 @@ describe('rename', () => {
     expect(JSON.parse(files.get('locales/en/translation.json')!)).toEqual({ thing_one: '1', thing_other: 'n', thing_male_other: 'm' })
     expect(files.get('src/a.ts')).toBe(`i18next.t('thing', { count })`)
   })
+
+  // A transform stores the tree under its own key (`en:` here), so the ops cannot name the keys they touch: the second
+  // rename has to read the tree, not the index the first rename left behind.
+  it('renames a key twice in a resource that a transform wraps', async () => {
+    const { project, files } = await createTestProject({
+      'Gemfile': 'source "https://rubygems.org"\ngem "rails", "~> 7.1"\n',
+      'config/locales/en.yml': 'en:\n  hello: Hello %{name}\n',
+    })
+    await write(project, [
+      { type: 'rename', from: 'hello', to: 'greeting' },
+      { type: 'rename', from: 'greeting', to: 'welcome' },
+    ])
+    expect(files.get('config/locales/en.yml')).toBe('en:\n  welcome: Hello %{name}\n')
+    expect(project.message('welcome', 'en')?.value).toBe('Hello %{name}')
+    expect(project.message('greeting', 'en')).toBeUndefined()
+  })
 })
 
 describe('prompts', () => {
@@ -724,5 +834,45 @@ describe('prompts', () => {
       check: ['glossary'],
     }).items.map(i => i.key)).toEqual(['farewell'])
     expect(project.prompt('review', 'de', { check: true }).items.map(i => i.key)).toEqual(['greeting', 'ok', 'save'])
+  })
+})
+
+describe('a set that is skipped', () => {
+  const files = {
+    'package.json': json({
+      dependencies: { 'vue-i18n': '*' },
+    }),
+    'src/locales/en.json': '{\n  "z": "Z",\n  "menu": { "open": "Open" },\n  "a": "A"\n}\n',
+  }
+
+  it.each([
+    ['in place', {}],
+    [
+      'written in full, sorted',
+      {
+        write: { sort: 'binary' },
+      },
+    ],
+  ] as const)('plans no change to the file, files %s', async (_name, config) => {
+    const { project } = await createTestProject(files, config as never)
+    // `replace: false` skips a key under a message, and a key that is a parent of other keys, with a warning.
+    const plan = project.plan([
+      {
+        type: 'set',
+        key: 'menu.open.deeper',
+        locale: 'en',
+        value: 'x',
+        replace: false,
+      },
+      {
+        type: 'set',
+        key: 'menu',
+        locale: 'en',
+        value: 'x',
+        replace: false,
+      },
+    ])
+    expect(plan.warnings).toHaveLength(2)
+    expect(plan.changes).toEqual([])
   })
 })

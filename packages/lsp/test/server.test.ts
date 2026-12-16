@@ -35,6 +35,27 @@ function relativeOf(location: Location): string {
   return posixRelative(fileURLToPath(location.uri))
 }
 
+async function changedBy(edit: WorkspaceEdit): Promise<Map<string, string>> {
+  const changed = new Map<string, string>()
+  for (const change of edit.documentChanges ?? []) {
+    if (!('textDocument' in change))
+      continue
+    const path = posixRelative(fileURLToPath(change.textDocument.uri))
+    const content = await text(path)
+    const index = createLineIndex(content)
+    changed.set(path, applyTextEdits(content, change.edits.map(e => ({
+      range: {
+        start: index.offset(e.range.start),
+        end: index.offset(e.range.end),
+      },
+      text: 'newText' in e
+        ? e.newText
+        : '',
+    }))))
+  }
+  return changed
+}
+
 async function connect(dir: string, initializationOptions?: InitializeParams['initializationOptions']): Promise<MessageConnection> {
   const toServer = new PassThrough()
   const toClient = new PassThrough()
@@ -64,6 +85,77 @@ async function connect(dir: string, initializationOptions?: InitializeParams['in
 beforeAll(async () => {
   root = await mkdtemp(join(tmpdir(), 'x18n-lsp-'))
   await cp(join(fixtures, 'vue-i18n'), root, { recursive: true })
+  await writeFile(join(root, 'src/DualBlock.vue'), `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <p>{{ t('local.hint') }}</p>
+  <p>{{ t('nav.about') }}</p>
+  <p>{{ t('app.title') }}</p>
+  <p>{{ t('app.title') }}</p>
+</template>
+
+<i18n lang="json">
+{
+  "en": { "local": { "hint": "Tasks are kept in memory", "unused": "Unused block" }, "app": { "title": "Block title" } },
+  "de": { "local": { "hint": "Aufgaben bleiben im Speicher", "unused": "Ungenutzter Block" }, "app": { "title": "Block-Titel" } }
+}
+</i18n>
+`)
+  await writeFile(join(root, 'src/OtherBlock.vue'), `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <p>{{ t('local.other') }}</p>
+</template>
+
+<i18n lang="json">
+{
+  "en": { "local": { "other": "Other block" } },
+  "de": { "local": { "other": "Anderer Block" } }
+}
+</i18n>
+`)
+  await writeFile(join(root, 'src/Edit.vue'), `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <p>{{ t('edit.key') }}</p>
+</template>
+
+<i18n lang="json">
+{
+  "en": { "edit": { "key": "Edit block" } },
+  "de": { "edit": { "key": "Block bearbeiten" } }
+}
+</i18n>
+`)
+  await writeFile(join(root, 'src/Rename.vue'), `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <p>{{ t('rename.only') }}</p>
+</template>
+
+<i18n lang="json">
+{
+  "en": { "rename": { "only": "Rename block" } },
+  "de": { "rename": { "only": "Umbenennen" } }
+}
+</i18n>
+`)
   client = await connect(root)
 })
 
@@ -172,6 +264,21 @@ describe('language server', () => {
     })).rejects.toThrow(/already exists/)
   })
 
+  it('reports the blocking message when a rename would replace it with a group', async () => {
+    await expect(client.sendRequest('textDocument/rename', {
+      textDocument: {
+        uri: uri('src/App.vue'),
+      },
+      position: await position('src/App.vue', 'nav.home'),
+      newName: 'nav.about.label',
+    })).rejects.toMatchObject({
+      data: {
+        name: 'X18N4002',
+        why: expect.stringContaining('"nav.about"'),
+      },
+    })
+  })
+
   it('publishes the diagnostics of x18n check', async () => {
     await expect.poll(() => diagnostics.get(uri('src/App.vue'))?.map(d => d.code)).toEqual(['missing-key'])
     expect(diagnostics.get(uri('src/locales/de.json'))?.map(d => d.code)).toEqual(['placeholder-mismatch', 'empty-translation'])
@@ -221,6 +328,52 @@ describe('language server', () => {
     expect(items.map(i => i.label)).toContain('pages.home.title')
   })
 
+  it('resolves completion items with all-locale documentation', async () => {
+    const items: { label: string, data?: { project?: string, root?: string, key?: string } }[] = await client.sendRequest('textDocument/completion', {
+      textDocument: {
+        uri: uri('src/App.vue'),
+      },
+      position: await position('src/App.vue', 'nav.home'),
+    })
+    const item = items.find(i => i.label === 'pages.home.title')!
+    expect(item.data?.key).toBe('pages.home.title')
+    const resolved: { documentation?: { kind: string, value: string } } = await client.sendRequest('completionItem/resolve', item)
+    expect(resolved.documentation?.kind).toBe('markdown')
+    expect(resolved.documentation?.value).toContain('pages.home.title')
+    expect(resolved.documentation?.value).toContain('Welcome')
+    expect(resolved.documentation?.value).toContain('Willkommen')
+
+    const plain: { documentation?: unknown } = await client.sendRequest('completionItem/resolve', { label: 'plain' })
+    expect(plain.documentation).toBeUndefined()
+
+    const gone: { documentation?: { value: string } } = await client.sendRequest('completionItem/resolve', {
+      label: 'gone',
+      data: { project: item.data?.project, key: 'no.such.key' },
+    })
+    expect(gone.documentation?.value).toContain('key no longer exists')
+  })
+
+  it('completes a component block\'s own keys and documents their block values', async () => {
+    const items: { label: string, detail?: string, data?: { project?: string, root?: string, key?: string, file?: string } }[] = await client.sendRequest('textDocument/completion', {
+      textDocument: {
+        uri: uri('src/DualBlock.vue'),
+      },
+      position: await position('src/DualBlock.vue', 'local.hint'),
+    })
+    const labels = items.map(i => i.label)
+    expect(labels).toContain('local.hint')
+    expect(labels).toContain('app.title')
+    expect(labels).toContain('local.unused')
+    expect(labels).toContain('pages.home.title')
+    expect(labels).not.toContain('local.other')
+    const item = items.find(i => i.label === 'local.hint')!
+    expect(item.detail).toBe('Tasks are kept in memory')
+    const resolved: { documentation?: { kind: string, value: string } } = await client.sendRequest('completionItem/resolve', item)
+    expect(resolved.documentation?.kind).toBe('markdown')
+    expect(resolved.documentation?.value).toContain('Tasks are kept in memory')
+    expect(resolved.documentation?.value).toContain('Aufgaben bleiben im Speicher')
+  })
+
   it('lists the key tree of a resource as document symbols', async () => {
     const symbols: { name: string, children: { name: string }[] }[] = await client.sendRequest('textDocument/documentSymbol', {
       textDocument: {
@@ -243,12 +396,204 @@ describe('language server', () => {
       position: await position('src/locales/en.json', '"pages"', 2),
     })
     expect(keyAt).toMatchObject({ key: 'pages', type: 'subtree' })
-    const result: { decorations: { key: string, state: string, expression?: { start: unknown, end: unknown } }[] } = await client.sendRequest(methods.decorations, {
+    const result: { decorations: { key: string, state: string, value?: string, expression?: { start: unknown, end: unknown } }[] } = await client.sendRequest(methods.decorations, {
       uri: uri('src/App.vue'),
     })
     expect(result.decorations.map(d => `${d.key}:${d.state}`)).toContain('app.titel:missing')
+    expect(result.decorations.find(d => d.key === 'app.greeting')?.value).toBe('Hello x')
     expect(result.decorations.find(d => d.key === 'app.greeting')?.expression).toEqual({ start: await position('src/App.vue', '$t(\'app.greeting', 0), end: await position('src/App.vue', ') }}</h1>') })
     expect(result.decorations.find(d => d.key === 'nav.about')?.expression).toBeUndefined()
+  })
+
+  it('decorates code in a component with an embedded resource block', async () => {
+    const dual: { locale: string, decorations: { key: string, value?: string }[] } = await client.sendRequest(methods.decorations, {
+      uri: uri('src/DualBlock.vue'),
+    })
+    expect(dual.locale).toBe('en')
+    expect(dual.decorations.find(d => d.key === 'local.hint')?.value).toBe('Tasks are kept in memory')
+    // The block does not hold the shared key, so the call reads the shared layer.
+    expect(dual.decorations.find(d => d.key === 'nav.about')?.value).toBe('About')
+    const at: { key: string, file?: string } = await client.sendRequest(methods.keyAt, {
+      uri: uri('src/DualBlock.vue'),
+      position: await position('src/DualBlock.vue', 'local.hint'),
+    })
+    expect(at).toMatchObject({
+      key: 'local.hint',
+      file: 'src/DualBlock.vue',
+    })
+    const info: { key: string, file?: string, usages: number } = await client.sendRequest(methods.keyInfo, {
+      uri: uri('src/DualBlock.vue'),
+      position: await position('src/DualBlock.vue', 'local.hint'),
+    })
+    expect(info).toMatchObject({
+      key: 'local.hint',
+      file: 'src/DualBlock.vue',
+      usages: 1,
+    })
+    // A call of the file layer whose block lacks the key resolves to the shared message.
+    const fallback: { key: string, file?: string, usages: number } = await client.sendRequest(methods.keyAt, {
+      uri: uri('src/DualBlock.vue'),
+      position: await position('src/DualBlock.vue', 'nav.about'),
+    })
+    expect(fallback).toMatchObject({ key: 'nav.about' })
+    expect(fallback.file).toBeUndefined()
+    const shared: { usages: number } = await client.sendRequest(methods.keyInfo, {
+      uri: uri('src/DualBlock.vue'),
+      position: await position('src/DualBlock.vue', 'nav.about'),
+    })
+    // The shared key counts its global call in App.vue and the fallback call here.
+    expect(shared.usages).toBe(2)
+    // The same spelling in two layers: the message's calls and the key's total.
+    const layered: { key: string, file?: string, usages: number, totalUsages: number } = await client.sendRequest(methods.keyInfo, {
+      uri: uri('src/DualBlock.vue'),
+      position: await position('src/DualBlock.vue', 'app.title'),
+    })
+    expect(layered).toMatchObject({
+      key: 'app.title',
+      file: 'src/DualBlock.vue',
+      usages: 2,
+      totalUsages: 3,
+    })
+    const layeredHover: { contents: { value: string } } = await client.sendRequest('textDocument/hover', {
+      textDocument: {
+        uri: uri('src/DualBlock.vue'),
+      },
+      position: await position('src/DualBlock.vue', 'app.title'),
+    })
+    expect(layeredHover.contents.value).toContain('3 usages (2 in this layer)')
+
+    const locale: { locale: string, decorations: unknown[] } = await client.sendRequest(methods.decorations, {
+      uri: uri('src/locales/en.json'),
+    })
+    expect(locale.locale).toBe('en')
+    expect(locale.decorations).toEqual([])
+  })
+
+  it('hovers and describes a block message at its definition', async () => {
+    const definition = await position('src/DualBlock.vue', '"title": "Block title"', 3)
+    const hover: { contents: { value: string } } = await client.sendRequest('textDocument/hover', {
+      textDocument: {
+        uri: uri('src/DualBlock.vue'),
+      },
+      position: definition,
+    })
+    expect(hover.contents.value).toContain('Block title')
+    expect(hover.contents.value).toContain('Block-Titel')
+    const info: { key: string, file?: string, usages: number, totalUsages: number } = await client.sendRequest(methods.keyInfo, {
+      uri: uri('src/DualBlock.vue'),
+      position: definition,
+    })
+    expect(info).toMatchObject({
+      key: 'app.title',
+      file: 'src/DualBlock.vue',
+      usages: 2,
+      totalUsages: 3,
+    })
+  })
+
+  it('reports usage counts in x18n/fileKeys', async () => {
+    const result: { keys: { key: string, usages?: number }[] } = await client.sendRequest(methods.fileKeys, {
+      uri: uri('src/locales/en.json'),
+    })
+    const usages = new Map(result.keys.map(key => [key.key, key.usages]))
+    expect(usages.get('app.title')).toBe(1)
+    expect(usages.get('unused')).toBe(0)
+  })
+
+  it('reports usage counts for code usages, including missing keys', async () => {
+    const result: { keys: { key: string, dynamic: boolean, usages?: number }[] } = await client.sendRequest(methods.fileKeys, {
+      uri: uri('src/App.vue'),
+    })
+    const keys = new Map(result.keys.map(key => [key.key, key]))
+    expect(keys.get('app.title')).toMatchObject({ dynamic: false, usages: 1 })
+    expect(keys.get('app.titel')).toMatchObject({ dynamic: false, usages: 1 })
+    expect(keys.get('pages.')).toMatchObject({ dynamic: true })
+    expect(keys.get('pages.')?.usages).toBeUndefined()
+  })
+
+  it('reports fileKeys of a block resource with its own usage counts', async () => {
+    const result: { keys: { key: string, usages?: number, value?: string }[] } = await client.sendRequest(methods.fileKeys, {
+      uri: uri('src/DualBlock.vue'),
+    })
+    const keys = new Map(result.keys.map(key => [key.key, key]))
+    expect(keys.get('app.title')).toMatchObject({ usages: 2, value: 'Block title' })
+    expect(keys.get('local.hint')).toMatchObject({ usages: 1, value: 'Tasks are kept in memory' })
+    expect(keys.get('local.unused')).toMatchObject({ usages: 0, value: 'Unused block' })
+    expect(keys.get('local.other')).toBeUndefined()
+  })
+
+  it('reports x18n/keyInfo for keys, calls, line ends and subtrees', async () => {
+    const info: { key: string, type: string, usages: number, range: { start: unknown }, locales: { code: string, present: boolean, source: boolean, value?: string }[] } = await client.sendRequest(methods.keyInfo, {
+      uri: uri('src/App.vue'),
+      position: await position('src/App.vue', 'app.greeting'),
+    })
+    expect(info.key).toBe('app.greeting')
+    expect(info.type).toBe('key')
+    expect(info.usages).toBeGreaterThan(0)
+    expect(info.range.start).toEqual(await position('src/App.vue', 'app.greeting', 0))
+    expect(info.locales.map(l => [l.code, l.present, l.source])).toEqual([
+      ['en', true, true],
+      ['de', true, false],
+    ])
+    expect(info.locales.find(l => l.code === 'en')?.value).toBe('Hello {name}')
+
+    const inside: { key: string } = await client.sendRequest(methods.keyInfo, {
+      uri: uri('src/App.vue'),
+      position: await position('src/App.vue', '{ name:'),
+    })
+    expect(inside.key).toBe('app.greeting')
+
+    const lineEnd: { key: string } = await client.sendRequest(methods.keyInfo, {
+      uri: uri('src/App.vue'),
+      position: await position('src/App.vue', ') }}</h1>', ') }}</h1>'.length),
+    })
+    expect(lineEnd.key).toBe('app.greeting')
+
+    const plain = await client.sendRequest(methods.keyInfo, {
+      uri: uri('src/App.vue'),
+      position: await position('src/App.vue', 'const page'),
+    })
+    expect(plain).toBeNull()
+
+    const resource: { key: string, file?: string, locales: { present: boolean }[] } = await client.sendRequest(methods.keyInfo, {
+      uri: uri('src/locales/en.json'),
+      position: await position('src/locales/en.json', '"greeting": "Hello {name}"', '"greeting": "Hello {name}"'.length),
+    })
+    expect(resource.key).toBe('app.greeting')
+    expect(resource.file).toBeUndefined()
+    expect(resource.locales.filter(l => l.present)).toHaveLength(2)
+
+    const subtree: { key: string, type: string, locales: unknown[] } = await client.sendRequest(methods.keyInfo, {
+      uri: uri('src/locales/en.json'),
+      position: await position('src/locales/en.json', '"pages"', 2),
+    })
+    expect(subtree).toMatchObject({ key: 'pages', type: 'subtree', locales: [] })
+  })
+
+  it('searches a block message in its own layer and the shared message separately', async () => {
+    const block: { key: string, file?: string, locale: string, value: string, definition: Location, usages: Location[] }[] = await client.sendRequest(methods.search, {
+      query: 'Block title',
+      exact: true,
+    })
+    expect(block).toHaveLength(1)
+    expect(block[0]).toMatchObject({
+      key: 'app.title',
+      file: 'src/DualBlock.vue',
+      locale: 'en',
+      value: 'Block title',
+    })
+    expect(relativeOf(block[0]!.definition)).toBe('src/DualBlock.vue')
+    expect(block[0]!.usages.map(relativeOf)).toEqual(['src/DualBlock.vue', 'src/DualBlock.vue'])
+
+    const shared: { key: string, file?: string, value: string, definition: Location, usages: Location[] }[] = await client.sendRequest(methods.search, {
+      query: 'My App',
+      exact: true,
+    })
+    expect(shared).toHaveLength(1)
+    expect(shared[0]!.key).toBe('app.title')
+    expect(shared[0]!.file).toBeUndefined()
+    expect(relativeOf(shared[0]!.definition)).toBe('src/locales/en.json')
+    expect(shared[0]!.usages.map(relativeOf)).toEqual(['src/App.vue'])
   })
 
   it('finds keys by value with their usages through x18n/search', async () => {
@@ -267,8 +612,15 @@ describe('language server', () => {
   it('plans the bulk delete of unused keys and applies it as one workspace edit', async () => {
     const plan: UnusedDeletionResult = await client.sendRequest(methods.unusedDeletion, {})
     const [project] = plan.projects
-    expect(project!.keys.map(k => k.key)).toEqual(['linked', 'unused'])
-    expect(project!.keys[1]!.locations.map(relativeOf)).toEqual(['src/locales/en.json', 'src/locales/de.json'])
+    expect(project!.keys.map(k => [k.key, k.file])).toEqual([
+      ['linked', undefined],
+      ['local.unused', 'src/DualBlock.vue'],
+      ['unused', undefined],
+    ])
+    const localUnused = project!.keys.find(k => k.key === 'local.unused')!
+    expect(localUnused.locations.map(relativeOf)).toEqual(['src/DualBlock.vue', 'src/DualBlock.vue'])
+    const unused = project!.keys.find(k => k.key === 'unused')!
+    expect(unused.locations.map(relativeOf)).toEqual(['src/locales/en.json', 'src/locales/de.json'])
     expect(project!.kept).toEqual([])
     const applied: WorkspaceEdit[] = []
     const handler = client.onRequest('workspace/applyEdit', (params: { edit: WorkspaceEdit }) => {
@@ -283,13 +635,34 @@ describe('language server', () => {
             posixRelative(fileURLToPath(change.textDocument.uri)),
           ]
         : [])
-      expect(paths.sort()).toEqual(['src/locales/de.json', 'src/locales/en.json'])
+      expect(paths.sort()).toEqual(['src/DualBlock.vue', 'src/locales/de.json', 'src/locales/en.json'])
     }
     finally {
       handler.dispose()
     }
     // The client applied nothing to disk.
     expect(await text('src/locales/en.json')).toContain('"unused"')
+  })
+
+  it('edits nothing when a command names an unknown project', async () => {
+    const applied: WorkspaceEdit[] = []
+    const handler = client.onRequest('workspace/applyEdit', (params: { edit: WorkspaceEdit }) => {
+      applied.push(params.edit)
+      return { applied: true }
+    })
+    try {
+      const result = await client.sendRequest('workspace/executeCommand', {
+        command: 'x18n.set',
+        arguments: [
+          { project: 'nope', key: 'app.greeting', value: 'x' },
+        ],
+      })
+      expect(result).toBeNull()
+      expect(applied).toEqual([])
+    }
+    finally {
+      handler.dispose()
+    }
   })
 
   it('sorts the usage report', async () => {
@@ -318,6 +691,60 @@ describe('language server', () => {
       ],
     })
     await expect.poll(() => diagnostics.get(uri('src/main.ts'))?.map(d => d.message), { timeout: 3000 }).toEqual(['"brand.new" is not defined in en.'])
+  })
+
+  it('flushes an open document before hover', async () => {
+    const content = await text('src/App.vue')
+    const edited = content.replace('</template>', '<p>{{ $t(\'app.title\') }}</p>\n</template>')
+    expect(edited).not.toBe(content)
+    const index = createLineIndex(edited)
+    await client.sendNotification('textDocument/didOpen', {
+      textDocument: {
+        uri: uri('src/App.vue'),
+        languageId: 'vue',
+        version: 1,
+        text: content,
+      },
+    })
+    await client.sendNotification('textDocument/didChange', {
+      textDocument: {
+        uri: uri('src/App.vue'),
+        version: 2,
+      },
+      contentChanges: [
+        { text: edited },
+      ],
+    })
+    const hover: { contents: { value: string } } = await client.sendRequest('textDocument/hover', {
+      textDocument: {
+        uri: uri('src/App.vue'),
+      },
+      position: index.position(edited.lastIndexOf('app.title')),
+    })
+    expect(hover.contents.value).toContain('app.title')
+    await client.sendNotification('textDocument/didClose', {
+      textDocument: {
+        uri: uri('src/App.vue'),
+      },
+    })
+    await client.sendRequest('textDocument/hover', {
+      textDocument: {
+        uri: uri('src/App.vue'),
+      },
+      position: { line: 0, character: 0 },
+    })
+  })
+
+  it('keeps the message and fix for unrelated planning errors', async () => {
+    await expect(client.sendRequest('workspace/executeCommand', {
+      command: 'x18n.resolveReview',
+      arguments: [
+        { id: 'absent' },
+      ],
+    })).rejects.toMatchObject({
+      message: expect.stringMatching(/^Review not found: absent\. List review ids/),
+      data: undefined,
+    })
   })
 
   // Last: `shutdown` stops the UI server.
@@ -353,6 +780,38 @@ describe('language server', () => {
       position: await position('src/App.vue', 'app.greeting'),
     })
     expect(hover.contents.value).toContain('**Reviews** de: changes requested')
+    // A thread of a component block carries its file, and the filter keeps one layer.
+    await client.sendRequest('workspace/executeCommand', {
+      command: 'x18n.review',
+      arguments: [
+        {
+          key: 'local.hint',
+          file: 'src/DualBlock.vue',
+          locale: 'en',
+          review: 'comment',
+          text: 'Block note',
+        },
+      ],
+    })
+    const block = await client.sendRequest(methods.reviews, { key: 'local.hint' }) as ReviewsResult
+    expect(block.threads).toMatchObject([
+      {
+        key: 'local.hint',
+        file: 'src/DualBlock.vue',
+        locale: 'en',
+      },
+    ])
+    expect(relativeOf(block.threads[0]!.location!)).toBe('src/DualBlock.vue')
+    expect((await client.sendRequest(methods.reviews, {
+      key: 'local.hint',
+      file: 'src/App.vue',
+    }) as ReviewsResult).threads).toEqual([])
+    await client.sendRequest('workspace/executeCommand', {
+      command: 'x18n.resolveReview',
+      arguments: [
+        { id: block.threads[0]!.comments[0]!.id },
+      ],
+    })
     await client.sendRequest('workspace/executeCommand', {
       command: 'x18n.resolveReview',
       arguments: [
@@ -362,6 +821,90 @@ describe('language server', () => {
     expect((await client.sendRequest(methods.reviews, { open: true }) as ReviewsResult).threads).toEqual([])
     expect(await text('.x18n/reviews.yml')).toContain('resolved: true')
     await expect.poll(() => diagnostics.get(uri('src/locales/de.json'))?.map(d => d.code)).toEqual(['placeholder-mismatch', 'empty-translation'])
+  })
+
+  it('edits a component block through x18n.set and x18n.delete with a file', async () => {
+    const handler = client.onRequest('workspace/applyEdit', () => ({ applied: true }))
+    try {
+      const setBlock: WorkspaceEdit = await client.sendRequest('workspace/executeCommand', {
+        command: 'x18n.set',
+        arguments: [
+          {
+            key: 'edit.key',
+            file: 'src/Edit.vue',
+            locale: 'en',
+            value: 'Edited block',
+          },
+        ],
+      })
+      const afterSetBlock = await changedBy(setBlock)
+      expect([
+        ...afterSetBlock.keys(),
+      ]).toEqual(['src/Edit.vue'])
+      expect(afterSetBlock.get('src/Edit.vue')).toContain('Edited block')
+
+      const setShared: WorkspaceEdit = await client.sendRequest('workspace/executeCommand', {
+        command: 'x18n.set',
+        arguments: [
+          {
+            key: 'edit.key',
+            locale: 'en',
+            value: 'Shared edit',
+          },
+        ],
+      })
+      const afterSetShared = await changedBy(setShared)
+      expect(afterSetShared.get('src/locales/en.json')).toContain('Shared edit')
+      expect(afterSetShared.get('src/Edit.vue')).toBeUndefined()
+
+      const deleteBlock: WorkspaceEdit = await client.sendRequest('workspace/executeCommand', {
+        command: 'x18n.delete',
+        arguments: [
+          {
+            key: 'edit.key',
+            file: 'src/Edit.vue',
+          },
+        ],
+      })
+      const afterDeleteBlock = await changedBy(deleteBlock)
+      expect(afterDeleteBlock.get('src/Edit.vue')).not.toContain('Edit block')
+      expect(afterDeleteBlock.get('src/locales/en.json')).toBeUndefined()
+    }
+    finally {
+      handler.dispose()
+    }
+  })
+
+  it('renames a key that only a component block holds in that block', async () => {
+    const edit: WorkspaceEdit = await client.sendRequest('textDocument/rename', {
+      textDocument: {
+        uri: uri('src/Rename.vue'),
+      },
+      position: await position('src/Rename.vue', 'rename.only'),
+      newName: 'rename.changed',
+    })
+    const changed = new Map<string, string>()
+    for (const change of edit.documentChanges ?? []) {
+      if (!('textDocument' in change))
+        continue
+      const path = posixRelative(fileURLToPath(change.textDocument.uri))
+      const content = await text(path)
+      const index = createLineIndex(content)
+      changed.set(path, applyTextEdits(content, change.edits.map(e => ({
+        range: {
+          start: index.offset(e.range.start),
+          end: index.offset(e.range.end),
+        },
+        text: 'newText' in e
+          ? e.newText
+          : '',
+      }))))
+    }
+    expect([
+      ...changed.keys(),
+    ]).toEqual(['src/Rename.vue'])
+    expect(changed.get('src/Rename.vue')).toContain('rename.changed')
+    expect(changed.get('src/Rename.vue')).toContain('Rename block')
   })
 
   it('starts the UI on loopback with a one-time code, reuses it, and stops it on shutdown', async () => {

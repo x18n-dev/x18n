@@ -5,6 +5,7 @@
 export function applyMessageOps(_, _) {}
 export function applyTextEdits(_, _) {}
 export function buildTree(_) {}
+export function compareKeyPath(_, _) {}
 export function createLibraryPlugin(_) {}
 export function createLineIndex(_) {}
 export function createMemoryHost(_, _) {}
@@ -15,6 +16,7 @@ export function createRegistry(_, _) {}
 export function defineConfig(_) {}
 export function definePlugin(_) {}
 export function definePreset(_) {}
+export function defineTranslator(_) {}
 export function diffText(_, _) {}
 export function envelope(_, _, _, _) {}
 export function extensionOf(_) {}
@@ -24,23 +26,29 @@ export function hashText(_) {}
 export function isJsonObject(_) {}
 export function isKeyUnder(_, _, _) {}
 export function isMessageLeaf(_) {}
+export function isMessageObject(_) {}
 export function isMessageTree(_) {}
 export function isPreset(_) {}
 export function isX18nError(_) {}
 export function joinKey(_, _, _) {}
 export function keyMatcher(_, _) {}
 export function localeSpellingKey(_) {}
+export function maskPlaceholders(_, _, _) {}
 export function parseLocaleInfo(_) {}
 export function parseMessageBatch(_, _) {}
 export function pathId(_) {}
 export function pathMatcher(_) {}
 export function placeholderProblems(_, _) {}
+export function planArrayDelete(_, _) {}
 export function rangeContains(_, _) {}
 export function relatedLocales(_, _, _, _) {}
 export function renderExplanation(_, _) {}
+export function renderMessageText(_) {}
 export function renderPrompt(_) {}
+export function renderTranslatorPrompt(_) {}
 export function replaceKeyPrefix(_, _, _) {}
 export async function resolveConfig(_) {}
+export function resolveStaticText(_) {}
 export function sortTree(_, _) {}
 export function splitKey(_, _, _) {}
 export function toErrorInfo(_) {}
@@ -48,6 +56,7 @@ export function toWireDiagnostic(_, _, _) {}
 export function toWireRange(_, _, _) {}
 export function validate(_, _) {}
 export function* walkLeaves(_, _) {}
+export function wordDiff(_, _) {}
 // #endregion
 
 // #region Variables
@@ -56,4 +65,5 @@ export var contractVersion /* const */
 export var errors /* const */
 export var PluginFileSchema /* const */
 export var ReviewFileSchema /* const */
+export var TRANSLATOR_PROMPT_VERSION /* const */
 // #endregion

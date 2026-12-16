@@ -59,12 +59,14 @@ exports[`x18n binary > keeps the JSON contract of every read command > check 1`]
       "fixes": [
         {
           "title": "Add \\"app.titel\\" to en",
+          "level": "safe",
           "ops": [
             {
               "type": "set",
               "key": "app.titel",
               "locale": "en",
-              "value": ""
+              "value": "",
+              "replace": false
             }
           ]
         }
@@ -125,6 +127,7 @@ exports[`x18n binary > keeps the JSON contract of every read command > check 1`]
       "fixes": [
         {
           "title": "Add empty values in de",
+          "level": "safe",
           "ops": [
             {
               "type": "set",
@@ -136,6 +139,7 @@ exports[`x18n binary > keeps the JSON contract of every read command > check 1`]
         },
         {
           "title": "Copy the source value",
+          "level": "safe",
           "ops": [
             {
               "type": "set",
@@ -165,11 +169,13 @@ exports[`x18n binary > keeps the JSON contract of every read command > check 1`]
       "fixes": [
         {
           "title": "Delete \\"unused\\" in every locale",
+          "level": "unsafe",
           "ops": [
             {
               "type": "delete",
               "key": "unused",
-              "locales": "all"
+              "locales": "all",
+              "layer": "global"
             }
           ]
         }
@@ -193,11 +199,13 @@ exports[`x18n binary > keeps the JSON contract of every read command > check 1`]
       "fixes": [
         {
           "title": "Delete \\"linked\\" in every locale",
+          "level": "unsafe",
           "ops": [
             {
               "type": "delete",
               "key": "linked",
-              "locales": "all"
+              "locales": "all",
+              "layer": "global"
             }
           ]
         }

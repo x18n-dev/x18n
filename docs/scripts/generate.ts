@@ -17,6 +17,8 @@ import { ConfigSchema, contractVersion, createMemoryHost, PluginFileSchema, reso
 import { commands as lspCommands, methods as lspMethods } from '../../packages/lsp/src/protocol'
 import { registerAgentTools } from '../../packages/ui/src/node/agent'
 import vscodePackage from '../../packages/vscode/package.json' with { type: 'json' }
+import vscodeStrings from '../../packages/vscode/package.nls.json' with { type: 'json' }
+import { presetGroups, ungroupedPresets } from '../preset-groups'
 import { checkNotes, configNotes, errorNotes, invalidResource, optInChecks } from './notes'
 import { translatedDirs, translatedPages } from './translate'
 
@@ -356,7 +358,7 @@ function parseCli(text: string): { global: CliOption[], commands: CliCommand[] }
 
 const exitMeanings: { readonly [code: number]: string } = {
   0: 'Success. For `x18n check`: no errors, and no more warnings than `--max-warnings`.',
-  1: '`x18n check` found errors or too many warnings, `x18n apply` rejected values, or the command failed with one of these errors.',
+  1: '`x18n check` found errors or too many warnings, `x18n apply` or `x18n translate` rejected values, or the command failed with one of these errors.',
   2: 'Usage, config or plugin error. Errors without an x18n code also exit with 2.',
   3: 'A decision is needed and no answer was given. Run again with `--yes`.',
   4: 'Files changed while the command ran. Run it again.',
@@ -516,9 +518,9 @@ ${ts(declaration(errors, 'ErrorInfo'))}
 
 ## Diagnostics
 
-Checks report diagnostics. \`x18n check --json\` puts them in \`diagnostics\` of the envelope, and its \`data\` holds a summary and the coverage per project, and \`baseline\` (\`suppressed\` and \`fixed\` counts) when a [baseline](/surfaces/cli#baseline) applies. \`x18n get --json\` puts the diagnostics of one key in \`data\`. Both use this shape:
+Checks report diagnostics. \`x18n check --json\` puts them in \`diagnostics\` of the envelope, and its \`data\` holds a summary and the coverage per project, \`baseline\` (\`suppressed\` and \`fixed\` counts) when a [baseline](/surfaces/cli#baseline) applies, and \`fix\` per project with [\`--fix\`](/surfaces/cli#fixes): \`applied\`, the \`fixed\` and \`skipped\` counts, the \`files\` written (relative to the project root) and the plan \`warnings\`. \`x18n get --json\` puts the diagnostics of one key in \`data\`. Both use this shape:
 
-${ts(declaration(contracts, 'WireDiagnostic'), declaration(contracts, 'WireRange'), declaration(model, 'Severity'), declaration(model, 'Fix'), declaration(model, 'EditOp'))}
+${ts(declaration(contracts, 'WireDiagnostic'), declaration(contracts, 'WireRange'), declaration(model, 'Severity'), declaration(model, 'FixLevel'), declaration(model, 'Fix'), declaration(model, 'EditOp'))}
 
 \`code\` is the check id, for example \`missing-key\`. See [Checks](/checks).
 
@@ -541,6 +543,8 @@ ${ts(declaration(contracts, 'WireDiagnostic'), declaration(contracts, 'WireRange
 
 ${ts(declaration(extractors, 'ExtractPlanFile'), declaration(extractors, 'ExtractCandidate'))}
 
+\`key\` names the resource message. \`replacement\` is the code to insert into the source file. If you change \`key\`, also update the corresponding message reference in \`replacement\`. Applying the plan does not regenerate replacement code from the key. See [Edit and apply a saved plan](/surfaces/cli#edit-and-apply-a-saved-plan).
+
 ## Exit codes
 
 ${exitCodeTable()}
@@ -560,7 +564,13 @@ const methodDocs = {
     kind: 'request',
     params: 'PositionParams',
     result: 'KeyAtResult | null',
-    doc: 'The key or key prefix at a position, in code or in a locale file.',
+    doc: 'The key or key prefix at a position, in code or in a locale file. `file` names the layer of the message, omitted for the global layer.',
+  },
+  keyInfo: {
+    kind: 'request',
+    params: 'PositionParams',
+    result: 'KeyInfoResult | null',
+    doc: 'The key under a position with its per-locale values, open review threads and usage count. `file` names the layer of the message, omitted for the global layer.',
   },
   tree: {
     kind: 'request',
@@ -578,7 +588,7 @@ const methodDocs = {
     kind: 'request',
     params: 'DocumentParams',
     result: 'FileKeysResult',
-    doc: 'The keys and hard strings of one file.',
+    doc: 'The keys and hard strings of one file, with the usage count of each key.',
   },
   usageReport: {
     kind: 'request',
@@ -596,7 +606,7 @@ const methodDocs = {
     kind: 'request',
     params: 'SearchParams',
     result: 'SearchMatch[]',
-    doc: 'Keys found by their value in any locale, best first: fuzzy unless `exact`, ignoring case. Each match has the matched value, its locale entry and the usages. At most 100.',
+    doc: 'Finds keys by their value in any locale, ignoring case, best first: fuzzy unless `exact`, and `matchTemplates` also finds messages with filled-in placeholders. Each match has the stored value, its locale entry, the usages and `file` for a message of the file layer. At most 100.',
   },
   decorations: {
     kind: 'request',
@@ -622,6 +632,12 @@ const methodDocs = {
     result: 'string',
     doc: 'The translate prompt for a locale, as markdown.',
   },
+  reviews: {
+    kind: 'request',
+    params: 'ReviewsParams',
+    result: 'ReviewsResult',
+    doc: 'Review threads, in key and locale order. `file` keeps the threads of one layer; `open` keeps unresolved ones. Each thread carries `file` when it belongs to the file layer.',
+  },
   explain: {
     kind: 'request',
     params: undefined,
@@ -637,12 +653,15 @@ const methodDocs = {
 } satisfies { readonly [K in keyof typeof lspMethods]: { kind: string, params: string | undefined, result: string | undefined, doc: string } }
 
 const commandDocs = {
-  set: { args: '{ project?, key, locale?, value }', doc: 'Sets one value. `locale` defaults to the source locale.' },
-  delete: { args: '{ project?, key, locale? }', doc: 'Deletes a key in one locale, or in all locales.' },
+  set: { args: '{ project?, key, file?, locale?, value }', doc: 'Sets one value. `locale` defaults to the source locale. With `file`, sets the message of that component block (the file layer).' },
+  delete: { args: '{ project?, key, file?, locale? }', doc: 'Deletes a key in one locale, or in all locales. With `file`, deletes only the message of that component block.' },
   deleteUnused: { args: '{ project? }', doc: 'Deletes the keys that `x18n/unusedDeletion` lists, in every locale, through `workspace/applyEdit`. Default: every project.' },
   renamePrefix: { args: '{ project?, key, to }', doc: 'Renames every key under a prefix, in locale files and code.' },
   extract: { args: '{ uri }', doc: 'Extracts every hard string of a file.' },
   migrateI18nAlly: { args: '{ uri }', doc: 'Returns the files that the migration from i18n-ally writes, as `MigrationResult`. Nothing is written.' },
+  review: { args: '{ project?, key, file?, locale, review, text?, suggestion? }', doc: 'Adds a review comment, written to disk at once. With `file`, the thread belongs to the message of that component block.' },
+  resolveReview: { args: '{ project?, id }', doc: 'Resolves a review comment.' },
+  applySuggestion: { args: '{ project?, id }', doc: 'Sets the suggested value and resolves the suggestion.' },
 } satisfies { readonly [K in keyof typeof lspCommands]: { args: string, doc: string } }
 
 async function lspPage(): Promise<void> {
@@ -712,6 +731,17 @@ vim.lsp.config('x18n', {
 vim.lsp.enable('x18n')
 \`\`\`
 
+### JetBrains IDEs
+
+Install the [LSP4IJ](https://plugins.jetbrains.com/plugin/23257-lsp4ij) plugin. In **Settings | Languages & Frameworks | Language Servers (LSP4IJ)**, add a user-defined language server:
+
+1. In the **Server** tab, name it \`x18n\` and set the command to \`x18n-lsp --stdio\`.
+2. In **Mappings**, add file name patterns for the files that use or define messages, such as \`*.ts\`, \`*.tsx\`, \`*.js\`, \`*.vue\`, \`*.json\`, \`*.yaml\` and \`*.yml\`. Leave **Language ID** empty: x18n takes the format from the file path.
+3. Optionally, set **Configuration | Server | Initialization Options** to \`{ "showFlags": true }\`.
+4. Save the server and open a matching file in your project. The LSP console shows the server status and logs.
+
+LSP4IJ starts the command directly and uses the IDE's \`PATH\`. If it cannot find \`x18n-lsp\`, use the absolute path to the executable. See the [LSP4IJ guide](https://github.com/redhat-developer/lsp4ij/blob/main/docs/UserDefinedLanguageServer.md) for mappings and configuration.
+
 ### Helix
 
 In \`languages.toml\`, add the server, then add it to each language next to the server it already uses:
@@ -763,7 +793,76 @@ With \`lsp-mode\`, register x18n as an add-on server so that it runs next to the
 
 ## Standard features
 
-The server treats keys as symbols. It supports go to definition, go to implementation, references, rename (with prepare), hover, inlay hints, completion of keys, code actions (quick fixes and extraction), document symbols, workspace symbols, code lenses and diagnostics. Diagnostics are the same as the ones from \`x18n check\`.
+The server treats keys as symbols. It supports go to definition, go to implementation, references, rename (with prepare), hover, inlay hints, completion of keys, code actions (quick fixes, extraction and inline), document symbols, workspace symbols, code lenses and diagnostics. The server publishes diagnostics from the same checks as \`x18n check\` when they have a file location.
+
+### Code actions
+
+| Action | Kind | Appears on |
+| --- | --- | --- |
+| Quick fix | \`quickfix\` | a diagnostic that has a fix |
+| Extract | \`refactor.extract\` | a hard string |
+| Ignore | \`quickfix\` | a hard string |
+| Inline | \`refactor.inline\` | a translate call whose text needs no runtime input |
+
+The cursor has to be inside the string or the call.
+
+#### Quick fix
+
+Comes from a check, for example "Add the key to the source locale" or "Copy the source value". It appears on the line the diagnostic points at.
+
+#### Extract and ignore
+
+\`\`\`diff
+-return 'Save this document'
++return t('saveThisDocument')
+\`\`\`
+
+| Action | Writes |
+| --- | --- |
+| \`Extract "Save this document" to saveThisDocument\` | the key in the source locale, the import the preset defines, and the call |
+| \`Ignore "Save this document"\` | an ignore comment above the line |
+
+A path, a URL, a class list, a CSS value and a single word with no space are not offered. The command \`Extract All Hard Strings in File\` covers every string in the file.
+
+#### Inline
+
+\`\`\`diff
+-const title = $t('nav.home')
++const title = "Home"
+\`\`\`
+
+Offered when:
+
+| Call | Because |
+| --- | --- |
+| \`t('nav.home')\` | the message is fixed text |
+| \`t('nav.home',)\` | a trailing comma is formatting, not an argument |
+| \`t('mail')\`, \`hello{'@'}example.com\` | literals decode |
+| \`{{ $t('nav.home') }}\` | the call is the whole interpolation |
+| \`:title="$t('nav.home')"\` | the call is the whole attribute value |
+
+Refused:
+
+| Call | Because |
+| --- | --- |
+| \`t('nav.home', { name })\` | an argument can pick a locale or carry params |
+| \`t(KEY)\` | the key is not written at the call |
+| \`{{ $t('nav.home') + '!' }}\` | in a template the call must be the whole expression |
+| \`v-t="'nav.home'"\` | there is no call to replace |
+| \`$te('nav.home')\` | the call answers a boolean about the key, not its text |
+| \`t('greeting')\`, \`Hello {name}\` | the text needs a param |
+| \`t('count')\`, \`one \\| other\` | the text is a plural list |
+| \`t('mail')\`, \`@:other\` | the text comes from another message |
+| \`t('key')\` missing in the display locale | there is no text to write |
+
+| Context | Written as |
+| --- | --- |
+| script | a string literal: \`"It's"\` |
+| quoted attribute | the attribute's other quote: \`'It\\'s'\`, with \`&\` as \`&amp;\` |
+| interpolation | a string, unless the text holds \`}}\` |
+| \`<script>\` | a string, unless the text holds \`</script>\` |
+
+Only the display locale is used, and params are never filled in.
 
 ## Initialization options
 
@@ -773,7 +872,17 @@ The client passes these fields in \`initializationOptions\`. Each one is optiona
 ${declaration(server, 'Settings')}
 \`\`\`
 
-A hover shows the value per locale and the number of usages. It links to \`x18n.openKey\`, \`x18n.copyTranslatePrompt\` and \`x18n.translateWithAgent\` only when the client lists them in \`hoverCommands\` (an array of command ids), because a client that cannot run a \`command:\` URL opens it as a link and fails. The default is no links.
+A hover shows the value per locale and the number of usages. It links to \`x18n.openKey\`, \`x18n.copyTranslatePrompt\` and \`x18n.translateWithAgent\` only when the client lists them in \`hoverCommands\`, because a client that cannot run a \`command:\` URL opens it as a link and fails. The default is no links.
+
+## Message identity
+
+A message belongs to the global layer (the shared locale files) or to the file layer (one component's own block; its host file is the component). Key strings never name the layer: \`t('buy')\` is the same call for both.
+
+- \`file\` is the host file of the file layer, relative to the project root with \`/\`. Omitted, the message is a shared one.
+- Results carry it on \`KeyAtResult\`, \`KeyInfoResult\`, \`SearchMatch\` and \`ReviewThreadInfo\`. \`x18n/reviews\` also filters by \`file\`.
+- A client sends the \`file\` of the message it shows back verbatim in \`x18n.set\`, \`x18n.delete\` and \`x18n.review\`. Without it those commands act on the global layer. Commands that take a comment id (\`x18n.resolveReview\`, \`x18n.applySuggestion\`) need no \`file\`.
+- A file-layer call reads its own file's message when that layer holds the key, and the global layer otherwise. Results name the layer of the message a key resolves to, so a call that falls back carries no \`file\`. Usage counts name the calls that resolve to that message: \`KeyInfoResult.usages\` for the layer of the message, \`totalUsages\` for every call of the spelling, and the hover writes \`3 usages (1 in this layer)\` when they differ. The key page lists the other layers' calls too.
+- The field is additive. A client that ignores \`file\` keeps working against the global layer, and every request it sends keeps its meaning. The UI RPC and the MCP tools use the same identity, \`(key, file?)\`.
 
 ## Custom methods
 
@@ -883,7 +992,10 @@ async function errorPages(): Promise<void> {
     if (!entry)
       throw new Error(`notes.ts has no notes for ${errorCode}`)
     const raisedBy = new RegExp(`\\.${errorCode}\\(|'${errorCode}'`)
-    const raisedIn = [...files].filter(([path, text]) => path !== 'packages/core/src/errors.ts' && raisedBy.test(text)).map(([path]) => path)
+    const raisedIn = [...files]
+      .filter(([path, text]) => path !== 'packages/core/src/errors.ts' && raisedBy.test(text))
+      .map(([path]) => path)
+      .sort()
     page(`content/7.errors/${errorCode.toLowerCase()}.md`, `${errorCode}: ${entry.title}`, `${entry.title}. ${fix}`, `
 ## Message
 
@@ -936,7 +1048,15 @@ function checkExample(id: string, severity: string): string {
   const property = /^[a-z]\w*$/i.test(id)
     ? id
     : `'${id}'`
-  return `\`\`\`ts [x18n.config.ts]\nimport { defineConfig } from '@x18n/core'\n\nexport default defineConfig({\n  checks: {\n    ${property}: '${severity}',\n  },\n})\n\`\`\``
+  const setting = id === 'required-locales'
+    ? `[
+      'error',
+      {
+        locales: ['en', 'fr'],
+      },
+    ]`
+    : `'${severity}'`
+  return `\`\`\`ts [x18n.config.ts]\nimport { defineConfig } from '@x18n/core'\n\nexport default defineConfig({\n  checks: {\n    ${property}: ${setting},\n  },\n})\n\`\`\``
 }
 
 function checkPages(): void {
@@ -987,7 +1107,7 @@ ${invalidResource.notes}
 `)
   const reporterIds = Object.keys(reporters).map(id => code(id)).join(', ')
   page('content/9.checks/index.md', 'Checks', 'Every built-in check of x18n check, with its default severity.', `
-A check reads the project and reports diagnostics. A diagnostic is one reported issue with a code, a severity and optional fixes. \`x18n check\` runs every check, and the editor shows the same diagnostics.
+A check reads the project and reports diagnostics. A diagnostic is one reported issue with a code, a severity and optional fixes. \`x18n check\` runs every enabled check. The editor shows diagnostics that have a file location.
 
 The \`recommended\` set is every check that is not \`off\` below. Override the severity of a check in \`checks\`:
 
@@ -1040,12 +1160,24 @@ async function fillMarkers(path: string, blocks: { readonly [name: string]: stri
   outputs.set(path, text)
 }
 
-async function markedPages(): Promise<void> {
+/** The English text of a `package.json` string, which VS Code reads from `package.nls.json` when written as `%key%`. */
+function vscodeString(text: string): string {
+  const key = /^%(.+)%$/.exec(text)?.[1]
+  if (key === undefined)
+    return text
+  const value = (vscodeStrings as Record<string, string>)[key]
+  if (value === undefined)
+    throw new Error(`packages/vscode/package.nls.json has no ${key}`)
+  return value
+}
+
+/** Fills the generated blocks of hand-written pages; returns the problems of the preset groups, if any. */
+async function markedPages(): Promise<string[]> {
   const contributes = vscodePackage.contributes
   await fillMarkers('content/2.surfaces/2.vscode.md', {
     commands: table(['Command', 'Title'], contributes.commands.map(c => [
       code(c.command),
-      `${c.category}: ${c.title}`,
+      `${vscodeString(c.category)}: ${vscodeString(c.title)}`,
     ])),
     settings: table([
       'Setting',
@@ -1054,7 +1186,7 @@ async function markedPages(): Promise<void> {
       'Default',
     ], Object.entries(contributes.configuration.properties).map(([key, value]) => [
       code(key),
-      value.description,
+      vscodeString(value.description),
       code(value.type),
       code(JSON.stringify(value.default)),
     ])),
@@ -1063,9 +1195,81 @@ async function markedPages(): Promise<void> {
   await fillMarkers('content/5.plugins/3.capabilities.md', {
     'plugin-api': `\`\`\`ts\n${declaration(pluginTypes, 'Plugin')}\n\n${declaration(pluginTypes, 'Preset')}\n\`\`\``,
   })
+  const presets = await presetGroupTables()
+  if (presets.block !== undefined) {
+    await fillMarkers('content/4.presets/index.md', {
+      'preset-groups': presets.block,
+    })
+  }
   await fillMarkers('content/5.plugins/1.yaml.md', {
     'plugin-file': `\`\`\`ts\n${declaration(await source('packages/core/src/schema.ts'), 'PluginFile')}\n\`\`\``,
   })
+  return presets.problems
+}
+
+/**
+ * The preset tables of the presets page, one per group of `preset-groups.ts`. The rows stay as written in the page,
+ * in any order; this sorts them into their groups. A preset page in no group or in two, a name that matches no page,
+ * a page with no row or two, a row for no page, or missing markers goes to `problems`, and the block stays as it is.
+ */
+async function presetGroupTables(): Promise<{ block?: string, problems: string[] }> {
+  const path = 'content/4.presets/index.md'
+  const page = await readFile(join(docs, path), 'utf8')
+  // Only the generated block: other tables of the page link presets too.
+  const text = /<!-- generated:preset-groups -->([\s\S]*?)<!-- \/generated:preset-groups -->/.exec(page)?.[1]
+  if (text === undefined) {
+    return {
+      problems: [`${path} has no generated:preset-groups markers`],
+    }
+  }
+  const pages = (await readdir(join(docs, 'content/4.presets')))
+    .filter(file => file.endsWith('.md') && file !== 'index.md')
+    .map(file => file.replace(/^\d+\./, '').replace(/\.md$/, ''))
+  const problems: string[] = []
+  const rows = new Map<string, string>()
+  // A row is known by the preset name in backticks in its first cell, whatever its link.
+  for (const [line, name] of text.matchAll(/^\|[^|`]*`([\w-]+)`[^|]*\|.*$/gm)) {
+    if (rows.has(name!))
+      problems.push(`${name} has two rows in ${path}`)
+    else if (!pages.includes(name!))
+      problems.push(`${path} has a row for ${name}, which has no page`)
+    rows.set(name!, line.trimEnd())
+  }
+
+  const seen = new Map<string, string>()
+  for (const [label, names] of [
+    ['ungrouped', ungroupedPresets.pages] as const,
+    ...presetGroups.map(group => [group.label, group.pages] as const),
+  ]) {
+    for (const name of names) {
+      if (!pages.includes(name))
+        problems.push(`${label} names ${name}, which has no page`)
+      else if (seen.has(name))
+        problems.push(`${name} is in both ${seen.get(name)} and ${label}`)
+      seen.set(name, label)
+    }
+  }
+  for (const name of pages) {
+    if (!seen.has(name))
+      problems.push(`${name} is in no group of preset-groups.ts`)
+    else if (!rows.has(name))
+      problems.push(`${name} has no row in ${path}`)
+  }
+  if (problems.length)
+    return { problems }
+
+  const head = '| Preset | Library | Detected from |\n| --- | --- | --- |'
+  const tableOf = (names: readonly string[]): string => [
+    head,
+    ...names.map(name => rows.get(name)!),
+  ].join('\n')
+  return {
+    problems,
+    block: [
+      `${ungroupedPresets.intro}\n\n${tableOf(ungroupedPresets.pages)}`,
+      ...presetGroups.map(group => `### :x18n-icon{name="${group.icon}"} ${group.label}\n\n${tableOf(group.pages)}`),
+    ].join('\n\n'),
+  }
 }
 
 /** ---- Run ---- */
@@ -1105,7 +1309,7 @@ async function main(): Promise<void> {
   outputs.set('content/6.references/.navigation.yml', 'title: Reference\n')
   await errorPages()
   checkPages()
-  await markedPages()
+  const presetProblems = await markedPages()
 
   // The translated pages are built from the English ones, including those generated above.
   const english = new Map([...outputs].map(([path, content]) => [
@@ -1126,6 +1330,11 @@ async function main(): Promise<void> {
     }
   }
 
+  // In both modes: the other pages are still checked or written.
+  if (presetProblems.length) {
+    process.stderr.write(`preset-groups.ts, the preset pages and the tables of content/4.presets/index.md do not match, so the tables were left as they are:\n${presetProblems.map(p => `  ${p}`).join('\n')}\n`)
+    process.exitCode = 1
+  }
   if (check) {
     if (changed.length || stale.length) {
       process.stderr.write(`Generated docs are out of date. Run \`pnpm -C docs run generate\`.\n${[

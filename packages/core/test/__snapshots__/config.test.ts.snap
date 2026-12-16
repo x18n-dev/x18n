@@ -466,6 +466,72 @@ exports[`schemas > config schema 1`] = `
     "strict": {
       "type": "boolean",
     },
+    "translate": {
+      "additionalProperties": false,
+      "properties": {
+        "budget": {
+          "additionalProperties": false,
+          "properties": {
+            "characters": {
+              "minimum": 0,
+              "type": "integer",
+            },
+            "usd": {
+              "minimum": 0,
+              "type": "number",
+            },
+          },
+          "required": [],
+          "type": "object",
+        },
+        "cache": {
+          "type": "boolean",
+        },
+        "limit": {
+          "minimum": 1,
+          "type": "integer",
+        },
+        "locales": {
+          "additionalProperties": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "propertyNames": {
+            "type": "string",
+          },
+          "type": "object",
+        },
+        "retries": {
+          "minimum": 0,
+          "type": "integer",
+        },
+        "rules": {
+          "additionalProperties": {
+            "items": {
+              "type": "string",
+            },
+            "type": "array",
+          },
+          "propertyNames": {
+            "type": "string",
+          },
+          "type": "object",
+        },
+        "subject": {
+          "type": "string",
+        },
+        "translators": {
+          "items": {
+            "type": "string",
+          },
+          "type": "array",
+        },
+      },
+      "required": [],
+      "type": "object",
+    },
     "usage": {
       "additionalProperties": false,
       "properties": {
@@ -555,6 +621,29 @@ exports[`schemas > config schema 1`] = `
                 ],
                 "type": "string",
               },
+              "layer": {
+                "additionalProperties": false,
+                "properties": {
+                  "default": {
+                    "enum": [
+                      "file",
+                      "global",
+                    ],
+                    "type": "string",
+                  },
+                  "file": {
+                    "items": {
+                      "type": "string",
+                    },
+                    "type": "array",
+                  },
+                  "option": {
+                    "type": "string",
+                  },
+                },
+                "required": [],
+                "type": "object",
+              },
               "namespace": {
                 "anyOf": [
                   {
@@ -599,6 +688,9 @@ exports[`schemas > config schema 1`] = `
                     },
                     "type": "array",
                   },
+                  "property": {
+                    "type": "string",
+                  },
                 },
                 "required": [
                   "arg",
@@ -611,7 +703,35 @@ exports[`schemas > config schema 1`] = `
                 },
                 "type": "array",
               },
+              "subtree": {
+                "anyOf": [
+                  {
+                    "type": "boolean",
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "option": {
+                        "type": "string",
+                      },
+                    },
+                    "required": [
+                      "option",
+                    ],
+                    "type": "object",
+                  },
+                ],
+              },
+              "text": {
+                "type": "boolean",
+              },
               "types": {
+                "items": {
+                  "type": "string",
+                },
+                "type": "array",
+              },
+              "unwrap": {
                 "items": {
                   "type": "string",
                 },
@@ -1086,6 +1206,29 @@ exports[`schemas > plugin schema 1`] = `
                 ],
                 "type": "string",
               },
+              "layer": {
+                "additionalProperties": false,
+                "properties": {
+                  "default": {
+                    "enum": [
+                      "file",
+                      "global",
+                    ],
+                    "type": "string",
+                  },
+                  "file": {
+                    "items": {
+                      "type": "string",
+                    },
+                    "type": "array",
+                  },
+                  "option": {
+                    "type": "string",
+                  },
+                },
+                "required": [],
+                "type": "object",
+              },
               "namespace": {
                 "anyOf": [
                   {
@@ -1130,6 +1273,9 @@ exports[`schemas > plugin schema 1`] = `
                     },
                     "type": "array",
                   },
+                  "property": {
+                    "type": "string",
+                  },
                 },
                 "required": [
                   "arg",
@@ -1142,7 +1288,35 @@ exports[`schemas > plugin schema 1`] = `
                 },
                 "type": "array",
               },
+              "subtree": {
+                "anyOf": [
+                  {
+                    "type": "boolean",
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "option": {
+                        "type": "string",
+                      },
+                    },
+                    "required": [
+                      "option",
+                    ],
+                    "type": "object",
+                  },
+                ],
+              },
+              "text": {
+                "type": "boolean",
+              },
               "types": {
+                "items": {
+                  "type": "string",
+                },
+                "type": "array",
+              },
+              "unwrap": {
                 "items": {
                   "type": "string",
                 },

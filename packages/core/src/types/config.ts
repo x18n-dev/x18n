@@ -12,6 +12,8 @@ export interface ArgSource {
 export interface ParamsSource {
   /** Arguments that may hold the params object, in order; string arguments are skipped (`t(key, 'Default', { n })`). */
   readonly arg: number | readonly number[]
+  /** Property of the argument that holds the params object, dot-separated (`'values'` for `t(key, { values: { n } })`). */
+  readonly property?: string | undefined
   /** Option names the library reads itself, which a message need not use (`ns`, `defaultValue`). */
   readonly options?: readonly string[] | undefined
 }
@@ -26,6 +28,8 @@ export interface CallSpec {
   readonly key?: number | ArgSource | undefined
   /** Where the namespace comes from (call option, or factory argument when `factory` is true), or a fixed namespace such as `'shared'` for a hook that wraps `useTranslation('shared')`. */
   readonly namespace?: ArgSource | string | undefined
+  /** Which layer the calls read: `option` names the call option (`useScope`), `file` lists the values that read the caller's own file (`local`), and `default` is the layer when the option is absent. A value that cannot be read stays `global`. */
+  readonly layer?: { readonly option?: string | undefined, readonly file?: readonly string[] | undefined, readonly default?: 'file' | 'global' | undefined } | undefined
   /** Where a key prefix comes from (`keyPrefix` option, or next-intl `useTranslations('a.b')`). */
   readonly keyPrefix?: ArgSource | undefined
   /** Where the params passed to the message are. For factories, those of the returned functions. */
@@ -38,8 +42,14 @@ export interface CallSpec {
   readonly factory?: boolean | undefined
   /** For factories: the names of the returned translate functions. Default `['t']`. */
   readonly returns?: readonly string[] | undefined
+  /** The call returns the message text, so its value can replace the call. `false` for a call that answers a question about the key instead: `te` returns a boolean, `tm` the subtree, `selectTranslate` an observable. Default true. */
+  readonly text?: boolean | undefined
   /** Type names that mark a parameter or prop as a translate function: ['TFunction']. */
   readonly types?: readonly string[] | undefined
+  /** The call returns the whole subtree under its key, such as vue-i18n `tm('list')` for an array, so the messages below the key count as used. `{ option }` does so only when the call passes that option with a value that is not plainly false (i18next `t('list', { returnObjects: true })`); a value that cannot be read counts as true, since a kept key is safer than a deleted one. */
+  readonly subtree?: boolean | { readonly option: string } | undefined
+  /** The callee is a store that holds the translate function, and these functions read its value: with `['get']`, `get(t)('key')` and `const tr = get(t)` are usages too, also for `import { _ as i18n }` and `import { get as read }`. `$name('key')` reads a store bound to `name`, as in Svelte components. */
+  readonly unwrap?: readonly string[] | undefined
 }
 
 export interface RegexScannerSpec {
@@ -158,6 +168,25 @@ export interface ReviewOptions {
   readonly author?: ReviewAuthor | undefined
 }
 
+export interface TranslateConfig {
+  /** Translator ids in the order they are tried. Default: every translator of the plugins, in plugin order. */
+  readonly translators?: readonly string[] | undefined
+  /** Translator ids per target locale, instead of `translators`. */
+  readonly locales?: { readonly [locale: string]: readonly string[] } | undefined
+  /** What is being translated, for the model: `'the UI of Acme, a project management app'`. */
+  readonly subject?: string | undefined
+  /** Rules per target locale; `'*'` applies to every locale. */
+  readonly rules?: { readonly [locale: string]: readonly string[] } | undefined
+  /** Items per run, over all locales. Default 200. */
+  readonly limit?: number | undefined
+  /** Stops a run before a batch that would pass it. */
+  readonly budget?: { readonly usd?: number | undefined, readonly characters?: number | undefined } | undefined
+  /** Retries per item on the same translator, with the problems found. Default 1. */
+  readonly retries?: number | undefined
+  /** Reuse earlier answers and rejections from the host cache. Default true. */
+  readonly cache?: boolean | undefined
+}
+
 export type NamespaceFromPath = NonNullable<NamespaceOptions['fromPath']>
 
 export type PluginSpecifier = string | readonly [string, JsonObject]
@@ -199,6 +228,8 @@ export interface SerializableConfig {
   readonly history?: boolean | HistoryOptions | undefined
   /** Review comments, approvals and suggested values on messages, kept in a file tracked in git. */
   readonly review?: ReviewOptions | undefined
+  /** Machine translation through the translators of plugins: which translators each locale uses, and how far a run goes. See [Machine translation](/guide/machine-translation). */
+  readonly translate?: TranslateConfig | undefined
   /** Monorepo: directories (globs) that are projects inheriting this config. */
   readonly projects?: readonly string[] | undefined
 }
@@ -278,6 +309,16 @@ export interface ResolvedConfig {
   readonly glossary: readonly GlossaryEntry[]
   readonly history: false | HistorySettings
   readonly review: { readonly enabled: boolean, readonly file: string, readonly author: ReviewAuthor | undefined }
+  readonly translate: {
+    readonly translators: readonly string[] | undefined
+    readonly locales: { readonly [locale: string]: readonly string[] }
+    readonly subject: string | undefined
+    readonly rules: { readonly [locale: string]: readonly string[] }
+    readonly limit: number
+    readonly budget: { readonly usd?: number | undefined, readonly characters?: number | undefined }
+    readonly retries: number
+    readonly cache: boolean
+  }
   readonly pluginConfigs: Partial<PluginConfigs>
   /** Origin of each top-level value, for `explain()`. */
   readonly origins: { readonly [key: string]: ConfigOrigin }

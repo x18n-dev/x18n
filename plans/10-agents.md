@@ -11,7 +11,7 @@ Agents are first-class users. They get three things: a CLI with stable JSON, pro
 
 ## Translate prompt
 
-x18n does not call translation services. Instead it writes a prompt that a human pastes into an LLM, or that an agent follows.
+The translate prompt is how an agent or a human with an LLM translates. x18n can also call translation services itself through translators ([20-translation.md](./20-translation.md)); both use the same selection and context.
 
 `x18n prompt translate --to de` builds the prompt from project state:
 
@@ -59,7 +59,7 @@ Tools are the RPC functions marked `agent` in [09-ui.md](./09-ui.md), with descr
 | --- | --- |
 | `x18n_status` | Locales, coverage, diagnostics summary. |
 | `x18n_keys` | Keys with filters (`missing`, `unused`, `namespace`, glob), paged. |
-| `x18n_search` | Keys by value in any locale (fuzzy, or `exact`), with usages; paged. |
+| `x18n_search` | Keys by value in any locale, with usages; paged. `exact` turns off fuzzy matching and `matchTemplates` also matches messages with filled-in placeholders. |
 | `x18n_get` | One key with values, usages and reviews. |
 | `x18n_usages` | Usages of a key. |
 | `x18n_check` | Run checks, return diagnostics. |

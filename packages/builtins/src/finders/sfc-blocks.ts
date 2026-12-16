@@ -1,9 +1,28 @@
-import type { Format, MessageTree, NodeRange, Plugin, ResourceBlock, ResourceCandidate } from '@x18n/core'
-import { isMessageLeaf, pathId } from '@x18n/core'
+import type { FinderContext, Format, MessageLayer, MessageTree, NodeRange, Plugin, ResourceBlock, ResourceCandidate, TextRange } from '@x18n/core'
+import { isMessageObject, pathId } from '@x18n/core'
 import { json } from '../formats/json'
 import { json5 } from '../formats/json5'
 import { yaml } from '../formats/yaml'
-import { loadVueCompiler } from '../scanners/shared/vue-compiler'
+import { loadVueParser, parseSfc } from '../scanners/shared/vue-compiler'
+
+function compareByPath(a: { readonly path: string }, b: { readonly path: string }): number {
+  if (a.path < b.path)
+    return -1
+  if (a.path > b.path)
+    return 1
+  return 0
+}
+
+async function forEachLimit<T>(items: readonly T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
+  let next = 0
+  const worker = async (): Promise<void> => {
+    while (next < items.length)
+      await fn(items[next++]!)
+  }
+  await Promise.all(Array.from({
+    length: Math.min(limit, items.length),
+  }, worker))
+}
 
 const formatOfLang: Readonly<Record<string, string>> = {
   json: 'json',
@@ -20,7 +39,7 @@ function localeRoot(base: Format): Format {
     parse(text, ctx) {
       const parsed = base.parse(text, ctx)
       const subtree = parsed.tree[ctx.locale]
-      const tree: MessageTree = subtree && !isMessageLeaf(subtree)
+      const tree: MessageTree = subtree !== undefined && isMessageObject(subtree)
         ? subtree
         : {}
       const ranges = new Map<string, NodeRange>()
@@ -75,6 +94,10 @@ interface I18nBlock {
   /** The `locale` attribute. */
   readonly locale: string | undefined
   readonly block: ResourceBlock
+  /** `global` for messages the whole project reads, `file` for messages only `file` reads. */
+  readonly layer: MessageLayer
+  /** The `.vue` file that owns a `file` layer block. */
+  readonly file: string | undefined
   readonly src: boolean
 }
 
@@ -89,6 +112,8 @@ function blockResources(bases: readonly Format[], i18n: I18nBlock, sourceLocale:
         path,
         locale,
         namespace: undefined,
+        layer: i18n.layer,
+        file: i18n.file,
         format: base.id,
         block: i18n.src ? undefined : block,
       },
@@ -105,6 +130,8 @@ function blockResources(bases: readonly Format[], i18n: I18nBlock, sourceLocale:
       path,
       locale,
       namespace: undefined,
+      layer: i18n.layer,
+      file: i18n.file,
       format: `sfc-${base.id}`,
       block: { ...block, index: block.index * 1000 + i },
     }))
@@ -115,6 +142,8 @@ function blockResources(bases: readonly Format[], i18n: I18nBlock, sourceLocale:
         path,
         locale: sourceLocale,
         namespace: undefined,
+        layer: i18n.layer,
+        file: i18n.file,
         format: `sfc-${base.id}`,
         block,
       },
@@ -122,11 +151,23 @@ function blockResources(bases: readonly Format[], i18n: I18nBlock, sourceLocale:
   }
 }
 
+/** Options of the Vue SFC block finder. */
+export interface SfcBlocksOptions {
+  /**
+   * The layer a component's blocks belong to, from the preset's reading of its composer scope. Undefined, and a scope
+   * that cannot be read statically, mean `global`.
+   */
+  readonly layerOf?: ((scripts: readonly string[]) => MessageLayer) | undefined
+}
+
 /**
  * Vue `<i18n>` blocks: one resource per block and locale (`locale="en"`, or every top-level locale key).
  * A block with `src` is a resource in the referenced file, so edits go there.
+ *
+ * A block's range and layer move only when its own component changes, so a change re-reads the files it names and the
+ * parsed rest of the project stays in memory.
  */
-export function sfcBlocks(): Plugin {
+export function sfcBlocks(options: SfcBlocksOptions = {}): Plugin {
   const bases = [
     json(),
     json5(),
@@ -139,92 +180,265 @@ export function sfcBlocks(): Plugin {
     localeFinders: [
       {
         id: 'sfc-blocks',
+        holdsBlock: text => text.includes('<i18n'),
         async find(ctx) {
-          const files = await ctx.host.glob(['**/*.vue'], { ignore: ctx.config.usage.exclude, gitignore: true })
-          const { parse } = await loadVueCompiler()
-          const out: ResourceCandidate[] = []
-          const sources = new Set<string>()
-          for (const path of files) {
-            const text = await ctx.host.readFile(path)
-            if (!text?.includes('<i18n'))
-              continue
-            const { descriptor } = parse(text, { filename: path, sourceMap: false })
-            for (const [index, { type, attrs, content, loc }] of descriptor.customBlocks.entries()) {
-              if (type !== 'i18n')
-                continue
-              const lang = typeof attrs.lang === 'string'
-                ? attrs.lang
-                : undefined
-              const locale = typeof attrs.locale === 'string'
-                ? attrs.locale
-                : undefined
-              if (typeof attrs.src !== 'string') {
-                out.push(...blockResources(bases, {
-                  path,
-                  content,
-                  locale,
-                  block: {
-                    index,
-                    range: { start: loc.start.offset, end: loc.end.offset },
-                    lang: lang ?? 'json',
-                  },
-                  src: false,
-                }, ctx.config.sourceLocale))
-                continue
-              }
-              const src = srcFile(path, attrs.src, lang)
-              const srcText = !src || sources.has(src.path)
-                ? undefined
-                : await ctx.host.readFile(src.path)
-              if (!src || srcText === undefined)
-                continue
-              sources.add(src.path)
-              // Locales of a `src` file share it, so each is a block that spans the whole file.
-              const block = {
-                index,
-                range: { start: 0, end: srcText.length },
-                lang: src.lang,
-              }
-              out.push(...blockResources(bases, {
-                path: src.path,
-                content: srcText,
-                locale,
-                block,
-                src: true,
-              }, ctx.config.sourceLocale))
-            }
+          const baseParse = await loadVueParser()
+          // Kept by the project, which owns the discovery: a change answers for the files it names.
+          const known = ctx.cache.get('sfc-blocks:components', () => new Map<string, ParsedComponent>())
+          const srcTexts = ctx.cache.get('sfc-blocks:sources', () => new Map<string, string | undefined>())
+          await refreshComponents(baseParse, ctx, known, srcTexts, options.layerOf)
+          const components = [
+            ...known.values(),
+          ].sort(compareByPath)
+          if (components.length === 0)
+            return []
+          const references = countReferences(components)
+          const readSrc = async (path: string): Promise<string | undefined> => {
+            if (!srcTexts.has(path))
+              srcTexts.set(path, await ctx.host.readFile(path))
+            return srcTexts.get(path)
           }
-          return out
+          return blockCandidates(bases, components, references, readSrc, ctx.config.sourceLocale)
         },
       },
     ],
   }
 }
 
+/** One `<i18n>` block of a component, as found before the layer of its `src` file is known. */
+interface ParsedBlock {
+  readonly index: number
+  readonly range: TextRange
+  readonly lang: string | undefined
+  readonly locale: string | undefined
+  readonly content: string
+  readonly src: string | undefined
+}
+
+interface ParsedComponent {
+  readonly path: string
+  readonly layer: MessageLayer
+  readonly blocks: readonly ParsedBlock[]
+}
+
+/** The `<i18n>` blocks of one component, and the layer its composer scope gives them. */
+function parseComponent(
+  baseParse: Awaited<ReturnType<typeof loadVueParser>>,
+  { path, text }: { readonly path: string, readonly text: string },
+  layerOf: SfcBlocksOptions['layerOf'],
+): ParsedComponent {
+  const { customBlocks, scripts } = parseSfc(baseParse, text)
+  const layer = layerOf?.(scripts.map(script => script.content)) ?? 'global'
+  const blocks: ParsedBlock[] = []
+  for (const [index, { type, attrs, content, range }] of customBlocks.entries()) {
+    if (type !== 'i18n')
+      continue
+    blocks.push({
+      index,
+      range,
+      lang: typeof attrs.lang === 'string'
+        ? attrs.lang
+        : undefined,
+      locale: typeof attrs.locale === 'string'
+        ? attrs.locale
+        : undefined,
+      content,
+      src: typeof attrs.src === 'string'
+        ? attrs.src
+        : undefined,
+    })
+  }
+  return { path, layer, blocks }
+}
+
+/**
+ * Reads the components the change names, and every component when there is no `changed`. A component that lost its
+ * block, or went away, leaves the cache, so a discovery that follows a change sees exactly what the project holds.
+ */
+async function refreshComponents(
+  baseParse: Awaited<ReturnType<typeof loadVueParser>>,
+  ctx: FinderContext,
+  known: Map<string, ParsedComponent>,
+  srcTexts: Map<string, string | undefined>,
+  layerOf: SfcBlocksOptions['layerOf'],
+): Promise<void> {
+  const paths = ctx.changed === undefined
+    ? await ctx.host.glob(['**/*.vue'], { ignore: ctx.config.usage.exclude, gitignore: true })
+    : ctx.changed
+  if (ctx.changed === undefined) {
+    known.clear()
+    srcTexts.clear()
+  }
+  else {
+    // A `src` file is read again on its own change: its block spans the whole file.
+    for (const path of paths)
+      srcTexts.delete(path)
+  }
+  const components = paths.filter(path => path.endsWith('.vue'))
+  await forEachLimit(components, 64, async (path) => {
+    const text = await ctx.host.readFile(path)
+    if (text === undefined || !text.includes('<i18n')) {
+      known.delete(path)
+      return
+    }
+    const component = parseComponent(baseParse, { path, text }, layerOf)
+    if (component.blocks.length === 0)
+      known.delete(path)
+    else
+      known.set(path, component)
+  })
+}
+
+/** The components that reference each `src` file: one host may own it, several hosts share it. */
+function countReferences(components: readonly ParsedComponent[]): Map<string, Set<string>> {
+  const references = new Map<string, Set<string>>()
+  for (const { path, blocks } of components) {
+    for (const block of blocks) {
+      const src = block.src === undefined
+        ? undefined
+        : srcFile(path, block.src, block.lang)
+      if (!src)
+        continue
+      const hosts = references.get(src.path) ?? new Set<string>()
+      hosts.add(path)
+      references.set(src.path, hosts)
+    }
+  }
+  return references
+}
+
+/** The resources of a block that lives in the component itself. */
+function inlineCandidates(
+  bases: readonly Format[],
+  host: string,
+  layer: MessageLayer,
+  block: ParsedBlock,
+  sourceLocale: string,
+): ResourceCandidate[] {
+  return blockResources(bases, {
+    path: host,
+    content: block.content,
+    locale: block.locale,
+    block: {
+      index: block.index,
+      range: block.range,
+      lang: block.lang ?? 'json',
+    },
+    layer,
+    file: layer === 'file'
+      ? host
+      : undefined,
+    src: false,
+  }, sourceLocale)
+}
+
+/** The resources of a block that reads a `src` file, and nothing when that file does not read or is already emitted. */
+async function srcCandidates(
+  bases: readonly Format[],
+  references: ReadonlyMap<string, Set<string>>,
+  readSrc: (path: string) => Promise<string | undefined>,
+  emitted: Set<string>,
+  host: string,
+  layer: MessageLayer,
+  block: ParsedBlock,
+  sourceLocale: string,
+): Promise<ResourceCandidate[]> {
+  const src = block.src === undefined
+    ? undefined
+    : srcFile(host, block.src, block.lang)
+  if (!src)
+    return []
+  const id = `${src.path}\u0000${block.locale ?? ''}`
+  if (emitted.has(id))
+    return []
+  const srcText = await readSrc(src.path)
+  if (srcText === undefined)
+    return []
+  emitted.add(id)
+  // One component on the file layer owns the file. Several components share it, so it is global.
+  const owned = references.get(src.path)?.size === 1 && layer === 'file'
+  // Locales of a `src` file share it, so each is a block that spans the whole file.
+  return blockResources(bases, {
+    path: src.path,
+    content: srcText,
+    locale: block.locale,
+    block: {
+      index: block.index,
+      range: { start: 0, end: srcText.length },
+      lang: src.lang,
+    },
+    layer: owned ? 'file' : 'global',
+    file: owned ? host : undefined,
+    src: true,
+  }, sourceLocale)
+}
+
+/** One resource per block and locale, with the layer that `references` and the host's composer scope give it. */
+async function blockCandidates(
+  bases: readonly Format[],
+  components: readonly ParsedComponent[],
+  references: ReadonlyMap<string, Set<string>>,
+  readSrc: (path: string) => Promise<string | undefined>,
+  sourceLocale: string,
+): Promise<ResourceCandidate[]> {
+  const out: ResourceCandidate[] = []
+  const emitted = new Set<string>()
+  for (const { path, layer, blocks } of components) {
+    for (const block of blocks) {
+      out.push(...block.src === undefined
+        ? inlineCandidates(bases, path, layer, block, sourceLocale)
+        : await srcCandidates(bases, references, readSrc, emitted, path, layer, block, sourceLocale))
+    }
+  }
+  return out
+}
+
 /** fluent-vue `<fluent locale="en">` blocks in Vue SFCs, read with the `ftl` format. */
-export function sfcFluentBlocks(): Plugin {
+/** Options of the fluent-vue block finder. */
+export interface SfcFluentBlocksOptions {
+  /**
+   * The layer a component's `<fluent>` blocks belong to. Default `file`: the block is the component's own bundle, which no
+   * other component reads.
+   */
+  readonly layerOf?: ((scripts: readonly string[]) => MessageLayer) | undefined
+}
+
+/** fluent-vue `<fluent locale="en">` blocks in Vue SFCs, read with the `ftl` format. */
+export function sfcFluentBlocks(options: SfcFluentBlocksOptions = {}): Plugin {
   return {
     name: 'x18n:finder-sfc-fluent-blocks',
     localeFinders: [
       {
         id: 'sfc-fluent-blocks',
+        holdsBlock: text => text.includes('<fluent'),
         async find(ctx) {
           const files = await ctx.host.glob(['**/*.vue'], { ignore: ctx.config.usage.exclude, gitignore: true })
-          const { parse } = await loadVueCompiler()
-          const out: ResourceCandidate[] = []
-          for (const path of files) {
+          const matched: { readonly path: string, readonly text: string }[] = []
+          await forEachLimit(files, 64, async (path) => {
             const text = await ctx.host.readFile(path)
-            if (!text?.includes('<fluent'))
-              continue
-            parse(text, { filename: path, sourceMap: false }).descriptor.customBlocks.forEach((block, index) => {
+            if (text?.includes('<fluent'))
+              matched.push({ path, text })
+          })
+          if (matched.length === 0)
+            return []
+          matched.sort(compareByPath)
+          const baseParse = await loadVueParser()
+          const out: ResourceCandidate[] = []
+          for (const { path, text } of matched) {
+            const sfc = parseSfc(baseParse, text)
+            const layer = options.layerOf?.(sfc.scripts.map(script => script.content)) ?? 'file'
+            sfc.customBlocks.forEach((block, index) => {
               if (block.type === 'fluent' && typeof block.attrs.locale === 'string') {
-                const range = { start: block.loc.start.offset, end: block.loc.end.offset }
                 out.push({
                   path,
                   locale: block.attrs.locale,
                   namespace: undefined,
+                  layer,
+                  file: layer === 'file'
+                    ? path
+                    : undefined,
                   format: 'ftl',
-                  block: { index, range, lang: 'ftl' },
+                  block: { index, range: block.range, lang: 'ftl' },
                 })
               }
             })

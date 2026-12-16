@@ -33,6 +33,9 @@ These documents are the plan. Each document owns one area. Where code and plan d
 | 17 | [Roadmap](./17-roadmap.md) | Milestones, order, exit criteria |
 | 18 | [Typegen](./18-typegen.md) | Generated TS key types (1.x) |
 | 19 | [History](./19-history.md) | History providers, git history, stale translations |
+| 20 | [Machine translation](./20-translation.md) | Translators, translation runs, provenance (1.x) |
+| 21 | [Local messages](./21-local-messages.md) | Message layers (global and file), lookup order, cost |
+| 22 | [Runtime scopes and blocks](./22-runtime-scopes.md) | RFC: survey runtime scope and block behavior before core API design |
 | -- | [Decisions](./decisions.md) | Decision log with reasons |
 | -- | [Glossary](./glossary.md) | Canonical names |
 
@@ -58,5 +61,6 @@ These documents are the plan. Each document owns one area. Where code and plan d
 | M15 | Tier 2 and 3 presets and formats | 1.x | TODO |
 | M16 | Other editors (Neovim, Zed, Helix) | 1.x | TODO |
 | M17 | History providers and stale translations | 1.x | DONE |
+| M19 | Machine translation | 1.x | IN PROGRESS |
 
 Status values: TODO, IN PROGRESS, DONE, BLOCKED (with reason). The full breakdown is in [17-roadmap.md](./17-roadmap.md).

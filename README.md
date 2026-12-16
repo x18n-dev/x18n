@@ -76,6 +76,8 @@ Additionally, you can also install the [VS Code extension](./packages/vscode) fo
 
 For other editors, you can use the [Language Server](./packages/lsp) to enable similar features.
 
+A Zed extension is also available. Zed's registry does not carry it yet, so install it from this repository with the [manual install guide](./packages/zed/docs/manual-install.md).
+
 ## Packages
 
 | Package | What it is |
@@ -87,7 +89,7 @@ For other editors, you can use the [Language Server](./packages/lsp) to enable s
 | [`@x18n/lsp`](./packages/lsp) | Language server for any LSP editor |
 | [`@x18n/ui`](./packages/ui) | devframe UI: local dev server, static report, in-browser workspace, VS Code panel, devtools panel |
 | [`@x18n/devtools`](./packages/devtools) | The UI as a panel in Vite DevTools, Nuxt DevTools and devframe hubs |
-| [`x18n-vscode`](./packages/vscode) | VS Code extension on top of the language server |
+| [`x18n-vscode`](./packages/vscode) | [VS Code extension](https://marketplace.visualstudio.com/items?itemName=antfu.x18n) on top of the language server |
 | [`x18n-zed`](./packages/zed) | Zed extension on top of the language server (Rust/WASM) |
 
 ## Credits

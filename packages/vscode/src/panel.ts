@@ -24,6 +24,7 @@ export function useUiPanel(x18n: X18nClient): { open: (ref?: Partial<KeyRef>) =>
       theme: uiTheme(window.activeColorTheme.kind),
       lang: env.language,
       key: ref?.key,
+      file: ref?.file,
     })
     if (!panel) {
       panel = window.createWebviewPanel('x18n.ui', 'x18n', ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true })

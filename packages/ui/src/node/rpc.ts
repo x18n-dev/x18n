@@ -1,11 +1,11 @@
 import type { DevframeNodeContext } from 'devframe'
-import type { ApplyQuery, ExtractApplyQuery, ExtractQuery, KeyQuery, OpenQuery, PlanQuery, ProjectList, ProjectQuery, PromptQuery, ReviewQuery, UiLocation, UiProject, UnusedDeletionQuery, UsageQuery } from './types'
-import { extractItems, findCandidates } from '@x18n/builtins/extractors'
+import type { ApplyQuery, DiagnosticQuery, ExtractApplyQuery, ExtractQuery, ExtractSelectionQuery, KeyQuery, OpenQuery, PlanQuery, ProjectList, ProjectQuery, PromptQuery, ReviewQuery, UiLocation, UiProject, UnusedDeletionQuery, UsageQuery } from './types'
+import { extractItems, findCandidates, findSelections, renderSelections } from '@x18n/builtins/extractors'
 import { renderPrompt } from '@x18n/core'
 import { defineRpcFunction } from 'devframe'
 import * as v from 'valibot'
-import { ApplyQuerySchema, ExtractApplySchema, ExtractQuerySchema, KeyQuerySchema, OpenQuerySchema, PlanQuerySchema, ProjectQuerySchema, PromptQuerySchema, ReviewQuerySchema, UnusedDeletionSchema, UsageQuerySchema } from './schemas'
-import { analysisView, applyOps, explainView, keyDetail, keyTable, pickProject, previewOps, summarize, unusedDeletionView, usageViews } from './views'
+import { ApplyQuerySchema, DiagnosticQuerySchema, ExtractApplySchema, ExtractQuerySchema, ExtractSelectionSchema, KeyQuerySchema, OpenQuerySchema, PlanQuerySchema, ProjectQuerySchema, PromptQuerySchema, ReviewQuerySchema, UnusedDeletionSchema, UsageQuerySchema } from './schemas'
+import { analysisView, applyOps, diagnosticPage, diagnosticQueries, explainView, keyDetail, keyTable, pickProject, previewOps, summarize, unusedDeletionView, usageViews } from './views'
 
 export interface RpcOptions {
   readonly openInEditor?: ((location: UiLocation) => Promise<void>) | undefined
@@ -41,13 +41,27 @@ export function registerRpc(ctx: DevframeNodeContext, projects: readonly UiProje
     type: 'query',
     jsonSerializable: true,
     handler: (query: KeyQuery) => {
-      const { project, key } = v.parse(KeyQuerySchema, query)
-      return keyDetail(pickProject(projects, project), key)
+      const { project, key, file } = v.parse(KeyQuerySchema, query)
+      return keyDetail(pickProject(projects, project), key, file)
     },
     dump: () => ({
-      inputs: projects.flatMap(p => p.project.keys().map((key): [KeyQuery] => [
-        { project: p.name, key },
-      ])),
+      // Both layers: a component's own key has its own page.
+      inputs: projects.flatMap(p => [
+        ...p.project.keys().map((key): [KeyQuery] => [
+          { project: p.name, key },
+        ]),
+        ...[
+          ...new Set(p.project.resources.flatMap(r => r.layer === 'file' && r.file !== undefined
+            ? [r.file]
+            : [])),
+        ].flatMap(file => p.project.keys({ file }).map((key): [KeyQuery] => [
+          {
+            project: p.name,
+            key,
+            file,
+          },
+        ])),
+      ]),
       fallback: null,
     }),
   }))
@@ -56,9 +70,9 @@ export function registerRpc(ctx: DevframeNodeContext, projects: readonly UiProje
     type: 'query',
     jsonSerializable: true,
     handler: (query: UsageQuery) => {
-      const { project, key, path } = v.parse(UsageQuerySchema, query)
+      const { project, key, path, file } = v.parse(UsageQuerySchema, query)
       const p = pickProject(projects, project)
-      return usageViews(p, p.project.usages({ key, path }))
+      return usageViews(p, p.project.usages({ key, path, file }))
     },
     dump: () => ({
       inputs: perProject(),
@@ -71,6 +85,18 @@ export function registerRpc(ctx: DevframeNodeContext, projects: readonly UiProje
     handler: (query: ProjectQuery) => analysisView(pickProject(projects, v.parse(ProjectQuerySchema, query).project)),
     dump: () => ({
       inputs: perProject(),
+    }),
+  }))
+  rpc.register(defineRpcFunction({
+    name: 'diagnostics',
+    type: 'query',
+    jsonSerializable: true,
+    handler: (query: DiagnosticQuery) => {
+      const { project, ...filter } = v.parse(DiagnosticQuerySchema, query)
+      return diagnosticPage(pickProject(projects, project), filter)
+    },
+    dump: () => ({
+      inputs: projects.flatMap(p => diagnosticQueries(p).map((query): [DiagnosticQuery] => [query])),
     }),
   }))
   rpc.register(defineRpcFunction({
@@ -117,6 +143,19 @@ export function registerRpc(ctx: DevframeNodeContext, projects: readonly UiProje
     }),
   }))
 
+  rpc.register(defineRpcFunction({
+    name: 'extract-selections',
+    type: 'query',
+    jsonSerializable: true,
+    handler: (query: ExtractQuery) => {
+      const { project, files } = v.parse(ExtractQuerySchema, query)
+      return findSelections(pickProject(projects, project).project, { files })
+    },
+    dump: () => ({
+      inputs: perProject(),
+    }),
+  }))
+
   if (ctx.mode !== 'dev')
     return
 
@@ -125,8 +164,8 @@ export function registerRpc(ctx: DevframeNodeContext, projects: readonly UiProje
     type: 'action',
     jsonSerializable: true,
     handler: (query: PlanQuery) => {
-      const { project, ops } = v.parse(PlanQuerySchema, query)
-      return previewOps(pickProject(projects, project), ops)
+      const { project, ops, answers } = v.parse(PlanQuerySchema, query)
+      return previewOps(pickProject(projects, project), ops, answers)
     },
   }))
   rpc.register(defineRpcFunction({
@@ -158,6 +197,21 @@ export function registerRpc(ctx: DevframeNodeContext, projects: readonly UiProje
         {
           type: 'extract',
           items: extractItems(p.project, items),
+        },
+      ])
+    },
+  }))
+  rpc.register(defineRpcFunction({
+    name: 'extract-selected',
+    type: 'action',
+    jsonSerializable: true,
+    handler: (query: ExtractSelectionQuery) => {
+      const { project, items } = v.parse(ExtractSelectionSchema, query)
+      const p = pickProject(projects, project)
+      return applyOps(p, [
+        {
+          type: 'extract',
+          items: renderSelections(p.project, items),
         },
       ])
     },

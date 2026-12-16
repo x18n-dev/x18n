@@ -13,7 +13,7 @@ import type {
   SerializableConfig,
 } from './types/config'
 import type { JsonObject, JsonValue } from './types/model'
-import type { ReviewAuthor, ReviewComment, ReviewData } from './types/review'
+import type { MachineRecord, ReviewAuthor, ReviewComment, ReviewData } from './types/review'
 import * as v from 'valibot'
 
 function isJsonValue(value: unknown): value is JsonValue {
@@ -48,6 +48,7 @@ const paramsSource = v.strictObject({
     v.number(),
     v.array(v.number()),
   ]),
+  property: v.optional(v.string()),
   options: v.optional(strings),
 }) satisfies v.GenericSchema<ParamsSource>
 
@@ -66,12 +67,25 @@ const callSpec = v.strictObject({
     v.string(),
   ])),
   keyPrefix: v.optional(argSource),
+  layer: v.optional(v.strictObject({
+    option: v.optional(v.string()),
+    file: v.optional(strings),
+    default: v.optional(v.picklist(['file', 'global'])),
+  })),
   params: v.optional(paramsSource),
   defaultValue: v.optional(v.array(argSource)),
   description: v.optional(v.string()),
   factory: v.optional(v.boolean()),
   returns: v.optional(strings),
+  text: v.optional(v.boolean()),
   types: v.optional(strings),
+  subtree: v.optional(v.union([
+    v.boolean(),
+    v.strictObject({
+      option: v.string(),
+    }),
+  ])),
+  unwrap: v.optional(strings),
 }) satisfies v.GenericSchema<CallSpec>
 
 const regexSpec = v.strictObject({
@@ -217,6 +231,19 @@ const configSchema = v.strictObject({
     file: v.optional(v.string()),
     author: v.optional(reviewAuthor),
   })),
+  translate: v.optional(v.strictObject({
+    translators: v.optional(strings),
+    locales: v.optional(v.record(v.string(), strings)),
+    subject: v.optional(v.string()),
+    rules: v.optional(v.record(v.string(), strings)),
+    limit: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1))),
+    budget: v.optional(v.strictObject({
+      usd: v.optional(v.pipe(v.number(), v.minValue(0))),
+      characters: v.optional(v.pipe(v.number(), v.integer(), v.minValue(0))),
+    })),
+    retries: v.optional(v.pipe(v.number(), v.integer(), v.minValue(0))),
+    cache: v.optional(v.boolean()),
+  })),
   projects: v.optional(strings),
 })
 
@@ -308,6 +335,15 @@ export interface ReviewFile {
   readonly x18n: 1
   readonly threads?: ReviewData['threads'] | undefined
   readonly sources?: ReviewData['sources'] | undefined
+  readonly machine?: ReviewData['machine'] | undefined
+  /** The same sections for the messages a component's own block holds, by the file that owns them. */
+  readonly files?: {
+    readonly [file: string]: {
+      readonly threads?: ReviewData['threads'] | undefined
+      readonly sources?: ReviewData['sources'] | undefined
+      readonly machine?: ReviewData['machine'] | undefined
+    }
+  } | undefined
 }
 
 const reviewComment = v.strictObject({
@@ -326,11 +362,25 @@ const reviewComment = v.strictObject({
   resolved: v.optional(v.boolean()),
 }) satisfies v.GenericSchema<ReviewComment>
 
+const machineRecord = v.strictObject({
+  translator: v.string(),
+  model: v.optional(v.string()),
+  prompt: v.optional(v.string()),
+  time: v.string(),
+  value: v.string(),
+}) satisfies v.GenericSchema<MachineRecord>
+
+const reviewLayerSchema = {
+  threads: v.optional(v.record(v.string(), v.record(v.string(), v.array(reviewComment)))),
+  sources: v.optional(v.record(v.string(), v.record(v.string(), v.string()))),
+  machine: v.optional(v.record(v.string(), v.record(v.string(), machineRecord))),
+}
+
 const reviewFileSchema = v.strictObject({
   $schema: v.optional(v.string()),
   x18n: v.literal(1),
-  threads: v.optional(v.record(v.string(), v.record(v.string(), v.array(reviewComment)))),
-  sources: v.optional(v.record(v.string(), v.record(v.string(), v.string()))),
+  ...reviewLayerSchema,
+  files: v.optional(v.record(v.string(), v.strictObject(reviewLayerSchema))),
 })
 
 export const ReviewFileSchema: v.GenericSchema<ReviewFile> = reviewFileSchema

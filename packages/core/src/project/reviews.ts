@@ -1,14 +1,60 @@
 import type { KeyString, LocaleCode, MessageLeaf } from '../types/model'
-import type { ReviewComment, ReviewData, ReviewFilter, ReviewState, ReviewThread, ThreadComment } from '../types/review'
+import type { MachineRecord, ReviewComment, ReviewData, ReviewFilter, ReviewLayer, ReviewState, ReviewThread, ThreadComment } from '../types/review'
 import { hashText } from '../text'
 
-export const noReviews: ReviewData = { threads: {}, sources: {} }
+export const noReviews: ReviewData = { threads: {}, sources: {}, machine: {} }
 
 /** What a review compares: message values as text. */
 export function valueText(value: MessageLeaf): string {
   return value === null
     ? ''
     : String(value)
+}
+
+/** The hash recorded for a machine-translated value in `machine`. */
+export function valueHash(value: MessageLeaf): string {
+  return hashText(valueText(value))
+}
+
+/**
+ * The machine record of a message while it holds: the current value is the one the translator wrote,
+ * and no open approval approved it.
+ */
+const emptyLayer: ReviewLayer = { threads: {}, sources: {} }
+
+/** The sections of one layer: the global messages, or those a source file owns. */
+export function reviewLayer(data: ReviewData, file: string | undefined): ReviewLayer {
+  return file === undefined
+    ? data
+    : data.files?.[file] ?? emptyLayer
+}
+
+/** The same data with one layer replaced. */
+function withLayer(data: ReviewData, file: string | undefined, layer: ReviewLayer): ReviewData {
+  return file === undefined
+    ? {
+        ...data,
+        ...layer,
+      }
+    : {
+        ...data,
+        files: {
+          ...data.files,
+          [file]: layer,
+        },
+      }
+}
+
+export function machineOf(data: ReviewData, key: KeyString, locale: LocaleCode, current: MessageLeaf | undefined, file?: string): MachineRecord | undefined {
+  const layer = reviewLayer(data, file)
+  const record = layer.machine?.[key]?.[locale]
+  if (!record || current === undefined || record.value !== valueHash(current))
+    return undefined
+  const text = valueText(current)
+  const approved = (layer.threads[key]?.[locale] ?? []).some(c => c.type === 'approve' && !c.resolved && c.value === text)
+  return approved
+    ? undefined
+    : record
 }
 
 /** The hash recorded for a source value in `sources`. */
@@ -59,11 +105,30 @@ export function listThreads(data: ReviewData, filter: ReviewFilter, locales: rea
       : i
   }
   const out: ReviewThread[] = []
+  // Without a file, every layer is listed, so a caller that filters by key alone still sees a block's threads.
+  const layers: readonly (readonly [string | undefined, ReviewLayer])[] = filter.file !== undefined
+    ? [
+        [
+          filter.file,
+          reviewLayer(data, filter.file),
+        ],
+      ]
+    : [
+        [undefined, data],
+        ...Object.entries(data.files ?? {}),
+      ]
+  for (const [file, layer] of layers)
+    out.push(...layerThreads(layer, file, filter, locales, rank, current))
+  return out
+}
+
+function layerThreads(layer: ReviewLayer, file: string | undefined, filter: ReviewFilter, locales: readonly LocaleCode[], rank: (locale: LocaleCode) => number, current: (key: KeyString, locale: LocaleCode) => MessageLeaf | undefined): ReviewThread[] {
+  const out: ReviewThread[] = []
   const keys = filter.key === undefined
-    ? Object.keys(data.threads).sort(byCode)
+    ? Object.keys(layer.threads).sort(byCode)
     : [filter.key]
   for (const key of keys) {
-    const byLocale = data.threads[key] ?? {}
+    const byLocale = layer.threads[key] ?? {}
     const codes = Object.keys(byLocale)
       .filter(locale => filter.locale === undefined || locale === filter.locale)
       .sort((a, b) => rank(a) - rank(b) || byCode(a, b))
@@ -78,6 +143,9 @@ export function listThreads(data: ReviewData, filter: ReviewFilter, locales: rea
       if (comments.length > 0) {
         out.push({
           key,
+          ...file === undefined
+            ? {}
+            : { file },
           locale,
           comments,
           state: reviewState(comments),
@@ -88,12 +156,17 @@ export function listThreads(data: ReviewData, filter: ReviewFilter, locales: rea
   return out
 }
 
-export function findReview(data: ReviewData, id: string): { key: KeyString, locale: LocaleCode, comment: ReviewComment } | undefined {
-  for (const [key, byLocale] of Object.entries(data.threads)) {
-    for (const [locale, comments] of Object.entries(byLocale)) {
-      const comment = comments.find(c => c.id === id)
-      if (comment)
-        return { key, locale, comment }
+export function findReview(data: ReviewData, id: string): { key: KeyString, file: string | undefined, locale: LocaleCode, comment: ReviewComment } | undefined {
+  for (const [file, layer] of [
+    [undefined, data],
+    ...Object.entries(data.files ?? {}),
+  ] as const) {
+    for (const [key, byLocale] of Object.entries(layer.threads)) {
+      for (const [locale, comments] of Object.entries(byLocale)) {
+        const comment = comments.find(c => c.id === id)
+        if (comment)
+          return { key, file, locale, comment }
+      }
     }
   }
   return undefined
@@ -113,9 +186,24 @@ function sortSection<T>(section: Section<T>): Section<T> {
 
 /** Sorted keys and locales, so edits from two branches merge well. */
 export function sortReviews(data: ReviewData): ReviewData {
+  const sorted = (layer: ReviewLayer): ReviewLayer => ({
+    threads: sortSection(layer.threads),
+    sources: sortSection(layer.sources),
+    machine: sortSection(layer.machine ?? {}),
+  })
+  const files = data.files === undefined
+    ? undefined
+    : Object.fromEntries(Object.entries(data.files)
+        .sort(([a], [b]) => byCode(a, b))
+        .map(([file, layer]) => [
+          file,
+          sorted(layer),
+        ]))
   return {
-    threads: sortSection(data.threads),
-    sources: sortSection(data.sources),
+    ...sorted(data),
+    ...files === undefined
+      ? {}
+      : { files },
   }
 }
 
@@ -147,61 +235,84 @@ export class ReviewDraft {
     this.data = next
   }
 
-  private thread(key: KeyString, locale: LocaleCode, comments: readonly ReviewComment[]): void {
-    const { threads } = this.data
-    this.update({
-      ...this.data,
+  /** Replace one layer: the global one, or the one a source file owns. */
+  private set(file: string | undefined, layer: ReviewLayer): void {
+    this.update(withLayer(this.data, file, layer))
+  }
+
+  private thread(key: KeyString, locale: LocaleCode, comments: readonly ReviewComment[], file?: string): void {
+    const layer = reviewLayer(this.data, file)
+    this.set(file, {
+      ...layer,
       threads: {
-        ...threads,
-        [key]: { ...threads[key], [locale]: comments },
+        ...layer.threads,
+        [key]: { ...layer.threads[key], [locale]: comments },
       },
     })
   }
 
-  add(key: KeyString, locale: LocaleCode, comment: ReviewComment): void {
+  add(key: KeyString, locale: LocaleCode, comment: ReviewComment, file?: string): void {
     this.thread(key, locale, [
-      ...this.data.threads[key]?.[locale] ?? [],
+      ...reviewLayer(this.data, file).threads[key]?.[locale] ?? [],
       comment,
-    ])
+    ], file)
   }
 
   resolve(id: string): void {
     const found = findReview(this.data, id)
     if (found) {
-      this.thread(found.key, found.locale, this.data.threads[found.key]![found.locale]!.map(c => c.id === id
+      this.thread(found.key, found.locale, reviewLayer(this.data, found.file).threads[found.key]![found.locale]!.map(c => c.id === id
         ? { ...c, resolved: true }
-        : c))
+        : c), found.file)
     }
   }
 
-  record(key: KeyString, locale: LocaleCode, hash: string): void {
-    const { sources } = this.data
-    if (sources[key]?.[locale] !== hash) {
-      this.update({
-        ...this.data,
+  record(key: KeyString, locale: LocaleCode, hash: string, file?: string): void {
+    const layer = reviewLayer(this.data, file)
+    if (layer.sources[key]?.[locale] !== hash) {
+      this.set(file, {
+        ...layer,
         sources: {
-          ...sources,
-          [key]: { ...sources[key], [locale]: hash },
+          ...layer.sources,
+          [key]: { ...layer.sources[key], [locale]: hash },
         },
       })
     }
   }
 
-  /** Threads and records follow a renamed key. */
-  move(from: KeyString, to: KeyString): void {
-    if (this.data.threads[from] || this.data.sources[from]) {
-      this.update({
-        threads: rekey(this.data.threads, from, to),
-        sources: rekey(this.data.sources, from, to),
+  recordMachine(key: KeyString, locale: LocaleCode, record: MachineRecord, file?: string): void {
+    const layer = reviewLayer(this.data, file)
+    const machine = layer.machine ?? {}
+    this.set(file, {
+      ...layer,
+      machine: {
+        ...machine,
+        [key]: { ...machine[key], [locale]: record },
+      },
+    })
+  }
+
+  /** Threads and records follow a renamed key, inside the same layer. */
+  move(from: KeyString, to: KeyString, file?: string): void {
+    const layer = reviewLayer(this.data, file)
+    const machine = layer.machine ?? {}
+    if (layer.threads[from] || layer.sources[from] || machine[from]) {
+      this.set(file, {
+        threads: rekey(layer.threads, from, to),
+        sources: rekey(layer.sources, from, to),
+        machine: rekey(machine, from, to),
       })
     }
   }
 
-  remove(key: KeyString, locales: 'all' | readonly LocaleCode[]): void {
-    if (this.data.threads[key] || this.data.sources[key]) {
-      this.update({
-        threads: without(this.data.threads, key, locales),
-        sources: without(this.data.sources, key, locales),
+  remove(key: KeyString, locales: 'all' | readonly LocaleCode[], file?: string): void {
+    const layer = reviewLayer(this.data, file)
+    const machine = layer.machine ?? {}
+    if (layer.threads[key] || layer.sources[key] || machine[key]) {
+      this.set(file, {
+        threads: without(layer.threads, key, locales),
+        sources: without(layer.sources, key, locales),
+        machine: without(machine, key, locales),
       })
     }
   }

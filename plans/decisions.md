@@ -46,6 +46,8 @@ Each entry: what was decided, what else was considered, and why. New decisions g
 
 ## D9 - No machine translation engines; translate prompts instead
 
+> Superseded by D46.
+
 - Considered: porting i18n-ally translators.
 - Why: agents and LLMs already translate well with context. x18n's value is the context (usages, glossary, placeholders, style examples) and safe write-back (`x18n apply` with checks). It also removes API keys from the tool.
 
@@ -116,10 +118,12 @@ Each entry: what was decided, what else was considered, and why. New decisions g
 
 ## D20 - `x18n check` is the typecheck of i18n
 
-- tsc-style output, `--watch`, read-only (no `--fix`).
+- tsc-style output, `--watch`. Read-only unless `--fix` is passed: `--fix` applies the fixes marked `safe`, `--fix=unsafe` also the ones marked `unsafe`; fixes without a level stay editor code actions.
+- Considered: no `--fix` at all, with one command per fix (`fill --from-usages`, `delete --unused`, `sync`); one flat `--fix` like ESLint's.
+- Why `--fix`: fixes are already ops on the diagnostics, so one generic flag covers every check, plugin checks included, and `--only` picks which. Why levels, as in Biome: a fix that only adds is safe in hooks and CI, a fix that deletes (unused keys, translations) loses data, so it takes an explicit opt-in.
 - `recommended` set: invalid keys and broken messages are errors; untranslated and unused keys are warnings. `strict` turns warnings into errors.
 - Untranslated keys are reported once per key, at the source entry.
-- The editor shows exactly the same diagnostics.
+- The editor shows the same diagnostics for each file. See [D49](#d49---keep-required-locales-separate-from-discovery-filters) for project diagnostics without a file.
 - Why: one mental model, the same as `tsc` and the TS errors in an editor.
 
 ## D21 - `x18n.config.ts` is primary; no editor overrides
@@ -209,6 +213,7 @@ Each entry: what was decided, what else was considered, and why. New decisions g
 
 - Decided: in 1.0, `execute: true` marks matching resources read-only. Running JS/TS locale files arrives with the tier 2 `js`/`ts` format (M15), which also reads static `export default { ... }` files.
 - Why: there is no tier 1 format for JS/TS locale files to execute through.
+- Update (#136): matching files now run through `Host.executeModule`, which the Node host implements with the config loader (jiti). Core calls it, unwraps a loader export (`(locale) => messages`, sync or async), and reports a throw as `X18N2005`. A host without `executeModule` reads the files statically.
 
 ## D33 - Renames edit key text in place
 
@@ -247,6 +252,8 @@ Each entry: what was decided, what else was considered, and why. New decisions g
 
 ## D39 - The editor's agent translates, not an editor LLM engine
 
+> Amended by D46: "Translate with Agent" stays, and the editor's model can also serve as a client translator.
+
 - Decided: "Translate with Agent" in VS Code opens the editor's chat in agent mode with the translate prompt. The agent writes results with `x18n apply` and runs `x18n check`, as the prompt says. Without a chat command, the prompt goes to the clipboard.
 - Considered: an editor LLM engine like [i18n-ally-next](https://github.com/Lydanne/i18n-ally-next)'s `editor-llm`: call `vscode.lm`, parse a JSON reply, write it through a new LSP command, with a model setting and picker.
 - Why: it keeps D9, as x18n calls no model, and it adds no wire contract or reply parsing. The agent already gets placeholder checks from `x18n apply` and can fix what `x18n check` reports, which a single model reply cannot.
@@ -280,3 +287,50 @@ Each entry: what was decided, what else was considered, and why. New decisions g
 - Decided: a boolean `usage.gitignore`, default `true`. With `false`, the usage file set is `usage.include` minus `usage.exclude`, whose defaults already skip `node_modules`, `.git` and build output.
 - Considered: honouring `.gitignore` except under the static base of each `usage.include` glob.
 - Why: a translations repository often scans a git-ignored clone of the sources it translates. One switch is visible in the config and in `x18n doctor`; a rule that depends on how a glob is written would change what existing configs scan, and is hard to predict.
+
+## D46 - Translators as a capability; core owns the pipeline
+
+- Decided: plugins contribute `translators`, which turn a batch into target values and nothing more. Core selects items (the translate prompt's selection), masks placeholders, batches, calls, verifies every candidate with message checks, retries once with the problems, falls through the chain, and returns a `Plan`. Missing messages get values marked `needs-review` with provenance in the review file; existing values get review suggestions unless `overwrite`. Config refers to secrets, the host resolves them. An editor can serve its model as a client translator over the LSP ([20-translation.md](./20-translation.md)).
+- Considered: keeping D9 and translating only through agents; porting i18n-ally's engines with one settings block each; one LLM-only `@x18n/mt` package outside the plugin system; a client-side `vscode.lm` engine that writes through a new command (D39).
+- Also decided: provenance of machine values lives in the review file, which a run creates when missing. The LLM translator is its own package, `@x18n/translator-ai`, so `@x18n/builtins` carries no AI SDK dependency. No translation memory and no pseudo translator ship: reusing other keys' translations is wrong for short ambiguous strings, so they go to the translator as hints, and tests use fake translators.
+- Why: agents need a running agent, and CI, the UI and bulk runs of DeepL-class services do not have one. The value D9 protected (context, placeholder safety, checked write-back) now sits in core, where every translator gets it, instead of in the prompt alone. A capability keeps services out of core and lets third parties add them. Id-matched replies and core-side checks remove the reply parsing and the unchecked writes that D39 rejected.
+
+## D47 - Machine values land as `needs-review`; reviewers approve in batches
+
+- Decided: a translation run writes missing values with `state: 'needs-review'` and provenance (D46). `project.planApprovals(query)` approves many messages in one plan: every approval stores its value, which clears the machine flag; once formats write states, it also sets `reviewed` where the format records state. A batch MUST be narrowed by a filter, a glob or the exact values the reviewer saw; it skips values that changed, fail blocking checks, are stale, or have an open change request, and says why. Batch approval is not an agent tool.
+- Considered: review suggestions for every machine value; an `approve-all` without filters; letting agents approve through MCP.
+- Why: suggestions leave missing messages empty until someone clicks each one, so the app ships the source text meanwhile; a marked value is useful at once and stays visibly unreviewed. Bulk approval is only safe when it approves what a person saw, so surfaces pass the values on screen. An agent approving machine output would turn review into a rubber stamp.
+
+## D48 - The cache merges on flush and prunes per namespace
+
+- Decided: the node host's flush merges this session's entries into the file as it is on disk, so an entry no command read survives. `CacheStore.prune(prefix)` drops a namespace a run rebuilt from scratch: a full scan prunes `scan:`, a full git walk prunes `git-history:`, and translation answers are never pruned.
+- Considered: one file per namespace, as the issue suggested. That keeps `check` off the translation entries but still drops the ones a `translate --keys` or single-locale run never reads, since that run rewrites its own bucket from what it touched.
+- Why: flush used to write back only the entries the command read, so any source edit made the next `x18n check` delete every cached translation and the next translate paid the provider again. Merging fixes the scoped runs too; pruning only where a run rebuilds a whole namespace keeps the file bounded.
+
+## D49 - Keep required locales separate from discovery filters
+
+When the last resource for a locale disappears, that locale can disappear from coverage too. Use an opt-in `required-locales` check to declare which locales a project must provide. For example, `checks: { 'required-locales': ['error', { locales: ['en', 'fr'] }] }` requires both codes and allows extra locales.
+
+The source locale is required only when listed. One resource with the exact code in any namespace of the same project is enough. For example, if the project requires `fr-CA`, a fallback to `fr` can supply text but cannot satisfy that requirement.
+
+The top-level `locales` option filters discovery. A shared filter can include `fr` even in a project that only ships `en`. Treating the filter as a requirement breaks that project. We also considered a top-level `requiredLocales` list. Keeping the list under `checks` lets projects choose the severity in the same place.
+
+A discovered resource counts even if it is empty or fails to parse. Other diagnostics cover missing messages and parse errors. If `locales` or `ignoreLocales` excludes a required code, report the filter conflict. The check cannot tell whether the excluded resource exists.
+
+The enabled check requires a nonempty `locales` array of nonempty strings. It accepts custom codes and counts each code once. Validate the entire list when the check runs so a mistake cannot block unrelated commands such as `x18n keys`. If the list is invalid, report one error and stop this check for the project.
+
+Report one diagnostic per affected locale so readers can see and filter each result directly. A missing resource uses the configured severity. A filter conflict always produces an error because the check cannot evaluate that locale. The message names the root config or the plugin that set the filter when the project did not, since `ignoreLocales` merges additively and a project cannot clear an entry. Continue with the rest of the list.
+
+Declaring a required locale leaves the project's locale list and coverage unchanged. For example, if the last French resource disappears, report `fr` without adding a row with 0% coverage.
+
+These diagnostics have no key or file location. A missing resource or filter conflict identifies the affected locale. An invalid list applies to the whole project. The CLI, UI and MCP keep their existing filters, and the CLI keeps its baseline behavior. The language server publishes only diagnostics with a file location.
+
+## D50 - Search can match a complete message with substituted params
+
+A developer can copy `你好世界!` from the app when the stored message is `你好{name}!`. For [#162](https://github.com/x18n-dev/x18n/issues/162), template matching is opt-in. It matches the whole query against decoded fixed text and one or more ordinary placeholders identified by the project's syntax plugins. Each placeholder consumes at least one Unicode code point and may consume spaces and line breaks. A template needs at least one non-whitespace character of fixed text, so `第{page}页` qualifies and `{count} {name}` does not. Messages that require plural branch selection, expansion of another key or an explicit formatter are outside the initial scope.
+
+With the option enabled, search ranks whole stored values first, followed by stored-value substrings, whole template matches and fuzzy matches. A substring appears in the stored message. A template can explain the same text only if the app supplied the right parameters. Search keeps both results when they belong to different keys. Among templates, more non-whitespace code points of decoded fixed text rank higher. Search keeps the best locale per key, preferring the source locale on a tie. The `exact` option still disables fuzzy matching and can be combined with template matching.
+
+Plugins decide whether a message uses only supported placeholders. Search skips unsupported templates but can still match their stored text. Each occurrence matches independently, including repeated names and positional placeholders. Fixed text follows the existing case-insensitive search and preserves whitespace and punctuation.
+
+The CLI option is `--match-templates`. Core, LSP and MCP accept `matchTemplates: true`. Each result contains the stored value in its existing `value` field, so a caller can inspect the original template. The result format stays the same.

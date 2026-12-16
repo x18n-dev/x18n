@@ -32,6 +32,7 @@ Pick one:
   "lsp": {
     "x18n": {
       "settings": {
+        "enabled": true,
         "useLocalServer": true,
         "displayLocale": "",
         "annotationMaxLength": 40,
@@ -47,7 +48,9 @@ Pick one:
 }
 ```
 
-Restart the language server after changing settings (**Restart Language Server** for the worktree). There is no `x18n: Restart Language Server` command in Zed.
+`enabled` is per worktree and defaults to `true`. Set it to `false` in one worktree's `.zed/settings.json` and that worktree gets no x18n server. Other worktrees in the same window keep theirs. Opening the parent directory makes it one worktree, so a nested `.zed/settings.json` does not apply.
+
+Changing `enabled` does not reload a running server. `false` to `true` shows x18n in the language server list immediately, but hover, diagnostics and completion stay absent until **Restart Language Server** for that worktree. There is no `x18n: Restart Language Server` command in Zed.
 
 ## Checks
 
@@ -58,6 +61,7 @@ Restart the language server after changing settings (**Restart Language Server**
 - [ ] **Rename** (F2) updates usages and locale resources.
 - [ ] **Completion** inside `t('…` suggests keys.
 - [ ] **Code action** on a hard string offers extract / ignore when the server provides it.
+- [ ] **Inline** appears on a call whose text needs no runtime input, such as `t('nav.home')`, and not on a call that passes an argument or whose message has a placeholder.
 - [ ] **Inlay hints** show annotation text when enabled (not VS Code in-place annotations).
 
 ## Troubleshooting

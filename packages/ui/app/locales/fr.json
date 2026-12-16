@@ -29,7 +29,9 @@
     "values": "Valeurs",
     "showAllLocales": "Afficher toutes les langues",
     "file": "Fichier",
-    "description": "Remarque"
+    "description": "Remarque",
+    "otherLayers": "Autres couches ({count})",
+    "sharedLayer": "Partagé"
   },
   "edit": {
     "dismiss": "Ignorer",
@@ -52,7 +54,8 @@
     "new": "Crée une nouvelle clé",
     "none": "Aucune chaîne codée en dur trouvée.",
     "one": "Extraire cette chaîne",
-    "strings": "Chaînes : {count}"
+    "strings": "Chaînes : {count}",
+    "uncertain": "Associé par ordre : le même texte est apparu ou a disparu ailleurs, vérifiez cette clé avant d'extraire."
   },
   "keys": {
     "allNamespaces": "Tous les espaces de noms",
@@ -78,7 +81,31 @@
     "sort": "Tri",
     "sortKey": "Clé",
     "sortRecent": "Modifiées récemment",
-    "reviewed": "Avec revue"
+    "reviewed": "Avec revue",
+    "helpMenu": "Clic droit ou Maj+F10 pour les actions"
+  },
+  "menu": {
+    "keyLabel": "Actions pour {key}",
+    "valueLabel": "Actions pour {key} en {locale}",
+    "open": "Ouvrir la clé",
+    "rename": "Renommer la clé",
+    "renameLabel": "Nouveau nom pour {key}",
+    "copyKey": "Copier la clé",
+    "copyValue": "Copier la valeur",
+    "copyPrompt": "Copier le prompt de traduction",
+    "openFile": "Ouvrir dans l’éditeur",
+    "edit": "Modifier la valeur",
+    "review": "Relecture",
+    "comment": "Commenter…",
+    "requestChange": "Demander une modification…",
+    "suggest": "Suggérer une valeur…",
+    "markFresh": "Marquer comme à jour",
+    "fixes": "Corrections",
+    "loadingFixes": "Recherche de corrections…",
+    "deleteKey": "Supprimer la clé",
+    "deleteValue": "Supprimer en {locale}",
+    "confirm": "Cliquez à nouveau pour confirmer",
+    "failed": "Non effectué : {message}"
   },
   "locale": {
     "complete": "Toutes les clés sont traduites.",

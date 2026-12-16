@@ -35,6 +35,33 @@ describe('tier 1 presets', () => {
     expect(project.analyze().unused).toEqual([])
   })
 
+  it('next-intl: a namespace that is no literal leaves its keys dynamic, an absent one is the root', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('next-intl'),
+      'messages/en.json': json({
+        Home: { title: 'Title' },
+      }),
+      'app/page.tsx': [
+        `import { useTranslations } from 'next-intl'`,
+        `import { getTranslations } from 'next-intl/server'`,
+        `export function useLabel(namespace: string) { const t = useTranslations(namespace); return t('title') }`,
+        `export async function label(namespace: string) { const t = await getTranslations(namespace); return t('title') }`,
+        `export async function scoped(locale: string, namespace: string) { const t = await getTranslations({ locale, namespace }); return t('title') }`,
+        `export function Root() { const t = useTranslations(); return t('Home.title') }`,
+        // An options object without a namespace is the root, not a namespace that cannot be read.
+        `export async function generateMetadata({ params: { locale } }) { const t = await getTranslations({ locale }); return t('Home.title') }`,
+      ].join('\n'),
+    })
+    expect(project.usages().map(m => [m.usage.key, m.usage.dynamic])).toEqual([
+      [undefined, 'unknown'],
+      [undefined, 'unknown'],
+      [undefined, 'unknown'],
+      ['Home.title', false],
+      ['Home.title', false],
+    ])
+    expect(project.analyze().undefinedUsages).toEqual([])
+  })
+
   it('next-intl: many scopes in one file and one function', async () => {
     const { project } = await createTestProject({
       'package.json': pkg('next-intl'),
@@ -105,6 +132,221 @@ describe('tier 1 presets', () => {
       'src/App.svelte': `<script>\n  import { _ } from 'svelte-i18n'\n  const x = $_('page.body')\n</script>\n<h1 title={$_('page.title')}>Hello</h1>`,
     })
     expect(project.usages().map(m => m.usage.key)).toEqual(['page.body', 'page.title'])
+  })
+
+  it('svelte-i18n: get(_), its aliases and renamed stores', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n', 'svelte'),
+      'src/locales/en.json': json({
+        a: 'A',
+        b: 'B',
+        c: 'C',
+        d: 'D',
+        unused: 'U',
+      }),
+      'src/lib/i18n.ts': [
+        `import { get } from 'svelte/store'`,
+        `import { _ } from 'svelte-i18n'`,
+        `export const greet = () => get(_)('a')`,
+        `const translate = get(_)`,
+        `export const bye = () => translate('b')`,
+      ].join('\n'),
+      'src/App.svelte': `<script>\n  import { get } from 'svelte/store'\n  import { _ as i18n } from 'svelte-i18n'\n  const tr = get(i18n)\n</script>\n<p>{$i18n('c')}</p><p>{tr('d')}</p>`,
+    })
+    expect(project.usages().map(m => m.usage.key).sort()).toEqual(['a', 'b', 'c', 'd'])
+  })
+
+  it('svelte-i18n: a store re-exported from a wrapper module', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n', 'svelte'),
+      'src/locales/en.json': json({ a: 'A', b: 'B', unused: 'U' }),
+      'src/lib/i18n.ts': `export { _ as i18n } from 'svelte-i18n'`,
+      'src/C.svelte': [
+        `<script>`,
+        `  import { get } from 'svelte/store'`,
+        `  import { i18n } from './lib/i18n'`,
+        `  const tr = get(i18n)`,
+        `</script>`,
+        `<p>{tr('a')}</p><p>{$i18n('b')}</p>`,
+      ].join('\n'),
+    })
+    expect(project.usages().map(m => m.usage.key).sort()).toEqual(['a', 'b'])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'unused-key').map(d => d.key)).toEqual(['unused'])
+  })
+
+  it('svelte-i18n: a wrapper that imports and exports the store in two statements', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n'),
+      'src/locales/en.json': json({ a: 'A' }),
+      'src/lib/translate.ts': [
+        `import { _ } from 'svelte-i18n'`,
+        `export { _ as tr }`,
+      ].join('\n'),
+      'src/app.ts': [
+        `import { get } from 'svelte/store'`,
+        `import { tr } from './lib/translate'`,
+        `export const a = get(tr)('a')`,
+      ].join('\n'),
+    })
+    expect(project.usages().map(m => m.usage.key)).toEqual(['a'])
+  })
+
+  it('svelte-i18n: a wrapper re-exporting another library is not a store', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n'),
+      'src/locales/en.json': json({ a: 'A' }),
+      'src/lib/i18n.ts': `export { t as tr } from 'i18next'`,
+      'src/app.ts': `import { tr } from './lib/i18n'\nexport const a = tr('a')`,
+    })
+    expect(project.usages()).toEqual([])
+  })
+
+  it('svelte-i18n: message params come from values', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n', 'svelte'),
+      'src/locales/en.json': json({
+        greeting: 'Hello',
+        welcome: 'Hello {name}',
+      }),
+      'src/App.svelte': [
+        `<script>`,
+        `  import { _ } from 'svelte-i18n'`,
+        `</script>`,
+        `<p>{$_('welcome', { values: { who: 'Alice', unused: 'Bob' } })}</p>`,
+        `<p>{$_('greeting', { values })}</p>`,
+        // `format` is the same formatter as `$_` upstream, so its params are read the same way.
+        `<p>{format('welcome', { values: { name: 'Ada' } })}</p>`,
+      ].join('\n'),
+    })
+    const problems = project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')
+    expect(problems.map(d => [d.key, d.message])).toEqual([
+      ['welcome', 'The params of "welcome" differ from its placeholders in en: missing name; unused who, unused.'],
+    ])
+    expect(project.usages().map(m => m.usage.params)).toEqual([
+      ['who', 'unused'],
+      undefined,
+      ['name'],
+    ])
+  })
+
+  it('sveltekit-i18n: the t instance method takes the params as a plain object', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('sveltekit-i18n', '@sveltekit-i18n/base'),
+      'src/locales/en.json': json({
+        welcome: 'Hello {name}',
+      }),
+      'src/app.ts': [
+        `import { I18n } from '@sveltekit-i18n/base'`,
+        `const i18n = new I18n()`,
+        `const { t } = i18n`,
+        `export const x = t('welcome', { name: 'Ada' })`,
+      ].join('\n'),
+    })
+    expect(project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')).toEqual([])
+    expect(project.usages().map(m => m.usage.params)).toEqual([
+      ['name'],
+    ])
+  })
+
+  it('svelte-i18n: $t reads params from values, as its $_ alias does', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n', 'svelte'),
+      'src/locales/en.json': json({
+        welcome: 'Hello {name}',
+      }),
+      'src/App.svelte': `<p>{$t('welcome', { values: { who: 'Ada' } })}</p>`,
+    })
+    expect(project.analyze().diagnostics.filter(d => d.code === 'param-mismatch').map(d => d.message)).toEqual([
+      'The params of "welcome" differ from its placeholders in en: missing name; unused who.',
+    ])
+  })
+
+  it('sveltekit-i18n: $t takes the params as a plain object', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('sveltekit-i18n', '@sveltekit-i18n/base'),
+      'src/locales/en.json': json({
+        welcome: 'Hello {name}',
+      }),
+      'src/App.svelte': `<p>{$t('welcome', { name: 'Ada' })}</p>`,
+    })
+    expect(project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')).toEqual([])
+    expect(project.usages().map(m => m.usage.params)).toEqual([
+      ['name'],
+    ])
+  })
+
+  it('svelte-i18n: a values property written beside a spread is still read', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n', 'svelte'),
+      'src/locales/en.json': json({
+        welcome: 'Hello {name}',
+      }),
+      'src/App.svelte': [
+        `<script>`,
+        `  import { _ } from 'svelte-i18n'`,
+        `  const extra = {}`,
+        `</script>`,
+        `<p>{$_('welcome', { values: { name: 'Ada' }, ...extra })}</p>`,
+      ].join('\n'),
+    })
+    expect(project.usages().map(m => m.usage.params)).toEqual([
+      ['name'],
+    ])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')).toEqual([])
+  })
+
+  it('svelte-i18n: an options object with a spread keeps the params unknown', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n', 'svelte'),
+      'src/locales/en.json': json({
+        welcome: 'Hello {name}',
+      }),
+      'src/App.svelte': [
+        `<script>`,
+        `  import { _ } from 'svelte-i18n'`,
+        `  const options = {}`,
+        `</script>`,
+        `<p>{$_('welcome', { ...options })}</p>`,
+      ].join('\n'),
+    })
+    expect(project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')).toEqual([])
+    expect(project.usages().map(m => m.usage.params)).toEqual([undefined])
+  })
+
+  it('svelte-i18n: template expressions read constants of the script', async () => {
+    const component = `<script>\n  import { _ } from 'svelte-i18n'\n  const key = 'greeting'\n  const keys = { title: 'welcome' }\n</script>\n<h1>{$_(key)}</h1><p>{$_(keys.title)}</p>`
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n', 'svelte'),
+      'src/locales/en.json': json({ greeting: 'Hello', welcome: 'Welcome', unused: 'U' }),
+      'src/App.svelte': component,
+    })
+    const usages = project.usages().map(m => m.usage)
+    expect(usages.map(u => [
+      u.key,
+      u.dynamic,
+      component.slice(u.range.start, u.range.end),
+    ])).toEqual([
+      ['greeting', false, 'greeting'],
+      ['welcome', false, 'welcome'],
+    ])
+    expect(project.analyze().unused).toEqual(['unused'])
+  })
+
+  it('svelte-i18n: the instance script wins over the module script', async () => {
+    // The template reads the instance `key`, wherever the module script sits in the file.
+    const component = `<script>\n  import { _ } from 'svelte-i18n'\n  const key = 'instance'\n</script>\n<p>{$_(key)}</p>\n<script context="module">\n  const key = 'module'\n</script>`
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n', 'svelte'),
+      'src/locales/en.json': json({ instance: 'I', module: 'M' }),
+      'src/App.svelte': component,
+    })
+    const usages = project.usages().map(m => [
+      m.usage.key,
+      component.slice(m.usage.range.start, m.usage.range.end),
+    ])
+    expect(usages).toEqual([
+      ['instance', 'instance'],
+    ])
   })
 
   it('solid-primitives-i18n: t calls with double-brace placeholders', async () => {
@@ -345,6 +587,120 @@ describe('tier 1 presets', () => {
       { type: 'change', path: 'i18n/pages/pageA/en.json' },
     ])
     expect(project.usages({ path: 'app/pages/pageA.vue' }).map(m => m.usage.key)).toEqual(['pages.pageA.link.back', 'pages.pageA.title'])
+  })
+
+  it('vue-i18n: a factory te binds and does not carry the text', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n', 'vue'),
+      'src/locales/en.json': json({
+        plain: 'Plain',
+      }),
+      'src/App.vue': [
+        `<script setup>`,
+        `const { t, te, te: has } = useI18n()`,
+        `const a = t('plain')`,
+        `const b = te('plain')`,
+        `const c = has('plain')`,
+        `</script>`,
+      ].join('\n'),
+    })
+    expect(project.usages().map(m => [m.usage.raw, m.usage.text])).toEqual([
+      ['plain', undefined],
+      ['plain', false],
+      ['plain', false],
+    ])
+  })
+
+  it('svelte-i18n: $json takes the raw value, not the text', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n', 'svelte'),
+      'src/locales/en.json': json({
+        page: { title: 'T' },
+      }),
+      'src/App.svelte': `<script>\n  import { json } from 'svelte-i18n'\n  const page = json('page')\n</script>`,
+    })
+    expect(project.usages().map(m => [m.usage.raw, m.usage.text])).toEqual([
+      ['page', false],
+    ])
+  })
+
+  it('next-intl: the t members that answer do not carry the text', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('next-intl', 'next'),
+      'messages/en.json': json({
+        plain: 'Plain',
+      }),
+      'src/a.tsx': [
+        `import { useTranslations } from 'next-intl'`,
+        `const t = useTranslations('ns')`,
+        `const a = t('plain')`,
+        `const b = t.raw('plain')`,
+        `const c = t.has('plain')`,
+        `const d = t.rich('plain', {})`,
+        `const e = t.markup('plain', {})`,
+      ].join('\n'),
+    })
+    expect(project.usages().map(m => [m.usage.raw, m.usage.text])).toEqual([
+      ['plain', undefined],
+      ['plain', false],
+      ['plain', false],
+      ['plain', false],
+      ['plain', false],
+    ])
+  })
+
+  it('svelte-i18n: ICU quoting is decoded to the text it renders', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n', 'svelte'),
+      'src/locales/en.json': json({
+        apos: 'Don\'\'t stop',
+        quoted: 'Use \'{name}\' here',
+      }),
+      'src/App.svelte': `<p>{$_('apos')}</p>`,
+    })
+    expect(project.staticText('apos', 'en')?.value).toBe('Don\'t stop')
+    expect(project.staticText('quoted', 'en')?.value).toBe('Use {name} here')
+  })
+
+  it('next-intl: ICU quoting is decoded to the text it renders', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('next-intl', 'next'),
+      'messages/en.json': json({
+        apos: 'Don\'\'t stop',
+      }),
+      'src/a.tsx': `const t = useTranslations()`,
+    })
+    expect(project.staticText('apos', 'en')?.value).toBe('Don\'t stop')
+  })
+
+  it('vue-i18n: static call params are recorded', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({
+        app: {
+          greeting: 'Hello {name}',
+          literal: 'Hello {name}',
+          fallback: 'Hello {name}',
+          choice: 'Hello {name}',
+          constant: 'Hello {name}',
+        },
+      }),
+      'src/App.vue': `<script setup>
+const name = 'Ada'
+const { t } = useI18n()
+const constant = t('app.constant', { name })
+</script>
+<template>
+  <h1>{{ $t('app.greeting', { name: 'Ada', items: ['a', 'b'] }) }}</h1>
+  <p>{{ $t('app.fallback', 'Default', { name: 'Ada' }) }}</p>
+  <p>{{ $tc('app.choice', 3, { name: 'Ada' }) }}</p>
+</template>`,
+    })
+    const params = new Map(project.usages().map(m => [m.usage.key, m.usage.paramValues] as const))
+    expect(params.get('app.greeting')).toEqual({ name: 'Ada' })
+    expect(params.get('app.fallback')).toEqual({ name: 'Ada' })
+    expect(params.get('app.choice')).toEqual({ name: 'Ada' })
+    expect(params.get('app.constant')).toEqual({ name: 'Ada' })
   })
 
   it('nuxt-i18n-micro: route names and dynamic keys', async () => {
@@ -641,6 +997,60 @@ describe('namespaces', () => {
       'pages/home:foo.bar.baz',
     ])
     expect(project.analyze().undefinedUsages).toEqual([])
+  })
+
+  it('react-i18next: a namespace that is no literal leaves its keys dynamic unless they name one', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('react-i18next', 'i18next'),
+      'locales/en/translation.json': json({
+        title: 'T',
+        user: { title: 'U' },
+      }),
+      'locales/en/errors.json': json({ title: 'E' }),
+      'src/A.tsx': [
+        `function A({ ns }) { const { t } = useTranslation(ns); return t('title') + t('errors:title') }`,
+        // `null`, `void 0` and `{undefined}` pass no namespace.
+        `function C() { const t = i18next.getFixedT(null, null, 'user'); return t('title') }`,
+        `function D() { const t = i18next.getFixedT(null, void 0, 'user'); return t('title') }`,
+        `function E() { return <Translation ns={undefined}>{t => <p>{t('title')}</p>}</Translation> }`,
+      ].join('\n'),
+      // The namespace of the folder does not stand in for one the scanner cannot read.
+      'src/admin/F.tsx': `function F({ ns }) { const { t } = useTranslation(ns); return t('title') }`,
+    }, {
+      resources: [
+        { pattern: 'locales/{locale}/{namespaces}.json' },
+      ],
+      namespace: {
+        byFile: { 'src/admin/**': 'errors' },
+      },
+    })
+    expect(project.usages().map(m => [m.usage.key, m.usage.dynamic, m.usage.scopeNamespace])).toEqual([
+      [undefined, 'unknown', undefined],
+      ['errors:title', false, undefined],
+      ['translation:user.title', false, undefined],
+      ['translation:user.title', false, undefined],
+      ['translation:title', false, undefined],
+      [undefined, 'unknown', undefined],
+    ])
+    expect(project.analyze().undefinedUsages).toEqual([])
+    expect(project.analyze().unused).toEqual([])
+  })
+
+  it('react-i18next: a namespace that is no literal leaves keys known without namespaces', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('react-i18next', 'i18next'),
+      'locales/en.json': json({ title: 'T' }),
+      'src/A.tsx': `import { NS } from './ns'\nfunction A() { const { t } = useTranslation(NS); return t('title') + t('missing') }`,
+    }, {
+      resources: [
+        { pattern: 'locales/{locale}.json' },
+      ],
+    })
+    expect(project.usages().map(m => [m.usage.key, m.usage.dynamic])).toEqual([
+      ['title', false],
+      ['missing', false],
+    ])
+    expect(project.analyze().undefinedUsages.map(u => u.key)).toEqual(['missing'])
   })
 
   it('i18next: a configured default namespace and explicit ones', async () => {
@@ -1085,6 +1495,41 @@ describe('namespaces', () => {
     })
     expect(project.usages().map(m => m.usage.key)).toEqual(['real.key'])
     expect(project.analyze().undefinedUsages).toEqual([])
+  })
+
+  it('ngx-translate: an operand of a concatenation is not a key', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('@angular/core', '@ngx-translate/core'),
+      'src/assets/i18n/en.json': json({
+        real: { key: 'Real' },
+      }),
+      'src/app/app.component.html': [
+        `<p>{{ 'salesHub.links.' + link.id + '.title' | translate }}</p>`,
+        `<p>{{ 'salesHub.links.' + link.id + '.text' | translate }}</p>`,
+        `<p>{{ 'a.' +'b' | translate }}</p>`,
+        `<p>{{ 'a.' +`,
+        `  'b' | translate }}</p>`,
+        `<p>{{ 'real.key' | translate }}</p>`,
+      ].join('\n'),
+    })
+    expect(project.usages().map(m => m.usage.key)).toEqual(['real.key'])
+    expect(project.analyze().undefinedUsages).toEqual([])
+  })
+
+  it('ngx-translate: a key beside a concatenation still matches', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('@angular/core', '@ngx-translate/core'),
+      'src/assets/i18n/en.json': json({
+        else: { key: 'E' },
+        beside: { key: 'B' },
+      }),
+      'src/app/app.component.html': [
+        `<p>{{ ok ? 'a.' + id : 'else.key' | translate }}</p>`,
+        `<p>{{ ('a.' + id | translate) + ('beside.key' | translate) }}</p>`,
+      ].join('\n'),
+    })
+    expect(project.usages().map(m => m.usage.key).sort()).toEqual(['beside.key', 'else.key'])
+    expect(project.analyze().unused).toEqual([])
   })
 
   it('ngx-translate: every branch of a nested ternary before pipe', async () => {
@@ -1786,6 +2231,26 @@ describe('param-mismatch', () => {
     ])
   })
 
+  it('compares the params of Vue I18n calls and ignores implicit names', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({
+        greet: 'Hello {name}',
+        items: '{count} items',
+        hello: 'Hello {name}',
+      }),
+      'src/App.vue': `<template>
+  <h1>{{ $t('greet', { nam: 'x' }) }}</h1>
+  <p>{{ $t('items') }}</p>
+  <p>{{ $t('hello', { name: 'Ada', count: 2 }) }}</p>
+</template>`,
+    })
+    const problems = project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')
+    expect(problems.map(d => d.message)).toEqual([
+      'The params of "greet" differ from its placeholders in en: missing name; unused nam.',
+    ])
+  })
+
   it('compares the params of ngx-translate calls, and leaves the marker and a params function alone', async () => {
     const { project } = await createTestProject({
       'package.json': pkg('@angular/core', '@ngx-translate/core'),
@@ -1858,7 +2323,7 @@ describe('vue-i18n <i18n src> blocks', () => {
       }),
     })
     expect(project.locales).toEqual(['en', 'de'])
-    expect(project.message('hello', 'de')?.value).toBe('Hallo')
+    expect(project.message('hello', 'de', 'src/components/Hello.vue')?.value).toBe('Hallo')
     expect(project.analyze().undefinedUsages).toEqual([])
     await write(project, [
       {
@@ -1866,6 +2331,7 @@ describe('vue-i18n <i18n src> blocks', () => {
         key: 'bye',
         locale: 'de',
         value: 'Tschüss',
+        file: 'src/components/Hello.vue',
       },
     ])
     await write(project, [
@@ -1874,6 +2340,7 @@ describe('vue-i18n <i18n src> blocks', () => {
         key: 'hello',
         locale: 'en',
         value: 'Hi',
+        file: 'src/components/Hello.vue',
       },
     ])
     expect(JSON.parse(files.get('src/components/Hello.i18n.json')!)).toEqual({
@@ -1882,6 +2349,25 @@ describe('vue-i18n <i18n src> blocks', () => {
     })
     expect(project.analyze().diagnostics.filter(d => d.severity === 'error')).toEqual([])
     expect(files.get('src/components/Hello.vue')).toContain('<i18n src="./Hello.i18n.json"></i18n>')
+  })
+
+  it('picks up the first block a component gains, without a restart', async () => {
+    const script = `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('hello') }}</p></template>\n`
+    const { project, files } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ shared: 'x' }),
+      'src/Hello.vue': script,
+    })
+    expect(project.resources.map(r => r.id)).toEqual(['src/locales/en.json'])
+    files.set('src/Hello.vue', `${script}<i18n locale="en">\n{\n  "hello": "Hi"\n}\n</i18n>\n`)
+    await project.update([
+      {
+        type: 'change',
+        path: 'src/Hello.vue',
+      },
+    ])
+    expect(project.resources.map(r => r.id).includes('src/Hello.vue#0')).toBe(true)
+    expect(project.message('hello', 'en', 'src/Hello.vue')?.value).toBe('Hi')
   })
 
   it('keeps reading every block after an edit moves them', async () => {
@@ -1895,19 +2381,20 @@ describe('vue-i18n <i18n src> blocks', () => {
         key: 'a',
         locale: 'en',
         value: 'A longer value',
+        file: 'src/Hello.vue',
       },
     ])
     expect(files.get('src/Hello.vue')).toContain('<i18n locale="de">{ "a": "B" }</i18n>')
-    expect(['en', 'de'].map(locale => project.message('a', locale)?.value)).toEqual(['A longer value', 'B'])
+    expect(['en', 'de'].map(locale => project.message('a', locale, 'src/Hello.vue')?.value)).toEqual(['A longer value', 'B'])
   })
 
   it('takes the locale attribute and the format from the src extension', async () => {
     const { project, files } = await createTestProject({
       'package.json': pkg('vue-i18n'),
-      'src/Hello.vue': `<template><p>{{ $t('hello') }}</p></template>\n<i18n locale="en" src="../messages/hello.en.yaml"></i18n>\n`,
+      'src/Hello.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('hello') }}</p></template>\n<i18n locale="en" src="../messages/hello.en.yaml"></i18n>\n`,
       'messages/hello.en.yaml': 'hello: Hello\n',
     })
-    expect(project.message('hello', 'en')?.value).toBe('Hello')
+    expect(project.message('hello', 'en', 'src/Hello.vue')?.value).toBe('Hello')
     expect(project.analyze().undefinedUsages).toEqual([])
     await write(project, [
       {
@@ -1927,8 +2414,8 @@ describe('vue-i18n <i18n src> blocks', () => {
       'src/a#1.json': json({ a: 'A' }),
       'src/b?raw.json': json({ b: 'B' }),
     })
-    expect(project.message('a', 'en')?.value).toBe('A')
-    expect(project.message('b', 'de')?.value).toBe('B')
+    expect(project.message('a', 'en', 'src/Hello.vue')?.value).toBe('A')
+    expect(project.message('b', 'de', 'src/Hello.vue')?.value).toBe('B')
   })
 
   it('skips a src above the project root or in a format blocks cannot hold', async () => {
@@ -1942,6 +2429,735 @@ describe('vue-i18n <i18n src> blocks', () => {
     })
     expect(project.keys()).toEqual([])
     expect(project.analyze().diagnostics.filter(d => d.severity === 'error')).toEqual([])
+  })
+})
+
+describe('vue-i18n local scope', () => {
+  const banner = `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <h2>{{ t('title') }}</h2>
+  <button>{{ t('buy') }}</button>
+</template>
+
+<i18n locale="en">
+{ "title": "Sale", "buy": "Buy now" }
+</i18n>
+`
+  const footer = `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <p>{{ t('buy') }}</p>
+</template>
+
+<i18n locale="en">
+{ "title": "Footer" }
+</i18n>
+`
+
+  it('reads a block as the messages of its own component', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ title: 'My App' }),
+      'src/components/Banner.vue': banner,
+      'src/components/Footer.vue': footer,
+    })
+    const { diagnostics, unused } = project.analyze()
+    // The shared title and the two block titles are three different messages.
+    expect(diagnostics.filter(d => d.code === 'key-conflict')).toEqual([])
+    // Footer's block has no `buy`, and neither does the shared layer, so it is missing.
+    expect(diagnostics.filter(d => d.code === 'missing-key').map(d => [d.key, d.location?.path])).toEqual([
+      ['buy', 'src/components/Footer.vue'],
+    ])
+    // `unused` stays keyed by spelling: the shared `title` counts as read by Banner's file layer usage. The per-message
+    // `unusedMessages` carries the layer, and the checks test covers it.
+    expect(unused).toEqual([])
+  })
+
+  it('addresses a block message by the file that owns it', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ title: 'My App' }),
+      'src/components/Banner.vue': banner,
+    })
+    // Without a file the query sees the shared layer, which is what every caller wants today.
+    expect(project.message('title', 'en')?.value).toBe('My App')
+    expect(project.message('title', 'en', 'src/components/Banner.vue')?.value).toBe('Sale')
+    expect(project.keys({ file: 'src/components/Banner.vue' })).toEqual(['buy', 'title'])
+    expect(project.keys()).toEqual(['title'])
+    // `get` and `lookup` take the same file, and `get` keeps only the usages of that layer.
+    expect(project.get('title')?.messages.map(m => m.value)).toEqual(['My App'])
+    expect(project.get('title', 'src/components/Banner.vue')?.messages.map(m => m.value)).toEqual(['Sale'])
+    expect(project.get('title', 'src/components/Banner.vue')?.usages.map(({ usage }) => usage.layer)).toEqual(['file'])
+    expect(project.lookup('title', 'en', 'src/components/Banner.vue')?.value).toBe('Sale')
+    expect(project.usages({ file: 'src/components/Banner.vue' }).map(({ usage }) => usage.key)).toEqual(['title', 'buy'])
+  })
+
+  it('writes a key without a file to the shared layer, not into another component\'s block', async () => {
+    const { project, files } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ title: 'My App' }),
+      'src/components/Banner.vue': `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <h2>{{ t('only-local') }}</h2>
+  <p>{{ t('title') }}</p>
+</template>
+
+<i18n locale="en">
+{ "only-local": "Local only", "title": "Sale" }
+</i18n>
+`,
+    })
+    // A key that only another component's block holds: a shared write adds a shared message, it does not touch that block.
+    await write(project, [
+      {
+        type: 'set',
+        key: 'only-local',
+        locale: 'en',
+        value: 'Shared value',
+      },
+    ])
+    expect(project.message('only-local', 'en')?.value).toBe('Shared value')
+    expect(project.message('only-local', 'en', 'src/components/Banner.vue')?.value).toBe('Local only')
+    expect(files.get('src/locales/en.json')).toContain('Shared value')
+    expect(files.get('src/components/Banner.vue')).toContain('Local only')
+    expect(files.get('src/components/Banner.vue')).not.toContain('Shared value')
+
+    // A key in both layers: without a file the shared message changes and the block keeps its own value.
+    await write(project, [
+      {
+        type: 'set',
+        key: 'title',
+        locale: 'en',
+        value: 'My App 2',
+      },
+    ])
+    expect(project.message('title', 'en')?.value).toBe('My App 2')
+    expect(project.message('title', 'en', 'src/components/Banner.vue')?.value).toBe('Sale')
+    expect(files.get('src/locales/en.json')).toContain('My App 2')
+    expect(files.get('src/components/Banner.vue')).not.toContain('My App 2')
+  })
+
+  it('inserts a block for a locale the component does not have yet', async () => {
+    const { project, files } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ title: 'My App' }),
+      'src/locales/de.json': json({ title: 'Meine App' }),
+      'src/components/Banner.vue': `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <h2>{{ t('title') }}</h2>
+</template>
+
+<i18n locale="en">
+{ "title": "Sale" }
+</i18n>
+`,
+    })
+    await write(project, [
+      {
+        type: 'set',
+        key: 'title',
+        locale: 'de',
+        value: 'Ausverkauf',
+        file: 'src/components/Banner.vue',
+      },
+    ])
+    const text = files.get('src/components/Banner.vue')!
+    expect(text).toContain('<i18n locale="de">')
+    expect(text).toContain('Ausverkauf')
+    expect(project.message('title', 'de', 'src/components/Banner.vue')?.value).toBe('Ausverkauf')
+    // The shared messages stay as they were.
+    expect(project.message('title', 'de')?.value).toBe('Meine App')
+  })
+
+  it('renames a block key inside its own block', async () => {
+    const { project, files } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ title: 'My App' }),
+      'src/components/Banner.vue': banner,
+    })
+    await write(project, [
+      {
+        type: 'rename',
+        from: 'buy',
+        to: 'purchase',
+      },
+    ])
+    const text = files.get('src/components/Banner.vue')!
+    expect(text).toContain('purchase')
+    expect(project.message('purchase', 'en', 'src/components/Banner.vue')?.value).toBe('Buy now')
+    // Nothing of the rename reaches the shared file.
+    expect(files.get('src/locales/en.json')).not.toContain('purchase')
+  })
+
+  it('renames and deletes a key both layers hold without a file', async () => {
+    const { project, files } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ title: 'Shared title' }),
+      'src/locales/de.json': json({ title: 'Geteilter Titel' }),
+      'src/Global.vue': '<template><p>{{ $t(\'title\') }}</p></template>\n',
+      'src/components/Banner.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('title') }}</p></template>\n<i18n locale="en">{ "title": "Banner title" }</i18n>\n<i18n locale="de">{ "title": "Banner-Titel" }</i18n>\n`,
+      'src/components/Footer.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('title') }}</p></template>\n<i18n locale="en">{ "title": "Footer title" }</i18n>\n<i18n locale="de">{ "title": "Footer-Titel" }</i18n>\n`,
+    })
+    await write(project, [
+      {
+        type: 'rename',
+        from: 'title',
+        to: 'heading',
+      },
+    ])
+    expect(project.message('heading', 'en')?.value).toBe('Shared title')
+    expect(project.message('heading', 'de')?.value).toBe('Geteilter Titel')
+    expect(project.message('heading', 'en', 'src/components/Banner.vue')?.value).toBe('Banner title')
+    expect(project.message('heading', 'de', 'src/components/Banner.vue')?.value).toBe('Banner-Titel')
+    expect(project.message('heading', 'en', 'src/components/Footer.vue')?.value).toBe('Footer title')
+    expect(project.message('heading', 'de', 'src/components/Footer.vue')?.value).toBe('Footer-Titel')
+    expect(project.message('title', 'en')).toBeUndefined()
+    expect(project.message('title', 'en', 'src/components/Banner.vue')).toBeUndefined()
+    expect(files.get('src/Global.vue')).toContain('heading')
+    expect(files.get('src/components/Banner.vue')).toContain('heading')
+    expect(files.get('src/components/Footer.vue')).toContain('heading')
+    expect(project.analyze().undefinedUsages).toEqual([])
+
+    await write(project, [
+      {
+        type: 'delete',
+        key: 'heading',
+      },
+    ])
+    expect(project.message('heading', 'en')).toBeUndefined()
+    expect(project.message('heading', 'en', 'src/components/Banner.vue')).toBeUndefined()
+    expect(project.message('heading', 'en', 'src/components/Footer.vue')).toBeUndefined()
+    expect(files.get('src/locales/en.json')).not.toContain('"heading"')
+    expect(files.get('src/components/Banner.vue')).not.toContain('"heading"')
+    expect(files.get('src/components/Footer.vue')).not.toContain('"heading"')
+  })
+
+  it('renames and deletes a key prefix across both layers without a file', async () => {
+    const { project, files } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({
+        nav: { home: 'Shared home', about: 'About' },
+      }),
+      'src/Global.vue': '<template><p>{{ $t(\'nav.home\') }}</p><p>{{ $t(\'nav.about\') }}</p></template>\n',
+      'src/components/Banner.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('nav.home') }}</p></template>\n<i18n locale="en">{ "nav": { "home": "Block home" } }</i18n>\n`,
+    })
+    await write(project, [
+      {
+        type: 'rename-prefix',
+        from: 'nav',
+        to: 'menu',
+      },
+    ])
+    expect(project.message('menu.home', 'en')?.value).toBe('Shared home')
+    expect(project.message('menu.about', 'en')?.value).toBe('About')
+    expect(project.message('menu.home', 'en', 'src/components/Banner.vue')?.value).toBe('Block home')
+    expect(project.message('nav.home', 'en')).toBeUndefined()
+    expect(project.message('nav.home', 'en', 'src/components/Banner.vue')).toBeUndefined()
+    expect(files.get('src/Global.vue')).toContain('menu.home')
+    expect(files.get('src/Global.vue')).toContain('menu.about')
+    expect(files.get('src/components/Banner.vue')).toContain('menu.home')
+
+    await write(project, [
+      {
+        type: 'delete',
+        key: 'menu',
+      },
+    ])
+    expect(project.message('menu.home', 'en')).toBeUndefined()
+    expect(project.message('menu.about', 'en')).toBeUndefined()
+    expect(project.message('menu.home', 'en', 'src/components/Banner.vue')).toBeUndefined()
+    expect(files.get('src/locales/en.json')).not.toContain('"menu"')
+    expect(files.get('src/components/Banner.vue')).not.toContain('"menu"')
+  })
+
+  it('puts a new block next to the existing ones', async () => {
+    const { project, files } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ title: 'My App' }),
+      'src/locales/de.json': json({ title: 'Meine App' }),
+      'src/components/Banner.vue': `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <h2>{{ t('title') }}</h2>
+</template>
+
+<i18n locale="en">
+{ "title": "Sale" }
+</i18n>
+
+<style scoped>
+h2 { color: red; }
+</style>
+`,
+    })
+    await write(project, [
+      {
+        type: 'set',
+        key: 'title',
+        locale: 'de',
+        value: 'Ausverkauf',
+        file: 'src/components/Banner.vue',
+      },
+    ])
+    const text = files.get('src/components/Banner.vue')!
+    // The block joins the existing one, above the styles rather than past them.
+    expect(text.indexOf('<i18n locale="de">')).toBeGreaterThan(text.indexOf('<i18n locale="en">'))
+    expect(text.indexOf('<i18n locale="de">')).toBeLessThan(text.indexOf('<style'))
+    expect(project.message('title', 'de', 'src/components/Banner.vue')?.value).toBe('Ausverkauf')
+  })
+
+  it('writes a key with a file only to the block layer', async () => {
+    const { project, files } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ title: 'My App' }),
+      'src/locales/de.json': json({ title: 'Meine App' }),
+      'src/components/Banner.vue': `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+<template><p>{{ t('title') }}</p><p>{{ t('other') }}</p></template>
+<i18n locale="en">
+{ "title": "Sale", "other": "Other block" }
+</i18n>
+<i18n locale="de">
+{ "title": "Ausverkauf" }
+</i18n>
+`,
+    })
+    await write(project, [
+      {
+        type: 'set',
+        key: 'title',
+        locale: 'en',
+        value: 'New sale',
+        file: 'src/components/Banner.vue',
+      },
+      {
+        type: 'set',
+        key: 'title',
+        locale: 'fr',
+        value: 'Soldes',
+        file: 'src/components/Banner.vue',
+      },
+    ])
+    expect(project.message('title', 'en', 'src/components/Banner.vue')?.value).toBe('New sale')
+    expect(project.message('title', 'fr', 'src/components/Banner.vue')?.value).toBe('Soldes')
+    expect(project.message('title', 'en')?.value).toBe('My App')
+    expect(files.get('src/locales/en.json')).not.toContain('New sale')
+    expect(files.get('src/components/Banner.vue')).toContain('New sale')
+    expect(files.get('src/components/Banner.vue')).toContain('<i18n locale="fr">')
+
+    // A key the shared layer holds but the block does not: a file write adds a block message, not changes the shared one.
+    const second = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ title: 'My App', other: 'Other' }),
+      'src/components/Banner.vue': `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+const { t } = useI18n({ useScope: 'local' })
+</script>
+<template><p>{{ t('title') }}</p><p>{{ t('other') }}</p></template>
+<i18n locale="en">{ "other": "Block other" }</i18n>
+`,
+    })
+    await write(second.project, [
+      {
+        type: 'set',
+        key: 'title',
+        locale: 'en',
+        value: 'Block title',
+        file: 'src/components/Banner.vue',
+      },
+    ])
+    expect(second.project.message('title', 'en', 'src/components/Banner.vue')?.value).toBe('Block title')
+    expect(second.project.lookup('title', 'en', 'src/components/Banner.vue')?.value).toBe('Block title')
+    expect(second.project.message('title', 'en')?.value).toBe('My App')
+    expect(second.files.get('src/locales/en.json')).not.toContain('Block title')
+  })
+
+  it('creates a first block and fills the inline or src block of a component', async () => {
+    const noBlock = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ title: 'My App' }),
+      'src/components/Banner.vue': `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+const { t } = useI18n({ useScope: 'local' })
+</script>
+<template><p>{{ t('title') }}</p></template>
+`,
+    })
+    await write(noBlock.project, [
+      {
+        type: 'set',
+        key: 'title',
+        locale: 'en',
+        value: 'Block title',
+        file: 'src/components/Banner.vue',
+      },
+    ])
+    expect(noBlock.files.get('src/components/Banner.vue')).toContain('<i18n locale="en">')
+    expect(noBlock.project.message('title', 'en', 'src/components/Banner.vue')?.value).toBe('Block title')
+    expect(noBlock.project.message('title', 'en')?.value).toBe('My App')
+
+    const mixed = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/Hello.vue': `<script setup lang="ts">
+const { t } = useI18n({ useScope: 'local' })
+</script>
+<template><p>{{ t('hello') }}</p></template>
+<i18n locale="en" src="./hello.en.json"></i18n>
+<i18n locale="de">{ "hello": "Hallo" }</i18n>
+<style scoped>
+h1 { color: red; }
+</style>
+`,
+      'src/hello.en.json': json({ hello: 'Hello' }),
+    })
+    await write(mixed.project, [
+      {
+        type: 'set',
+        key: 'extra',
+        locale: 'de',
+        value: 'Extra',
+        file: 'src/Hello.vue',
+      },
+      {
+        type: 'set',
+        key: 'hello',
+        locale: 'en',
+        value: 'Hi',
+        file: 'src/Hello.vue',
+      },
+      {
+        type: 'set',
+        key: 'bonjour',
+        locale: 'fr',
+        value: 'Bonjour',
+        file: 'src/Hello.vue',
+      },
+    ])
+    expect(JSON.parse(mixed.files.get('src/hello.en.json')!)).toEqual({ hello: 'Hi' })
+    expect(mixed.project.message('extra', 'de', 'src/Hello.vue')?.value).toBe('Extra')
+    expect(mixed.project.message('bonjour', 'fr', 'src/Hello.vue')?.value).toBe('Bonjour')
+    const vue = mixed.files.get('src/Hello.vue')!
+    expect(vue.indexOf('<i18n locale="fr">')).toBeGreaterThan(vue.indexOf('<i18n locale="de">'))
+    expect(vue.indexOf('<i18n locale="fr">')).toBeLessThan(vue.indexOf('<style'))
+    expect(vue).toContain('Extra')
+    expect(mixed.files.get('src/hello.en.json')).not.toContain('bonjour')
+  })
+
+  it('reads a block of a component without a composer as its own file', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ title: 'My App' }),
+      'src/Hello.vue': '<template><p>{{ $t(\'title\') }}</p></template>\n<i18n locale="en">{ "title": "Hello" }</i18n>\n',
+    })
+    // vue-i18n never merges a plain block into the shared messages, and a template `$t` reads the global composer.
+    expect(project.analyze().diagnostics.filter(d => d.code === 'key-conflict')).toEqual([])
+    expect(project.message('title', 'en')?.value).toBe('My App')
+    expect(project.message('title', 'en', 'src/Hello.vue')?.value).toBe('Hello')
+  })
+
+  it('reads $t of an Options API instance through the component block', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/main.ts': 'import { createI18n } from \'vue-i18n\'\nexport const i18n = createI18n({ messages: { en: {} } })\n',
+      'src/Hello.vue': '<template><p>{{ $t(\'title\') }}</p></template>\n<i18n locale="en">{ "title": "Hello" }</i18n>\n',
+    })
+    // No `legacy: false`: each component's `$i18n` holds its own block, and `$t` reads it.
+    expect(project.analyze().undefinedUsages).toEqual([])
+    expect(project.message('title', 'en', 'src/Hello.vue')?.value).toBe('Hello')
+  })
+
+  it('reads $t of a Composition API instance as a shared call', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/main.ts': 'import { createI18n } from \'vue-i18n\'\nexport const i18n = createI18n({ legacy: false })\n',
+      'src/Hello.vue': '<template><p>{{ $t(\'title\') }}</p></template>\n<i18n locale="en">{ "title": "Hello" }</i18n>\n',
+    })
+    // The block is never registered on the global composer, so `$t` cannot read it.
+    expect(project.analyze().undefinedUsages.map(u => u.key)).toEqual(['title'])
+  })
+
+  it('reads a block with a bare useI18n() as the component\'s own', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ title: 'My App' }),
+      'src/Hello.vue': `<script setup>\nconst { t } = useI18n()\n</script>\n<template><p>{{ t('title') }}</p></template>\n<i18n locale="en">{ "title": "Hello", "extra": "Extra" }</i18n>\n`,
+    })
+    expect(project.resources.map(r => [
+      r.id,
+      r.layer,
+      r.file,
+    ])).toEqual([
+      ['src/locales/en.json', 'global', undefined],
+      ['src/Hello.vue#0', 'file', 'src/Hello.vue'],
+    ])
+    // The call reads the block, which shadows the shared `title`; `extra` and the shared `title` are unread.
+    expect(project.analyze().diagnostics.filter(d => d.code === 'key-conflict')).toEqual([])
+    expect(project.analyze().unusedMessages).toEqual([
+      { key: 'extra', file: 'src/Hello.vue' },
+      { key: 'title', file: undefined },
+    ])
+  })
+
+  it('keeps a block of a global-scope component out of the shared messages', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ title: 'My App' }),
+      'src/Hello.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'global' })\n</script>\n<template><p>{{ t('title') }}</p></template>\n<i18n locale="en">{ "title": "Hello" }</i18n>\n`,
+    })
+    // vue-i18n never registers the block for a global composer, so its message stays the component's own and unread.
+    expect(project.analyze().diagnostics.filter(d => d.code === 'key-conflict')).toEqual([])
+    expect(project.message('title', 'en')?.value).toBe('My App')
+    expect(project.analyze().unusedMessages).toEqual([
+      { key: 'title', file: 'src/Hello.vue' },
+    ])
+  })
+
+  it('keeps a block of a parent-scope component its own, since vue-i18n uses the ancestor composer', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ title: 'My App' }),
+      'src/Hello.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'parent' })\n</script>\n<template><p>{{ t('title') }}</p></template>\n<i18n locale="en">{ "title": "Hello" }</i18n>\n`,
+    })
+    const analysis = project.analyze()
+    // The block is registered with no composer, so it is its own message set and does not collide with the shared one.
+    expect(analysis.diagnostics.filter(d => d.code === 'key-conflict')).toEqual([])
+    // The call reads the shared title; the block's title is unread.
+    expect(analysis.unusedMessages).toEqual([
+      { key: 'title', file: 'src/Hello.vue' },
+    ])
+  })
+
+  it('reads a block of an isolated-scope component as its own unread layer', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ title: 'My App' }),
+      'src/Hello.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'isolated' })\n</script>\n<template><p>{{ t('title') }}</p></template>\n<i18n locale="en">{ "title": "Hello" }</i18n>\n`,
+    })
+    // vue-i18n's isolated composer does not register the component block, so the call reads the shared message.
+    expect(project.analyze().diagnostics.filter(d => d.code === 'key-conflict')).toEqual([])
+    expect(project.message('title', 'en')?.value).toBe('My App')
+    expect(project.message('title', 'en', 'src/Hello.vue')?.value).toBe('Hello')
+    expect(project.get('title')?.usages.map(({ usage }) => usage.layer)).toEqual(['global'])
+    expect(project.analyze().unusedMessages).toEqual([
+      { key: 'title', file: 'src/Hello.vue' },
+    ])
+  })
+
+  it('keeps a non-literal useScope as a shared call', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ title: 'My App' }),
+      'src/Hello.vue': `<script setup>\nfunction currentScope() { return 'local' }\nconst { t } = useI18n({ useScope: currentScope() })\n</script>\n<template><p>{{ t('title') }}</p></template>\n<i18n locale="en">{ "title": "Hello" }</i18n>\n`,
+    })
+    expect(project.message('title', 'en')?.value).toBe('My App')
+    expect(project.get('title')?.usages.map(({ usage }) => usage.layer)).toEqual(['global'])
+    expect(project.get('title', 'src/Hello.vue')?.usages).toEqual([])
+    expect(project.analyze().unusedMessages).toEqual([
+      { key: 'title', file: 'src/Hello.vue' },
+    ])
+  })
+
+  it('reports a global or parent call whose key only its own block holds', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ base: 'Base' }),
+      'src/Global.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'global' })\n</script>\n<template><p>{{ t('base') }}</p><p>{{ t('only-global') }}</p></template>\n<i18n locale="en">{ "only-global": "Global block" }</i18n>\n`,
+      'src/Parent.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'parent' })\n</script>\n<template><p>{{ t('base') }}</p><p>{{ t('only-parent') }}</p></template>\n<i18n locale="en">{ "only-parent": "Parent block" }</i18n>\n`,
+    })
+    const analysis = project.analyze()
+    expect(analysis.diagnostics.filter(d => d.code === 'key-conflict')).toEqual([])
+    expect(analysis.diagnostics.filter(d => d.code === 'missing-key').map(d => [d.key, d.location?.path])).toEqual([
+      ['only-global', 'src/Global.vue'],
+      ['only-parent', 'src/Parent.vue'],
+    ])
+    expect(analysis.unusedMessages).toEqual([
+      { key: 'only-global', file: 'src/Global.vue' },
+      { key: 'only-parent', file: 'src/Parent.vue' },
+    ])
+  })
+
+  it('reads t and $t in one component from the layers they name', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ title: 'Shared title', shared: 'Shared' }),
+      'src/Hello.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('local') }}</p><p>{{ t('title') }}</p><p>{{ $t('title') }}</p><p>{{ $t('shared') }}</p></template>\n<i18n locale="en">{ "local": "Block local", "title": "Block title" }</i18n>\n`,
+    })
+    expect(project.analyze().unusedMessages).toEqual([])
+    expect(project.get('title')?.usages).toHaveLength(1)
+    expect(project.get('title')?.usages.map(({ usage }) => usage.layer)).toEqual(['global'])
+    expect(project.get('title', 'src/Hello.vue')?.usages.map(({ usage }) => usage.layer)).toEqual(['file'])
+    expect(project.get('local', 'src/Hello.vue')?.usages).toHaveLength(1)
+    expect(project.lookup('title', 'en')?.value).toBe('Shared title')
+    expect(project.lookup('title', 'en', 'src/Hello.vue')?.value).toBe('Block title')
+  })
+
+  it('reports a duplicate inside one component', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/Hello.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('a') }}</p></template>\n<i18n locale="en">{ "a": "A" }</i18n>\n<i18n locale="en">{ "a": "B" }</i18n>\n`,
+    })
+    expect(project.analyze().diagnostics.filter(d => d.code === 'key-conflict').map(d => d.key)).toEqual(['a'])
+  })
+
+  it('counts the calls that resolve to each layer of a key', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ 'title': 'Shared title', 'shared-only': 'Shared only' }),
+      'src/components/A.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('title') }}</p><p>{{ t('shared-only') }}</p></template>\n<i18n locale="en">{ "title": "A title" }</i18n>\n`,
+      'src/components/B.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('title') }}</p></template>\n<i18n locale="en">{ "title": "B title" }</i18n>\n`,
+      'src/components/C.vue': '<template><p>{{ $t(\'title\') }}</p></template>\n',
+    })
+    const paths = (file?: string, key = 'title'): string[] => project.get(key, file)?.usages.map(({ usage }) => usage.path) ?? []
+    // Each block message counts its own file's calls; a component without a block is a shared call.
+    expect(paths('src/components/A.vue')).toEqual(['src/components/A.vue'])
+    expect(paths('src/components/B.vue')).toEqual(['src/components/B.vue'])
+    expect(paths()).toEqual(['src/components/C.vue'])
+    // A call whose block lacks the key resolves to the shared message.
+    expect(paths(undefined, 'shared-only')).toEqual(['src/components/A.vue'])
+  })
+
+  it('scopes the diagnostics of a key detail to its layer', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ title: 'App' }),
+      'src/locales/de.json': json({ title: 'App de' }),
+      'src/components/Banner.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('title') }}</p></template>\n<i18n locale="en">{ "title": "Sale" }</i18n>\n<i18n locale="de">{ "title": "Ausverkauf" }</i18n>\n`,
+      'src/components/Footer.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('other') }}</p></template>\n<i18n locale="en">{ "title": "Footer", "other": "Other" }</i18n>\n<i18n locale="de">{ "title": "Fuß", "other": "Andere" }</i18n>\n`,
+    })
+    const codes = (file?: string): [string, string | undefined, string | undefined][] => project.get('title', file)?.diagnostics.map(d => [d.code, d.key, d.file]) ?? []
+    // Banner's title is used and translated; Footer's unused title is not Banner's diagnostic.
+    expect(codes('src/components/Banner.vue')).toEqual([])
+    expect(codes('src/components/Footer.vue')).toEqual([
+      ['unused-key', 'title', 'src/components/Footer.vue'],
+    ])
+    expect(codes()).toEqual([
+      ['unused-key', 'title', undefined],
+    ])
+  })
+
+  it('reads the shared messages through a call whose block lacks the key', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ shared: 'Shared' }),
+      'src/Hello.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('shared') }}</p><p>{{ t('title') }}</p></template>\n<i18n locale="en">{ "title": "Hello", "other": "Other" }</i18n>\n`,
+    })
+    // The call is defined through the shared layer, so lookup follows the same order as resolution.
+    expect(project.analyze().undefinedUsages).toEqual([])
+    expect(project.lookup('shared', 'en', 'src/Hello.vue')?.value).toBe('Shared')
+    expect(project.lookup('title', 'en', 'src/Hello.vue')?.value).toBe('Hello')
+    // The block's `title` is its own message, not the shared one.
+    expect(project.lookup('title', 'en')).toBeUndefined()
+  })
+
+  it('finds a message of a component block in search', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ shared: 'Shared' }),
+      'src/Hello.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('title') }}</p></template>\n<i18n locale="en">{ "title": "Sale" }</i18n>\n`,
+    })
+    expect(project.search('Sale').map(m => [m.key, m.file, m.value])).toEqual([
+      ['title', 'src/Hello.vue', 'Sale'],
+    ])
+  })
+
+  it('searches every layer of a spelling and keeps each match in its layer', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ title: 'Title shared' }),
+      'src/Global.vue': '<template><p>{{ $t(\'title\') }}</p></template>\n',
+      'src/components/Banner.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('title') }}</p></template>\n<i18n locale="en">{ "title": "Title banner" }</i18n>\n`,
+      'src/components/Footer.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('title') }}</p></template>\n<i18n locale="en">{ "title": "Title footer" }</i18n>\n`,
+    })
+    const matches = project.search('Title').map(m => [m.key, m.file, m.value]).sort((a, b) => (a[1] ?? '').localeCompare(b[1] ?? ''))
+    expect(matches).toEqual([
+      ['title', undefined, 'Title shared'],
+      ['title', 'src/components/Banner.vue', 'Title banner'],
+      ['title', 'src/components/Footer.vue', 'Title footer'],
+    ])
+    expect(project.get('title')?.usages.map(({ usage }) => usage.path)).toEqual(['src/Global.vue'])
+    expect(project.get('title', 'src/components/Banner.vue')?.usages.map(({ usage }) => usage.path)).toEqual(['src/components/Banner.vue'])
+    expect(project.get('title', 'src/components/Footer.vue')?.usages.map(({ usage }) => usage.path)).toEqual(['src/components/Footer.vue'])
+    expect(project.search('Title banner', { exact: true }).map(m => [m.key, m.file, m.value])).toEqual([
+      ['title', 'src/components/Banner.vue', 'Title banner'],
+    ])
+  })
+
+  it('plans the unused deletion per message across layers', async () => {
+    const { project, files } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({
+        'title': 'Shared title',
+        'dead': 'Shared dead',
+        'ghost': 'Shared ghost',
+        'shared-only': 'Shared only',
+      }),
+      'src/Global.vue': '<template><p>{{ $t(\'title\') }}</p><p>{{ $t(\'dead\') }}</p></template>\n',
+      'src/components/Banner.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('title') }}</p><p>{{ t('ghost') }}</p><p>{{ t('shared-only') }}</p></template>\n<i18n locale="en">{ "title": "Banner title", "dead": "Banner dead", "ghost": "Banner ghost" }</i18n>\n`,
+      'src/components/Footer.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('title') }}</p></template>\n<i18n locale="en">{ "title": "Footer title", "dead": "Footer dead" }</i18n>\n`,
+    })
+    expect(project.analyze().unusedMessages).toEqual([
+      { key: 'dead', file: 'src/components/Banner.vue' },
+      { key: 'dead', file: 'src/components/Footer.vue' },
+      { key: 'ghost', file: undefined },
+    ])
+    const deletion = project.planUnused()
+    expect(deletion.kept).toEqual([])
+    expect(deletion.keys.map(k => [
+      k.key,
+      k.file,
+      k.messages.map(m => m.path),
+    ])).toEqual([
+      [
+        'dead',
+        'src/components/Banner.vue',
+        ['src/components/Banner.vue'],
+      ],
+      [
+        'dead',
+        'src/components/Footer.vue',
+        ['src/components/Footer.vue'],
+      ],
+      [
+        'ghost',
+        undefined,
+        ['src/locales/en.json'],
+      ],
+    ])
+    await project.apply(deletion.plan)
+    expect(project.message('dead', 'en')?.value).toBe('Shared dead')
+    expect(project.message('dead', 'en', 'src/components/Banner.vue')).toBeUndefined()
+    expect(project.message('dead', 'en', 'src/components/Footer.vue')).toBeUndefined()
+    expect(project.message('ghost', 'en')).toBeUndefined()
+    expect(project.message('ghost', 'en', 'src/components/Banner.vue')?.value).toBe('Banner ghost')
+    expect(project.message('title', 'en')?.value).toBe('Shared title')
+    expect(files.get('src/locales/en.json')).not.toContain('ghost')
+    expect(files.get('src/locales/en.json')).toContain('"dead"')
   })
 })
 

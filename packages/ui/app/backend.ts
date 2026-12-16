@@ -1,7 +1,7 @@
-import type { ExtractCandidate } from '@x18n/builtins/extractors'
+import type { ExtractSelection } from '@x18n/builtins/extractors'
 import type { ReviewThread } from '@x18n/core'
 import type { DevframeRpcClient } from 'devframe/client'
-import type { AnalysisView, ApplyQuery, ApplyView, ExplainList, ExtractApplyQuery, KeyDetail, KeyTable, OpenQuery, PlanQuery, PlanView, ProjectList, UnusedDeletionQuery, UnusedDeletionView, UsageView, X18nState } from '../src/node/types'
+import type { AnalysisView, ApplyQuery, ApplyView, DiagnosticPage, DiagnosticQuery, ExplainList, ExtractApplyQuery, ExtractSelectionQuery, KeyDetail, KeyTable, OpenQuery, PlanQuery, PlanView, ProjectList, UnusedDeletionQuery, UnusedDeletionView, UsageView, X18nState } from '../src/node/types'
 import { connectDevframe } from 'devframe/client'
 import { shallowRef } from 'vue'
 
@@ -11,15 +11,17 @@ export interface UiBackend {
   readonly capabilities: { readonly write: boolean, readonly prompts: boolean, readonly openInEditor: boolean }
   readonly project: () => Promise<ProjectList>
   readonly keys: (project: string) => Promise<KeyTable>
-  readonly key: (project: string, key: string) => Promise<KeyDetail | null>
+  readonly key: (project: string, key: string, file?: string) => Promise<KeyDetail | null>
   readonly usages: (project: string) => Promise<UsageView[]>
   readonly analysis: (project: string) => Promise<AnalysisView>
+  readonly diagnostics: (project: string, query: Omit<DiagnosticQuery, 'project'>) => Promise<DiagnosticPage>
   /** Every review thread, resolved comments included. */
   readonly reviews: (project: string) => Promise<ReviewThread[]>
   readonly explain: () => Promise<ExplainList>
-  readonly extractCandidates: (project: string) => Promise<ExtractCandidate[]>
+  readonly extractCandidates: (project: string) => Promise<ExtractSelection[]>
   readonly plan: (query: PlanQuery) => Promise<PlanView>
   readonly apply: (query: ApplyQuery) => Promise<ApplyView>
+  readonly extractSelected: (query: ExtractSelectionQuery) => Promise<ApplyView>
   readonly extractApply: (query: ExtractApplyQuery) => Promise<ApplyView>
   /** Dry run of the bulk delete of unused keys; writes with `confirm`. */
   readonly deleteUnused: (query: UnusedDeletionQuery) => Promise<UnusedDeletionView>
@@ -28,17 +30,30 @@ export interface UiBackend {
   readonly onChange: (listener: (state: X18nState) => void) => () => void
 }
 
-// Static dumps are keyed by the exact arguments, so reads always pass `{ project }` and nothing else.
-function reads(rpc: DevframeRpcClient): Pick<UiBackend, 'project' | 'keys' | 'key' | 'usages' | 'analysis' | 'reviews' | 'explain' | 'extractCandidates'> {
+// Static dumps are keyed by the exact arguments, so reads pass `{ project }` and nothing else, plus only the fields of a
+// query that are set: a key's `file`, or a diagnostic's filters with `page` always (see `diagnosticQueries`).
+function reads(rpc: DevframeRpcClient): Pick<UiBackend, 'project' | 'keys' | 'key' | 'usages' | 'analysis' | 'diagnostics' | 'reviews' | 'explain' | 'extractCandidates'> {
   return {
     project: () => rpc.call('x18n:project'),
     keys: project => rpc.call('x18n:keys', { project }),
-    key: (project, key) => rpc.call('x18n:key', { project, key }),
+    key: (project, key, file) => rpc.call('x18n:key', {
+      project,
+      key,
+      ...file === undefined
+        ? {}
+        : { file },
+    }),
     usages: project => rpc.call('x18n:usages', { project }),
     analysis: project => rpc.call('x18n:analysis', { project }),
+    diagnostics: (project, { codes, locale, page }) => rpc.call('x18n:diagnostics', {
+      project,
+      ...codes && { codes },
+      ...locale !== undefined && { locale },
+      page: page ?? 0,
+    }),
     reviews: project => rpc.call('x18n:reviews', { project }),
     explain: () => rpc.call('x18n:explain'),
-    extractCandidates: project => rpc.call('x18n:extract-candidates', { project }),
+    extractCandidates: project => rpc.call('x18n:extract-selections', { project }),
   }
 }
 
@@ -54,6 +69,7 @@ function staticBackend(rpc: DevframeRpcClient): UiBackend {
     plan: readOnly,
     apply: readOnly,
     extractApply: readOnly,
+    extractSelected: readOnly,
     deleteUnused: readOnly,
     openInEditor: readOnly,
     onChange: () => () => {},
@@ -70,6 +86,7 @@ async function serverBackend(rpc: DevframeRpcClient): Promise<UiBackend> {
     plan: query => rpc.call('x18n:plan', query),
     apply: query => rpc.call('x18n:apply', query),
     extractApply: query => rpc.call('x18n:extract-apply', query),
+    extractSelected: query => rpc.call('x18n:extract-selected', query),
     deleteUnused: query => rpc.call('x18n:delete-unused', query),
     openInEditor: query => rpc.call('x18n:open-in-editor', query),
     onChange: listener => state.on('updated', value => listener(value)),

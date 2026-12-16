@@ -8,6 +8,7 @@ import type {
   LazyScanner,
   LocaleFinder,
   ManifestReader,
+  MessageSyntax,
   PlaceholderSyntax,
   Plugin,
   Preset,
@@ -15,6 +16,7 @@ import type {
   Scanner,
 } from './types/plugin'
 import type { ReviewStore } from './types/review'
+import type { Translator } from './types/translate'
 import { errors } from './errors'
 
 export function isPreset(value: Plugin | Preset): value is Preset {
@@ -39,10 +41,14 @@ export interface PluginRegistry {
   readonly checks: ReadonlyMap<string, Check>
   readonly reporters: ReadonlyMap<string, Reporter>
   readonly placeholders: readonly PlaceholderSyntax[]
+  /** Merged from every plugin: the literals of all of them, and every reserved character. */
+  readonly messageSyntax: MessageSyntax
   readonly manifests: readonly ManifestReader[]
   readonly extractors: readonly Extractor[]
   readonly histories: readonly HistoryProvider[]
   readonly reviewStores: readonly ReviewStore[]
+  /** By id, in plugin order. */
+  readonly translators: ReadonlyMap<string, Translator>
   readonly conflicts: readonly CapabilityConflict[]
   /** The loaded format for a file path: config `formats` first, then the first format that claims the extension. */
   readonly formatFor: (path: string, hint?: string) => Format | undefined
@@ -102,6 +108,7 @@ export function createRegistry(input: readonly Plugin[], config: Pick<ResolvedCo
   ]
   const checks = uniqueById(plugins.flatMap(plugin => plugin.checks ?? []), 'Check')
   const reporters = uniqueById(plugins.flatMap(plugin => plugin.reporters ?? []), 'Reporter')
+  const translators = uniqueById(plugins.flatMap(plugin => plugin.translators ?? []), 'Translator')
   const conflicts: CapabilityConflict[] = []
 
   const byExtension = new Map<string, Format | LazyFormat>()
@@ -193,10 +200,19 @@ export function createRegistry(input: readonly Plugin[], config: Pick<ResolvedCo
     checks,
     reporters,
     placeholders: plugins.flatMap(plugin => plugin.placeholders ?? []),
+    messageSyntax: {
+      literals: plugins.flatMap(plugin => plugin.messageSyntax?.literals ?? []),
+      reserved: [
+        ...new Set(plugins.flatMap(plugin => [
+          ...plugin.messageSyntax?.reserved ?? '',
+        ])),
+      ].join(''),
+    },
     manifests: plugins.flatMap(plugin => plugin.manifests ?? []),
     extractors: plugins.flatMap(plugin => plugin.extractors ?? []),
     histories: plugins.flatMap(plugin => plugin.histories ?? []),
     reviewStores: plugins.flatMap(plugin => plugin.reviewStores ?? []),
+    translators,
     conflicts,
     formatById,
     formatIdFor,

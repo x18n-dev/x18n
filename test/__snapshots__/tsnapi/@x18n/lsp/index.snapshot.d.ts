@@ -38,6 +38,7 @@ export interface FileKey {
   readonly value: string | undefined;
   readonly missing: boolean;
   readonly dynamic: boolean;
+  readonly usages?: number | undefined;
 }
 export interface FileKeysResult {
   readonly keys: readonly FileKey[];
@@ -50,7 +51,33 @@ export interface KeyAtResult {
   readonly project: string;
   readonly key: string;
   readonly type: "key" | "subtree";
+  readonly file?: string | undefined;
   readonly range: Range;
+}
+export interface KeyInfoLocale {
+  readonly code: string;
+  readonly flag: string | undefined;
+  readonly value: string | undefined;
+  readonly state?: string | undefined;
+  readonly changed: string | undefined;
+  readonly outdated: boolean;
+  readonly source: boolean;
+  readonly present: boolean;
+}
+export interface KeyInfoResult {
+  readonly project: string;
+  readonly key: string;
+  readonly type: "key" | "subtree";
+  readonly file?: string | undefined;
+  readonly label?: string | undefined;
+  readonly range: Range;
+  readonly locales: readonly KeyInfoLocale[];
+  readonly threads: readonly {
+    readonly locale: string;
+    readonly state: string;
+  }[];
+  readonly usages: number;
+  readonly totalUsages: number;
 }
 export interface LocaleProgress {
   readonly locale: string;
@@ -66,6 +93,7 @@ export interface Location {
 export interface Methods {
   readonly projects: "x18n/projects";
   readonly keyAt: "x18n/keyAt";
+  readonly keyInfo: "x18n/keyInfo";
   readonly tree: "x18n/tree";
   readonly progress: "x18n/progress";
   readonly fileKeys: "x18n/fileKeys";
@@ -133,6 +161,7 @@ export interface ReviewCommentInfo {
 export interface ReviewsParams {
   readonly project?: string | undefined;
   readonly key?: string | undefined;
+  readonly file?: string | undefined;
   readonly locale?: string | undefined;
   readonly open?: boolean | undefined;
 }
@@ -142,6 +171,7 @@ export interface ReviewsResult {
 export interface ReviewThreadInfo {
   readonly project: string;
   readonly key: string;
+  readonly file?: string | undefined;
   readonly locale: string;
   readonly state: "changes-requested" | "approved" | "stale-approval" | "suggested" | "commented" | undefined;
   readonly comments: readonly ReviewCommentInfo[];
@@ -150,6 +180,7 @@ export interface ReviewThreadInfo {
 export interface SearchMatch {
   readonly project: string;
   readonly key: string;
+  readonly file?: string | undefined;
   readonly locale: string;
   readonly value: string;
   readonly definition: Location | undefined;
@@ -158,6 +189,7 @@ export interface SearchMatch {
 export interface SearchParams {
   readonly query: string;
   readonly exact?: boolean | undefined;
+  readonly matchTemplates?: boolean | undefined;
 }
 export interface ServerOptions {
   readonly loadProjects?: ((_: string, _: (_: NodeHost) => OverlayHost) => Promise<readonly Omit<ServerProject, "overlay">[]>) | undefined;
@@ -198,10 +230,12 @@ export interface UnusedDeletionResult {
     readonly project: string;
     readonly keys: readonly {
       readonly key: string;
+      readonly file?: string | undefined;
       readonly locations: readonly Location[];
     }[];
     readonly kept: readonly {
       readonly key: string;
+      readonly file?: string | undefined;
       readonly usages: readonly Location[];
     }[];
     readonly warnings: readonly string[];

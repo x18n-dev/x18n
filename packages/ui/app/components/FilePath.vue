@@ -32,8 +32,8 @@ function open(event: Event): void {
   <component
     :is="openable ? 'button' : 'span'"
     :type="openable ? 'button' : undefined"
-    class="inline-flex min-w-0 max-w-full items-center gap-1.5 font-mono text-xs"
-    :class="openable && 'focus-ring cursor-pointer text-left hover:underline'"
+    dir="ltr" class="inline-flex min-w-0 max-w-full items-center gap-1.5 font-mono text-xs"
+    :class="openable && 'focus-ring cursor-pointer text-start hover:underline'"
     :title="openable ? `${t('detail.openInEditor')}: ${path}` : path"
     @click="openable && open($event)"
   >

@@ -1,4 +1,4 @@
-import type { AgentCheckQuery, AgentDeleteQuery, AgentKeysQuery, AgentRenameQuery, AgentReviewQuery, AgentSearchQuery, AgentSetQuery, AgentUsagesQuery, ApplyQuery, ExtractApplyQuery, ExtractQuery, KeyQuery, OpenQuery, PlanQuery, ProjectQuery, PromptQuery, ReviewQuery, UnusedDeletionQuery, UsageQuery } from './types'
+import type { AgentCheckQuery, AgentDeleteQuery, AgentKeysQuery, AgentRenameQuery, AgentReviewQuery, AgentSearchQuery, AgentSetQuery, AgentUsagesQuery, ApplyQuery, DiagnosticQuery, ExtractApplyQuery, ExtractQuery, ExtractSelectionQuery, KeyQuery, OpenQuery, PlanQuery, ProjectQuery, PromptQuery, ReviewQuery, UnusedDeletionQuery, UsageQuery } from './types'
 import * as v from 'valibot'
 
 function text(description: string): v.SchemaWithPipe<readonly [v.StringSchema<undefined>, v.DescriptionAction<string, string>]> {
@@ -22,12 +22,21 @@ export const ProjectQuerySchema: v.GenericSchema<ProjectQuery> = v.object({ proj
 export const KeyQuerySchema: v.GenericSchema<KeyQuery> = v.object({
   project,
   key: text('Full key, for example `nav.home` or `common:save`.'),
+  file: v.exactOptional(v.pipe(v.string(), v.description('The source file that owns the message, for a component\'s own block. Without it the key is a shared one.'))),
+})
+
+export const DiagnosticQuerySchema: v.GenericSchema<DiagnosticQuery> = v.object({
+  project,
+  codes: v.optional(v.array(v.string())),
+  locale: v.optional(v.string()),
+  page: v.optional(v.pipe(v.number(), v.integer(), v.minValue(0))),
 })
 
 export const UsageQuerySchema: v.GenericSchema<UsageQuery> = v.object({
   project,
   key: v.optional(text('Only usages of this key.')),
   path: v.optional(text('Only usages in this file (path relative to the project root).')),
+  file: v.exactOptional(v.pipe(v.string(), v.description('Only usages the given host file owns, for a component\'s own block. Without it, every layer.'))),
 })
 
 export const PromptQuerySchema: v.GenericSchema<PromptQuery> = v.object({
@@ -38,7 +47,7 @@ export const PromptQuerySchema: v.GenericSchema<PromptQuery> = v.object({
     v.array(v.string()),
   ])),
   namespace: v.optional(v.string()),
-  limit: v.optional(v.pipe(v.number(), v.description('Messages per prompt. Default 50.'))),
+  limit: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.description('Messages per prompt. Default 50.'))),
   cursor: v.optional(text('`nextCursor` of the previous prompt.')),
   stale: v.optional(v.pipe(v.boolean(), v.description('Also translate stale translations: those older than their source message.'))),
   check: v.optional(v.pipe(v.union([
@@ -58,12 +67,15 @@ const reviewType = v.picklist([
   'suggestion',
 ])
 
+const file = v.exactOptional(v.pipe(v.string(), v.description('The source file that owns the message, for a component\'s own block. Without it the key is a shared one.')))
+
 const EditOpSchema = v.variant('type', [
   v.object({
     type: v.literal('set'),
     key: v.string(),
     locale: v.string(),
     value: leaf,
+    file,
   }),
   v.object({
     type: v.literal('rename'),
@@ -84,6 +96,7 @@ const EditOpSchema = v.variant('type', [
       v.literal('all'),
       v.array(v.string()),
     ])),
+    file,
   }),
   // The server fills in the author, id and time.
   v.object({
@@ -93,6 +106,7 @@ const EditOpSchema = v.variant('type', [
     review: reviewType,
     text: v.exactOptional(v.string()),
     suggestion: v.exactOptional(v.string()),
+    file,
   }),
   v.object({
     type: v.literal('resolve-review'),
@@ -106,25 +120,30 @@ const EditOpSchema = v.variant('type', [
     type: v.literal('mark-fresh'),
     key: v.string(),
     locales: v.exactOptional(v.array(v.string())),
+    file,
   }),
 ])
 
 export const ReviewQuerySchema: v.GenericSchema<ReviewQuery> = v.object({
   project,
   key: v.optional(text('Only reviews of this key.')),
+  file: v.exactOptional(v.pipe(v.string(), v.description('Only threads of this layer: those the given host file owns. Without it, every layer.'))),
   locale: v.optional(text('Only reviews of this locale.')),
   open: v.optional(v.pipe(v.boolean(), v.description('Only unresolved comments, and only threads that have some.'))),
 })
 
+const answers = v.optional(v.pipe(v.record(v.string(), v.string()), v.description('Decision id to option id, for decisions in the plan. Default: each decision\'s `default`.')))
+
 export const PlanQuerySchema: v.GenericSchema<PlanQuery> = v.object({
   project,
   ops: v.array(EditOpSchema),
+  answers,
 })
 
 export const ApplyQuerySchema: v.GenericSchema<ApplyQuery> = v.object({
   project,
   ops: v.array(EditOpSchema),
-  answers: v.optional(v.record(v.string(), v.string())),
+  answers,
   force: v.optional(v.boolean()),
 })
 
@@ -148,6 +167,17 @@ export const ExtractApplySchema: v.GenericSchema<ExtractApplyQuery> = v.object({
   items: v.pipe(v.array(ExtractItemSchema), v.description('Items from `x18n_extract_plan`, keys and replacements edited as needed; drop items to skip them.')),
 })
 
+export const ExtractSelectionSchema: v.GenericSchema<ExtractSelectionQuery> = v.object({
+  project,
+  items: v.array(v.object({
+    path: v.string(),
+    range: textRange,
+    original: v.string(),
+    context: v.string(),
+    key: v.string(),
+  })),
+})
+
 export const OpenQuerySchema: v.GenericSchema<OpenQuery> = v.object({
   project,
   path: v.string(),
@@ -163,15 +193,16 @@ export const AgentKeysSchema: v.GenericSchema<AgentKeysQuery> = v.object({
   unused: v.optional(v.pipe(v.boolean(), v.description('Only keys without usages in code.'))),
   namespace: v.optional(v.string()),
   values: v.optional(v.pipe(v.boolean(), v.description('Include the value per locale.'))),
-  limit: v.optional(v.pipe(v.number(), v.description('Page size. Default 100.'))),
+  limit: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.description('Page size. Default 100.'))),
   cursor: v.optional(text('`nextCursor` of the previous page.')),
 })
 
 export const AgentSearchSchema: v.GenericSchema<AgentSearchQuery> = v.object({
   project,
   query: text('Text of the message, as seen in the app, in any locale.'),
-  exact: v.optional(v.pipe(v.boolean(), v.description('Only values containing the query. By default a fuzzy match also counts.'))),
-  limit: v.optional(v.pipe(v.number(), v.description('Page size. Default 100.'))),
+  exact: v.optional(v.pipe(v.boolean(), v.description('Turn off fuzzy matching.'))),
+  matchTemplates: v.optional(v.pipe(v.boolean(), v.description('Also match the full query against messages with filled-in placeholders.'))),
+  limit: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.description('Page size. Default 100.'))),
   cursor: v.optional(text('`nextCursor` of the previous page.')),
 })
 
@@ -179,7 +210,8 @@ export const AgentUsagesSchema: v.GenericSchema<AgentUsagesQuery> = v.object({
   project,
   key: v.optional(text('Only usages of this key.')),
   path: v.optional(text('Only usages in this file (path relative to the project root).')),
-  limit: v.optional(v.pipe(v.number(), v.description('Page size. Default 100.'))),
+  file: v.exactOptional(v.pipe(v.string(), v.description('Only usages the given host file owns, for a component\'s own block. Without it, every layer.'))),
+  limit: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.description('Page size. Default 100.'))),
   cursor: v.optional(text('`nextCursor` of the previous page.')),
 })
 
@@ -187,18 +219,18 @@ export const AgentCheckSchema: v.GenericSchema<AgentCheckQuery> = v.object({
   project,
   only: v.optional(v.pipe(v.array(v.string()), v.description('Only these check ids, for example `placeholder-mismatch`, `invalid-syntax`, `missing-translation`.'))),
   locale: v.optional(v.pipe(v.array(v.string()), v.description('Only diagnostics for these locales.'))),
-  limit: v.optional(v.pipe(v.number(), v.description('Page size. Default 100.'))),
+  limit: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.description('Page size. Default 100.'))),
   cursor: v.optional(text('`nextCursor` of the previous page.')),
 })
 
 export const AgentSetSchema: v.GenericSchema<AgentSetQuery> = v.object({
   project,
   messages: v.pipe(v.record(v.string(), v.record(v.string(), leaf)), v.description('`{ "<locale>": { "<key>": "<value>" } }`, the same shape as `x18n apply`.')),
+  file: v.exactOptional(v.pipe(v.string(), v.description('The source file that owns the messages, for a component\'s own block. Without it the keys are shared ones.'))),
   force: v.optional(v.pipe(v.boolean(), v.description('Write values even when their placeholders differ from the source value.'))),
 })
 
 const confirm = v.optional(v.pipe(v.boolean(), v.description('Apply the plan. Without it, the tool only returns the plan.')))
-const answers = v.optional(v.pipe(v.record(v.string(), v.string()), v.description('Decision id to option id, for decisions in the plan. Default: each decision\'s `default`.')))
 
 export const AgentRenameSchema: v.GenericSchema<AgentRenameQuery> = v.object({
   project,
@@ -212,6 +244,7 @@ export const AgentRenameSchema: v.GenericSchema<AgentRenameQuery> = v.object({
 export const AgentReviewSchema: v.GenericSchema<AgentReviewQuery> = v.object({
   project,
   key: text('Key of the reviewed message.'),
+  file: v.exactOptional(v.pipe(v.string(), v.description('The source file that owns the message, for a component\'s own block. Without it the key is a shared one.'))),
   locale: text('Locale of the reviewed message.'),
   review: v.pipe(reviewType, v.description('`request-change` for a wrong translation (say why in `text`), `suggestion` to propose a value (in `suggestion`), `approve` for a good one, `comment` for anything else.')),
   text: v.optional(text('The comment: what is wrong, or why.')),
@@ -221,6 +254,7 @@ export const AgentReviewSchema: v.GenericSchema<AgentReviewQuery> = v.object({
 export const AgentDeleteSchema: v.GenericSchema<AgentDeleteQuery> = v.object({
   project,
   key: text('Key (or parent of keys) to delete.'),
+  file: v.exactOptional(v.pipe(v.string(), v.description('The source file that owns the message, for a component\'s own block. Without it the key is a shared one.'))),
   locales: v.optional(v.pipe(v.array(v.string()), v.description('Only in these locales. Default: all.'))),
   confirm,
   answers,

@@ -5,6 +5,7 @@ import { execFile, spawn } from 'node:child_process'
 import { join } from 'node:path'
 import { hashText } from '@x18n/core'
 import { watch as chokidar } from 'chokidar'
+import { version } from '../package.json' with { type: 'json' }
 
 export interface GitHistoryOptions {
   /** Most commits to read, newest first. Default: every commit. */
@@ -22,11 +23,13 @@ declare module '@x18n/core' {
 /** One change of a message: committer time in ms, commit, author, and the value after it. */
 type Change = readonly [at: number, revision: string, author: string, value: MessageLeaf]
 type Changes = Map<KeyString, Map<LocaleCode, Change[]>>
+/** The same per layer: the shared messages under `''`, a component's own messages under the file that owns them. */
+type Layers = Map<string, Changes>
 
 /** The cached walk: changes per key and locale up to `head`, newest first. */
 interface Walked {
   readonly head: string
-  readonly changes: readonly (readonly [KeyString, readonly (readonly [LocaleCode, Change[]])[]])[]
+  readonly layers: readonly (readonly [string, readonly (readonly [KeyString, readonly (readonly [LocaleCode, Change[]])[]])[]])[]
 }
 
 interface FileChange {
@@ -194,15 +197,10 @@ async function collectCommits(input: WalkInput): Promise<Map<string, Commit>> {
   return commits
 }
 
-/** Message changes per key and locale: in each commit, the messages of a locale's changed files before and after. */
-async function walk(input: WalkInput): Promise<Changes> {
-  const commits = await collectCommits(input)
-  const shas = new Set([
-    ...commits.values(),
-  ].flatMap(commit => commit.files.flatMap(file => [file.before, file.after].filter(sha => sha !== undefined))))
-  const blobs = await readBlobs(input.top, [...shas])
+/** A cached reader of the messages in one blob, per resource. */
+function parsedMessagesOf(ctx: HistoryContext, blobs: ReadonlyMap<string, string>): (resource: Resource, sha: string | undefined) => ReadonlyMap<KeyString, MessageLeaf> | undefined {
   const parsed = new Map<string, ReadonlyMap<KeyString, MessageLeaf> | undefined>()
-  const messagesOf = (resource: Resource, sha: string | undefined): ReadonlyMap<KeyString, MessageLeaf> | undefined => {
+  return (resource, sha) => {
     if (sha === undefined)
       return new Map()
     const id = `${resource.id}\0${sha}`
@@ -210,47 +208,69 @@ async function walk(input: WalkInput): Promise<Changes> {
       const text = blobs.get(sha)
       parsed.set(id, text === undefined
         ? undefined
-        : input.ctx.messagesIn(resource, text))
+        : ctx.messagesIn(resource, text))
     }
     return parsed.get(id)
   }
-
-  const changes: Changes = new Map()
-  for (const [sha, commit] of commits) {
-    const byLocale = Map.groupBy(commit.files, file => file.resource.locale)
-    for (const [locale, files] of byLocale) {
-      const before = new Map<KeyString, MessageLeaf>()
-      const after = new Map<KeyString, MessageLeaf>()
-      for (const file of files) {
-        const old = messagesOf(file.resource, file.before)
-        const next = messagesOf(file.resource, file.after)
-        // A version that does not parse says nothing about what changed.
-        if (!old || !next)
-          continue
-        old.forEach((value, key) => before.has(key) || before.set(key, value))
-        next.forEach((value, key) => after.has(key) || after.set(key, value))
-      }
-      for (const [key, value] of after) {
-        if (before.has(key) && before.get(key) === value)
-          continue
-        const byKey = changes.get(key) ?? new Map<LocaleCode, Change[]>()
-        changes.set(key, byKey)
-        byKey.set(locale, [
-          ...byKey.get(locale) ?? [],
-          [commit.at, sha, commit.author, value],
-        ])
-      }
-    }
-  }
-  for (const byKey of changes.values()) {
-    for (const list of byKey.values())
-      list.sort((a, b) => b[0] - a[0])
-  }
-  return changes
 }
 
-/** Messages at HEAD per locale, to tell uncommitted edits. */
-async function headValues(ctx: HistoryContext, top: string, resources: ReadonlyMap<string, Resource>): Promise<Map<LocaleCode, Map<KeyString, MessageLeaf>>> {
+/** The messages a commit changed in one layer, merged into that layer's changes. */
+function recordChanges(changes: Changes, files: readonly FileChange[], commit: Commit, sha: string, messagesOf: (resource: Resource, sha: string | undefined) => ReadonlyMap<KeyString, MessageLeaf> | undefined): void {
+  for (const [locale, list] of Map.groupBy(files, file => file.resource.locale)) {
+    const before = new Map<KeyString, MessageLeaf>()
+    const after = new Map<KeyString, MessageLeaf>()
+    for (const file of list) {
+      const old = messagesOf(file.resource, file.before)
+      const next = messagesOf(file.resource, file.after)
+      // A version that does not parse says nothing about what changed.
+      if (!old || !next)
+        continue
+      old.forEach((value, key) => before.has(key) || before.set(key, value))
+      next.forEach((value, key) => after.has(key) || after.set(key, value))
+    }
+    for (const [key, value] of after) {
+      if (before.has(key) && before.get(key) === value)
+        continue
+      const byKey = changes.get(key) ?? new Map<LocaleCode, Change[]>()
+      changes.set(key, byKey)
+      byKey.set(locale, [
+        ...byKey.get(locale) ?? [],
+        [commit.at, sha, commit.author, value],
+      ])
+    }
+  }
+}
+
+/** Message changes per layer, key and locale: in each commit, the messages of a locale's changed files before and after. */
+async function walk(input: WalkInput): Promise<Layers> {
+  const commits = await collectCommits(input)
+  const shas = new Set([
+    ...commits.values(),
+  ].flatMap(commit => commit.files.flatMap(file => [file.before, file.after].filter(sha => sha !== undefined))))
+  const blobs = await readBlobs(input.top, [...shas])
+  const messagesOf = parsedMessagesOf(input.ctx, blobs)
+  const layers: Layers = new Map()
+  for (const [sha, commit] of commits) {
+    for (const [layer, files] of Map.groupBy(commit.files, file => file.resource.file ?? '')) {
+      let changes = layers.get(layer)
+      if (!changes) {
+        changes = new Map()
+        layers.set(layer, changes)
+      }
+      recordChanges(changes, files, commit, sha, messagesOf)
+    }
+  }
+  for (const changes of layers.values()) {
+    for (const byKey of changes.values()) {
+      for (const list of byKey.values())
+        list.sort((a, b) => b[0] - a[0])
+    }
+  }
+  return layers
+}
+
+/** Messages at HEAD per layer and locale, to tell uncommitted edits. */
+async function headValues(ctx: HistoryContext, top: string, resources: ReadonlyMap<string, Resource>): Promise<Map<string, Map<LocaleCode, Map<KeyString, MessageLeaf>>>> {
   const out = await git(top, [
     'ls-tree',
     '-r',
@@ -268,10 +288,12 @@ async function headValues(ctx: HistoryContext, top: string, resources: ReadonlyM
       : []
   })
   const blobs = await readBlobs(top, files.map(file => file.sha))
-  const values = new Map<LocaleCode, Map<KeyString, MessageLeaf>>()
+  const values = new Map<string, Map<LocaleCode, Map<KeyString, MessageLeaf>>>()
   for (const { resource, sha } of files) {
-    const byKey = values.get(resource.locale) ?? new Map<KeyString, MessageLeaf>()
-    values.set(resource.locale, byKey)
+    const layer = values.get(resource.file ?? '') ?? new Map<LocaleCode, Map<KeyString, MessageLeaf>>()
+    values.set(resource.file ?? '', layer)
+    const byKey = layer.get(resource.locale) ?? new Map<KeyString, MessageLeaf>()
+    layer.set(resource.locale, byKey)
     const text = blobs.get(sha)
     if (text !== undefined)
       ctx.messagesIn(resource, text)?.forEach((value, key) => byKey.has(key) || byKey.set(key, value))
@@ -279,58 +301,80 @@ async function headValues(ctx: HistoryContext, top: string, resources: ReadonlyM
   return values
 }
 
-function toHistory(changes: Changes, head: ReadonlyMap<LocaleCode, ReadonlyMap<KeyString, MessageLeaf>>): MessageHistory {
-  const latest = new Map<KeyString, Map<LocaleCode, MessageChange>>()
-  for (const [key, byLocale] of changes) {
-    const entries = new Map<LocaleCode, MessageChange>()
-    latest.set(key, entries)
-    for (const [locale, [newest]] of byLocale) {
-      if (newest) {
-        const value = head.get(locale)?.get(key)
-        entries.set(locale, {
-          updatedAt: newest[0],
-          revision: newest[1],
-          author: newest[2],
-          value: value === undefined
-            ? newest[3]
-            : value,
-        })
+function toHistory(layers: Layers, heads: ReadonlyMap<string, ReadonlyMap<LocaleCode, ReadonlyMap<KeyString, MessageLeaf>>>): MessageHistory {
+  const build = (layer: string): Map<KeyString, Map<LocaleCode, MessageChange>> => {
+    const latest = new Map<KeyString, Map<LocaleCode, MessageChange>>()
+    const head = heads.get(layer)
+    for (const [key, byLocale] of layers.get(layer) ?? []) {
+      const entries = new Map<LocaleCode, MessageChange>()
+      latest.set(key, entries)
+      for (const [locale, [newest]] of byLocale) {
+        if (newest) {
+          const value = head?.get(locale)?.get(key)
+          entries.set(locale, {
+            updatedAt: newest[0],
+            revision: newest[1],
+            author: newest[2],
+            value: value === undefined
+              ? newest[3]
+              : value,
+          })
+        }
       }
     }
+    return latest
+  }
+  const files = new Map<string, Map<KeyString, Map<LocaleCode, MessageChange>>>()
+  for (const layer of layers.keys()) {
+    if (layer !== '')
+      files.set(layer, build(layer))
   }
   return {
-    changes: latest,
-    valueAt: (key, locale, at) => changes.get(key)?.get(locale)?.find(change => change[0] <= at)?.[3],
+    changes: build(''),
+    ...files.size > 0
+      ? { files }
+      : {},
+    valueAt: (key, locale, at, file) => layers.get(file ?? '')?.get(key)?.get(locale)?.find(change => change[0] <= at)?.[3],
   }
 }
 
-function fromWalked(walked: Walked): Changes {
-  return new Map(walked.changes.map(([key, byLocale]) => [
-    key,
-    new Map(byLocale),
+function fromWalked(walked: Walked): Layers {
+  return new Map(walked.layers.map(([layer, changes]) => [
+    layer,
+    new Map(changes.map(([key, byLocale]) => [
+      key,
+      new Map(byLocale),
+    ])),
   ]))
 }
 
-function toWalked(head: string, changes: Changes): Walked {
+function toWalked(head: string, layers: Layers): Walked {
   return {
     head,
-    changes: [...changes].map(([key, byLocale]) => [
-      key,
-      [...byLocale],
+    layers: [...layers].map(([layer, changes]) => [
+      layer,
+      [...changes].map(([key, byLocale]) => [
+        key,
+        [...byLocale],
+      ]),
     ]),
   }
 }
 
 /** Fresh changes first, so lists stay newest first. */
-function mergeChanges(fresh: Changes, older: Changes): Changes {
-  for (const [key, byLocale] of older) {
-    const target = fresh.get(key) ?? new Map<LocaleCode, Change[]>()
-    fresh.set(key, target)
-    for (const [locale, list] of byLocale) {
-      target.set(locale, [
-        ...target.get(locale) ?? [],
-        ...list,
-      ])
+function mergeChanges(fresh: Layers, older: Layers): Layers {
+  for (const [layer, byKey] of older) {
+    const target = fresh.get(layer) ?? new Map<KeyString, Map<LocaleCode, Change[]>>()
+    fresh.set(layer, target)
+    for (const [key, byLocale] of byKey) {
+      const targetLocales = target.get(key) ?? new Map<LocaleCode, Change[]>()
+      target.set(key, targetLocales)
+      for (const [locale, list] of byLocale) {
+        targetLocales.set(locale, [
+          ...targetLocales.get(locale) ?? [],
+          ...list,
+        ])
+      }
     }
   }
   return fresh
@@ -396,17 +440,26 @@ export function gitHistory(): Plugin {
       ? ctx.host.cache
       : undefined
     const signature = [
-      1,
-      [...resources].map(([path, r]) => [path, r.locale, r.namespace, r.format]).sort(),
+      2,
+      version,
+      [...resources].map(([path, r]) => [
+        path,
+        r.locale,
+        r.namespace,
+        r.file ?? '',
+        r.format,
+        r.keySeparator,
+      ]).sort(),
       ctx.config.namespace,
       ctx.config.keyStyle,
+      ctx.config.keySeparator,
     ]
     const cacheKey = `git-history:${hashText(JSON.stringify(signature))}`
     const cachedText = await cache?.get(cacheKey)
     const cached = cachedText === undefined
       ? undefined
       : JSON.parse(cachedText) as Walked // written below
-    let changes: Changes
+    let changes: Layers
     if (cached?.head === head) {
       changes = fromWalked(cached)
     }
@@ -429,6 +482,8 @@ export function gitHistory(): Plugin {
         ? mergeChanges(fresh, fromWalked(base))
         : fresh
       await cache?.set(cacheKey, JSON.stringify(toWalked(head, changes)))
+      // The walk covers every resource, so a walk cached under another signature is stale.
+      await cache?.prune?.('git-history:')
     }
     return toHistory(changes, await headValues(ctx, top, resources))
   }

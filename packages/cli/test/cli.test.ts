@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { version } from '../package.json' with { type: 'json' }
@@ -37,6 +37,15 @@ function x18n(cwd: string, args: string[], input?: string): Promise<Result> {
   })
 }
 
+async function tempProject(files: Record<string, string>): Promise<string> {
+  const dir = await mkdtemp(join(work, 'project-'))
+  for (const [path, content] of Object.entries(files)) {
+    await mkdir(dirname(join(dir, path)), { recursive: true })
+    await writeFile(join(dir, path), content)
+  }
+  return dir
+}
+
 async function fixture(name: string): Promise<string> {
   const dir = join(work, `${name}-${Math.random().toString(36).slice(2)}`)
   await cp(join(fixtures, name), dir, { recursive: true })
@@ -64,12 +73,134 @@ describe('x18n binary', { timeout: 30_000 }, () => {
     expect(stdout).toContain(`x18n/${version}`)
   })
 
+  it.each([
+    {
+      args: ['keys', '--bogus', '--json'],
+      command: 'keys',
+      message: 'Unknown option `--bogus`',
+    },
+    {
+      args: ['--json', 'get'],
+      command: 'get',
+      message: 'missing required args for command `get <key>`',
+    },
+    {
+      args: ['keys', '--limit', '--json'],
+      command: 'keys',
+      message: 'option `--limit <n>` value is missing',
+    },
+    {
+      args: ['--bogus', '--json'],
+      command: 'status',
+      message: 'Unknown option `--bogus`',
+    },
+  ])('prints a JSON envelope for parser errors: $args', async ({ args, command, message }) => {
+    const result = await x18n(work, args)
+    expect(result.code).toBe(2)
+    expect(result.stderr).toBe('')
+    expect(json(result)).toEqual({
+      x18n: 2,
+      command,
+      data: null,
+      diagnostics: [],
+      errors: [
+        { name: 'CACError', why: message },
+      ],
+    })
+  })
+
+  it.each([
+    ['keys', '--bogus'],
+    ['keys', '--bogus', '--no-json'],
+    ['keys', '--bogus', '--', '--json'],
+  ])('keeps parser errors as text without JSON mode: %j', async (...args) => {
+    const result = await x18n(work, args)
+    expect(result.code).toBe(2)
+    expect(result.stdout).toBe('')
+    expect(result.stderr).toBe('error: Unknown option `--bogus`\n')
+  })
+
+  it.each([
+    [
+      '--root',
+      'get',
+      'keys',
+      '--limit=2',
+      '--limit.foo=1',
+      '--json',
+    ],
+    [
+      '--no-json',
+      '--json',
+      'keys',
+      '--limit=2',
+      '--limit.foo=1',
+    ],
+    [
+      '-no-x.y',
+      'keys',
+      '--json',
+      '--no-limit=2',
+      '--no-limit=2.foo',
+    ],
+    ['keys', '--==2', '--=.foo=1', '--json'],
+  ])('prints the original error when parsing fails before command matching: %j', async (...args) => {
+    const result = await x18n(work, args)
+    expect(result.code).toBe(2)
+    expect(result.stderr).toBe('')
+    expect(json(result)).toMatchObject({
+      command: 'keys',
+      data: null,
+      errors: [
+        {
+          name: 'TypeError',
+          why: expect.stringContaining('foo'),
+        },
+      ],
+    })
+  })
+
+  it.each([
+    ['--json', '--no-json'],
+    ['--', '--json'],
+  ])('keeps early parser errors as text when JSON is disabled: %j', async (...flags) => {
+    const result = await x18n(work, [
+      'keys',
+      '--limit=2',
+      '--limit.foo=1',
+      ...flags,
+    ])
+    expect(result.code).toBe(2)
+    expect(result.stdout).toBe('')
+    expect(result.stderr).toContain('foo')
+  })
+
   it('check prints diagnostics with code frames and fails on errors', async () => {
     const dir = await fixture('vue-i18n')
     const result = await x18n(dir, ['check'])
     expect(result.code).toBe(1)
     expect(result.stdout).toContain('src/locales/de.json:4:6\n ERROR  "app.greeting" in de has different placeholders than en: missing name.  placeholder-mismatch\n')
     expect(result.stdout).toMatch(/✖ \d+ errors?(?: {2}⚠ \d+ warnings?)? {2}\d+ files?\n$/)
+  })
+
+  it('check reports only the files it is given', async () => {
+    const dir = await fixture('vue-i18n')
+    const app = await x18n(dir, ['check', 'src/App.vue'])
+    expect(app.code).toBe(1)
+    expect(app.stdout).toContain('src/App.vue:17:15')
+    expect(app.stdout).not.toContain('src/locales/')
+    expect(app.stdout).toMatch(/✖ 1 error {2}1 file\n$/)
+
+    const locales = await x18n(dir, ['check', 'src/locales/de.json'])
+    expect(locales.stdout).toContain('src/locales/de.json')
+    expect(locales.stdout).not.toContain('src/App.vue')
+
+    // Tools such as lint-staged pass absolute paths, and files x18n does not read simply have no diagnostics.
+    expect((await x18n(dir, [
+      'check',
+      join(dir, 'src/App.vue'),
+    ])).stdout).toContain('src/App.vue:17:15')
+    expect((await x18n(dir, ['check', 'package.json'])).stdout).toBe('Found no errors.\n')
   })
 
   it('check --json follows the contract', async () => {
@@ -104,6 +235,57 @@ describe('x18n binary', { timeout: 30_000 }, () => {
       'github',
     ])
     expect(github.stdout).toContain('::warning file=src/locales/de.json,line=8,col=6')
+  })
+
+  it('check --locale selects a required locale even when it has no resource', async () => {
+    const dir = await fixture('vue-i18n')
+    await writeFile(join(dir, 'x18n.config.json'), '{"checks":{"required-locales":["warning",{"locales":["fr","ja"]}]}}')
+    const result = await x18n(dir, [
+      'check',
+      '--only',
+      'required-locales',
+      '--locale',
+      'fr',
+      '--strict',
+      '--json',
+    ])
+    expect(result.code).toBe(1)
+    expect(json(result).diagnostics).toEqual([
+      {
+        project: basename(dir),
+        code: 'required-locales',
+        severity: 'error',
+        locale: 'fr',
+        message: 'No resource found for required locale "fr".',
+        fixes: [],
+      },
+    ])
+  })
+
+  it('check --locale matches the locales of a missing translation exactly', async () => {
+    const dir = await fixture('vue-i18n')
+    const full = JSON.stringify({
+      header: { de: 'Header' },
+      title: 'Title',
+    })
+    await writeFile(join(dir, 'src/locales/en.json'), full)
+    await writeFile(join(dir, 'src/locales/de.json'), full)
+    await writeFile(join(dir, 'src/locales/pt.json'), full)
+    await writeFile(join(dir, 'src/locales/pt-BR.json'), '{}')
+    const missing = async (locale: string): Promise<string[]> => json(await x18n(dir, [
+      'check',
+      '--only',
+      'missing-translation',
+      '--locale',
+      locale,
+      '--json',
+    ])).diagnostics.map((d: any) => d.message).sort()
+    expect(await missing('pt-BR')).toEqual([
+      '"header.de" is missing in pt-BR.',
+      '"title" is missing in pt-BR.',
+    ])
+    expect(await missing('pt')).toEqual([])
+    expect(await missing('de')).toEqual([])
   })
 
   it('check --update-baseline writes a stable baseline that leaves out known diagnostics', async () => {
@@ -150,11 +332,21 @@ describe('x18n binary', { timeout: 30_000 }, () => {
     ])
     expect(json(duplicate).data.baseline).toEqual({ suppressed: 6, fixed: 0 })
 
+    await writeFile(app, source.replace('app.titel', 'app.new'))
+    const mixed = await x18n(dir, ['check', 'src/App.vue'])
+    expect(mixed.code).toBe(1)
+    expect(mixed.stdout).toContain('Known diagnostic occurrences absent from this check: 1.')
+    expect(mixed.stdout).toContain('Review the reported diagnostics before updating. An update can accept new diagnostics in the selected scope.')
+
     // Fixed diagnostics are counted, and --update-baseline drops them.
     await writeFile(app, source.replace(`<p>{{ $t('app.titel') }}</p>`, ''))
     const fixed = await x18n(dir, ['check'])
     expect(fixed.code).toBe(0)
-    expect(fixed.stdout).toContain('The baseline left out 5 known diagnostics.\n\nFixed since the baseline: 1. Run `x18n check --update-baseline` to drop them from it.\n')
+    expect(fixed.stdout).toContain('The baseline left out 5 known diagnostics.')
+    expect(fixed.stdout).toContain('Known diagnostic occurrences absent from this check: 1.')
+    expect(fixed.stdout).toContain('Check which projects, checks, locales and file paths this baseline covers before updating it.')
+    expect(fixed.stdout).not.toContain('Review the reported diagnostics')
+
     await x18n(dir, [
       'check',
       '--update-baseline',
@@ -163,6 +355,29 @@ describe('x18n binary', { timeout: 30_000 }, () => {
     ])
     expect(JSON.parse(await readFile(file, 'utf8')).diagnostics).toHaveLength(5)
     expect(json(await x18n(dir, ['check', '--json'])).data.baseline).toEqual({ suppressed: 5, fixed: 0 })
+  })
+
+  it('check counts unmatched occurrences of a known diagnostic', async () => {
+    const dir = await fixture('vue-i18n')
+    const app = join(dir, 'src/App.vue')
+    const source = await readFile(app, 'utf8')
+    const usage = `<p>{{ $t('app.titel') }}</p>`
+    const args = ['check', '--only', 'missing-key']
+    await writeFile(app, source.replace(usage, [usage, usage, usage].join('\n')))
+    expect((await x18n(dir, [...args, '--update-baseline'])).code).toBe(0)
+
+    await writeFile(app, source)
+    const result = await x18n(dir, args)
+    expect(result.code).toBe(0)
+    expect(result.stdout).toContain('Known diagnostic occurrences absent from this check: 2.')
+    expect(json(await x18n(dir, [...args, '--json'])).data.baseline).toEqual({ suppressed: 1, fixed: 2 })
+    const excluded = await x18n(dir, [
+      'check',
+      '--skip',
+      'missing-key',
+      '--json',
+    ])
+    expect(json(excluded).data.baseline).toEqual({ suppressed: 0, fixed: 0 })
   })
 
   it('check --baseline reads another file, and fails on a new diagnostic', async () => {
@@ -189,10 +404,24 @@ describe('x18n binary', { timeout: 30_000 }, () => {
     const all = json(await x18n(dir, ['check', '--json']))
     expect(all.diagnostics).toHaveLength(6)
     expect(all.data).not.toHaveProperty('baseline')
-    await writeFile(join(dir, 'baseline.json'), '{')
-    const invalid = await x18n(dir, ['check', '--baseline', 'baseline.json'])
+    const custom = 'team\'s baseline.json'
+    await writeFile(join(dir, custom), '{')
+    const args = [
+      'check',
+      'src/App.vue',
+      '--baseline',
+      custom,
+    ]
+    const invalid = await x18n(dir, args)
     expect(invalid.code).toBe(2)
-    expect(invalid.stderr).toContain('is not valid. Run `x18n check --update-baseline` to write it again.')
+    const invalidJson = await x18n(dir, [...args, '--json'])
+    expect(invalidJson.code).toBe(2)
+    for (const message of [invalid.stderr, json(invalidJson).errors[0].why]) {
+      expect(message).toContain(`${custom} is not valid. Correct this file or restore a known-good copy.`)
+      expect(message).toContain('choose the projects, checks, locales and file paths this file should cover')
+      expect(message).toContain('Use --update-baseline with the same baseline file, working directory and workspace configuration')
+      expect(message).toContain('Rebuilding can accept new diagnostics in the selected scope.')
+    }
   })
 
   it('status, keys, get and locales return JSON', async () => {
@@ -219,6 +448,27 @@ describe('x18n binary', { timeout: 30_000 }, () => {
     ])
     const locales = json(await x18n(dir, ['locales', '--json'])).data.projects[0]
     expect(locales.locales.map((l: any) => l.code)).toEqual(['en', 'de'])
+  })
+
+  it('finds the stored message behind rendered text with --match-templates', async () => {
+    const dir = await fixture('vue-i18n')
+    const args = [
+      'search',
+      'Hello Ada',
+      '--exact',
+      '--json',
+    ]
+    expect(json(await x18n(dir, args)).data.projects[0].matches).toEqual([])
+    expect(json(await x18n(dir, [...args, '--match-templates'])).data.projects[0].matches).toMatchObject([
+      {
+        key: 'app.greeting',
+        locale: 'en',
+        value: 'Hello {name}',
+        usages: [
+          { file: 'src/App.vue' },
+        ],
+      },
+    ])
   })
 
   it('review comments, suggests, applies and resolves', async () => {
@@ -280,6 +530,205 @@ describe('x18n binary', { timeout: 30_000 }, () => {
     ])
     expect(missing.code).toBe(1)
     expect(missing.stderr).toContain('pass --locale <locale>')
+  })
+
+  it('addresses a component block with --file', async () => {
+    const dir = await fixture('vue-i18n')
+    await writeFile(join(dir, 'src/Banner.vue'), `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <p>{{ t('title') }}</p>
+</template>
+
+<i18n locale="en">
+{ "title": "Sale" }
+</i18n>
+<i18n locale="de">
+{ "title": "Ausverkauf alt" }
+</i18n>
+`)
+    const author = ['--author', 'Ada <ada@example.com>']
+    expect((await x18n(dir, [
+      'review',
+      'suggest',
+      'title',
+      '--locale',
+      'de',
+      '--value',
+      'Ausverkauf',
+      '--file',
+      'src/Banner.vue',
+      ...author,
+    ])).code).toBe(0)
+    const threads = json(await x18n(dir, ['review', 'list', '--json'])).data.projects[0].threads
+    expect(threads).toMatchObject([
+      {
+        key: 'title',
+        file: 'src/Banner.vue',
+        locale: 'de',
+      },
+    ])
+    expect((await x18n(dir, ['review', 'list', 'title'])).stdout).toContain('title  src/Banner.vue  de')
+    expect((await x18n(dir, ['review', 'apply-suggestion', threads[0].comments[0].id])).code).toBe(0)
+    expect(await readFile(join(dir, 'src/Banner.vue'), 'utf8')).toContain('Ausverkauf')
+    // Neither the suggestion nor the shared file was touched.
+    expect(JSON.parse(await readFile(join(dir, 'src/locales/en.json'), 'utf8')).title).toBeUndefined()
+
+    expect((await x18n(dir, [
+      'set',
+      'title',
+      '--locale',
+      'en',
+      '--value',
+      'Sale 2',
+      '--file',
+      'src/Banner.vue',
+    ])).code).toBe(0)
+    expect(await readFile(join(dir, 'src/Banner.vue'), 'utf8')).toContain('Sale 2')
+
+    expect((await x18n(dir, [
+      'apply',
+      '-',
+      '--file',
+      'src/Banner.vue',
+    ], '{"en":{"title":"Sale 3"}}')).code).toBe(0)
+    expect(await readFile(join(dir, 'src/Banner.vue'), 'utf8')).toContain('Sale 3')
+
+    expect((await x18n(dir, [
+      'delete',
+      'title',
+      '--file',
+      'src/Banner.vue',
+    ])).code).toBe(0)
+    const banner = await readFile(join(dir, 'src/Banner.vue'), 'utf8')
+    expect(banner).not.toContain('Sale 3')
+    expect(banner).not.toContain('Ausverkauf')
+  })
+
+  it('check --json reports block messages per layer', async () => {
+    const jsonText = (value: object): string => `${JSON.stringify(value, null, 2)}\n`
+    const dir = await tempProject({
+      'package.json': jsonText({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': jsonText({ title: 'Shared title', dead: 'Shared dead', base: 'Base' }),
+      'src/Global.vue': '<template><p>{{ $t(\'title\') }}</p><p>{{ $t(\'dead\') }}</p></template>\n',
+      'src/Banner.vue': `<script setup lang="ts">\nimport { useI18n } from 'vue-i18n'\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('title') }}</p></template>\n<i18n locale="en">{ "title": "Banner title", "dead": "Banner dead" }</i18n>\n`,
+      'src/Footer.vue': `<script setup lang="ts">\nimport { useI18n } from 'vue-i18n'\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('title') }}</p></template>\n<i18n locale="en">{ "title": "Footer title", "dead": "Footer dead" }</i18n>\n`,
+      'src/Local.vue': `<script setup lang="ts">\nimport { useI18n } from 'vue-i18n'\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('title') }}</p><p>{{ t('new-local') }}</p></template>\n<i18n locale="en">{ "title": "Local title" }</i18n>\n`,
+      'src/GlobalBlock.vue': `<script setup lang="ts">\nimport { useI18n } from 'vue-i18n'\nconst { t } = useI18n({ useScope: 'global' })\n</script>\n<template><p>{{ t('base') }}</p><p>{{ t('only-global') }}</p></template>\n<i18n locale="en">{ "only-global": "Global block" }</i18n>\n`,
+      'src/Parent.vue': `<script setup lang="ts">\nimport { useI18n } from 'vue-i18n'\nconst { t } = useI18n({ useScope: 'parent' })\n</script>\n<template><p>{{ t('base') }}</p><p>{{ t('only-parent') }}</p></template>\n<i18n locale="en">{ "only-parent": "Parent block" }</i18n>\n`,
+    })
+    const result = await x18n(dir, ['check', '--json'])
+    expect(result.code).toBe(1)
+    const data = json(result)
+    expect(data.diagnostics.filter((d: { code: string }) => d.code === 'key-conflict')).toEqual([])
+    expect(data.diagnostics.filter((d: { code: string }) => d.code === 'missing-key').map((d: { key: string, file: string }) => [d.key, d.file]).sort()).toEqual([
+      ['new-local', 'src/Local.vue'],
+      ['only-global', 'src/GlobalBlock.vue'],
+      ['only-parent', 'src/Parent.vue'],
+    ])
+    expect(data.diagnostics.filter((d: { code: string }) => d.code === 'unused-key').map((d: { key: string, file: string }) => [d.key, d.file]).sort()).toEqual([
+      ['dead', 'src/Banner.vue'],
+      ['dead', 'src/Footer.vue'],
+      ['only-global', 'src/GlobalBlock.vue'],
+      ['only-parent', 'src/Parent.vue'],
+    ])
+    expect(data.diagnostics.filter((d: { code: string }) => d.code === 'missing-translation')).toEqual([])
+  })
+
+  it('check --fix writes a missing block key and a missing block locale into the component', async () => {
+    const jsonText = (value: object): string => `${JSON.stringify(value, null, 2)}\n`
+    const dir = await tempProject({
+      'package.json': jsonText({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': jsonText({ title: 'Shared' }),
+      'src/locales/de.json': jsonText({ title: 'Geteilt' }),
+      'src/Global.vue': '<template><p>{{ $t(\'title\') }}</p></template>\n',
+      'src/Local.vue': `<script setup lang="ts">\nimport { useI18n } from 'vue-i18n'\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('title') }}</p><p>{{ t('local-only') }}</p><p>{{ t('new-local') }}</p></template>\n<i18n locale="en">{ "title": "Local title", "local-only": "Local only" }</i18n>\n`,
+    })
+    const before = await readFile(join(dir, 'src/locales/de.json'), 'utf8')
+    const fixed = json(await x18n(dir, ['check', '--fix', '--json']))
+    expect(fixed.diagnostics.filter((d: { code: string }) => d.code === 'missing-key')).toEqual([])
+    const local = await readFile(join(dir, 'src/Local.vue'), 'utf8')
+    expect(local).toContain('new-local')
+    expect(local).toContain('<i18n locale="de">')
+    expect(JSON.parse(await readFile(join(dir, 'src/locales/en.json'), 'utf8'))).toEqual({ title: 'Shared' })
+    expect(await readFile(join(dir, 'src/locales/de.json'), 'utf8')).toBe(before)
+    // The new key itself now needs its de value; a second fix round fills that in the inserted block.
+    json(await x18n(dir, ['check', '--fix', '--json']))
+    const after = json(await x18n(dir, ['check', '--json']))
+    expect(after.diagnostics.filter((d: { code: string }) => d.code === 'missing-key')).toEqual([])
+    expect(after.diagnostics.filter((d: { code: string }) => d.code === 'missing-translation')).toEqual([])
+    expect(await readFile(join(dir, 'src/locales/de.json'), 'utf8')).toBe(before)
+  })
+
+  it('fixes a missing key of a global call in the shared layer, not its component block', async () => {
+    const jsonText = (value: object): string => `${JSON.stringify(value, null, 2)}\n`
+    const dir = await tempProject({
+      'package.json': jsonText({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': jsonText({ title: 'Shared' }),
+      'src/Global.vue': '<template><p>{{ $t(\'title\') }}</p><p>{{ $t(\'new-global\') }}</p></template>\n',
+      'src/Local.vue': `<script setup lang="ts">\nimport { useI18n } from 'vue-i18n'\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('title') }}</p></template>\n<i18n locale="en">{ "title": "Local title" }</i18n>\n`,
+    })
+    const fixed = json(await x18n(dir, ['check', '--fix', '--json']))
+    expect(fixed.diagnostics.filter((d: { code: string }) => d.code === 'missing-key')).toEqual([])
+    expect(JSON.parse(await readFile(join(dir, 'src/locales/en.json'), 'utf8'))).toEqual({ 'title': 'Shared', 'new-global': '' })
+    expect(await readFile(join(dir, 'src/Local.vue'), 'utf8')).not.toContain('new-global')
+  })
+
+  it('names the layer in search and delete --unused JSON', async () => {
+    const jsonText = (value: object): string => `${JSON.stringify(value, null, 2)}\n`
+    const dir = await tempProject({
+      'package.json': jsonText({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': jsonText({ title: 'Title shared', ghost: 'Shared ghost' }),
+      'src/Global.vue': '<template><p>{{ $t(\'title\') }}</p></template>\n',
+      'src/Banner.vue': `<script setup lang="ts">\nimport { useI18n } from 'vue-i18n'\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('title') }}</p></template>\n<i18n locale="en">{ "title": "Title banner", "dead": "Dead banner" }</i18n>\n`,
+    })
+    const search = json(await x18n(dir, ['search', 'Title', '--json'])).data.projects[0].matches
+    expect(search.map((m: { key: string, file?: string, value: string }) => [m.key, m.file, m.value])).toEqual([
+      ['title', undefined, 'Title shared'],
+      ['title', 'src/Banner.vue', 'Title banner'],
+    ].sort((a, b) => (a[1] ?? '').localeCompare(b[1] ?? '')))
+    expect(search.find((m: { file?: string }) => m.file === 'src/Banner.vue').usages).toHaveLength(1)
+
+    const plan = json(await x18n(dir, [
+      'delete',
+      '--unused',
+      '--dry-run',
+      '--json',
+    ]))
+    expect(plan.data.keys).toEqual(['dead', 'ghost'])
+    expect(plan.data.deleted).toEqual([
+      {
+        key: 'dead',
+        file: 'src/Banner.vue',
+        messages: [
+          { locale: 'en', file: 'src/Banner.vue' },
+        ],
+      },
+      {
+        key: 'ghost',
+        messages: [
+          { locale: 'en', file: 'src/locales/en.json' },
+        ],
+      },
+    ])
+    expect(plan.data.changes.map((c: { file: string }) => c.file).sort()).toEqual(['src/Banner.vue', 'src/locales/en.json'])
+
+    json(await x18n(dir, ['delete', '--unused', '--json']))
+    expect(JSON.parse(await readFile(join(dir, 'src/locales/en.json'), 'utf8'))).toEqual({ title: 'Title shared' })
+    expect(await readFile(join(dir, 'src/Banner.vue'), 'utf8')).toContain('Title banner')
+    expect(await readFile(join(dir, 'src/Banner.vue'), 'utf8')).not.toContain('Dead banner')
   })
 
   it('doctor explains detected presets', async () => {
@@ -364,6 +813,57 @@ describe('x18n binary', { timeout: 30_000 }, () => {
     expect(JSON.parse(await readFile(en, 'utf8'))).not.toHaveProperty('unused')
     expect(JSON.parse(await readFile(join(dir, 'src/locales/de.json'), 'utf8'))).not.toHaveProperty('unused')
     expect(json(await x18n(dir, ['keys', '--unused', '--json'])).data.projects[0].keys).not.toContain('unused')
+  })
+
+  it('check --fix adds missing keys; --fix=unsafe also deletes unused ones; --dry-run writes nothing', async () => {
+    const dir = await fixture('vue-i18n')
+    const en = join(dir, 'src/locales/en.json')
+    const de = join(dir, 'src/locales/de.json')
+    const before = await readFile(en, 'utf8')
+
+    const dry = await x18n(dir, ['check', '--fix', '--dry-run'])
+    expect(dry.stderr).toContain('+     "titel": ""')
+    expect(dry.stderr).toContain('Would fix 2 problems in 2 files (dry run).\n2 problems only have an unsafe fix; run with --fix=unsafe to apply them.\n')
+    expect(dry.stdout).toContain('missing-key')
+    expect(dry.stdout).toContain('missing-translation')
+    expect(await readFile(en, 'utf8')).toBe(before)
+
+    const safe = json(await x18n(dir, ['check', '--fix', '--json']))
+    expect(safe.data.projects[0].fix).toEqual({
+      applied: true,
+      fixed: 2,
+      skipped: 2,
+      files: ['src/locales/en.json', 'src/locales/de.json'],
+      warnings: [],
+    })
+    expect(safe.diagnostics.map((d: { code: string }) => d.code)).not.toContain('missing-key')
+    expect(JSON.parse(await readFile(en, 'utf8')).app.titel).toBe('')
+    expect(JSON.parse(await readFile(de, 'utf8')).pages.about.title).toBe('')
+    expect(JSON.parse(await readFile(en, 'utf8'))).toHaveProperty('unused')
+
+    const unsafe = await x18n(dir, [
+      'check',
+      '--fix=unsafe',
+      '--only',
+      'unused-key',
+    ])
+    expect(unsafe.stderr).toContain('Fixed 2 problems in 2 files.\n')
+    expect(unsafe.stdout).not.toContain('unused-key')
+    expect(JSON.parse(await readFile(en, 'utf8'))).not.toHaveProperty('unused')
+    expect(JSON.parse(await readFile(de, 'utf8'))).not.toHaveProperty('unused')
+  })
+
+  it('check refuses a --fix level it does not know, --fix with --watch and --dry-run without --fix', async () => {
+    const dir = await fixture('vue-i18n')
+    for (const args of [
+      ['--fix=hard'],
+      ['--fix', '--watch'],
+      ['--dry-run'],
+    ]) {
+      const result = await x18n(dir, ['check', ...args, '--json'])
+      expect(result.code).not.toBe(0)
+      expect(json(result).errors[0].name).toBe('X18N4008')
+    }
   })
 
   it('delete without a key or --unused is a usage error', async () => {
@@ -558,6 +1058,96 @@ describe('x18n binary', { timeout: 30_000 }, () => {
     expect(check.code).toBe(0)
     expect(check.stdout).toContain('x18n check')
     expect(check.stdout).not.toContain('name: x18n-check')
+  })
+
+  it('translate writes machine-translated values, and review approve --machine approves them in a batch', async () => {
+    const dir = await fixture('vue-i18n')
+    await writeFile(join(dir, 'fake-translator.mjs'), `export default () => ({
+  name: 'fake',
+  translators: [{
+    id: 'fake',
+    features: { placeholders: 'raw', context: true, feedback: true, update: true, glossary: 'prompt', batch: { maxItems: 20 }, paid: false },
+    async translate(batch) {
+      return { items: batch.items.map(item => ({ id: item.id, text: '[' + batch.to + '] ' + item.text })), model: 'fake-1' }
+    },
+  }],
+})
+`)
+    await writeFile(join(dir, 'x18n.config.yml'), 'plugins:\n  - ./fake-translator.mjs\n')
+    const estimate = json(await x18n(dir, [
+      'translate',
+      '--to',
+      'de',
+      '--estimate',
+      '--json',
+    ]))
+    expect(estimate.data.items).toEqual([
+      {
+        key: 'nav.about',
+        locale: 'de',
+        translator: 'fake',
+        kind: 'fresh',
+      },
+      {
+        key: 'pages.about.title',
+        locale: 'de',
+        translator: 'fake',
+        kind: 'fresh',
+      },
+    ])
+    expect(estimate.data.estimate).toEqual([
+      {
+        translator: 'fake',
+        items: 2,
+        characters: 13,
+        batches: 1,
+        paid: false,
+      },
+    ])
+
+    expect((await x18n(dir, ['translators'])).stdout).toBe('fake  placeholders: raw, context: yes, glossary: prompt, batch: 20, free\n  de: fake\n')
+
+    const result = await x18n(dir, ['translate', '--to', 'de'])
+    expect(result.code).toBe(0)
+    expect(result.stdout).toContain('2 translated: write 2 values (marked as machine-translated), suggest 0.')
+    const de = JSON.parse(await readFile(join(dir, 'src/locales/de.json'), 'utf8'))
+    expect(de.nav.about).toBe('[de] About')
+    expect(de.pages.about.title).toBe('[de] About us')
+    expect(await readFile(join(dir, '.x18n/reviews.yml'), 'utf8')).toContain('translator: fake')
+
+    const preview = await x18n(dir, [
+      'review',
+      'approve',
+      '--machine',
+      '--dry-run',
+    ])
+    expect(preview.stdout).toBe('Would approve 2 messages:\n  nav.about  de  "[de] About"  (fake)\n  pages.about.title  de  "[de] About us"  (fake)\n')
+    const approve = json(await x18n(dir, [
+      'review',
+      'approve',
+      '--machine',
+      '--author',
+      'Ada',
+      '--json',
+    ]))
+    expect(approve.data.approved).toHaveLength(2)
+    expect(approve.data.applied).toBe(true)
+    expect(json(await x18n(dir, [
+      'review',
+      'approve',
+      '--machine',
+      '--json',
+    ])).data.approved).toEqual([])
+    const batch = await x18n(dir, ['review', 'approve', '--locale', 'de'])
+    expect(batch.code).toBe(1)
+    expect(batch.stderr).toContain('pass <key>')
+  })
+
+  it('translate fails with a coded error when no translator is configured', async () => {
+    const dir = await fixture('vue-i18n')
+    const result = await x18n(dir, ['translate', '--to', 'de', '--json'])
+    expect(result.code).toBe(1)
+    expect(json(result).errors[0]).toMatchObject({ name: 'X18N6001', why: 'No translator for de' })
   })
 
   it('keeps the JSON contract of every read command', async () => {

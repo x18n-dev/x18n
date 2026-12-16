@@ -1,4 +1,4 @@
-import type { KeyString, LocaleCoverage, MessageLeaf, MessageState } from '@x18n/core'
+import type { KeyString, LocaleCoverage, MessageLeaf, MessageState, SearchOptions } from '@x18n/core'
 import type { LoadedProject } from '@x18n/node'
 import type { GlobalOptions } from '../context'
 import { renderExplanation } from '@x18n/core'
@@ -145,20 +145,23 @@ export async function keys(glob: string | undefined, options: KeysOptions): Prom
   }
 }
 
-export async function search(query: string, options: GlobalOptions & { readonly exact?: boolean | undefined, readonly limit?: number | undefined, readonly cursor?: string | undefined }): Promise<void> {
+export async function search(query: string, options: GlobalOptions & SearchOptions & { readonly limit?: number | undefined, readonly cursor?: string | undefined }): Promise<void> {
   const workspace = await openWorkspace(options)
   const projects = workspace.projects.map((loaded) => {
     const { project } = loaded
-    const { items, total, nextCursor } = page(project.search(String(query), { exact: options.exact }), options)
+    const { items, total, nextCursor } = page(project.search(String(query), options), options)
     return {
       name: loaded.name,
       total,
       nextCursor,
       matches: items.map(m => ({
         key: m.key,
+        ...m.file === undefined
+          ? {}
+          : { file: m.file },
         locale: m.locale,
         value: m.value,
-        usages: project.usages({ key: m.key }).map(u => ({
+        usages: (project.get(m.key, m.file)?.usages ?? []).map(u => ({
           possible: u.possible,
           ...locate(loaded, u.usage.path, u.usage.range.start, u.usage.range.end),
         })),
@@ -173,7 +176,9 @@ export async function search(query: string, options: GlobalOptions & { readonly 
     if (workspace.projects.length > 1)
       out(`# ${p.name}`)
     for (const m of p.matches) {
-      out(`${m.key}  ${m.locale}  ${JSON.stringify(m.value)}`)
+      out(`${m.key}${m.file === undefined
+        ? ''
+        : `  ${m.file}`}  ${m.locale}  ${JSON.stringify(m.value)}`)
       for (const u of m.usages)
         out(`  ${u.file}:${u.line}:${u.column}${u.possible ? ' (possible)' : ''}`)
     }

@@ -56,6 +56,37 @@ describe('project read path', () => {
     expect(text.slice(missing.location!.range.start, missing.location!.range.end)).toBe('subtitle')
   })
 
+  it('lists the diagnostics of a key, and follows edits', async () => {
+    const { project } = await createTestProject({
+      'src/locales/en.json': json({ a: 'A', b: 'B', c: 'C' }),
+      'src/locales/de.json': json({ a: 'A', b: '' }),
+    }, {
+      resources: [
+        { pattern: 'src/locales/{locale}.json' },
+      ],
+    })
+
+    const all = project.analyze().diagnostics
+    for (const key of project.keys())
+      expect(project.get(key)?.diagnostics).toEqual(all.filter(d => d.key === key))
+    expect(project.get('a')?.diagnostics).toEqual([])
+    expect(project.get('b')?.diagnostics.map(d => d.code)).toEqual(['empty-translation'])
+    expect(project.get('c')?.diagnostics.map(d => d.code)).toEqual(['missing-translation'])
+    // Answers are copies: changing one does not reach the next call.
+    ;(project.get('c')!.diagnostics as unknown[]).length = 0
+    expect(project.get('c')?.diagnostics).toHaveLength(1)
+
+    await project.apply(project.plan([
+      {
+        type: 'set',
+        key: 'c',
+        locale: 'de',
+        value: 'C',
+      },
+    ]))
+    expect(project.get('c')?.diagnostics).toEqual([])
+  })
+
   it('searches keys by value in any locale, fuzzy unless exact', async () => {
     const { project } = await createTestProject({
       'src/locales/en.json': json({
@@ -77,6 +108,44 @@ describe('project read path', () => {
     expect(found('svchg')).toEqual(['save:en:Save changes'])
     expect(found('svchg', true)).toEqual([])
     expect(found('')).toEqual([])
+  })
+
+  it('ranks whole values, containing values, templates by fixed text and fuzzy matches across locales', async () => {
+    const query = 'Hello Anna!'
+    const { project } = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'locales/en.json': json({
+        literal: 'Hello {name}!',
+        specific: 'hello {name}!',
+        broad: 'hello {rest}',
+        substring: 'Note: Hello Anna!',
+        fuzzy: 'Hello Aunt Anna!',
+        placeholderOnly: '{name}',
+      }),
+      'locales/fr.json': json({ literal: query, specific: 'HELLO {who}!' }),
+    }, {
+      resources: [
+        { pattern: 'locales/{locale}.json' },
+      ],
+    })
+
+    expect(project.search(query, { matchTemplates: true }).map(m => [m.key, m.locale, m.value])).toEqual([
+      ['literal', 'fr', query],
+      ['substring', 'en', 'Note: Hello Anna!'],
+      ['specific', 'en', 'hello {name}!'],
+      ['broad', 'en', 'hello {rest}'],
+      ['fuzzy', 'en', 'Hello Aunt Anna!'],
+    ])
+    expect(project.search(query, { matchTemplates: true, exact: true }).map(m => m.key))
+      .toEqual([
+        'literal',
+        'substring',
+        'specific',
+        'broad',
+      ])
+    expect(project.search(query).map(m => m.key)).toEqual(['literal', 'substring', 'fuzzy'])
   })
 
   it('treats locales with a fallback as overrides', async () => {
@@ -146,6 +215,7 @@ describe('project read path', () => {
         type: 'delete',
         key: 'save',
         locales: ['en-US'],
+        layer: 'global',
       },
     ])
   })
@@ -212,6 +282,18 @@ describe('project read path', () => {
     const codes = project.analyze().diagnostics.map(d => d.code)
     expect(codes).toContain('key-conflict')
     expect(codes).toContain('invalid-resource')
+  })
+
+  it('reads a JSON resource saved with a UTF-8 BOM', async () => {
+    const { project } = await createTestProject({
+      'src/locale/en/error.json': `\uFEFF${json({ unknown: 'Unknown error' })}`,
+    }, {
+      resources: [
+        { pattern: 'src/locale/{locale}/{namespace}.json' },
+      ],
+    })
+    expect(project.keys()).toEqual(['error.unknown'])
+    expect(project.analyze().diagnostics.map(d => d.code)).not.toContain('invalid-resource')
   })
 
   it('honours check overrides, strict mode and ignoreKeys', async () => {

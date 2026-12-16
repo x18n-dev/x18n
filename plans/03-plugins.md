@@ -28,13 +28,18 @@ interface Plugin {
   readonly checks?: readonly Check[]
   readonly reporters?: readonly Reporter[]
   readonly placeholders?: readonly PlaceholderSyntax[]
+  readonly messageSyntax?: MessageSyntax
   readonly histories?: readonly HistoryProvider[]
   readonly reviewStores?: readonly ReviewStore[]
+  /** 1.x: machine translation services (20-translation.md). */
+  readonly translators?: readonly Translator[]
 
   readonly normalizeKey?: (raw: string, ctx: KeyContext) => string | undefined
   readonly derivedKeys?: readonly string[]
   readonly transformResource?: ResourceTransform
   readonly translatePrompt?: (draft: PromptDraft, ctx: PromptContext) => void
+  /** 1.x: changes a translator's output before checks run (20-translation.md). */
+  readonly transformTranslation?: (value: string, ctx: TransformTranslationContext) => string
   /** Called for each review edit of a plan; the writes it returns go into the same plan (12-reviews.md). */
   readonly reviewEdit?: (edit: ReviewEdit, ctx: ReviewEditContext) => readonly FileWrite[] | undefined
   /** Display data for a locale code (language name, flag, plural categories). The first plugin that returns a value wins; the built-in lenient parse is last. */
@@ -110,6 +115,10 @@ Reads and writes one file format.
 ```ts
 interface Format {
   readonly id: string
+  /** Set this when the format stores each key as a single name. */
+  readonly flatKeys?: boolean
+  /** Adjust key replacements for compound names. Return undefined to use the ordinary edit operations. */
+  readonly editKeys?: (text: string, edits: readonly TextEdit[], ctx: FormatContext) => readonly TextEdit[] | undefined
   readonly extensions: readonly string[] // without dot: ['json']
   readonly parse: (text: string, ctx: FormatContext) => ParseResult
   /** Edits text in place. Preferred; keeps comments and layout. */
@@ -131,8 +140,14 @@ interface ParseResult {
 }
 
 type MessageOp
-  = | { type: 'set', path: readonly string[], value: MessageLeaf }
-    | { type: 'delete', path: readonly string[] }
+  = | {
+    type: 'set'
+    path: readonly string[]
+    value: MessageLeaf
+    /** What each new parent on the path is, `array` or `object` (`shape[i]` is the node at `path.slice(0, i + 1)`). A parent that exists keeps its shape. Without a shape a new parent is an object. */
+    shape?: readonly ('array' | 'object')[]
+  }
+  | { type: 'delete', path: readonly string[] }
 // Renames are planned by core: in-place key text edits, or delete + set (D33).
 ```
 
@@ -204,8 +219,14 @@ interface CallSpec {
   readonly namespace?: NamespaceSource
   /** The callee is a factory that returns the translate function, for example `useI18n()` returning `{ t }`. */
   readonly factory?: boolean
+  /** The call returns the message text, so its value can replace the call. `false` for `te` (a boolean), `tm` (the subtree) or `selectTranslate` (an observable). Default true. */
+  readonly text?: boolean
   /** Type names that mark a parameter or prop as a translate function: ['TFunction']. */
   readonly types?: readonly string[]
+  /** The call returns everything under its key (vue-i18n `tm('list')`). The messages below the key count as used. `{ option }`: only when the call writes that option and its value is not plainly false (i18next `returnObjects`). */
+  readonly subtree?: boolean | { readonly option: string }
+  /** The callee is a store; these functions read it (`['get']`: `get(_)('key')`, `const tr = get(_)`). `$name` reads a store bound to `name`. */
+  readonly unwrap?: readonly string[]
 }
 ```
 
@@ -245,8 +266,26 @@ Describes placeholders in message values, so checks and prompts can protect them
 interface PlaceholderSyntax {
   readonly id: string
   readonly find: (value: string) => readonly Placeholder[]
+  readonly canMatchTemplate?: (syntaxText: string, occurrences: readonly Placeholder[]) => boolean
 }
 ```
+
+### Message syntax
+
+Describes how a message value becomes the text it renders, when no runtime input is involved. A literal decodes to fixed text (`{'@'}` in vue-i18n is `@`), and a reserved character starts syntax whose text is not the character itself, so a value with one is not fixed text. `Project.staticText` reads the merged syntax of every plugin, and inline code actions and other surfaces use it instead of a list of placeholder patterns.
+
+```ts
+interface MessageSyntax {
+  readonly literals?: readonly LiteralSyntax[]
+  readonly reserved?: string
+}
+interface LiteralSyntax {
+  readonly id: string
+  readonly find: (value: string) => readonly MessageLiteral[]
+}
+```
+
+One walk does the work: `renderMessageText(ctx)` decodes the literals and replaces each placeholder that the caller's `placeholder` callback resolves, and a placeholder that starts inside a literal stays text. `resolveStaticText` is the strict form of the same walk, with no callback, and returns nothing as soon as one placeholder or one reserved character is left. A surface fills params through that callback, never by matching placeholder patterns on the decoded string, so the text a literal decodes to cannot become a placeholder again.
 
 ### Key hooks
 

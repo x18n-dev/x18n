@@ -1,7 +1,7 @@
 import type { Preset } from '@x18n/core'
 import { createLibraryPlugin } from '@x18n/core'
 // Detection and syntax adapted from i18n-ally (MIT), src/frameworks/*
-import { icu } from '../../placeholders'
+import { icu, icuSyntax } from '../../placeholders'
 
 export function nextIntl(): Preset {
   return {
@@ -34,6 +34,16 @@ export function nextIntl(): Preset {
             ],
             keyPrefix: { arg: 0, property: 'namespace' },
           },
+          {
+            // `t.rich` and `t.markup` return markup, `t.raw` the raw value and `t.has` a boolean, so the text cannot
+            // replace them. This spec only carries that answer; its prefix source reads like the first one, so
+            // `pickFactory` never picks it over a spec that holds the namespace rules.
+            callee: ['useTranslations', 'getTranslations'],
+            factory: true,
+            returns: ['t.rich', 't.markup', 't.raw', 't.has'],
+            keyPrefix: { arg: 0 },
+            text: false,
+          },
         ],
         resources: [
           { pattern: 'messages/{locale}.json' },
@@ -54,6 +64,7 @@ export function nextIntl(): Preset {
           },
         ],
         placeholders: [icu],
+        messageSyntax: icuSyntax,
       }),
     ],
   }

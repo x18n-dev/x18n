@@ -39,7 +39,7 @@ const tests: [string, (api: X18nExtensionApi) => Promise<void>][] = [
           ? texts
           : undefined
       })
-      ok(replaced.includes('Hello {name}'))
+      ok(replaced.includes('Hello x'))
     },
   ],
   [
@@ -50,13 +50,46 @@ const tests: [string, (api: X18nExtensionApi) => Promise<void>][] = [
       await settings.update('annotationInPlaceFullMatch', true, ConfigurationTarget.Global)
       try {
         const document = await workspace.openTextDocument(uri)
-        const greeting = await until('a full-match replacement', () => api.inPlace(uri.toString()).replaced.find(r => r.fullMatch && r.text === 'Hello {name}'))
+        const greeting = await until('a full-match replacement', () => api.inPlace(uri.toString()).replaced.find(r => r.fullMatch && r.text === 'Hello x'))
         const { start, end } = greeting.range
         deepStrictEqual(document.getText(new Range(start.line, start.character, end.line, end.character)), `$t('app.greeting', { name: 'x' })`)
       }
       finally {
         await settings.update('annotationInPlaceFullMatch', undefined, ConfigurationTarget.Global)
       }
+    },
+  ],
+  [
+    'shows a component block value in place',
+    async (api) => {
+      const uri = file('src/Block.vue')
+      await window.showTextDocument(uri)
+      const replaced = await until('block in-place decorations', () => {
+        const texts = api.inPlace(uri.toString()).replaced.map(r => r.text)
+        return texts.includes('Block home')
+          ? texts
+          : undefined
+      })
+      ok(replaced.includes('Block home'), replaced.join(', '))
+      ok(!replaced.includes('Home'), replaced.join(', '))
+    },
+  ],
+  [
+    'reports a component block usage count in hover',
+    async () => {
+      const uri = file('src/Block.vue')
+      await window.showTextDocument(uri)
+      const position = await positionOf(uri, 'nav.home')
+      const content = await until('block hover', async () => {
+        const hovers = await commands.executeCommand<{ contents: (string | { value: string })[] }[]>('vscode.executeHoverProvider', uri, position)
+        const text = hovers.flatMap(hover => hover.contents.map(c => typeof c === 'string'
+          ? c
+          : c.value)).join('\n')
+        return text.includes('2 usages (1 in this layer)')
+          ? text
+          : undefined
+      })
+      ok(content.includes('Block home'), content)
     },
   ],
   [
@@ -87,7 +120,8 @@ const tests: [string, (api: X18nExtensionApi) => Promise<void>][] = [
       deepStrictEqual(ids, [
         ...new Set(ids),
       ])
-      ok(ids.some(id => id.startsWith('src/locales/en.json')), ids.join(', '))
+      ok(ids.some(id => id.startsWith('src/App.vue')), ids.join(', '))
+      ok(ids.some(id => id.startsWith('src/typed.ts')), ids.join(', '))
     },
   ],
   [

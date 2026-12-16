@@ -40,7 +40,7 @@ export function registerAgentTools(ctx: DevframeNodeContext, projects: readonly 
     query.confirm
       ? applyOps(p, ops, { answers: query.answers })
       : {
-          ...previewOps(p, ops),
+          ...previewOps(p, ops, query.answers),
           applied: false,
           revision: p.project.revision,
         }
@@ -77,23 +77,26 @@ export function registerAgentTools(ctx: DevframeNodeContext, projects: readonly 
     }
   })
 
-  tool('get', 'read', 'One key: its value in every locale with file and line (and its translation `state` and `description` when the file records them), locales where it is missing, usages in code with a few lines of context, and diagnostics. Check a key with it before creating or renaming one.', KeyQuerySchema, (query) => {
-    const detail = keyDetail(pick(query.project), query.key)
+  tool('get', 'read', 'One key: its value in every locale with file and line (and its translation `state` and `description` when the file records them), locales where it is missing, usages in code with a few lines of context, and diagnostics. Pass `file` for a message of a component block. Check a key with it before creating or renaming one.', KeyQuerySchema, (query) => {
+    const detail = keyDetail(pick(query.project), query.key, query.file)
     if (!detail)
       throw errors.X18N4006({ key: query.key })
     return detail
   })
 
-  tool('search', 'read', 'Find keys by their value, best match first: the key behind a text seen in the app. Searches every locale, ignoring case, and matches fuzzily unless `exact`. Each match has the matched locale and value, and the usages in code with file, line and column.', AgentSearchSchema, (query) => {
+  tool('search', 'read', 'Find keys by their value in any locale, best match first. Search ignores case and matches fuzzily unless `exact`. Use `matchTemplates` for text copied from the app with placeholders filled in. Each match has the locale, the stored value, the `file` that owns a message of a component block, and the usages in code with file, line and column.', AgentSearchSchema, (query) => {
     const p = pick(query.project)
-    const { items, ...rest } = page(p.project.search(query.query, { exact: query.exact }), query)
+    const { items, ...rest } = page(p.project.search(query.query, query), query)
     return {
       ...rest,
       matches: items.map(m => ({
         key: m.key,
+        ...m.file === undefined
+          ? {}
+          : { file: m.file },
         locale: m.locale,
         value: m.value,
-        usages: usageViews(p, p.project.usages({ key: m.key })).map(u => ({
+        usages: usageViews(p, p.project.get(m.key, m.file)?.usages ?? []).map(u => ({
           path: u.path,
           line: u.line,
           column: u.column,
@@ -103,9 +106,9 @@ export function registerAgentTools(ctx: DevframeNodeContext, projects: readonly 
     }
   })
 
-  tool('usages', 'read', 'Usages in code, paged: of one `key` (usages with a computed key under a prefix of it are marked `possible`), of one file (`path`), or all. Each usage has file, line, column and a code snippet.', AgentUsagesSchema, (query) => {
+  tool('usages', 'read', 'Usages in code, paged: of one `key` (usages with a computed key under a prefix of it are marked `possible`), of one file (`path`), of one layer (`file`), or all. Each usage has file, line, column and a code snippet.', AgentUsagesSchema, (query) => {
     const p = pick(query.project)
-    const { items, ...rest } = page(p.project.usages({ key: query.key, path: query.path }), query)
+    const { items, ...rest } = page(p.project.usages({ key: query.key, path: query.path, file: query.file }), query)
     return {
       ...rest,
       usages: usageViews(p, items),
@@ -131,7 +134,13 @@ export function registerAgentTools(ctx: DevframeNodeContext, projects: readonly 
 
   tool('set_messages', 'action', 'Set many messages at once: `messages` is `{ "<locale>": { "<key>": "<value>" } }`, the same shape as `x18n apply`. Files keep their format, key style and order. When a value drops or adds placeholders compared to the source value, nothing is written and `problems` lists them (`applied: false`); fix the values, or pass `force: true`.', AgentSetSchema, (query) => {
     const p = pick(query.project)
-    return applyOps(p, parseMessageBatch(p.project, query.messages), { force: query.force })
+    const ops = parseMessageBatch(p.project, query.messages).map(op => op.type === 'set' && query.file !== undefined
+      ? {
+          ...op,
+          file: query.file,
+        }
+      : op)
+    return applyOps(p, ops, { force: query.force })
   })
 
   tool('reviews', 'read', 'Review threads: comments, approvals, change requests and suggested values on messages, per key and locale, with each thread\'s state. Pass `open: true` for unresolved ones only.', ReviewQuerySchema, (query) => {
@@ -147,6 +156,9 @@ export function registerAgentTools(ctx: DevframeNodeContext, projects: readonly 
       {
         type: 'review',
         key: p.project.parseKey(query.key),
+        ...query.file === undefined
+          ? {}
+          : { file: query.file },
         locale: query.locale,
         review: query.review,
         text: query.text,
@@ -173,6 +185,9 @@ export function registerAgentTools(ctx: DevframeNodeContext, projects: readonly 
       {
         type: 'delete',
         key: p.project.parseKey(query.key),
+        ...query.file === undefined
+          ? {}
+          : { file: query.file },
         locales: query.locales ?? 'all',
       },
     ], query)
@@ -180,7 +195,7 @@ export function registerAgentTools(ctx: DevframeNodeContext, projects: readonly 
 
   tool('delete_unused_keys', 'destructive', 'Delete every unused key (the keys `x18n_keys` lists with `unused: true`) in all locales, optionally only those matching `glob` or `namespace`. Keys that a computed key in code may reach (a template literal prefix, or a computed key under a `keyPrefix` or namespace) are left alone and listed in `kept`; `warnings` names computed keys that may reach any key. Code is not changed. Without `confirm` it returns the plan: `deleted` lists each key with its locales and files. Call again with `confirm: true` to apply it.', UnusedDeletionSchema, query => unusedDeletionView(pick(query.project), query))
 
-  tool('extract_plan', 'read', 'Find hard-coded strings in source files and propose a key, a message and a code replacement for each. Review the items (edit keys, drop items you do not want), then pass them to x18n_extract_apply.', ExtractQuerySchema, (query) => {
+  tool('extract_plan', 'read', 'Find hard-coded strings in source files and propose a key, a message and a code replacement for each. The key names the resource message. The replacement is the code to insert. If you change the key, also update the corresponding message reference in replacement. Preserve other code and the escaping and namespace syntax that the template requires. x18n_extract_apply does not regenerate replacement from the key. Drop items you do not want, then pass the rest to x18n_extract_apply.', ExtractQuerySchema, (query) => {
     const { project } = pick(query.project)
     return toPlanFile(project, findCandidates(project, { files: query.files }))
   })

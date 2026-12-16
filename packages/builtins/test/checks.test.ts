@@ -1,7 +1,165 @@
-import type { UserConfig } from '@x18n/core'
+import type { CheckSetting, JsonValue, UserConfig } from '@x18n/core'
 import { describe, expect, it } from 'vitest'
 import { doubleBraces, nesting, placeholders } from '../src/placeholders'
 import { createTestProject, json } from './_utils'
+
+describe('required-locales', () => {
+  function requireLocales(locales: JsonValue): CheckSetting {
+    return [
+      'warning',
+      { locales },
+    ]
+  }
+
+  it('leaves the locale filter alone by default, even in strict mode', async () => {
+    const { project } = await createTestProject({}, {
+      locales: ['fr'],
+      strict: true,
+    })
+    expect(project.analyze().diagnostics).toEqual([])
+  })
+
+  it('reports a locale only while its last resource is gone', async () => {
+    const { project, files } = await createTestProject({
+      'locales/en/common.json': json({ save: 'Save' }),
+      'locales/fr/common.json': json({ save: 'Enregistrer' }),
+      'locales/fr/shop.json': '{}',
+    }, {
+      resources: [
+        { pattern: 'locales/{locale}/{namespace}.json' },
+      ],
+      checks: {
+        'required-locales': requireLocales(['fr', 'fr']),
+      },
+    })
+    const diagnostics = () => project.analyze().diagnostics.filter(d => d.code === 'required-locales')
+    expect(diagnostics()).toEqual([])
+
+    files.delete('locales/fr/common.json')
+    await project.update([
+      { type: 'delete', path: 'locales/fr/common.json' },
+    ])
+    expect(diagnostics()).toEqual([])
+    expect(project.analyze().diagnostics.some(d => d.code === 'missing-translation')).toBe(true)
+
+    files.delete('locales/fr/shop.json')
+    await project.update([
+      { type: 'delete', path: 'locales/fr/shop.json' },
+    ])
+    expect(diagnostics()).toEqual([
+      {
+        code: 'required-locales',
+        locale: 'fr',
+        severity: 'warning',
+        message: 'No resource found for required locale "fr".',
+        fixes: [],
+      },
+    ])
+    expect(project.locales).toEqual(['en'])
+    expect(project.analyze().coverage.map(c => c.locale)).toEqual(['en'])
+
+    files.set('locales/fr/common.json', '{}')
+    await project.update([
+      { type: 'create', path: 'locales/fr/common.json' },
+    ])
+    expect(diagnostics()).toEqual([])
+  })
+
+  it('matches exact resource codes even for the source locale and locales with fallbacks', async () => {
+    const { project } = await createTestProject({
+      'locales/fr.json': '{}',
+      'locales/zh_CN.json': '{}',
+      'locales/custom.json': '{',
+    }, {
+      sourceLocale: 'en',
+      resources: [
+        { pattern: 'locales/{locale}.json' },
+      ],
+      localeFallbacks: { 'fr-CA': 'fr' },
+      checks: {
+        'required-locales': requireLocales(['en', 'fr-CA', 'zh-CN', 'custom']),
+      },
+    })
+    const { diagnostics } = project.analyze()
+    expect(diagnostics.some(d => d.code === 'invalid-resource')).toBe(true)
+    expect(diagnostics.filter(d => d.code === 'required-locales').map(d => d.locale)).toEqual(['en', 'fr-CA', 'zh-CN'])
+  })
+
+  it('reports filter conflicts as errors and checks the other locales', async () => {
+    const { project } = await createTestProject({}, {
+      sourceLocale: 'en',
+      locales: ['en', 'fr', 'ja'],
+      ignoreLocales: ['fr'],
+      checks: {
+        'required-locales': requireLocales(['fr', 'de', 'ja']),
+      },
+    })
+    expect(project.analyze().diagnostics.map(d => [d.locale, d.severity, d.message])).toEqual([
+      ['fr', 'error', 'Required locale "fr" is excluded by "ignoreLocales".'],
+      ['de', 'error', 'Required locale "de" is excluded by "locales".'],
+      ['ja', 'warning', 'No resource found for required locale "ja".'],
+    ])
+  })
+
+  it('names the root config or plugin that sets the filter', async () => {
+    const config: UserConfig = {
+      sourceLocale: 'en',
+      locales: ['en', 'fr'],
+      checks: {
+        'required-locales': requireLocales(['fr']),
+      },
+    }
+    const inRoot = await createTestProject({}, config, {
+      ignoreLocales: ['fr'],
+    })
+    expect(inRoot.project.analyze().diagnostics.map(d => d.message)).toEqual([
+      'Required locale "fr" is excluded by "ignoreLocales" set in the root config.',
+    ])
+
+    const inPlugin = await createTestProject({
+      'locales/fr.json': '{}',
+    }, {
+      ...config,
+      resources: [
+        { pattern: 'locales/{locale}.json' },
+      ],
+      plugins: [
+        {
+          name: 'acme',
+          config(draft) {
+            draft.ignoreLocales = [...draft.ignoreLocales, 'fr']
+          },
+        },
+      ],
+    })
+    expect(inPlugin.project.analyze().diagnostics.map(d => d.message)).toEqual([
+      'Required locale "fr" is excluded by "ignoreLocales" set by the plugin acme.',
+    ])
+  })
+
+  it('rejects an invalid list once without reporting partial results', async () => {
+    const settings: CheckSetting[] = [
+      'warning',
+      requireLocales([]),
+      requireLocales('fr'),
+      requireLocales(['fr', '']),
+      requireLocales(['fr', 123]),
+    ]
+    for (const setting of settings) {
+      const { project } = await createTestProject({}, {
+        checks: { 'required-locales': setting },
+      })
+      expect(project.analyze().diagnostics).toEqual([
+        {
+          code: 'required-locales',
+          severity: 'error',
+          message: 'Expected "locales" to be a non-empty array of non-empty strings.',
+          fixes: [],
+        },
+      ])
+    }
+  })
+})
 
 async function identical(source: Record<string, string>, target: Record<string, string>, config: UserConfig = {}, locale = 'de'): Promise<string[]> {
   const { project } = await createTestProject({
@@ -99,5 +257,455 @@ describe('identical-to-source', () => {
         },
       ],
     })).toEqual(['de:other'])
+  })
+})
+
+describe('a message of a component block', () => {
+  function component(script: string, block: string): string {
+    return `<script setup lang="ts">\n${script}\n</script>\n<template><p>{{ t('hello') }}</p><p>{{ t('shared') }}</p></template>\n<i18n locale="en">\n${block}\n</i18n>\n`
+  }
+
+  async function project(): Promise<ReturnType<typeof createTestProject> extends Promise<infer T> ? T : never> {
+    return createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': json({ shared: 'Shared', dead: 'Dead' }),
+      'src/locales/de.json': json({ shared: 'Geteilt', dead: 'Tot' }),
+      'src/Hello.vue': component(`const { t } = useI18n({ useScope: 'local' })`, `{\n  "hello": "Hi",\n  "dead": "Block dead"\n}`),
+    })
+  }
+
+  it('is present, not missing, in the locale its block holds', async () => {
+    const { project: p } = await project()
+    const analysis = p.analyze()
+    const en = analysis.coverage.find(c => c.locale === 'en')!
+    const de = analysis.coverage.find(c => c.locale === 'de')!
+    expect(en.missing).not.toContain('hello')
+    // The block holds `en` only, so a target locale still needs the message.
+    expect(de.missing).toContain('hello')
+    expect(analysis.diagnostics.filter(d => d.code === 'missing-translation').map(d => [d.key, d.file])).toEqual([
+      ['hello', 'src/Hello.vue'],
+    ])
+  })
+
+  it('is unused in the layer nothing reads, not only in the spelling', async () => {
+    const { project: p } = await project()
+    const analysis = p.analyze()
+    // Both layers hold `dead` and no call reads either; only the block is listed as unused for `hello`.
+    expect(analysis.unused).toEqual(['dead'])
+    expect(analysis.unusedMessages).toEqual([
+      { key: 'dead', file: undefined },
+      { key: 'dead', file: 'src/Hello.vue' },
+    ])
+    expect(analysis.diagnostics.filter(d => d.code === 'unused-key').map(d => [d.key, d.file, d.message])).toEqual([
+      ['dead', 'src/Hello.vue', '"dead" in src/Hello.vue is not used.'],
+      ['dead', undefined, '"dead" is not used.'],
+    ])
+  })
+
+  it('reports the shared message a block shadows, when nothing reads it', async () => {
+    const { project: p } = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': json({ shared: 'Shared' }),
+      'src/Hello.vue': component(`const { t } = useI18n({ useScope: 'local' })`, `{\n  "hello": "Hi",\n  "shared": "Block shared"\n}`),
+    })
+    const analysis = p.analyze()
+    // The call reads the block, so the shared message of the same spelling is not read anywhere.
+    expect(analysis.unused).toEqual([])
+    expect(analysis.unusedMessages).toEqual([
+      { key: 'shared', file: undefined },
+    ])
+  })
+
+  it('fixes a shared unused key without deleting the block message of the same name', async () => {
+    const { project: p, files } = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': json({ shared: 'Shared', dead: 'Dead' }),
+      'src/locales/de.json': json({ shared: 'Geteilt', dead: 'Tot' }),
+      'src/Hello.vue': component(`const { t } = useI18n({ useScope: 'local' })`, `{\n  "hello": "Hi",\n  "dead": "Block dead"\n}`),
+    })
+    const unused = p.analyze().diagnostics.filter(d => d.code === 'unused-key' && d.file === undefined)
+    expect(unused.map(d => d.key)).toEqual(['dead'])
+    const fixes = p.planFixes(unused, { unsafe: true })
+    expect(fixes.skipped).toEqual([])
+    await p.apply(fixes.plan)
+    expect(p.message('dead', 'en')).toBeUndefined()
+    expect(p.message('dead', 'de')).toBeUndefined()
+    expect(p.message('dead', 'en', 'src/Hello.vue')?.value).toBe('Block dead')
+    expect(files.get('src/locales/en.json')).not.toContain('"dead"')
+    expect(files.get('src/locales/de.json')).not.toContain('"dead"')
+    expect(files.get('src/Hello.vue')).toContain('"dead": "Block dead"')
+  })
+
+  it('locates a message diagnostic in the block that holds it', async () => {
+    const { project: p } = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': json({ hello: 'Hi' }),
+      'src/Hello.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('hello') }}</p></template>\n<i18n locale="en">\n{\n  "hello": ""\n}\n</i18n>\n`,
+    })
+    // The shared `hello` is a different message, so the diagnostic names the block and points at it.
+    expect(p.analyze().diagnostics.filter(d => d.code === 'empty-translation').map(d => [d.key, d.file, d.location?.path])).toEqual([
+      ['hello', 'src/Hello.vue', 'src/Hello.vue'],
+    ])
+  })
+
+  it('checks the placeholders and duplicates of a block in its own layer', async () => {
+    const { project: p } = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': json({ hi: 'Hello {name}' }),
+      'src/locales/de.json': json({ hi: 'Hallo {name}' }),
+      'src/Hello.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('hi') }}</p></template>\n<i18n locale="en">\n{ "hi": "Hello {name}", "a": "A one" }\n</i18n>\n<i18n locale="en">\n{ "a": "A two" }\n</i18n>\n<i18n locale="de">\n{ "hi": "Hallo" }\n</i18n>\n`,
+    })
+    const diagnostics = p.analyze().diagnostics
+    // The block's own de message lacks the placeholder of the block's en message.
+    expect(diagnostics.filter(d => d.code === 'placeholder-mismatch').map(d => [d.key, d.file])).toEqual([
+      ['hi', 'src/Hello.vue'],
+    ])
+    // A duplicate inside the component names the file that owns it.
+    expect(diagnostics.filter(d => d.code === 'key-conflict').map(d => [d.key, d.file])).toEqual([
+      ['a', 'src/Hello.vue'],
+    ])
+  })
+
+  it('fixes a missing key in the layer the call reads', async () => {
+    const { project: p, files } = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': json({ title: 'App' }),
+      'src/locales/de.json': json({ title: 'App de' }),
+      'src/Global.vue': '<template><p>{{ $t(\'title\') }}</p><p>{{ $t(\'new-global\') }}</p></template>\n',
+      'src/Hello.vue': `<script setup lang="ts">
+const { t } = useI18n({ useScope: 'local' })
+</script>
+<template><p>{{ t('title') }}</p><p>{{ t('new-local') }}</p></template>
+<i18n locale="en">
+{ "title": "Hi" }
+</i18n>
+<i18n locale="de">
+{ "title": "Hallo" }
+</i18n>
+`,
+    })
+    const missing = p.analyze().diagnostics.filter(d => d.code === 'missing-key')
+    const local = missing.find(d => d.key === 'new-local')!
+    const global = missing.find(d => d.key === 'new-global')!
+    expect(local.fixes[0]!.ops).toMatchObject([
+      {
+        type: 'set',
+        key: 'new-local',
+        locale: 'en',
+        value: '',
+        file: 'src/Hello.vue',
+      },
+    ])
+    expect(global.fixes[0]!.ops).toMatchObject([
+      {
+        type: 'set',
+        key: 'new-global',
+        locale: 'en',
+        value: '',
+      },
+    ])
+    expect((global.fixes[0]!.ops[0] as { file?: string }).file).toBeUndefined()
+
+    const fixes = p.planFixes(missing)
+    expect(fixes.skipped).toEqual([])
+    await p.apply(fixes.plan)
+    // The local call's key joins its own block; the shared file gains only the global call's key.
+    expect(p.message('new-local', 'en', 'src/Hello.vue')?.value).toBe('')
+    expect(p.message('new-local', 'en')).toBeUndefined()
+    expect(p.message('new-global', 'en')?.value).toBe('')
+    expect(p.message('new-global', 'en', 'src/Hello.vue')).toBeUndefined()
+    expect(files.get('src/locales/en.json')).not.toContain('new-local')
+    expect(files.get('src/Hello.vue')).toContain('new-local')
+  })
+
+  it('fixes a missing block locale in the component, not the shared files', async () => {
+    const { project: p, files } = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': json({ shared: 'Shared' }),
+      'src/locales/de.json': json({ shared: 'Geteilt' }),
+      'src/Global.vue': '<template><p>{{ $t(\'shared\') }}</p></template>\n',
+      'src/Hello.vue': `<script setup lang="ts">
+const { t } = useI18n({ useScope: 'local' })
+</script>
+<template><p>{{ t('only-en') }}</p></template>
+<i18n locale="en">
+{ "only-en": "Only English" }
+</i18n>
+`,
+    })
+    const diagnostics = p.analyze().diagnostics.filter(d => d.code === 'missing-translation')
+    expect(diagnostics.map(d => [d.key, d.file])).toEqual([
+      ['only-en', 'src/Hello.vue'],
+    ])
+    const diagnostic = diagnostics[0]!
+    expect(diagnostic.fixes.map(f => f.level)).toEqual(['safe', 'safe'])
+    expect(diagnostic.fixes[0]!.ops).toMatchObject([
+      {
+        type: 'set',
+        key: 'only-en',
+        locale: 'de',
+        value: '',
+        file: 'src/Hello.vue',
+      },
+    ])
+    const sharedEn = files.get('src/locales/en.json')
+    const sharedDe = files.get('src/locales/de.json')
+    const fixes = p.planFixes(diagnostics)
+    expect(fixes.skipped).toEqual([])
+    await p.apply(fixes.plan)
+    expect(files.get('src/locales/en.json')).toBe(sharedEn)
+    expect(files.get('src/locales/de.json')).toBe(sharedDe)
+    expect(files.get('src/Hello.vue')).toContain('<i18n locale="de">')
+    expect(p.message('only-en', 'de', 'src/Hello.vue')?.value).toBe('')
+    expect(p.message('only-en', 'de')).toBeUndefined()
+    expect(p.analyze().diagnostics.filter(d => d.code === 'missing-translation')).toEqual([])
+  })
+
+  it('treats a message as present in a locale when the shared layer holds it', async () => {
+    const { project: p } = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': json({ title: 'App' }),
+      'src/locales/de.json': json({ title: 'App de' }),
+      'src/Hello.vue': `<script setup lang="ts">
+const { t } = useI18n({ useScope: 'local' })
+</script>
+<template><p>{{ t('title') }}</p></template>
+<i18n locale="en">
+{ "title": "Hi" }
+</i18n>
+`,
+    })
+    const analysis = p.analyze()
+    // The block holds en only; the shared layer holds de, so the message is present in de.
+    expect(analysis.coverage.find(c => c.locale === 'de')!.missing).not.toContain('title')
+    expect(analysis.diagnostics.filter(d => d.code === 'missing-translation')).toEqual([])
+  })
+
+  it('fixes a redundant shared translation without deleting the block message of the same name', async () => {
+    const { project: p, files } = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': json({ title: 'App' }),
+      'src/locales/de.json': json({ title: 'App' }),
+      'src/Global.vue': '<template><p>{{ $t(\'title\') }}</p></template>\n',
+      'src/Hello.vue': `<script setup lang="ts">
+const { t } = useI18n({ useScope: 'local' })
+</script>
+<template><p>{{ t('title') }}</p></template>
+<i18n locale="en">
+{ "title": "Block" }
+</i18n>
+<i18n locale="de">
+{ "title": "Block DE" }
+</i18n>
+`,
+    }, {
+      localeFallbacks: { de: 'en' },
+    })
+    const redundant = p.analyze().diagnostics.filter(d => d.code === 'redundant-translation' && d.file === undefined)
+    expect(redundant.map(d => [d.key, d.locale])).toEqual([
+      ['title', 'de'],
+    ])
+    const fixes = p.planFixes(redundant, { unsafe: true })
+    expect(fixes.skipped).toEqual([])
+    await p.apply(fixes.plan)
+    expect(p.message('title', 'de')).toBeUndefined()
+    expect(p.message('title', 'en')?.value).toBe('App')
+    expect(p.message('title', 'de', 'src/Hello.vue')?.value).toBe('Block DE')
+    expect(files.get('src/locales/de.json')).not.toContain('"title"')
+    expect(files.get('src/Hello.vue')).toContain('"title": "Block DE"')
+  })
+
+  it('reads redundant-translation and identical-to-source in the block layer', async () => {
+    const { project: p } = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': json({ title: 'App', hi: 'Hello' }),
+      'src/locales/de.json': json({ title: 'App de', hi: 'Hallo' }),
+      'src/Hello.vue': `<script setup lang="ts">
+const { t } = useI18n({ useScope: 'local' })
+</script>
+<template><p>{{ t('title') }}</p><p>{{ t('hi') }}</p></template>
+<i18n locale="en">
+{ "title": "Block", "hi": "Hi block" }
+</i18n>
+<i18n locale="de">
+{ "title": "Block", "hi": "Hallo block" }
+</i18n>
+`,
+    }, {
+      localeFallbacks: { de: 'en' },
+      checks: {
+        'identical-to-source': 'warning',
+        'redundant-translation': 'warning',
+      },
+    })
+    const diagnostics = p.analyze().diagnostics
+    expect(diagnostics.filter(d => d.code === 'redundant-translation').map(d => [d.key, d.locale, d.file])).toEqual([
+      ['title', 'de', 'src/Hello.vue'],
+    ])
+    expect(diagnostics.filter(d => d.code === 'identical-to-source').map(d => [d.key, d.locale, d.file])).toEqual([
+      ['title', 'de', 'src/Hello.vue'],
+    ])
+  })
+
+  it('compares params of the shared and block messages of one key against their own placeholders', async () => {
+    const { project: p } = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': json({ greet: 'Hello {user}' }),
+      'src/Global.vue': '<template><p>{{ $t(\'greet\', { name: \'Ada\' }) }}</p><p>{{ $t(\'greet\', { user: \'Ada\' }) }}</p></template>\n',
+      'src/Hello.vue': `<script setup lang="ts">
+const { t } = useI18n({ useScope: 'local' })
+</script>
+<template><p>{{ t('greet', { user: 'Ada' }) }}</p><p>{{ t('greet', { name: 'Ada' }) }}</p></template>
+<i18n locale="en">
+{ "greet": "Hi {name}" }
+</i18n>
+`,
+    })
+    const problems = p.analyze().diagnostics.filter(d => d.code === 'param-mismatch')
+    expect(problems.map(d => [d.location?.path, d.message]).sort()).toEqual([
+      ['src/Global.vue', 'The params of "greet" differ from its placeholders in en: missing user; unused name.'],
+      ['src/Hello.vue', 'The params of "greet" differ from its placeholders in en: missing name; unused user.'],
+    ])
+  })
+
+  it('compares params against the placeholders of the block source', async () => {
+    const { project: p } = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': json({ greet: 'Hello {user}' }),
+      'src/Hello.vue': `<script setup lang="ts">
+const { t } = useI18n({ useScope: 'local' })
+</script>
+<template><p>{{ t('greet', { name: 'Ada' }) }}</p><p>{{ t('greet', { user: 'Ada' }) }}</p></template>
+<i18n locale="en">
+{ "greet": "Hi {name}" }
+</i18n>
+`,
+    })
+    const problems = p.analyze().diagnostics.filter(d => d.code === 'param-mismatch')
+    // The first call matches the block source; the second compares against the block's {name}, not the shared {user}.
+    expect(problems).toHaveLength(1)
+    expect(problems[0]).toMatchObject({
+      key: 'greet',
+      message: 'The params of "greet" differ from its placeholders in en: missing name; unused user.',
+      location: { path: 'src/Hello.vue' },
+    })
+  })
+
+  it('checks linked messages of a block against its own layer and the shared layer', async () => {
+    const { project: p } = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': json({ shared: 'Shared', sharedBad: '@:local' }),
+      'src/Banner.vue': `<template><p>{{ $t('local') }}</p></template>
+<i18n locale="en">
+{ "local": "Local", "good": "@:local", "goodShared": "@:shared", "badMissing": "@:missing", "cross": "@:other" }
+</i18n>
+`,
+      'src/Footer.vue': '<template><p>{{ $t(\'other\') }}</p></template>\n<i18n locale="en">\n{ "other": "Other" }\n</i18n>\n',
+    })
+    expect(p.analyze().diagnostics.filter(d => d.code === 'invalid-syntax').map(d => [d.key, d.file]).sort()).toEqual([
+      ['badMissing', 'src/Banner.vue'],
+      ['cross', 'src/Banner.vue'],
+      ['sharedBad', undefined],
+    ])
+  })
+
+  it('checks key-style of a block key and names the file', async () => {
+    const { project: p } = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': json({ goodKey: 'Good' }),
+      'src/Hello.vue': `<script setup lang="ts">
+const { t } = useI18n({ useScope: 'local' })
+</script>
+<template><p>{{ t('goodKey') }}</p><p>{{ t('Bad_Key') }}</p></template>
+<i18n locale="en">
+{ "goodKey": "Block good", "Bad_Key": "Bad" }
+</i18n>
+`,
+    }, {
+      checks: {
+        'key-style': [
+          'warning',
+          { case: 'camel' },
+        ],
+      },
+    })
+    expect(p.analyze().diagnostics.filter(d => d.code === 'key-style').map(d => [d.key, d.file])).toEqual([
+      ['Bad_Key', 'src/Hello.vue'],
+    ])
+  })
+
+  it('checks glossary terms in the block layer', async () => {
+    const { project: p } = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': json({ title: 'Acme App' }),
+      'src/locales/de.json': json({ title: 'Acme GmbH App' }),
+      'src/Hello.vue': `<script setup lang="ts">
+const { t } = useI18n({ useScope: 'local' })
+</script>
+<template><p>{{ t('title') }}</p></template>
+<i18n locale="en">
+{ "title": "Acme Banner" }
+</i18n>
+<i18n locale="de">
+{ "title": "Acme Banner DE" }
+</i18n>
+`,
+    }, {
+      glossary: [
+        {
+          term: 'Acme',
+          translations: { de: 'Acme GmbH' },
+        },
+      ],
+    })
+    expect(p.analyze().diagnostics.filter(d => d.code === 'glossary').map(d => [d.key, d.locale, d.file])).toEqual([
+      ['title', 'de', 'src/Hello.vue'],
+    ])
+  })
+
+  it('omits file from the fix ops of a shared missing-translation', async () => {
+    const { project: p } = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': json({ title: 'App' }),
+      'src/locales/de.json': '{}\n',
+    })
+    const diagnostic = p.analyze().diagnostics.find(d => d.code === 'missing-translation')!
+    expect(diagnostic.file).toBeUndefined()
+    for (const fix of diagnostic.fixes) {
+      for (const op of fix.ops)
+        expect(Object.hasOwn(op, 'file')).toBe(false)
+    }
   })
 })

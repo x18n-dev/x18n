@@ -34,7 +34,8 @@ exports[`agent tools > names the tools for MCP 1`] = `
         },
         "limit": {
           "description": "Page size. Default 100.",
-          "type": "number",
+          "minimum": 1,
+          "type": "integer",
         },
         "missing": {
           "description": "Only keys missing or empty in this locale.",
@@ -62,11 +63,15 @@ exports[`agent tools > names the tools for MCP 1`] = `
     "safety": "read",
   },
   {
-    "description": "One key: its value in every locale with file and line (and its translation \`state\` and \`description\` when the file records them), locales where it is missing, usages in code with a few lines of context, and diagnostics. Check a key with it before creating or renaming one.",
+    "description": "One key: its value in every locale with file and line (and its translation \`state\` and \`description\` when the file records them), locales where it is missing, usages in code with a few lines of context, and diagnostics. Pass \`file\` for a message of a component block. Check a key with it before creating or renaming one.",
     "id": "x18n:get",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "properties": {
+        "file": {
+          "description": "The source file that owns the message, for a component's own block. Without it the key is a shared one.",
+          "type": "string",
+        },
         "key": {
           "description": "Full key, for example \`nav.home\` or \`common:save\`.",
           "type": "string",
@@ -84,7 +89,7 @@ exports[`agent tools > names the tools for MCP 1`] = `
     "safety": "read",
   },
   {
-    "description": "Find keys by their value, best match first: the key behind a text seen in the app. Searches every locale, ignoring case, and matches fuzzily unless \`exact\`. Each match has the matched locale and value, and the usages in code with file, line and column.",
+    "description": "Find keys by their value in any locale, best match first. Search ignores case and matches fuzzily unless \`exact\`. Use \`matchTemplates\` for text copied from the app with placeholders filled in. Each match has the locale, the stored value, the \`file\` that owns a message of a component block, and the usages in code with file, line and column.",
     "id": "x18n:search",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
@@ -94,12 +99,17 @@ exports[`agent tools > names the tools for MCP 1`] = `
           "type": "string",
         },
         "exact": {
-          "description": "Only values containing the query. By default a fuzzy match also counts.",
+          "description": "Turn off fuzzy matching.",
           "type": "boolean",
         },
         "limit": {
           "description": "Page size. Default 100.",
-          "type": "number",
+          "minimum": 1,
+          "type": "integer",
+        },
+        "matchTemplates": {
+          "description": "Also match the full query against messages with filled-in placeholders.",
+          "type": "boolean",
         },
         "project": {
           "description": "Project name from \`x18n_status\`. Required only in a monorepo with several projects.",
@@ -118,7 +128,7 @@ exports[`agent tools > names the tools for MCP 1`] = `
     "safety": "read",
   },
   {
-    "description": "Usages in code, paged: of one \`key\` (usages with a computed key under a prefix of it are marked \`possible\`), of one file (\`path\`), or all. Each usage has file, line, column and a code snippet.",
+    "description": "Usages in code, paged: of one \`key\` (usages with a computed key under a prefix of it are marked \`possible\`), of one file (\`path\`), of one layer (\`file\`), or all. Each usage has file, line, column and a code snippet.",
     "id": "x18n:usages",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
@@ -127,13 +137,18 @@ exports[`agent tools > names the tools for MCP 1`] = `
           "description": "\`nextCursor\` of the previous page.",
           "type": "string",
         },
+        "file": {
+          "description": "Only usages the given host file owns, for a component's own block. Without it, every layer.",
+          "type": "string",
+        },
         "key": {
           "description": "Only usages of this key.",
           "type": "string",
         },
         "limit": {
           "description": "Page size. Default 100.",
-          "type": "number",
+          "minimum": 1,
+          "type": "integer",
         },
         "path": {
           "description": "Only usages in this file (path relative to the project root).",
@@ -161,7 +176,8 @@ exports[`agent tools > names the tools for MCP 1`] = `
         },
         "limit": {
           "description": "Page size. Default 100.",
-          "type": "number",
+          "minimum": 1,
+          "type": "integer",
         },
         "locale": {
           "description": "Only diagnostics for these locales.",
@@ -227,7 +243,8 @@ exports[`agent tools > names the tools for MCP 1`] = `
         },
         "limit": {
           "description": "Messages per prompt. Default 50.",
-          "type": "number",
+          "minimum": 1,
+          "type": "integer",
         },
         "locale": {
           "description": "Target locale code, as listed by \`x18n_status\`.",
@@ -272,6 +289,10 @@ exports[`agent tools > names the tools for MCP 1`] = `
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "properties": {
+        "file": {
+          "description": "The source file that owns the messages, for a component's own block. Without it the keys are shared ones.",
+          "type": "string",
+        },
         "force": {
           "description": "Write values even when their placeholders differ from the source value.",
           "type": "boolean",
@@ -323,6 +344,10 @@ exports[`agent tools > names the tools for MCP 1`] = `
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "properties": {
+        "file": {
+          "description": "Only threads of this layer: those the given host file owns. Without it, every layer.",
+          "type": "string",
+        },
         "key": {
           "description": "Only reviews of this key.",
           "type": "string",
@@ -351,6 +376,10 @@ exports[`agent tools > names the tools for MCP 1`] = `
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
       "properties": {
+        "file": {
+          "description": "The source file that owns the message, for a component's own block. Without it the key is a shared one.",
+          "type": "string",
+        },
         "key": {
           "description": "Key of the reviewed message.",
           "type": "string",
@@ -456,6 +485,10 @@ exports[`agent tools > names the tools for MCP 1`] = `
           "description": "Apply the plan. Without it, the tool only returns the plan.",
           "type": "boolean",
         },
+        "file": {
+          "description": "The source file that owns the message, for a component's own block. Without it the key is a shared one.",
+          "type": "string",
+        },
         "key": {
           "description": "Key (or parent of keys) to delete.",
           "type": "string",
@@ -518,7 +551,7 @@ exports[`agent tools > names the tools for MCP 1`] = `
     "safety": "destructive",
   },
   {
-    "description": "Find hard-coded strings in source files and propose a key, a message and a code replacement for each. Review the items (edit keys, drop items you do not want), then pass them to x18n_extract_apply.",
+    "description": "Find hard-coded strings in source files and propose a key, a message and a code replacement for each. The key names the resource message. The replacement is the code to insert. If you change the key, also update the corresponding message reference in replacement. Preserve other code and the escaping and namespace syntax that the template requires. x18n_extract_apply does not regenerate replacement from the key. Drop items you do not want, then pass the rest to x18n_extract_apply.",
     "id": "x18n:extract_plan",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
@@ -812,6 +845,7 @@ exports[`agent tools > reports status, keys, check and the translate prompt 4`] 
       "file": "src/locales/en.json",
       "fixes": [
         {
+          "level": "safe",
           "ops": [
             {
               "key": "pages.about.title",
@@ -823,6 +857,7 @@ exports[`agent tools > reports status, keys, check and the translate prompt 4`] 
           "title": "Add empty values in de",
         },
         {
+          "level": "safe",
           "ops": [
             {
               "key": "pages.about.title",
@@ -909,6 +944,7 @@ exports[`agent tools > reports status, keys, check and the translate prompt 6`] 
     },
   ],
   "missing": [],
+  "otherUsages": [],
   "project": "vue-i18n",
   "reviews": [],
   "usages": [
@@ -963,6 +999,53 @@ exports[`agent tools > returns placeholder problems instead of writing 1`] = `
   "revision": 2,
   "warnings": [],
 }
+`;
+
+exports[`generated extraction RPC > round-trips versioned selections, rejects stale context, and leaves raw apply available 1`] = `
+[
+  {
+    "alternatives": [
+      "{{ $t('{key}'{args}) }}",
+      "t('{key}'{args})",
+    ],
+    "context": "[2,"{{ $t('{key}'{args}) }}",{"attr":"","args":"","text":"Welcome aboard","source":"Welcome aboard","parts":"Welcome aboard"},[],false,{"separator":".","fallback":[],"byFile":{},"fromPath":"dot"},{},"vue-template-text"]",
+    "imports": [],
+    "key": "welcomeAboard",
+    "kind": "vue-template-text",
+    "line": 1,
+    "original": "Welcome aboard",
+    "path": "src/App.vue",
+    "range": {
+      "end": 28,
+      "start": 14,
+    },
+    "replacement": "{{ $t('welcomeAboard') }}",
+    "reused": false,
+    "text": "Welcome aboard",
+    "value": "Welcome aboard",
+  },
+  {
+    "alternatives": [
+      "{{ $t('{key}'{args}) }}",
+      "t('{key}'{args})",
+    ],
+    "context": "[2,"{{ $t('{key}'{args}) }}",{"attr":"","args":"","text":"Another heading","source":"Another heading","parts":"Another heading"},[],false,{"separator":".","fallback":[],"byFile":{},"fromPath":"dot"},{},"vue-template-text"]",
+    "imports": [],
+    "key": "anotherHeading",
+    "kind": "vue-template-text",
+    "line": 1,
+    "original": "Another heading",
+    "path": "src/App.vue",
+    "range": {
+      "end": 51,
+      "start": 36,
+    },
+    "replacement": "{{ $t('anotherHeading') }}",
+    "reused": false,
+    "text": "Another heading",
+    "value": "Another heading",
+  },
+]
 `;
 
 exports[`rpc functions > builds the translate prompt 1`] = `
@@ -1064,6 +1147,7 @@ exports[`rpc functions > details one key with usages and diagnostics 1`] = `
     },
   ],
   "missing": [],
+  "otherUsages": [],
   "project": "vue-i18n",
   "reviews": [],
   "usages": [
@@ -1127,6 +1211,14 @@ exports[`rpc functions > explains the project 1`] = `
         },
         "sourceLocale": "en",
         "strict": false,
+        "translate": {
+          "budget": {},
+          "cache": true,
+          "limit": 200,
+          "locales": {},
+          "retries": 1,
+          "rules": {},
+        },
         "usage": {
           "calls": [
             {
@@ -1135,26 +1227,134 @@ exports[`rpc functions > explains the project 1`] = `
                 "t",
                 "tc",
                 "$tc",
-                "te",
-                "$te",
-                "tm",
-                "$tm",
                 "i18n.t",
                 "i18n.global.t",
                 "$i18n.t",
                 "i18n.tc",
+              ],
+              "params": {
+                "arg": [
+                  1,
+                  2,
+                ],
+                "options": [
+                  "locale",
+                  "fallbackLocale",
+                  "default",
+                  "missing",
+                  "plural",
+                  "escapeParameter",
+                ],
+              },
+            },
+            {
+              "callee": [
+                "te",
+                "$te",
                 "i18n.te",
+                "i18n.global.te",
+                "$i18n.te",
+              ],
+              "text": false,
+            },
+            {
+              "callee": [
+                "tm",
+                "$tm",
+                "i18n.tm",
+                "i18n.global.tm",
+                "$i18n.tm",
+              ],
+              "params": {
+                "arg": [
+                  1,
+                  2,
+                ],
+                "options": [
+                  "locale",
+                  "fallbackLocale",
+                  "default",
+                  "missing",
+                  "plural",
+                  "escapeParameter",
+                ],
+              },
+              "subtree": true,
+              "text": false,
+            },
+            {
+              "callee": "useI18n",
+              "factory": true,
+              "layer": {
+                "default": "file",
+                "file": [
+                  "local",
+                ],
+                "option": "useScope",
+              },
+              "params": {
+                "arg": [
+                  1,
+                  2,
+                ],
+                "options": [
+                  "locale",
+                  "fallbackLocale",
+                  "default",
+                  "missing",
+                  "plural",
+                  "escapeParameter",
+                ],
+              },
+              "returns": [
+                "t",
+                "tc",
               ],
             },
             {
               "callee": "useI18n",
               "factory": true,
+              "layer": {
+                "default": "file",
+                "file": [
+                  "local",
+                ],
+                "option": "useScope",
+              },
               "returns": [
-                "t",
-                "tc",
                 "te",
+              ],
+              "text": false,
+            },
+            {
+              "callee": "useI18n",
+              "factory": true,
+              "layer": {
+                "default": "file",
+                "file": [
+                  "local",
+                ],
+                "option": "useScope",
+              },
+              "params": {
+                "arg": [
+                  1,
+                  2,
+                ],
+                "options": [
+                  "locale",
+                  "fallbackLocale",
+                  "default",
+                  "missing",
+                  "plural",
+                  "escapeParameter",
+                ],
+              },
+              "returns": [
                 "tm",
               ],
+              "subtree": true,
+              "text": false,
             },
           ],
           "derivedKeys": [],
@@ -1359,6 +1559,7 @@ exports[`rpc functions > explains the project 1`] = `
         "x18n:reviews",
         "x18n:reporters",
         "x18n:vue-i18n",
+        "x18n:vue-i18n-legacy",
         "x18n:finder-sfc-blocks",
         "x18n:general",
       ],
@@ -1859,16 +2060,88 @@ exports[`rpc functions > lists usages and the analysis 1`] = `
 
 exports[`rpc functions > lists usages and the analysis 2`] = `
 {
-  "diagnostics": [
+  "project": "vue-i18n",
+  "undefinedUsages": [
+    {
+      "column": 15,
+      "dynamic": false,
+      "key": "app.titel",
+      "kind": "call",
+      "length": 9,
+      "line": 17,
+      "path": "src/App.vue",
+      "possible": false,
+      "raw": "app.titel",
+      "snippet": {
+        "line": 15,
+        "lines": [
+          "    </nav>",
+          "    <p>{{ $t(\`pages.\${page}.title\`) }}</p>",
+          "    <p>{{ $t('app.titel') }}</p>",
+          "    <p>{{ title }}</p>",
+          "  </header>",
+        ],
+      },
+    },
+  ],
+  "unused": [
+    "linked",
+    "unused",
+  ],
+  "unusedMessages": [
+    {
+      "key": "linked",
+    },
+    {
+      "key": "unused",
+    },
+  ],
+}
+`;
+
+exports[`rpc functions > lists versioned generated selections 1`] = `[]`;
+
+exports[`rpc functions > pages diagnostics, errors first, filtered by code and locale 1`] = `
+{
+  "byCode": [
+    {
+      "code": "unused-key",
+      "count": 2,
+      "severity": "warning",
+    },
+    {
+      "code": "empty-translation",
+      "count": 1,
+      "severity": "warning",
+    },
+    {
+      "code": "missing-key",
+      "count": 1,
+      "severity": "error",
+    },
+    {
+      "code": "missing-translation",
+      "count": 1,
+      "severity": "warning",
+    },
+    {
+      "code": "placeholder-mismatch",
+      "count": 1,
+      "severity": "error",
+    },
+  ],
+  "items": [
     {
       "code": "missing-key",
       "file": "src/App.vue",
       "fixes": [
         {
+          "level": "safe",
           "ops": [
             {
               "key": "app.titel",
               "locale": "en",
+              "replace": false,
               "type": "set",
               "value": "",
             },
@@ -1931,6 +2204,7 @@ exports[`rpc functions > lists usages and the analysis 2`] = `
       "file": "src/locales/en.json",
       "fixes": [
         {
+          "level": "safe",
           "ops": [
             {
               "key": "pages.about.title",
@@ -1942,6 +2216,7 @@ exports[`rpc functions > lists usages and the analysis 2`] = `
           "title": "Add empty values in de",
         },
         {
+          "level": "safe",
           "ops": [
             {
               "key": "pages.about.title",
@@ -1972,9 +2247,11 @@ exports[`rpc functions > lists usages and the analysis 2`] = `
       "file": "src/locales/en.json",
       "fixes": [
         {
+          "level": "unsafe",
           "ops": [
             {
               "key": "unused",
+              "layer": "global",
               "locales": "all",
               "type": "delete",
             },
@@ -2000,9 +2277,11 @@ exports[`rpc functions > lists usages and the analysis 2`] = `
       "file": "src/locales/en.json",
       "fixes": [
         {
+          "level": "unsafe",
           "ops": [
             {
               "key": "linked",
+              "layer": "global",
               "locales": "all",
               "type": "delete",
             },
@@ -2024,34 +2303,10 @@ exports[`rpc functions > lists usages and the analysis 2`] = `
       "severity": "warning",
     },
   ],
+  "page": 0,
+  "pageSize": 200,
   "project": "vue-i18n",
-  "undefinedUsages": [
-    {
-      "column": 15,
-      "dynamic": false,
-      "key": "app.titel",
-      "kind": "call",
-      "length": 9,
-      "line": 17,
-      "path": "src/App.vue",
-      "possible": false,
-      "raw": "app.titel",
-      "snippet": {
-        "line": 15,
-        "lines": [
-          "    </nav>",
-          "    <p>{{ $t(\`pages.\${page}.title\`) }}</p>",
-          "    <p>{{ $t('app.titel') }}</p>",
-          "    <p>{{ title }}</p>",
-          "  </header>",
-        ],
-      },
-    },
-  ],
-  "unused": [
-    "linked",
-    "unused",
-  ],
+  "total": 6,
 }
 `;
 

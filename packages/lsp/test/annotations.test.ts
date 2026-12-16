@@ -98,6 +98,35 @@ describe('annotation placement', () => {
     ])
   })
 
+  it('annotates a key of a component block, and a shared key it falls back to', async () => {
+    const text = `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+<template>
+  <p>{{ t('local.only') }}</p>
+  <p>{{ t('nav.about') }}</p>
+</template>
+<i18n locale="en">
+{ "local": { "only": "Own value" } }
+</i18n>
+`
+    const { client, uri } = await open({
+      'package.json': JSON.stringify({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': JSON.stringify({
+        nav: { about: 'About' },
+      }),
+      'src/a.vue': text,
+    })
+    expect(await hints(client, uri('src/a.vue'), text)).toEqual([
+      { after: '<p>{{ t(\'local.only\'', label: 'Own value' },
+      { after: '<p>{{ t(\'nav.about\'', label: 'About' },
+    ])
+  })
+
   it('follows the key over several lines in Svelte and Vue', async () => {
     const svelte = '<script>\n  import { _ } from \'svelte-i18n\'\n</script>\n\n<p>{$_(\n  \'hello.a\'\n)}</p>\n'
     const vue = '<template>\n  <p>{{ $t(\n    \'hello.b\'\n  ) }}</p>\n</template>\n'
@@ -117,6 +146,41 @@ describe('annotation placement', () => {
     expect(await hints(client, uri('src/b.vue'), vue)).toEqual([
       { after: '\'hello.b\'', label: 'B' },
     ])
+  })
+
+  it('shows the decoded text on every surface and keeps it out of the params', async () => {
+    const text = '<template>\n  <p>{{ $t(\'mail.literal\', { name: \'Ada\' }) }}</p>\n  <p>{{ $t(\'mail.param\', { name: \'Ada\' }) }}</p>\n</template>\n'
+    const { client, uri } = await open({
+      'package.json': JSON.stringify({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'locales/en.json': JSON.stringify({
+        mail: { literal: 'hello {\'{\'}name{\'}\'}', param: 'Hello {name}' },
+      }),
+      'src/a.vue': text,
+    })
+    expect(await hints(client, uri('src/a.vue'), text)).toEqual([
+      { after: '<p>{{ $t(\'mail.literal\'', label: 'hello {name}' },
+      { after: '<p>{{ $t(\'mail.param\'', label: 'Hello Ada' },
+    ])
+    const index = createLineIndex(text)
+    const position = index.position(text.indexOf('\'mail.literal\'') + 2)
+    const hover: { contents: { value: string } } = await client.sendRequest('textDocument/hover', {
+      textDocument: {
+        uri: uri('src/a.vue'),
+      },
+      position,
+    })
+    expect(hover.contents.value).toContain('hello {name}')
+    const items: { label: string }[] = await client.sendRequest('textDocument/completion', {
+      textDocument: {
+        uri: uri('src/a.vue'),
+      },
+      position,
+    })
+    const item = items.find(entry => entry.label === 'mail.literal')!
+    const resolved: { documentation?: { value: string } } = await client.sendRequest('completionItem/resolve', item)
+    expect(resolved.documentation?.value).toContain('hello {name}')
   })
 
   it('keeps its place after an emoji, wide text and CRLF line ends', async () => {

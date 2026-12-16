@@ -29,7 +29,9 @@
     "values": "Valores",
     "showAllLocales": "Mostrar todos os idiomas",
     "file": "Arquivo",
-    "description": "Nota"
+    "description": "Nota",
+    "otherLayers": "Outras camadas ({count})",
+    "sharedLayer": "Compartilhado"
   },
   "edit": {
     "dismiss": "Dispensar",
@@ -52,7 +54,8 @@
     "new": "Cria uma chave nova",
     "none": "Nenhuma string fixa encontrada.",
     "one": "Extrair esta string",
-    "strings": "Strings: {count}"
+    "strings": "Strings: {count}",
+    "uncertain": "Pareado por ordem: o mesmo texto apareceu ou desapareceu em outro lugar, verifique esta chave antes de extrair."
   },
   "keys": {
     "allNamespaces": "Todos os namespaces",
@@ -78,7 +81,31 @@
     "sort": "Ordem",
     "sortKey": "Chave",
     "sortRecent": "Alteradas recentemente",
-    "reviewed": "Com revisão"
+    "reviewed": "Com revisão",
+    "helpMenu": "Clique direito ou Shift+F10 para ações"
+  },
+  "menu": {
+    "keyLabel": "Ações para {key}",
+    "valueLabel": "Ações para {key} em {locale}",
+    "open": "Abrir chave",
+    "rename": "Renomear chave",
+    "renameLabel": "Novo nome para {key}",
+    "copyKey": "Copiar chave",
+    "copyValue": "Copiar valor",
+    "copyPrompt": "Copiar prompt de tradução",
+    "openFile": "Abrir no editor",
+    "edit": "Editar valor",
+    "review": "Revisão",
+    "comment": "Comentar…",
+    "requestChange": "Pedir alteração…",
+    "suggest": "Sugerir um valor…",
+    "markFresh": "Marcar como atualizado",
+    "fixes": "Correções",
+    "loadingFixes": "Procurando correções…",
+    "deleteKey": "Excluir chave",
+    "deleteValue": "Excluir em {locale}",
+    "confirm": "Clique de novo para confirmar",
+    "failed": "Não realizado: {message}"
   },
   "locale": {
     "complete": "Todas as chaves estão traduzidas.",

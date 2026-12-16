@@ -4,11 +4,14 @@ import type { KeyContext, PluralForm, Scope, UsageCandidate } from '../types/plu
 import { keyJoiner, pathMatcher } from '../keys'
 
 export interface UsageResolver {
+  readonly scopeAt: (scopes: readonly Scope[], path: string, range: TextRange) => Omit<Scope, 'range'>
   /** `has` tells whether a key exists, for optional key prefixes and the fallback namespaces. */
   readonly resolve: (candidate: UsageCandidate, scopes: readonly Scope[], path: string, scanner: string, has: (key: KeyString) => boolean) => Usage
 }
 
 function innermost(scopes: readonly Scope[], range: TextRange): Scope | undefined {
+  if (scopes.length === 0)
+    return undefined
   let best: Scope | undefined
   for (const scope of scopes) {
     const contains = scope.range.start <= range.start && scope.range.end >= range.end
@@ -16,6 +19,22 @@ function innermost(scopes: readonly Scope[], range: TextRange): Scope | undefine
       best = scope
   }
   return best
+}
+
+function attachOptionalFields(usage: { -readonly [K in keyof Usage]: Usage[K] }, candidate: UsageCandidate): Usage {
+  if (candidate.params)
+    usage.params = candidate.params
+  if (candidate.paramValues)
+    usage.paramValues = candidate.paramValues
+  if (candidate.defaultValue !== undefined)
+    usage.defaultValue = candidate.defaultValue
+  if (candidate.description !== undefined)
+    usage.description = candidate.description
+  if (candidate.subtree)
+    usage.subtree = true
+  if (candidate.text !== undefined)
+    usage.text = candidate.text
+  return usage
 }
 
 function joinPrefix(prefix: string, text: string, joiner: string): string {
@@ -45,6 +64,7 @@ export function createUsageResolver(
   const keyOf = (namespace: string | undefined, text: string): KeyString => namespace === undefined
     ? text
     : `${namespace}:${text}`
+  const hasNormalizers = normalizers.length > 0
   // The first normalizer that returns a value wins.
   const normalize = (raw: string, ctx: KeyContext): string => {
     for (const normalizer of normalizers) {
@@ -58,12 +78,38 @@ export function createUsageResolver(
     matches: pathMatcher([glob]),
     namespace,
   }))
+  const hasByFile = byFile.length > 0
+  const namespaceFor = (scope: Scope | undefined, path: string): string | undefined => {
+    if (scope?.namespace !== undefined)
+      return scope.namespace
+    return hasByFile
+      ? byFile.find(rule => rule.matches(path))?.namespace
+      : undefined
+  }
+  const unreadableScope = (candidate: UsageCandidate): boolean | undefined => (namespaced && candidate.unreadableNamespace) || candidate.unreadableKeyPrefix
   return {
+    scopeAt(scopes, path, range) {
+      const scope = innermost(scopes, range)
+      return {
+        namespace: namespaceFor(scope, path) ?? config.namespace.default,
+        keyPrefix: scope?.keyPrefix,
+        optionalPrefix: scope?.optionalPrefix,
+        otherPrefixes: scope?.otherPrefixes,
+        prefixInFallback: scope?.prefixInFallback,
+      }
+    },
     resolve(candidate, scopes, path, scanner, has) {
       const scope = innermost(scopes, candidate.range)
-      let text = normalize(candidate.raw, { path })
-      const scopeNamespace = candidate.namespace ?? scope?.namespace ?? byFile.find(rule => rule.matches(path))?.namespace
-      let scopePrefix = candidate.keyPrefix ?? scope?.keyPrefix
+      let text = hasNormalizers
+        ? normalize(candidate.raw, { path, keySeparator: config.keySeparator })
+        : candidate.raw
+      // A namespace or key prefix the scanner cannot read replaces any the scope gives, so the usage has none.
+      const scopeNamespace = candidate.unreadableNamespace
+        ? undefined
+        : candidate.namespace ?? namespaceFor(scope, path)
+      let scopePrefix = candidate.unreadableKeyPrefix
+        ? undefined
+        : candidate.keyPrefix ?? scope?.keyPrefix
       let namespace: string | undefined
       let explicit = false
       if (namespaced) {
@@ -79,6 +125,11 @@ export function createUsageResolver(
           namespace = scopeNamespace ?? config.namespace.default
         }
       }
+      // Under a namespace or key prefix the scanner cannot read, only a key written with its namespace (`ns:key`) resolves.
+      const unreadable = unreadableScope(candidate)
+      const dynamic = unreadable && !explicit
+        ? 'unknown'
+        : candidate.dynamic
       // An explicit namespace (`t('common:save')`) leaves the scope's key prefix out.
       if (scopePrefix && !explicit) {
         const optional = !candidate.keyPrefix && scope?.optionalPrefix
@@ -86,7 +137,7 @@ export function createUsageResolver(
           ? definedPrefix([
               scopePrefix,
               ...scope.otherPrefixes ?? [],
-            ], text, joiner, candidate.dynamic === 'prefix', lookup => (scope.prefixInFallback
+            ], text, joiner, dynamic === 'prefix', lookup => (scope.prefixInFallback
               ? [namespace, ...fallback]
               : [namespace]).some(ns => has(keyOf(ns, lookup))))
           : scopePrefix
@@ -95,40 +146,29 @@ export function createUsageResolver(
           text = joinPrefix(chosen, text, joiner)
       }
       let key: KeyString | undefined
-      if (candidate.dynamic === 'unknown')
+      if (dynamic === 'unknown')
         key = undefined
       else
         key = keyOf(namespace, text)
-      if (key !== undefined && namespaced && !explicit && candidate.dynamic === false && !has(key))
+      if (key !== undefined && namespaced && !explicit && dynamic === false && !has(key))
         key = fallback.map(ns => keyOf(ns, text)).find(has) ?? key
-      return {
+      return attachOptionalFields({
         key,
         raw: candidate.raw,
         path,
         range: candidate.range,
         expression: candidate.expression,
-        ...candidate.params
-          ? {
-              params: candidate.params,
-            }
-          : {},
-        ...candidate.defaultValue === undefined
-          ? {}
-          : {
-              defaultValue: candidate.defaultValue,
-            },
-        ...candidate.description === undefined
-          ? {}
-          : {
-              description: candidate.description,
-            },
         scanner,
         kind: candidate.kind,
-        dynamic: candidate.dynamic,
+        dynamic,
         locale: candidate.locale,
+        layer: candidate.layer ?? 'global',
+        file: candidate.layer === 'file'
+          ? path
+          : undefined,
         scopeNamespace,
         scopePrefix,
-      }
+      }, candidate)
     },
   }
 }
@@ -203,6 +243,13 @@ const categories: readonly Intl.LDMLPluralRule[] = [
  * `{plural}` and `{ordinal}` are CLDR plural categories, which each locale needs its own set of.
  */
 export function derivedKeys(rules: readonly string[]): DerivedKeys {
+  if (rules.length === 0) {
+    const empty: KeyString[] = []
+    return {
+      basesOf: () => empty,
+      formOf: () => undefined,
+    }
+  }
   const compiled = rules.map((rule) => {
     const parts = rule.split(tokens)
     const type: Intl.PluralRuleType | undefined = parts.includes('{ordinal}')

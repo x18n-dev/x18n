@@ -29,7 +29,9 @@
     "values": "Werte",
     "showAllLocales": "Alle Sprachen anzeigen",
     "file": "Datei",
-    "description": "Notiz"
+    "description": "Notiz",
+    "otherLayers": "Andere Ebenen ({count})",
+    "sharedLayer": "Geteilt"
   },
   "edit": {
     "dismiss": "Schließen",
@@ -52,7 +54,8 @@
     "new": "Legt einen neuen Schlüssel an",
     "none": "Keine fest codierten Strings gefunden.",
     "one": "Diesen String extrahieren",
-    "strings": "Strings: {count}"
+    "strings": "Strings: {count}",
+    "uncertain": "Nach Reihenfolge zugeordnet: derselbe Text ist anderswo erschienen oder verschwunden, prüfe diesen Schlüssel vor dem Extrahieren."
   },
   "keys": {
     "allNamespaces": "Alle Namespaces",
@@ -78,7 +81,31 @@
     "sort": "Sortierung",
     "sortKey": "Schlüssel",
     "sortRecent": "Zuletzt geändert",
-    "reviewed": "Mit Review"
+    "reviewed": "Mit Review",
+    "helpMenu": "Rechtsklick oder Umschalt+F10 für Aktionen"
+  },
+  "menu": {
+    "keyLabel": "Aktionen für {key}",
+    "valueLabel": "Aktionen für {key} in {locale}",
+    "open": "Schlüssel öffnen",
+    "rename": "Schlüssel umbenennen",
+    "renameLabel": "Neuer Name für {key}",
+    "copyKey": "Schlüssel kopieren",
+    "copyValue": "Wert kopieren",
+    "copyPrompt": "Übersetzungs-Prompt kopieren",
+    "openFile": "Im Editor öffnen",
+    "edit": "Wert bearbeiten",
+    "review": "Review",
+    "comment": "Kommentieren…",
+    "requestChange": "Änderung anfordern…",
+    "suggest": "Wert vorschlagen…",
+    "markFresh": "Als aktuell markieren",
+    "fixes": "Korrekturen",
+    "loadingFixes": "Suche nach Korrekturen…",
+    "deleteKey": "Schlüssel löschen",
+    "deleteValue": "In {locale} löschen",
+    "confirm": "Zum Bestätigen erneut klicken",
+    "failed": "Nicht ausgeführt: {message}"
   },
   "locale": {
     "complete": "Alle Schlüssel sind übersetzt.",

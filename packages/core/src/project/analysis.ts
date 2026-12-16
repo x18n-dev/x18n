@@ -1,12 +1,13 @@
 import type { X18nError } from '../errors'
 import type { PluginRegistry } from '../plugins'
 import type { CheckSetting, ResolvedConfig } from '../types/config'
-import type { Diagnostic, JsonObject, KeyString, LocaleCode, LocaleInfo, Message, MessageState, MessageTree, NodeRange, Placeholder, Resource, Severity, Usage } from '../types/model'
-import type { Check, CheckContext, DiagnosticInput, HardString, LocaleCoverage, MessageChange, PluralForm, ScanResult } from '../types/plugin'
+import type { Diagnostic, JsonObject, KeyString, LocaleCode, LocaleInfo, Message, MessageRef, MessageState, MessageTree, NodeRange, Placeholder, Resource, Severity, Usage } from '../types/model'
+import type { Check, CheckContext, DiagnosticInput, LocaleCoverage, MessageChange, PluralForm, ScanResult } from '../types/plugin'
 import type { Analysis } from '../types/project'
-import { keyMatcher } from '../keys'
+import { keyJoiner, keyMatcher } from '../keys'
 import { fallbackChain } from '../locale'
 import { isOutdated } from './history'
+import { dynamicReach } from './unused'
 import { categoriesOf } from './usages'
 
 export interface ResourceState {
@@ -27,10 +28,26 @@ export interface ResourceState {
   readonly states: ReadonlyMap<string, MessageState>
   readonly labels: ReadonlyMap<string, string>
   readonly error: X18nError | undefined
+  /** Read by running the file (`execute: true`), not by parsing it. */
+  readonly execute: boolean
+}
+
+interface UsageChangeVersions {
+  readonly prefix: number
+  readonly unknown: number
+  readonly subtree: number
+  readonly undefined: number
 }
 
 interface AnalyzerState {
   readonly revision: number
+  readonly resourceRevision: number
+  readonly reviewRevision: number
+  readonly historyRevision: number
+  readonly usageRevision: number
+  readonly hardStringsRevision: number
+  readonly scanErrorRevision: number
+  readonly textRevision: number
   readonly sourceLocale: LocaleCode
   readonly locales: readonly LocaleCode[]
   readonly fallbacks: Readonly<Record<LocaleCode, LocaleCode>>
@@ -39,16 +56,33 @@ interface AnalyzerState {
   readonly scanErrors: readonly { readonly error: X18nError, readonly path: string }[]
   readonly discoveryErrors: readonly { readonly error: X18nError, readonly path: string }[]
   readonly messages: ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, readonly Message[]>>
+  /** Messages owned by one source file, by that file's path: the `file` layer. */
+  readonly fileMessages: ReadonlyMap<string, ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, readonly Message[]>>>
+  /** The same messages by key and locale, for a lookup that does not name a file. */
+  readonly fileMessageByKey: ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, readonly Message[]>>
+  /** The source files that own a key: a usage of it reads its own file before the global layer. */
+  readonly filesByKey: ReadonlyMap<KeyString, readonly string[]>
   readonly parents: ReadonlySet<KeyString>
-  readonly usages: readonly Usage[]
+  /** The keys of the nodes that are arrays. */
+  readonly arrays: ReadonlySet<KeyString>
+  readonly usages: () => readonly Usage[]
   readonly usagesByKey: ReadonlyMap<KeyString, readonly Usage[]>
-  readonly prefixUsages: readonly Usage[]
+  readonly prefixKeys: ReadonlyMap<KeyString, number>
+  readonly unknownUsages: readonly Usage[]
+  readonly subtreeKeys: ReadonlyMap<KeyString, number>
+  readonly undefinedUsages: readonly Usage[]
+  readonly dirtyUsageKeys: ReadonlySet<KeyString>
+  readonly structuralUsageChange: boolean
+  readonly usageChangeVersions: UsageChangeVersions
   readonly derived: ReadonlyMap<KeyString, readonly KeyString[]>
+  readonly hasScanners: boolean
   readonly files: ReadonlyMap<string, { readonly result: ScanResult }>
-  readonly history: (key: KeyString, locale: LocaleCode) => MessageChange | undefined
+  readonly hardStringPaths: ReadonlySet<string>
+  readonly history: (key: KeyString, locale: LocaleCode, file?: string) => MessageChange | undefined
   /** Targets the review records mark as written against the current source value. */
   readonly fresh: (key: KeyString, locale: LocaleCode) => boolean
   readonly reviews: CheckContext['reviews']
+  readonly clearDirtyUsageKeys: () => void
 }
 
 export interface AnalyzerOptions {
@@ -59,6 +93,13 @@ export interface AnalyzerOptions {
   readonly formOf: (key: KeyString) => PluralForm | undefined
   readonly localeInfo: (code: LocaleCode) => LocaleInfo
   readonly text: (path: string) => string | undefined
+  /** Whether keys carry a namespace; a scoped dynamic usage reaches only keys of its namespace. */
+  readonly namespaced: () => boolean
+}
+
+/** The level and options of a check in a config: the config setting, else the check's default. */
+export function checkSetting(check: Check, checks: ResolvedConfig['checks']): { level: Severity | 'off', options: JsonObject } {
+  return levelOf(checks[check.id]) ?? { level: check.defaultSeverity, options: {} }
 }
 
 function levelOf(setting: CheckSetting | undefined): { level: Severity | 'off', options: JsonObject } | undefined {
@@ -73,26 +114,39 @@ function levelOf(setting: CheckSetting | undefined): { level: Severity | 'off', 
  * The keys a locale needs: the reference keys, with plural forms swapped for the categories of the locale's
  * language. Forms the language lacks or may leave out (`item_zero` in English, `item_many` in French) count only where they exist.
  */
-function expectedKeys(state: AnalyzerState, options: AnalyzerOptions, reference: readonly KeyString[], locale: LocaleCode): KeyString[] {
+function expectedKeys(state: AnalyzerState, options: AnalyzerOptions, reference: readonly KeyString[], locale: LocaleCode, hasDerived: boolean): readonly KeyString[] {
+  if (!hasDerived)
+    return reference
   const info = options.localeInfo(locale)
   const keys = new Set<KeyString>()
   for (const key of reference) {
     const form = options.formOf(key)
-    if (!form || state.messages.get(key)?.has(locale))
+    if (!form || messageIn(state, key, locale) !== undefined)
       keys.add(key)
     form && categoriesOf(info, form.type, true).forEach(category => keys.add(form.keyOf(category)))
   }
   return [...keys].sort()
 }
 
-function computeCoverage(state: AnalyzerState, options: AnalyzerOptions, sourceKeys: readonly KeyString[]): LocaleCoverage[] {
-  const { messages, sourceLocale } = state
+/** The message of a key in a locale: the global layer, then a component's own block, which is the lookup order of a call. */
+function messageIn(state: AnalyzerState, key: KeyString, locale: LocaleCode): Message | undefined {
+  return state.messages.get(key)?.get(locale)?.[0] ?? state.fileMessageByKey.get(key)?.get(locale)?.[0]
+}
+
+function computeCoverage(state: AnalyzerState, options: AnalyzerOptions, sourceKeys: readonly KeyString[], removed: ReadonlySet<KeyString>, hasDerived: boolean): LocaleCoverage[] {
+  const { sourceLocale } = state
+  const hasRemoved = removed.size > 0
   return state.locales.map((locale) => {
-    const reference = expectedKeys(state, options, sourceKeys, locale)
+    // An item that a delete emptied is gone in every locale, so it is not part of the count either.
+    const expected = expectedKeys(state, options, sourceKeys, locale, hasDerived)
+    const reference = hasRemoved
+      ? expected.filter(key => !removed.has(key))
+      : expected
     const chain = fallbackChain(state.fallbacks, locale)
+    const hasFallbacks = chain.length > 0
     // A variant holds overrides only: what its fallbacks have is inherited, not missing.
-    const inherited = (key: KeyString): boolean => chain.some((code) => {
-      const value = messages.get(key)?.get(code)?.[0]?.value
+    const inherited = (key: KeyString): boolean => hasFallbacks && chain.some((code) => {
+      const value = messageIn(state, key, code)?.value
       return value !== undefined && value !== ''
     })
     const missing: KeyString[] = []
@@ -100,8 +154,9 @@ function computeCoverage(state: AnalyzerState, options: AnalyzerOptions, sourceK
     const outdated: KeyString[] = []
     const needsReview: KeyString[] = []
     const reviewed: KeyString[] = []
+    const checkOutdated = locale !== sourceLocale
     for (const key of reference) {
-      const message = messages.get(key)?.get(locale)?.[0]
+      const message = messageIn(state, key, locale)
       const value = message?.value
       if (value === undefined || value === '') {
         if (inherited(key))
@@ -111,8 +166,12 @@ function computeCoverage(state: AnalyzerState, options: AnalyzerOptions, sourceK
           : empty).push(key)
         continue
       }
-      if (locale !== sourceLocale && isOutdated(state.history(key, sourceLocale), state.history(key, locale)) && !state.fresh(key, locale))
-        outdated.push(key)
+      if (checkOutdated && !state.fresh(key, locale)) {
+        // A key can be stale in one layer and fresh in the other, so both are asked; coverage still lists it once.
+        const staleAt = (file?: string): boolean => isOutdated(state.history(key, sourceLocale, file), state.history(key, locale, file))
+        if (staleAt() || (state.filesByKey.get(key) ?? []).some(file => staleAt(file)))
+          outdated.push(key)
+      }
       if (message?.state === 'needs-review')
         needsReview.push(key)
       else if (message?.state === 'reviewed')
@@ -132,39 +191,125 @@ function computeCoverage(state: AnalyzerState, options: AnalyzerOptions, sourceK
 }
 
 function errorDiagnostics(state: AnalyzerState): Diagnostic[] {
-  return [
-    ...state.discoveryErrors,
-    ...state.resourceErrors,
-    ...state.scanErrors,
-  ].map(({ error, path }) => ({
-    code: 'invalid-resource',
-    severity: error.code.startsWith('X18N3')
-      ? 'warning'
-      : 'error',
-    message: `${error.message} (${error.code})`,
-    key: undefined,
-    locale: undefined,
-    location: {
-      path,
-      range: { start: 0, end: 0 },
-    },
-    fixes: [],
-  }))
+  const out: Diagnostic[] = []
+  for (const list of [state.discoveryErrors, state.resourceErrors, state.scanErrors]) {
+    for (const { error, path } of list) {
+      out.push({
+        code: 'invalid-resource',
+        severity: error.code.startsWith('X18N3')
+          ? 'warning'
+          : 'error',
+        message: `${error.message} (${error.code})`,
+        key: undefined,
+        locale: undefined,
+        location: {
+          path,
+          range: { start: 0, end: 0 },
+        },
+        fixes: [],
+      })
+    }
+  }
+  return out
 }
 
-interface RunChecksInput {
-  readonly config: ResolvedConfig
-  readonly registry: PluginRegistry
-  readonly ctx: Omit<CheckContext, 'options'>
-  readonly state: AnalyzerState
-  readonly ignored: (key: KeyString) => boolean
+function compareDiagnostics(a: Diagnostic, b: Diagnostic): number {
+  const pa = a.location?.path ?? ''
+  const pb = b.location?.path ?? ''
+  if (pa !== pb)
+    return pa.localeCompare(pb)
+  const diff = (a.location?.range.start ?? 0) - (b.location?.range.start ?? 0)
+  if (diff !== 0)
+    return diff
+  return a.code === b.code
+    ? 0
+    : a.code.localeCompare(b.code)
 }
 
-function* runCheck(check: Check, level: Severity, inputs: Iterable<DiagnosticInput>, input: RunChecksInput): Generator<Diagnostic> {
-  const { state, config } = input
-  const resourcePath = (id: string): string => state.resources.find(s => s.resource.id === id)?.resource.path ?? id
+interface ResourceSnapshot {
+  readonly revision: number
+  readonly sourceKeys: readonly KeyString[]
+  readonly allKeys: readonly KeyString[]
+  readonly reference: readonly KeyString[]
+  readonly tombstones: ReadonlySet<KeyString>
+  readonly referenced: ReadonlySet<KeyString>
+  readonly resourcePaths: ReadonlyMap<string, string>
+  readonly resources: readonly Resource[]
+}
+
+interface CheckDeps {
+  usages: boolean
+  unused: boolean
+  dynamic: boolean
+  undefinedUsages: boolean
+  hardStrings: boolean
+  text: boolean
+  coverage: boolean
+  removed: boolean
+  history: boolean
+  reviews: boolean
+}
+
+interface DepVersions {
+  readonly resource: number
+  readonly usages: number
+  readonly unused: number
+  readonly dynamic: number
+  readonly undefinedUsages: number
+  readonly hardStrings: number
+  readonly text: number
+  readonly coverage: number
+  readonly removed: number
+  readonly history: number
+  readonly reviews: number
+}
+
+interface CachedCheck {
+  readonly diagnostics: readonly Diagnostic[]
+  readonly deps: CheckDeps
+  readonly versions: DepVersions
+}
+
+function cacheValid(cached: CachedCheck, current: DepVersions): boolean {
+  if (cached.versions.resource !== current.resource)
+    return false
+  const { deps, versions } = cached
+  if (deps.usages && versions.usages !== current.usages)
+    return false
+  if (deps.unused && versions.unused !== current.unused)
+    return false
+  if (deps.dynamic && versions.dynamic !== current.dynamic)
+    return false
+  if (deps.undefinedUsages && versions.undefinedUsages !== current.undefinedUsages)
+    return false
+  if (deps.hardStrings && versions.hardStrings !== current.hardStrings)
+    return false
+  if (deps.text && versions.text !== current.text)
+    return false
+  if (deps.coverage && versions.coverage !== current.coverage)
+    return false
+  if (deps.removed && versions.removed !== current.removed)
+    return false
+  if (deps.history && versions.history !== current.history)
+    return false
+  if (deps.reviews && versions.reviews !== current.reviews)
+    return false
+  return true
+}
+
+function collectDiagnostics(
+  check: Check,
+  level: Severity,
+  inputs: Iterable<DiagnosticInput>,
+  config: ResolvedConfig,
+  state: AnalyzerState,
+  resourcePaths: ReadonlyMap<string, string>,
+  formOf: (key: KeyString) => PluralForm | undefined,
+  ignored: (key: KeyString) => boolean,
+): Diagnostic[] {
+  const out: Diagnostic[] = []
   for (const item of inputs) {
-    if (item.key !== undefined && input.ignored(item.key))
+    if (item.key !== undefined && ignored(item.key))
       continue
     const severity = config.strict && (item.severity ?? level) === 'warning'
       ? 'error'
@@ -172,49 +317,33 @@ function* runCheck(check: Check, level: Severity, inputs: Iterable<DiagnosticInp
     let location = item.location
     if (!location && item.key !== undefined) {
       // A plural form only a target locale needs (`item_few`) sits at the source's `other` form.
-      const byLocale = state.messages.get(item.key) ?? state.messages.get(input.ctx.formOf(item.key)?.keyOf('other') ?? item.key)
+      const form = formOf(item.key)
+      const key = form?.keyOf('other') ?? item.key
+      // A message of a component's own block sits at that file, not in the shared table.
+      const own = item.file === undefined
+        ? undefined
+        : state.fileMessages.get(item.file)?.get(item.key) ?? state.fileMessages.get(item.file)?.get(key)
+      const byLocale = own ?? state.messages.get(item.key) ?? state.messages.get(key)
       const found = byLocale?.get(item.locale ?? state.sourceLocale)?.[0] ?? byLocale?.get(state.sourceLocale)?.[0]
       if (found) {
         location = {
-          path: resourcePath(found.resource),
+          path: resourcePaths.get(found.resource) ?? found.resource,
           range: found.range?.key ?? { start: 0, end: 0 },
         }
       }
     }
-    yield {
+    out.push({
       code: check.id,
       severity,
       message: item.message,
       key: item.key,
+      ...item.file === undefined
+        ? {}
+        : { file: item.file },
       locale: item.locale,
       location,
       fixes: item.fixes ?? [],
-    }
-  }
-}
-
-function runChecks(input: RunChecksInput): Diagnostic[] {
-  const out: Diagnostic[] = []
-  for (const check of input.registry.checks.values()) {
-    const setting = levelOf(input.config.checks[check.id]) ?? { level: check.defaultSeverity, options: {} }
-    if (setting.level === 'off')
-      continue
-    try {
-      out.push(...runCheck(check, setting.level, check.run({ ...input.ctx, options: setting.options }), input))
-    }
-    catch (error) {
-      out.push({
-        code: check.id,
-        severity: 'error',
-        message: `Check failed: ${error instanceof Error
-          ? error.message
-          : String(error)}`,
-        key: undefined,
-        locale: undefined,
-        location: undefined,
-        fixes: [],
-      })
-    }
+    })
   }
   return out
 }
@@ -224,132 +353,645 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
   let memo: Analysis | undefined
   const ignored = keyMatcher(config.ignoreKeys, config.keySeparator)
   const inUse = keyMatcher(config.usage.keysInUse, config.keySeparator)
+  const hasDerived = config.usage.derivedKeys.length > 0
+  const hasValidators = registry.placeholders.some(syntax => syntax.validate !== undefined)
+  const referenceSyntaxes = registry.placeholders.filter(syntax => syntax.reference)
+  const joiner = keyJoiner(config.keySeparator)
   // Values rarely change between revisions; finding placeholders is the cost of several checks.
   const placeholderCache = new Map<string, readonly Placeholder[]>()
+  const emptyPlaceholders: readonly Placeholder[] = []
+  const emptySyntaxErrors: readonly string[] = []
 
-  function analyze(): Analysis {
-    const state = options.state()
-    if (memo && memo.revision === state.revision)
-      return memo
-    const { sourceLocale, locales, messages } = state
-    const sourceKeys = [
-      ...messages.keys(),
-    ].filter(key => messages.get(key)?.has(sourceLocale)).sort()
-    const allKeys = [
-      ...messages.keys(),
-    ].sort()
+  const placeholders = (value: string): readonly Placeholder[] => {
+    let found = placeholderCache.get(value)
+    if (!found) {
+      if (registry.placeholders.length === 0) {
+        found = emptyPlaceholders
+      }
+      else if (registry.placeholders.length === 1) {
+        found = registry.placeholders[0]!.find(value)
+        if (found.length > 1)
+          found = [...found].sort((a, b) => a.range.start - b.range.start)
+      }
+      else {
+        const list: Placeholder[] = []
+        for (const syntax of registry.placeholders) {
+          const items = syntax.find(value)
+          for (const item of items)
+            list.push(item)
+        }
+        if (list.length > 1)
+          list.sort((a, b) => a.range.start - b.range.start)
+        found = list.length === 0
+          ? emptyPlaceholders
+          : list
+      }
+      if (placeholderCache.size > 100_000)
+        placeholderCache.clear()
+      placeholderCache.set(value, found)
+    }
+    return found
+  }
+
+  const syntaxErrors = hasValidators
+    ? (value: string): string[] => registry.placeholders.flatMap(syntax => syntax.validate?.(value) ?? [])
+    : (): readonly string[] => emptySyntaxErrors
+
+  // Enabled checks resolved once, since config is frozen.
+  const activeChecks: { readonly check: Check, readonly level: Severity, readonly options: JsonObject }[] = []
+  for (const check of registry.checks.values()) {
+    const setting = checkSetting(check, config.checks)
+    if (setting.level !== 'off')
+      activeChecks.push({ check, level: setting.level, options: setting.options })
+  }
+
+  let resourceSnap: ResourceSnapshot | undefined
+  let cachedCoverage: {
+    readonly resourceRevision: number
+    readonly historyRevision: number
+    readonly reviewRevision: number
+    readonly removedVersion: number
+    readonly version: number
+    readonly value: LocaleCoverage[]
+  } | undefined
+  let coverageCounter = 0
+  let cachedReach: {
+    readonly resourceRevision: number
+    readonly unknownVersion: number
+    readonly value: ReturnType<typeof dynamicReach>
+  } | undefined
+
+  /** The unused messages by identity, and the keys of which every layer is unused, kept between analyzes. */
+  let unusedById = new Map<string, MessageRef>()
+  let unusedKeys = new Set<KeyString>()
+  let unusedRefsCache: MessageRef[] | undefined
+  let unusedListCache: KeyString[] | undefined
+  let unusedResourceRevision = -1
+  let unusedRemovedVersion = -1
+  let unusedHasScanners = false
+  let unusedComputed = false
+  let unusedVersion = 0
+  let removedSet: Set<KeyString> = new Set()
+  let removedVersion = 0
+
+  const checkCache = new Map<string, CachedCheck>()
+  let lastErrorKey = ''
+  let lastErrors: Diagnostic[] = []
+  let lastDiagnostics: Diagnostic[] = []
+  let hasDiagnostics = false
+
+  function collectReferenced(messages: AnalyzerState['messages'], sourceLocale: LocaleCode): Set<KeyString> {
+    const referenced = new Set<KeyString>()
+    if (referenceSyntaxes.length === 0)
+      return referenced
+    for (const byLocale of messages.values()) {
+      const value = byLocale.get(sourceLocale)?.[0]?.value
+      if (typeof value !== 'string')
+        continue
+      for (const syntax of referenceSyntaxes) {
+        for (const p of syntax.find(value))
+          referenced.add(p.name)
+      }
+    }
+    return referenced
+  }
+
+  function getResourceSnapshot(state: AnalyzerState): ResourceSnapshot {
+    if (resourceSnap && resourceSnap.revision === state.resourceRevision)
+      return resourceSnap
+    const { sourceLocale, messages } = state
+    const sourceKeys: KeyString[] = []
+    const allKeys: KeyString[] = []
+    const tombstones = new Set<KeyString>()
+    const hasArrays = state.arrays.size > 0
+    // Both layers in one pass, with sets for the keys that must appear once: `includes` here was quadratic.
+    const seen = new Set<KeyString>()
+    const seenSource = new Set<KeyString>()
+    const add = (key: KeyString, byLocale: ReadonlyMap<LocaleCode, readonly Message[]>): void => {
+      if (!seen.has(key)) {
+        seen.add(key)
+        allKeys.push(key)
+      }
+      const sourceEntry = byLocale.get(sourceLocale)
+      if (sourceEntry === undefined)
+        return
+      if (!seenSource.has(key)) {
+        seenSource.add(key)
+        sourceKeys.push(key)
+      }
+      if (hasArrays && sourceEntry[0]?.value === '' && state.arrays.has(key.slice(0, key.lastIndexOf(joiner))))
+        tombstones.add(key)
+    }
+    for (const [key, byLocale] of messages)
+      add(key, byLocale)
+    for (const table of state.fileMessages.values()) {
+      for (const [key, byLocale] of table)
+        add(key, byLocale)
+    }
+    allKeys.sort()
+    sourceKeys.sort()
     const reference = sourceKeys.length > 0
       ? sourceKeys
       : allKeys
-
-    const coverage = computeCoverage(state, options, reference)
-
-    const isDefined = (key: KeyString): boolean =>
-      messages.get(key)?.has(sourceLocale) === true
-      || state.parents.has(key)
-      || (state.derived.get(key)?.length ?? 0) > 0
-      || (sourceKeys.length === 0 && messages.has(key))
-
-    // Without scanned source files every key would look unused.
-    const hasScanners = state.files.size > 0
-    const referenceSyntaxes = registry.placeholders.filter(syntax => syntax.reference)
-    const referenced = new Set<KeyString>()
-    if (referenceSyntaxes.length > 0) {
-      for (const byLocale of messages.values()) {
-        const value = byLocale.get(sourceLocale)?.[0]?.value
-        if (typeof value === 'string')
-          referenceSyntaxes.forEach(syntax => syntax.find(value).forEach(p => referenced.add(p.name)))
-      }
+    const resourcePaths = new Map<string, string>()
+    const resources: Resource[] = []
+    for (const s of state.resources) {
+      resourcePaths.set(s.resource.id, s.resource.path)
+      resources.push(s.resource)
     }
-    const prefixes = [
-      ...new Set(state.prefixUsages.flatMap(usage => usage.key === undefined
-        ? []
-        : [usage.key])),
+    resourceSnap = {
+      revision: state.resourceRevision,
+      sourceKeys,
+      allKeys,
+      reference,
+      tombstones,
+      referenced: collectReferenced(messages, sourceLocale),
+      resourcePaths,
+      resources,
+    }
+    return resourceSnap
+  }
+
+  function updateRemoved(tombstones: ReadonlySet<KeyString>, isUsed: (key: KeyString) => boolean): void {
+    if (tombstones.size === 0) {
+      if (removedSet.size > 0) {
+        removedSet = new Set()
+        removedVersion++
+      }
+      return
+    }
+    const nextRemoved = new Set<KeyString>()
+    for (const key of tombstones) {
+      if (!isUsed(key))
+        nextRemoved.add(key)
+    }
+    if (nextRemoved.size !== removedSet.size || [...nextRemoved].some(k => !removedSet.has(k))) {
+      removedSet = nextRemoved
+      removedVersion++
+    }
+  }
+
+  /** One id per message: the layer and the file that owns it, or the global one. */
+  function unusedId(key: KeyString, file: string | undefined): string {
+    return file === undefined
+      ? key
+      : `${file}\u0000${key}`
+  }
+
+  /** The layers of a key that exist: the global one, then every file that holds it. */
+  function unusedLayersOf(state: AnalyzerState, key: KeyString): (string | undefined)[] {
+    const owners = state.filesByKey.get(key)
+    return [
+      ...state.messages.has(key)
+        ? [undefined]
+        : [],
+      ...owners ?? [],
     ]
-    const isUsed = (key: KeyString): boolean => {
-      if (state.usagesByKey.has(key) || inUse(key) || referenced.has(key))
-        return true
-      if (options.basesOf(key).some(base => state.usagesByKey.has(base) || inUse(base)))
-        return true
-      return prefixes.some(prefix => key.startsWith(prefix))
-    }
-    const unused = hasScanners
-      ? allKeys.filter(key => !isUsed(key))
-      : []
-    const undefinedUsages = state.usages.filter(usage =>
-      usage.dynamic === false && usage.key !== undefined && !isDefined(usage.key))
+  }
 
-    const placeholders = (value: string): ReturnType<CheckContext['placeholders']> => {
-      let found = placeholderCache.get(value)
-      if (!found) {
-        found = registry.placeholders.flatMap(syntax => syntax.find(value)).sort((a, b) => a.range.start - b.range.start)
-        if (placeholderCache.size > 100_000)
-          placeholderCache.clear()
-        placeholderCache.set(value, found)
+  /** The unused layers of one key. Nothing is unused when a dynamic or derived spelling reaches it. */
+  function unusedLayersOfKey(state: AnalyzerState, key: KeyString, reached: (key: KeyString) => boolean, isUnusedAt: (key: KeyString, file: string | undefined) => boolean): { readonly layers: (string | undefined)[], readonly unused: (string | undefined)[] } {
+    const layers = unusedLayersOf(state, key)
+    if (removedSet.has(key) || reached(key))
+      return { layers, unused: [] }
+    return {
+      layers,
+      unused: layers.filter(file => isUnusedAt(key, file)),
+    }
+  }
+
+  /**
+   * Recomputes the unused state of one key, and says whether anything a caller can see changed. A key no layer reads is
+   * added to `unusedKeys`; the same spelling read by one layer keeps its entry on the other.
+   */
+  function refreshKeyUnused(state: AnalyzerState, key: KeyString, reached: (key: KeyString) => boolean, isUnusedAt: (key: KeyString, file: string | undefined) => boolean): boolean {
+    const { layers, unused } = unusedLayersOfKey(state, key, reached, isUnusedAt)
+    let changed = false
+    for (const file of layers) {
+      const id = unusedId(key, file)
+      const want = unused.includes(file)
+      if (want === unusedById.has(id))
+        continue
+      if (want)
+        unusedById.set(id, { key, file })
+      else
+        unusedById.delete(id)
+      changed = true
+    }
+    const complete = layers.length > 0 && unused.length === layers.length
+    if (complete !== unusedKeys.has(key)) {
+      if (complete)
+        unusedKeys.add(key)
+      else
+        unusedKeys.delete(key)
+      changed = true
+    }
+    return changed
+  }
+
+  function unusedStale(state: AnalyzerState): boolean {
+    return !unusedComputed
+      || unusedResourceRevision !== state.resourceRevision
+      || unusedRemovedVersion !== removedVersion
+      || unusedHasScanners !== state.hasScanners
+      || state.structuralUsageChange
+  }
+
+  function sameUnused(
+    refs: ReadonlyMap<string, MessageRef>,
+    keys: ReadonlySet<KeyString>,
+    nextRefs: ReadonlyMap<string, MessageRef>,
+    nextKeys: ReadonlySet<KeyString>,
+  ): boolean {
+    if (refs.size !== nextRefs.size || keys.size !== nextKeys.size)
+      return false
+    for (const id of nextRefs.keys()) {
+      if (!refs.has(id))
+        return false
+    }
+    for (const key of nextKeys) {
+      if (!keys.has(key))
+        return false
+    }
+    return true
+  }
+
+  /**
+   * Every key, from scratch: a resource or removed change can move any of them, and a key that went away has to leave the
+   * lists even when it was the only one.
+   */
+  function rebuildUnused(state: AnalyzerState, allKeys: readonly KeyString[], reached: (key: KeyString) => boolean, isUnusedAt: (key: KeyString, file: string | undefined) => boolean): boolean {
+    const nextRefs = new Map<string, MessageRef>()
+    const nextKeys = new Set<KeyString>()
+    if (state.hasScanners) {
+      for (const key of allKeys) {
+        const { layers, unused } = unusedLayersOfKey(state, key, reached, isUnusedAt)
+        for (const file of unused)
+          nextRefs.set(unusedId(key, file), { key, file })
+        if (layers.length > 0 && unused.length === layers.length)
+          nextKeys.add(key)
       }
-      return found
     }
+    const changed = !unusedComputed || !sameUnused(unusedById, unusedKeys, nextRefs, nextKeys)
+    unusedById = nextRefs
+    unusedKeys = nextKeys
+    unusedResourceRevision = state.resourceRevision
+    unusedRemovedVersion = removedVersion
+    unusedHasScanners = state.hasScanners
+    unusedComputed = true
+    return changed
+  }
 
-    const baseCtx: Omit<CheckContext, 'options'> = {
+  /** The keys a usage change touched, and the derived keys that read them. */
+  function refreshDirtyKeys(state: AnalyzerState, reached: (key: KeyString) => boolean, isUnusedAt: (key: KeyString, file: string | undefined) => boolean): boolean {
+    let changed = false
+    for (const key of state.dirtyUsageKeys) {
+      if (refreshKeyUnused(state, key, reached, isUnusedAt))
+        changed = true
+      if (!hasDerived)
+        continue
+      for (const derived of state.derived.get(key) ?? []) {
+        if (refreshKeyUnused(state, derived, reached, isUnusedAt))
+          changed = true
+      }
+    }
+    return changed
+  }
+
+  /**
+   * Records the unused messages, by identity and by key. A resource change rebuilds every key, a usage change refreshes
+   * the keys that usage touched, so an edit does not walk the project.
+   */
+  function updateUnused(state: AnalyzerState, allKeys: readonly KeyString[], reached: (key: KeyString) => boolean, isUnusedAt: (key: KeyString, file: string | undefined) => boolean): void {
+    const stale = unusedStale(state)
+    if (!stale && state.dirtyUsageKeys.size === 0)
+      return
+    const changed = stale
+      ? rebuildUnused(state, allKeys, reached, isUnusedAt)
+      : refreshDirtyKeys(state, reached, isUnusedAt)
+    if (!changed)
+      return
+    unusedRefsCache = undefined
+    unusedListCache = undefined
+    unusedVersion++
+  }
+
+  function unusedRefs(): readonly MessageRef[] {
+    return unusedRefsCache ??= [
+      ...unusedById.values(),
+    ]
+  }
+
+  function unusedList(): readonly KeyString[] {
+    return unusedListCache ??= [
+      ...unusedKeys,
+    ].sort()
+  }
+
+  function runCheckEntry(
+    entry: { readonly check: Check, readonly level: Severity, readonly options: JsonObject },
+    state: AnalyzerState,
+    snap: ResourceSnapshot,
+    coverage: LocaleCoverage[],
+    reach: ReturnType<typeof dynamicReach>,
+    currentVersions: DepVersions,
+    fallbacksOf: (locale: LocaleCode) => readonly LocaleCode[],
+  ): boolean {
+    const { check, level, options: checkOptions } = entry
+    const cached = checkCache.get(check.id)
+    if (cached && cacheValid(cached, currentVersions))
+      return false
+    const deps: CheckDeps = {
+      usages: false,
+      unused: false,
+      dynamic: false,
+      undefinedUsages: false,
+      hardStrings: false,
+      text: false,
+      coverage: false,
+      removed: false,
+      history: false,
+      reviews: false,
+    }
+    const { messages, fileMessages, fileMessageByKey, sourceLocale, locales, hasScanners, undefinedUsages } = state
+    const layerPaths = [
+      ...fileMessages.keys(),
+    ].sort()
+    const messagesIn = (key: KeyString, locale: LocaleCode, file?: string): readonly Message[] =>
+      (file === undefined
+        ? messages.get(key)
+        : fileMessages.get(file)?.get(key))?.get(locale) ?? []
+    const ctx: CheckContext = {
       config,
+      options: checkOptions,
       sourceLocale,
       locales,
-      fallbacks: locale => fallbackChain(state.fallbacks, locale),
-      resources: state.resources.map(s => s.resource),
-      hasScanners,
-      keys: () => allKeys,
+      fallbacks: fallbacksOf,
+      resources: snap.resources,
+      get hasScanners() {
+        deps.unused = true
+        return hasScanners
+      },
+      // The shared layer only: file layer keys are read through `keysOf(file)`.
+      keys: () => [
+        ...messages.keys(),
+      ],
+      keysOf: file => file === undefined
+        ? [
+            ...messages.keys(),
+          ]
+        : [
+            ...fileMessages.get(file)?.keys() ?? [],
+          ],
+      layers: () => layerPaths,
       * messages(locale) {
-        for (const byLocale of messages.values()) {
-          for (const [code, list] of byLocale) {
-            if (locale === undefined || code === locale)
-              yield list[0]!
+        for (const table of [
+          messages,
+          ...fileMessages.values(),
+        ]) {
+          for (const byLocale of table.values()) {
+            if (locale !== undefined) {
+              const list = byLocale.get(locale)
+              if (list)
+                yield list[0]!
+            }
+            else {
+              for (const list of byLocale.values())
+                yield list[0]!
+            }
           }
         }
       },
-      message: (key, locale) => messages.get(key)?.get(locale)?.[0],
-      duplicates: (key, locale) => messages.get(key)?.get(locale) ?? [],
+      message: (key, locale, file) => file === undefined
+        ? messages.get(key)?.get(locale)?.[0] ?? fileMessageByKey.get(key)?.get(locale)?.[0]
+        : fileMessages.get(file)?.get(key)?.get(locale)?.[0],
+      duplicates: (key, locale, file) => messagesIn(key, locale, file),
       formOf: options.formOf,
-      usages: () => state.usages,
-      coverage: () => coverage,
-      unused: () => unused,
-      undefinedUsages: () => undefinedUsages,
+      usages: () => {
+        deps.usages = true
+        return state.usages()
+      },
+      coverage: () => {
+        deps.coverage = true
+        return coverage
+      },
+      unused: () => {
+        deps.unused = true
+        return unusedList()
+      },
+      unusedMessages: () => {
+        deps.unused = true
+        return unusedRefs()
+      },
+      removed: (key) => {
+        deps.removed = true
+        return removedSet.has(key)
+      },
+      dynamicUsages: (key) => {
+        deps.dynamic = true
+        return reach.reaching(key)
+      },
+      undefinedUsages: () => {
+        deps.undefinedUsages = true
+        return undefinedUsages
+      },
       placeholders,
       placeholderSyntaxes: registry.placeholders,
-      syntaxErrors: value => registry.placeholders.flatMap(syntax => syntax.validate?.(value) ?? []),
+      syntaxErrors: value => [
+        ...syntaxErrors(value),
+      ],
       localeInfo: options.localeInfo,
-      text: options.text,
-      history: state.history,
-      reviews: state.reviews,
-      * hardStrings(): Generator<HardString & { readonly path: string }> {
-        for (const [path, file] of state.files) {
+      text: (path) => {
+        deps.text = true
+        return options.text(path)
+      },
+      history: (key, locale, file) => {
+        deps.history = true
+        return state.history(key, locale, file)
+      },
+      reviews: (filter) => {
+        deps.reviews = true
+        return state.reviews(filter)
+      },
+      * hardStrings() {
+        deps.hardStrings = true
+        for (const path of state.hardStringPaths) {
+          const file = state.files.get(path)
+          if (!file)
+            continue
           for (const hard of file.result.hardStrings ?? [])
             yield { ...hard, path }
         }
       },
     }
+    let checkDiags: Diagnostic[]
+    try {
+      checkDiags = collectDiagnostics(check, level, check.run(ctx), config, state, snap.resourcePaths, options.formOf, ignored)
+    }
+    catch (error) {
+      checkDiags = [
+        {
+          code: check.id,
+          severity: 'error',
+          message: `Check failed: ${error instanceof Error
+            ? error.message
+            : String(error)}`,
+          key: undefined,
+          locale: undefined,
+          location: undefined,
+          fixes: [],
+        },
+      ]
+    }
+    checkCache.set(check.id, {
+      diagnostics: checkDiags,
+      deps,
+      versions: currentVersions,
+    })
+    return true
+  }
 
-    const diagnostics = [
-      ...errorDiagnostics(state),
-      ...runChecks({
-        config,
-        registry,
-        ctx: baseCtx,
-        state,
-        ignored,
-      }),
+  function analyze(): Analysis {
+    const state = options.state()
+    if (memo && memo.revision === state.revision)
+      return memo
+    const snap = getResourceSnapshot(state)
+    const { allKeys, reference, tombstones, referenced } = snap
+
+    let prefixes: KeyString[] | undefined
+    let subtrees: KeyString[] | undefined
+    const getPrefixes = (): KeyString[] => prefixes ??= [
+      ...state.prefixKeys.keys(),
     ]
+    const getSubtrees = (): KeyString[] => subtrees ??= [
+      ...state.subtreeKeys.keys(),
+    ].map(k => `${k}${joiner}`)
 
-    diagnostics.sort((a, b) =>
-      (a.location?.path ?? '').localeCompare(b.location?.path ?? '')
-      || (a.location?.range.start ?? 0) - (b.location?.range.start ?? 0)
-      || a.code.localeCompare(b.code))
+    /** A dynamic, subtree, derived or referenced spelling reaches a key without naming its layer, so it marks the key used. */
+    const reachedBySpelling = (key: KeyString): boolean => {
+      if (inUse(key) || referenced.has(key))
+        return true
+      if (hasDerived && options.basesOf(key).some(base => state.usagesByKey.has(base) || inUse(base)))
+        return true
+      if (state.subtreeKeys.size > 0 && getSubtrees().some(subtree => key.startsWith(subtree)))
+        return true
+      return state.prefixKeys.size > 0 && getPrefixes().some(prefix => key.startsWith(prefix))
+    }
+
+    /** Whether a usage reads the global layer: it is a shared call, or a block of its own file does not hold the key. */
+    const readsGlobal = (usage: Usage, owners: readonly string[] | undefined): boolean =>
+      usage.layer === 'global' || (usage.file !== undefined && owners?.includes(usage.file) !== true)
+
+    /**
+     * A message is unused when no call reads its layer. A call on the file layer reads its own file first, then the global
+     * layer, so a usage marks the message it resolves to rather than the same spelling in another layer. What a dynamic,
+     * subtree, derived or referenced spelling reaches is asked once per key, not once per layer.
+     */
+    const isUnusedAt = (key: KeyString, file: string | undefined): boolean => {
+      const usages = state.usagesByKey.get(key)
+      if (usages === undefined)
+        return true
+      if (file === undefined)
+        return !usages.some(usage => readsGlobal(usage, state.filesByKey.get(key)))
+      return !usages.some(usage => usage.layer === 'file' && usage.file === file)
+    }
+
+    /** True when any layer of the key is read, which is what keeps an emptied array item rather than dropping it. */
+    const anyUsed = (key: KeyString): boolean => {
+      if (reachedBySpelling(key))
+        return true
+      const usages = state.usagesByKey.get(key)
+      return usages !== undefined && (usages.some(usage => readsGlobal(usage, state.filesByKey.get(key))) || state.filesByKey.get(key)?.some(file => usages.some(usage => usage.layer === 'file' && usage.file === file)) === true)
+    }
+
+    updateRemoved(tombstones, anyUsed)
+    updateUnused(state, allKeys, reachedBySpelling, isUnusedAt)
+    state.clearDirtyUsageKeys()
+
+    if (!cachedCoverage
+      || cachedCoverage.resourceRevision !== state.resourceRevision
+      || cachedCoverage.historyRevision !== state.historyRevision
+      || cachedCoverage.reviewRevision !== state.reviewRevision
+      || cachedCoverage.removedVersion !== removedVersion) {
+      cachedCoverage = {
+        resourceRevision: state.resourceRevision,
+        historyRevision: state.historyRevision,
+        reviewRevision: state.reviewRevision,
+        removedVersion,
+        version: ++coverageCounter,
+        value: computeCoverage(state, options, reference, removedSet, hasDerived),
+      }
+    }
+    const coverage = cachedCoverage.value
+
+    if (!cachedReach
+      || cachedReach.resourceRevision !== state.resourceRevision
+      || cachedReach.unknownVersion !== state.usageChangeVersions.unknown) {
+      cachedReach = {
+        resourceRevision: state.resourceRevision,
+        unknownVersion: state.usageChangeVersions.unknown,
+        value: dynamicReach(state.unknownUsages, options.namespaced()),
+      }
+    }
+    const reach = cachedReach.value
+
+    const currentVersions: DepVersions = {
+      resource: state.resourceRevision,
+      usages: state.usageRevision,
+      unused: unusedVersion,
+      dynamic: state.usageChangeVersions.unknown,
+      undefinedUsages: state.usageChangeVersions.undefined,
+      hardStrings: state.hardStringsRevision,
+      text: state.textRevision,
+      coverage: cachedCoverage.version,
+      removed: removedVersion,
+      history: state.historyRevision,
+      reviews: state.reviewRevision,
+    }
+
+    const errorKey = `${state.resourceRevision}:${state.reviewRevision}:${state.scanErrorRevision}`
+    let anyChanged = false
+    if (errorKey !== lastErrorKey) {
+      lastErrors = errorDiagnostics(state)
+      lastErrorKey = errorKey
+      anyChanged = true
+    }
+
+    const fallbackCache = new Map<LocaleCode, LocaleCode[]>()
+    const fallbacksOf = (locale: LocaleCode): readonly LocaleCode[] => {
+      let chain = fallbackCache.get(locale)
+      if (!chain) {
+        chain = fallbackChain(state.fallbacks, locale)
+        fallbackCache.set(locale, chain)
+      }
+      return chain
+    }
+
+    for (const entry of activeChecks) {
+      if (runCheckEntry(entry, state, snap, coverage, reach, currentVersions, fallbacksOf))
+        anyChanged = true
+    }
+
+    if (anyChanged || !hasDiagnostics) {
+      const diagnostics: Diagnostic[] = [...lastErrors]
+      for (const { check } of activeChecks) {
+        const list = checkCache.get(check.id)?.diagnostics
+        if (list)
+          diagnostics.push(...list)
+      }
+      if (diagnostics.length > 1)
+        diagnostics.sort(compareDiagnostics)
+      lastDiagnostics = diagnostics
+      hasDiagnostics = true
+    }
 
     memo = {
       revision: state.revision,
-      diagnostics,
+      diagnostics: lastDiagnostics,
       coverage,
-      unused,
-      undefinedUsages,
+      unused: unusedList(),
+      unusedMessages: unusedRefs(),
+      undefinedUsages: state.undefinedUsages,
     }
     return memo
   }

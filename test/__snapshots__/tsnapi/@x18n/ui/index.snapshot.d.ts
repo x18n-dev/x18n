@@ -8,6 +8,7 @@ export interface AgentCheckQuery extends ProjectQuery, PageQuery {
 }
 export interface AgentDeleteQuery extends ProjectQuery, Confirmable {
   readonly key: KeyString;
+  readonly file?: string | undefined;
   readonly locales?: readonly LocaleCode[] | undefined;
 }
 export interface AgentKeysQuery extends ProjectQuery, PageQuery {
@@ -24,6 +25,7 @@ export interface AgentRenameQuery extends ProjectQuery, Confirmable {
 }
 export interface AgentReviewQuery extends ProjectQuery {
   readonly key: KeyString;
+  readonly file?: string | undefined;
   readonly locale: LocaleCode;
   readonly review: ReviewType;
   readonly text?: string | undefined;
@@ -32,16 +34,18 @@ export interface AgentReviewQuery extends ProjectQuery {
 export interface AgentSearchQuery extends ProjectQuery, PageQuery {
   readonly query: string;
   readonly exact?: boolean | undefined;
+  readonly matchTemplates?: boolean | undefined;
 }
 export interface AgentSetQuery extends ProjectQuery {
   readonly messages: Readonly<Record<LocaleCode, Readonly<Record<string, MessageLeaf>>>>;
+  readonly file?: string | undefined;
   readonly force?: boolean | undefined;
 }
 export interface AgentUsagesQuery extends UsageQuery, PageQuery {}
 export interface AnalysisView {
   readonly project: string;
-  readonly diagnostics: readonly WireDiagnostic[];
   readonly unused: readonly KeyString[];
+  readonly unusedMessages: readonly MessageRef[];
   readonly undefinedUsages: readonly UsageView[];
 }
 export interface ApplyQuery extends PlanQuery {
@@ -55,6 +59,7 @@ export interface ApplyView extends PlanView {
 export interface ChangeGroup extends HistoryView {
   readonly keys: readonly {
     readonly key: KeyString;
+    readonly file?: string | undefined;
     readonly locales: readonly LocaleCode[];
   }[];
   readonly total: number;
@@ -63,15 +68,29 @@ export interface ChangeView {
   readonly type: FileChange["type"];
   readonly path: string;
 }
+export interface DiagnosticCount {
+  readonly code: string;
+  readonly severity: Severity;
+  readonly count: number;
+}
 export interface DiagnosticCounts {
   readonly errors: number;
   readonly warnings: number;
   readonly infos: number;
-  readonly byCode: readonly {
-    readonly code: string;
-    readonly severity: Severity;
-    readonly count: number;
-  }[];
+  readonly byCode: readonly DiagnosticCount[];
+}
+export interface DiagnosticPage {
+  readonly project: string;
+  readonly total: number;
+  readonly page: number;
+  readonly pageSize: number;
+  readonly byCode: readonly DiagnosticCount[];
+  readonly items: readonly WireDiagnostic[];
+}
+export interface DiagnosticQuery extends ProjectQuery {
+  readonly codes?: readonly string[] | undefined;
+  readonly locale?: LocaleCode | undefined;
+  readonly page?: number | undefined;
 }
 export interface ExplainList {
   readonly projects: readonly ExplainView[];
@@ -82,6 +101,9 @@ export interface ExtractApplyQuery extends ProjectQuery {
 export interface ExtractQuery extends ProjectQuery {
   readonly files?: readonly string[] | undefined;
 }
+export interface ExtractSelectionQuery extends ProjectQuery {
+  readonly items: readonly ExtractSelectionInput[];
+}
 export interface HistoryView {
   readonly at: number | null;
   readonly revision: string | undefined;
@@ -90,19 +112,27 @@ export interface HistoryView {
 export interface KeyDetail {
   readonly project: string;
   readonly key: KeyString;
+  readonly file?: string | undefined;
   readonly namespace: string | undefined;
   readonly label: string | undefined;
   readonly messages: readonly MessageView[];
   readonly missing: readonly LocaleCode[];
   readonly usages: readonly UsageView[];
+  readonly otherUsages: readonly KeyDetailUsageGroup[];
   readonly diagnostics: readonly WireDiagnostic[];
   readonly reviews: readonly ReviewThread[];
 }
+export interface KeyDetailUsageGroup {
+  readonly file: string | undefined;
+  readonly usages: readonly UsageView[];
+}
 export interface KeyQuery extends ProjectQuery {
   readonly key: KeyString;
+  readonly file?: string | undefined;
 }
 export interface KeyRow {
   readonly key: KeyString;
+  readonly file?: string | undefined;
   readonly namespace: string | undefined;
   readonly label: string | undefined;
   readonly values: Readonly<Record<LocaleCode, MessageLeaf>>;
@@ -154,6 +184,7 @@ export interface OpenQuery extends ProjectQuery {
 }
 export interface PlanQuery extends ProjectQuery {
   readonly ops: readonly UiEditOp[];
+  readonly answers?: Readonly<Record<string, string>> | undefined;
 }
 export interface PlanView {
   readonly keys: readonly KeyString[];
@@ -194,6 +225,7 @@ export interface PromptQuery extends ProjectQuery {
 }
 export interface ReviewQuery extends ProjectQuery {
   readonly key?: KeyString | undefined;
+  readonly file?: string | undefined;
   readonly locale?: LocaleCode | undefined;
   readonly open?: boolean | undefined;
 }
@@ -219,6 +251,7 @@ export interface UnusedDeletionQuery extends ProjectQuery, Confirmable {
 export interface UnusedDeletionView extends ApplyView {
   readonly deleted: readonly {
     readonly key: KeyString;
+    readonly file?: string | undefined;
     readonly messages: readonly {
       readonly locale: LocaleCode;
       readonly path: string;
@@ -226,15 +259,19 @@ export interface UnusedDeletionView extends ApplyView {
   }[];
   readonly kept: readonly {
     readonly key: KeyString;
+    readonly file?: string | undefined;
     readonly usages: readonly UsageView[];
   }[];
 }
 export interface UsageQuery extends ProjectQuery {
   readonly key?: KeyString | undefined;
   readonly path?: string | undefined;
+  readonly file?: string | undefined;
 }
 export interface UsageView {
   readonly key: KeyString | undefined;
+  readonly file?: string | undefined;
+  readonly messageFile?: string | undefined;
   readonly raw: string;
   readonly path: string;
   readonly line: number;

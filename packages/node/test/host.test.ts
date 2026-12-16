@@ -53,6 +53,64 @@ describe('createNodeHost', () => {
     expect(await createNodeHost(root).cache!.get('k')).toBe('v')
   })
 
+  it('keeps entries the session never read', async () => {
+    const seed = createNodeHost(root)
+    await seed.cache!.set('scan', 'old')
+    await seed.cache!.set('translation', 'Speichern')
+    await seed.flush()
+
+    const host = createNodeHost(root)
+    expect(await host.cache!.get('scan')).toBe('old')
+    await host.cache!.set('scan', 'new')
+    await host.flush()
+
+    const next = createNodeHost(root)
+    expect(await next.cache!.get('scan')).toBe('new')
+    expect(await next.cache!.get('translation')).toBe('Speichern')
+  })
+
+  it('prunes only the namespace a run rebuilt', async () => {
+    const seed = createNodeHost(root)
+    await seed.cache!.set('scan:stale', 'old')
+    await seed.cache!.set('scan:fresh', 'old')
+    await seed.cache!.set('translate:a', 'Speichern')
+    await seed.flush()
+
+    const host = createNodeHost(root)
+    expect(await host.cache!.get('scan:fresh')).toBe('old')
+    await host.cache!.set('scan:fresh', 'new')
+    await host.cache!.prune!('scan:')
+    await host.flush()
+
+    const next = createNodeHost(root)
+    expect(await next.cache!.get('scan:fresh')).toBe('new')
+    expect(await next.cache!.get('scan:stale')).toBeUndefined()
+    expect(await next.cache!.get('translate:a')).toBe('Speichern')
+  })
+
+  it('spends a prune on the flush that applies it', async () => {
+    const seed = createNodeHost(root)
+    await seed.cache!.set('scan:old', 'old')
+    await seed.flush()
+
+    const first = createNodeHost(root)
+    await first.cache!.prune!('scan:')
+    await first.flush()
+
+    // Another command writes a scan entry while the first process is still running.
+    const second = createNodeHost(root)
+    await second.cache!.set('scan:other', 'new')
+    await second.flush()
+
+    await first.cache!.set('translate:a', 'Speichern')
+    await first.flush()
+
+    const next = createNodeHost(root)
+    expect(await next.cache!.get('scan:old')).toBeUndefined()
+    expect(await next.cache!.get('scan:other')).toBe('new')
+    expect(await next.cache!.get('translate:a')).toBe('Speichern')
+  })
+
   it('reads the review identity from git config', async () => {
     await rm(join(root, '.git'), { recursive: true })
     execFileSync('git', ['init', '-q'], { cwd: root })
@@ -88,6 +146,25 @@ describe('loadWorkspace', () => {
     })
     expect(workspace.configFile).toBe(join(root, file))
     expect(workspace.projects[0]!.project.sourceLocale).toBe('de')
+  })
+
+  it('keeps translated answers while a scan rewrites the cache', async () => {
+    const seed = createNodeHost(root)
+    await seed.cache!.set('translate:seed', 'Speichern')
+    await seed.cache!.set('scan:stale', 'old')
+    await seed.flush()
+
+    await write({
+      'x18n.config.json': '{ "sourceLocale": "en" }',
+      'locales/en.json': '{"a":"A"}',
+      'src/a.ts': 't(\'a\')',
+    })
+    const [loaded] = (await loadWorkspace({ cwd: root })).projects
+    await loaded!.host.flush()
+
+    const next = createNodeHost(root)
+    expect(await next.cache!.get('translate:seed')).toBe('Speichern')
+    expect(await next.cache!.get('scan:stale')).toBeUndefined()
   })
 
   it('resolves preset factories in a TS config without a project install', async () => {
@@ -265,5 +342,65 @@ describe('loadWorkspace', () => {
     const [loaded] = (await loadWorkspace({ cwd: root, cache: false })).projects
     expect(loaded!.configFile).toBe(join(root, 'x18n.config.json'))
     expect(loaded!.project.sourceLocale).toBe('fr')
+  })
+
+  describe('execute: true', () => {
+    const config = (pattern: string): string => JSON.stringify({
+      sourceLocale: 'en',
+      presets: ['vue-i18n'],
+      resources: [
+        { pattern, execute: true },
+      ],
+      usage: {
+        include: ['src/**/*.ts'],
+      },
+      history: false,
+    })
+
+    it('runs a TS locale file that is not static, read-only (#136)', async () => {
+      await write({
+        'package.json': '{ "type": "module" }',
+        'x18n.config.json': config('i18n/{locale}.ts'),
+        'i18n/en.ts': 'import { farewell } from \'../shared/text\'\nconst text = String(\'Hello\')\nexport default { greeting: text, nested: { farewell } }\n',
+        'shared/text.ts': 'export const farewell: string = \'Bye\'\n',
+        'src/main.ts': 't(\'greeting\')\nt(\'nested.farewell\')\n',
+      })
+      const [loaded] = (await loadWorkspace({ cwd: root, cache: false })).projects
+      const project = loaded!.project
+      expect(project.keys()).toEqual(['greeting', 'nested.farewell'])
+      expect(project.message('greeting', 'en')?.value).toBe('Hello')
+      const analysis = project.analyze()
+      expect(analysis.diagnostics.filter(d => d.code === 'invalid-resource')).toEqual([])
+      expect(analysis.undefinedUsages).toEqual([])
+      expect(project.resources.find(r => r.path === 'i18n/en.ts')?.readonly).toBe(true)
+    })
+
+    it('calls a loader export with the locale, and re-runs on change', async () => {
+      await write({
+        'x18n.config.json': config('i18n/{locale}.mjs'),
+        'i18n/en.mjs': 'export default async locale => ({ locale })\n',
+        'i18n/de.mjs': 'export default async locale => ({ locale })\n',
+      })
+      const [loaded] = (await loadWorkspace({ cwd: root, cache: false })).projects
+      const project = loaded!.project
+      expect(project.message('locale', 'de')?.value).toBe('de')
+      await write({ 'i18n/de.mjs': 'const value = [\'chan\', \'ged\'].join(\'\')\nexport default () => ({ locale: value })\n' })
+      await project.update([
+        { type: 'change', path: 'i18n/de.mjs' },
+      ])
+      expect(project.message('locale', 'de')?.value).toBe('changed')
+    })
+
+    it('reports a file that throws as X18N2005', async () => {
+      await write({
+        'x18n.config.json': config('i18n/{locale}.mjs'),
+        'i18n/en.mjs': 'throw new Error(\'boom\')\n',
+      })
+      const [loaded] = (await loadWorkspace({ cwd: root, cache: false })).projects
+      const messages = loaded!.project.analyze().diagnostics.filter(d => d.code === 'invalid-resource').map(d => d.message)
+      expect(messages).toEqual([
+        expect.stringMatching(/i18n\/en\.mjs could not be executed: boom \(X18N2005\)/),
+      ])
+    })
   })
 })

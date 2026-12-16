@@ -94,6 +94,16 @@ function defaultDraft(): ConfigDraft {
       file: '.x18n/reviews.yml',
       author: undefined,
     },
+    translate: {
+      translators: undefined,
+      locales: {},
+      subject: undefined,
+      rules: {},
+      limit: 200,
+      budget: {},
+      retries: 1,
+      cache: true,
+    },
     pluginConfigs: {},
   }
 }
@@ -276,6 +286,27 @@ function applyLayer(draft: ConfigDraft, layer: UserConfig, origin: ConfigOrigin,
     }
     mark('review')
   }
+  if (layer.translate !== undefined) {
+    const previous = draft.translate
+    const next = layer.translate
+    draft.translate = {
+      translators: next.translators ?? previous.translators,
+      locales: {
+        ...previous.locales,
+        ...next.locales,
+      },
+      subject: next.subject ?? previous.subject,
+      rules: {
+        ...previous.rules,
+        ...next.rules,
+      },
+      limit: next.limit ?? previous.limit,
+      budget: next.budget ?? previous.budget,
+      retries: next.retries ?? previous.retries,
+      cache: next.cache ?? previous.cache,
+    }
+    mark('translate')
+  }
   if (layer.pluginConfigs !== undefined) {
     draft.pluginConfigs = {
       ...draft.pluginConfigs,
@@ -313,7 +344,7 @@ async function createDetectContext(host: Host, readers: readonly ManifestReader[
     dependencies,
     hasDependency: name => dependencies.has(name),
     hasAnyDependency: names => names.some(name => dependencies.has(name)),
-    fileExists: async pattern => (await host.glob([pattern], { gitignore: true })).length > 0,
+    fileExists: async pattern => (await host.glob([pattern], { ignore: defaultExclude, gitignore: true })).length > 0,
   }
 }
 
@@ -485,6 +516,8 @@ export async function resolveConfig(options: ResolveConfigOptions): Promise<Setu
   await runConfigHooks(finalPlugins, draft, {
     host,
     user: serializablePart(user),
+    dependencies: detectCtx.dependencies,
+    hasDependency: detectCtx.hasDependency,
   }, origins)
   if (options.parent)
     applyLayer(draft, options.parent, 'parent', origins)

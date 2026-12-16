@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { ExtractCandidate } from '@x18n/builtins/extractors'
+import type { ExtractDraft as Draft } from '../extract-drafts'
 import { computed, ref, watch } from 'vue'
 import FilePath from '../components/FilePath.vue'
 import InfoPop from '../components/InfoPop.vue'
@@ -7,35 +7,32 @@ import LocaleFlag from '../components/LocaleFlag.vue'
 import MessageText from '../components/MessageText.vue'
 import UiPage from '../components/ui/UiPage.vue'
 import UiSection from '../components/ui/UiSection.vue'
+import { describeProblem } from '../edit'
+import { mergeDrafts } from '../extract-drafts'
 import { t } from '../i18n'
 import { backend, locales, projectName, useLive } from '../state'
 
-const candidates = useLive((b, project) => b.extractCandidates(project))
+const candidates = useLive(async (b, project) => ({ project, rows: await b.extractCandidates(project) }))
 const table = useLive((b, project) => b.keys(project))
 const existing = computed(() => new Map(table.value?.rows.map(row => [row.key, row])))
 
-interface Draft { id: string, candidate: ExtractCandidate, key: string, picked: boolean }
 const drafts = ref<Draft[]>([])
+const result = ref<{ count: number, files: number }>()
+const failure = ref<string>()
+// Ids of the rows handed to the last apply, so a refresh does not pass their edits to a copy that stayed behind.
+const submitted = ref<readonly string[]>([])
 // Candidates reload after every extraction; keep the picks and edited keys of the strings still left.
+watch(projectName, () => {
+  drafts.value = []
+  submitted.value = []
+  failure.value = undefined
+  result.value = undefined
+}, { flush: 'sync' })
 watch(candidates, (list) => {
-  const previous = new Map(drafts.value.map(d => [d.id, d]))
-  const seen = new Map<string, number>()
-  drafts.value = (list ?? []).map((candidate) => {
-    const base = `${candidate.path}\0${candidate.original}`
-    const n = seen.get(base) ?? 0
-    seen.set(base, n + 1)
-    const id = `${base}\0${n}`
-    const before = previous.get(id)
-    const key = before && before.key !== before.candidate.key
-      ? before.key
-      : candidate.key
-    return {
-      id,
-      candidate,
-      key,
-      picked: before?.picked ?? false,
-    }
-  })
+  if (list?.project !== projectName.value)
+    return
+  drafts.value = mergeDrafts(drafts.value, list?.rows ?? [], submitted.value)
+  submitted.value = []
 })
 
 const byFile = computed(() => {
@@ -48,7 +45,6 @@ const byFile = computed(() => {
   return [...groups]
 })
 const picked = computed(() => drafts.value.filter(d => d.picked))
-const result = ref<{ count: number, files: number }>()
 const busy = ref(false)
 
 async function extract(list: readonly Draft[]): Promise<void> {
@@ -57,14 +53,36 @@ async function extract(list: readonly Draft[]): Promise<void> {
     range: c.range,
     original: c.original,
     key,
-    value: c.value,
-    replacement: c.replacement.replace(c.key, key),
-    imports: c.imports,
+    context: c.context,
   }))
+  const project = projectName.value
+  // Set before the call: the refresh can arrive before this promise settles.
+  submitted.value = list.map(draft => draft.id)
+  failure.value = undefined
+  result.value = undefined
   busy.value = true
   try {
-    const applied = await backend.value!.extractApply({ project: projectName.value, items })
+    const applied = await backend.value!.extractSelected({ project, items })
+    if (project !== projectName.value)
+      return
+    if (!applied.applied) {
+      submitted.value = []
+      failure.value = t('menu.failed', {
+        message: applied.problems.map(describeProblem).join('; '),
+      })
+      return
+    }
     result.value = { count: applied.keys.length, files: applied.changes.length }
+  }
+  catch (error) {
+    if (project !== projectName.value)
+      return
+    submitted.value = []
+    failure.value = t('menu.failed', {
+      message: error instanceof Error
+        ? error.message
+        : String(error),
+    })
   }
   finally {
     busy.value = false
@@ -89,12 +107,19 @@ function differs(draft: Draft): boolean {
         {{ t('extract.apply', { count: picked.length }) }}
       </button>
     </header>
-    <p v-if="candidates && !drafts.length" class="px-4 py-3 color-muted">
+    <div v-if="failure" class="shrink-0 flex items-center gap-2 border-b border-base px-4 py-1.5 color-error" role="alert">
+      <span class="i-ph-x-circle-duotone" />
+      <span class="flex-auto color-base">{{ failure }}</span>
+      <button class="btn-ghost h-7" @click="failure = undefined">
+        {{ t('edit.dismiss') }}
+      </button>
+    </div>
+    <p v-if="candidates && candidates.project === projectName && !drafts.length" class="px-4 py-3 color-muted">
       {{ t('extract.none') }}
     </p>
     <UiSection v-for="([path, list], i) in byFile" :key="path" :index="String(i + 1).padStart(2, '0')" :title="t('extract.strings', { count: list.length })">
       <template #aside>
-        <FilePath :path="path" class="ml-2 flex-auto" />
+        <FilePath :path="path" class="ms-2 flex-auto" />
         <button v-if="backend?.capabilities.write" class="btn-outline" :disabled="busy" @click="extract(list)">
           {{ t('extract.file') }}
         </button>
@@ -102,7 +127,7 @@ function differs(draft: Draft): boolean {
       <div v-for="draft in list" :key="draft.id" class="grid grid-cols-[auto_3rem_1fr_20rem_auto] items-center gap-3 border-b border-base px-4 py-1.5 last:border-b-0">
         <label class="contents">
           <input v-model="draft.picked" type="checkbox" class="accent-[var(--x-fg)]" :disabled="!backend?.capabilities.write">
-          <span class="text-right font-mono text-xs color-faint tabular-nums">{{ draft.candidate.line }}</span>
+          <span class="text-end font-mono text-xs color-faint tabular-nums">{{ draft.candidate.line }}</span>
           <span class="truncate" :title="draft.candidate.text">{{ draft.candidate.text }}</span>
         </label>
         <div class="flex items-center gap-2">
@@ -129,6 +154,16 @@ function differs(draft: Draft): boolean {
             </div>
           </InfoPop>
           <span v-else class="i-ph-plus-circle-duotone shrink-0 text-base color-ok" role="img" :title="t('extract.new')" :aria-label="t('extract.new')" />
+          <InfoPop v-if="draft.uncertain" :label="t('extract.uncertain')" :pinnable="false" align="right">
+            <template #trigger>
+              <button type="button" class="i-ph-warning-circle-duotone shrink-0 text-base color-warn" :title="t('extract.uncertain')" :aria-label="t('extract.uncertain')" />
+            </template>
+            <p class="text-xs color-warn">
+              {{ t('extract.uncertain') }}
+            </p>
+          </InfoPop>
+          <!-- The slot stays empty on the other rows, so the key inputs line up down a file. -->
+          <span v-else class="w-[18px] shrink-0" aria-hidden="true" />
           <input v-model="draft.key" class="input min-w-0 flex-auto font-mono text-xs" :readonly="!backend?.capabilities.write" :aria-label="t('extract.key')">
         </div>
         <button v-if="backend?.capabilities.write" class="btn-icon" :disabled="busy || !draft.key" :title="t('extract.one')" :aria-label="t('extract.one')" @click="extract([draft])">

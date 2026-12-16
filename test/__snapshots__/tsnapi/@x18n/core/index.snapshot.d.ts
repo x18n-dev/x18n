@@ -7,6 +7,7 @@ export interface Analysis {
   readonly diagnostics: readonly Diagnostic[];
   readonly coverage: readonly LocaleCoverage[];
   readonly unused: readonly KeyString[];
+  readonly unusedMessages: readonly MessageRef[];
   readonly undefinedUsages: readonly Usage[];
 }
 export interface Answers {
@@ -15,6 +16,39 @@ export interface Answers {
 export interface ApplyResult {
   readonly revision: number;
   readonly changes: readonly FileChange[];
+}
+export interface ApprovalPlan {
+  readonly plan: Plan;
+  readonly approved: readonly {
+    readonly key: KeyString;
+    readonly locale: LocaleCode;
+    readonly value: string;
+    readonly machine: string | undefined;
+  }[];
+  readonly skipped: readonly ApprovalSkip[];
+}
+export interface ApprovalQuery {
+  readonly locales?: readonly LocaleCode[] | "all" | undefined;
+  readonly glob?: string | undefined;
+  readonly namespace?: string | undefined;
+  readonly machine?: boolean | string | undefined;
+  readonly state?: "needs-review" | "translated" | undefined;
+  readonly thread?: "suggested" | "commented" | "stale-approval" | undefined;
+  readonly values?: readonly {
+    readonly key: KeyString;
+    readonly locale: LocaleCode;
+    readonly value: string;
+  }[] | undefined;
+  readonly stale?: "skip" | "approve" | "mark-fresh" | undefined;
+  readonly overrideChangeRequests?: boolean | undefined;
+  readonly text?: string | undefined;
+  readonly author?: ReviewAuthor | undefined;
+  readonly limit?: number | undefined;
+}
+export interface ApprovalSkip {
+  readonly key: KeyString;
+  readonly locale: LocaleCode;
+  readonly reason: ApprovalSkipReason;
 }
 export interface ArgSource {
   readonly arg: number;
@@ -33,19 +67,30 @@ export interface Builtins {
 export interface CacheStore {
   readonly get: (_: string) => Promise<string | undefined>;
   readonly set: (_: string, _: string) => Promise<void>;
+  readonly prune?: ((_: string) => Promise<void>) | undefined;
 }
 export interface CallSpec {
   readonly callee: string | readonly string[];
   readonly kind?: "call" | "selector" | "accessor" | undefined;
   readonly key?: number | ArgSource | undefined;
   readonly namespace?: ArgSource | string | undefined;
+  readonly layer?: {
+    readonly option?: string | undefined;
+    readonly file?: readonly string[] | undefined;
+    readonly default?: "file" | "global" | undefined;
+  } | undefined;
   readonly keyPrefix?: ArgSource | undefined;
   readonly params?: ParamsSource | undefined;
   readonly defaultValue?: readonly ArgSource[] | undefined;
   readonly description?: string | undefined;
   readonly factory?: boolean | undefined;
   readonly returns?: readonly string[] | undefined;
+  readonly text?: boolean | undefined;
   readonly types?: readonly string[] | undefined;
+  readonly subtree?: boolean | {
+    readonly option: string;
+  } | undefined;
+  readonly unwrap?: readonly string[] | undefined;
 }
 export interface CapabilityConflict {
   readonly capability: "format" | "scanner";
@@ -60,6 +105,7 @@ export interface Check {
   readonly docs?: string | undefined;
   readonly override?: boolean | undefined;
   readonly run: (_: CheckContext) => Iterable<DiagnosticInput>;
+  readonly message?: ((_: MessageCheckInput) => Iterable<MessageDiagnostic>) | undefined;
 }
 export interface CheckContext {
   readonly config: ResolvedConfig;
@@ -70,13 +116,18 @@ export interface CheckContext {
   readonly options: JsonObject;
   readonly hasScanners: boolean;
   readonly keys: () => readonly KeyString[];
+  readonly keysOf: (_?: string) => readonly KeyString[];
+  readonly layers: () => readonly string[];
   readonly messages: (_?: LocaleCode) => Iterable<Message>;
-  readonly message: (_: KeyString, _: LocaleCode) => Message | undefined;
-  readonly duplicates: (_: KeyString, _: LocaleCode) => readonly Message[];
+  readonly message: (_: KeyString, _: LocaleCode, _?: string) => Message | undefined;
+  readonly duplicates: (_: KeyString, _: LocaleCode, _?: string) => readonly Message[];
   readonly formOf: (_: KeyString) => PluralForm | undefined;
   readonly usages: () => Iterable<Usage>;
   readonly coverage: () => readonly LocaleCoverage[];
   readonly unused: () => readonly KeyString[];
+  readonly unusedMessages: () => readonly MessageRef[];
+  readonly removed: (_: KeyString) => boolean;
+  readonly dynamicUsages: (_: KeyString) => readonly Usage[];
   readonly undefinedUsages: () => readonly Usage[];
   readonly placeholders: (_: string) => readonly Placeholder[];
   readonly placeholderSyntaxes: readonly PlaceholderSyntax[];
@@ -86,13 +137,15 @@ export interface CheckContext {
   readonly hardStrings: () => Iterable<HardString & {
     readonly path: string;
   }>;
-  readonly history: (_: KeyString, _: LocaleCode) => MessageChange | undefined;
+  readonly history: (_: KeyString, _: LocaleCode, _?: string) => MessageChange | undefined;
   readonly reviews: (_?: ReviewFilter) => readonly ReviewThread[];
 }
 export interface CheckIds {}
 export interface ConfigContext {
   readonly host: Host;
   readonly user: SerializableConfig;
+  readonly dependencies: ReadonlySet<string>;
+  readonly hasDependency: (_: string) => boolean;
 }
 export interface CreateProjectOptions {
   readonly host: Host;
@@ -120,6 +173,7 @@ export interface Diagnostic {
   readonly severity: Severity;
   readonly message: string;
   readonly key: KeyString | undefined;
+  readonly file?: string | undefined;
   readonly locale: LocaleCode | undefined;
   readonly location: Location | undefined;
   readonly fixes: readonly Fix[];
@@ -127,6 +181,7 @@ export interface Diagnostic {
 export interface DiagnosticInput {
   readonly message: string;
   readonly key?: KeyString | undefined;
+  readonly file?: string | undefined;
   readonly locale?: LocaleCode | undefined;
   readonly location?: Location | undefined;
   readonly severity?: Severity | undefined;
@@ -194,17 +249,40 @@ export interface FileWrite {
   readonly path: string;
   readonly content: string;
 }
+export interface FinderCache {
+  get: <T>(_: string, _: () => T) => T;
+}
 export interface FinderContext {
   readonly host: Host;
   readonly config: ResolvedConfig;
   readonly extensions: readonly string[];
+  readonly cache: FinderCache;
+  readonly changed?: readonly string[] | undefined;
 }
 export interface Fix {
   readonly title: string;
   readonly ops: readonly EditOp[];
+  readonly level?: FixLevel | undefined;
+}
+export interface FixPlan {
+  readonly plan: Plan;
+  readonly fixed: readonly Diagnostic[];
+  readonly skipped: readonly Diagnostic[];
+}
+export interface FixQuery {
+  readonly unsafe?: boolean | undefined;
+}
+export interface FixSummary {
+  readonly applied: boolean;
+  readonly fixed: number;
+  readonly skipped: number;
+  readonly files: readonly string[];
+  readonly warnings: readonly string[];
 }
 export interface Format {
   readonly id: string;
+  readonly flatKeys?: boolean | undefined;
+  readonly editKeys?: ((_: string, _: readonly TextEdit[], _: FormatContext) => readonly TextEdit[] | undefined) | undefined;
   readonly extensions: readonly string[];
   readonly parse: (_: string, _: FormatContext) => ParseResult;
   readonly edit?: ((_: string, _: readonly MessageOp[], _: FormatContext) => readonly TextEdit[]) | undefined;
@@ -270,16 +348,25 @@ export interface Host {
   readonly cache?: CacheStore | undefined;
   readonly logger?: Logger | undefined;
   readonly identity?: (() => Promise<ReviewAuthor | undefined>) | undefined;
+  readonly executeModule?: ((_: string) => Promise<unknown>) | undefined;
+  readonly env?: ((_: string) => string | undefined) | undefined;
+}
+export interface ItemPlaceholder {
+  readonly token: string;
+  readonly raw: string;
+  readonly syntax: string;
 }
 export interface JsonObject {
   readonly [key: string]: JsonValue;
 }
 export interface KeptUnusedKey {
   readonly key: KeyString;
+  readonly file?: string | undefined;
   readonly usages: readonly Usage[];
 }
 export interface KeyContext {
   readonly path: string;
+  readonly keySeparator: KeySeparator;
 }
 export interface KeyFile {
   readonly path: string;
@@ -303,6 +390,7 @@ export interface KeyInfo {
 export interface KeyQuery {
   readonly glob?: string | undefined;
   readonly namespace?: string | undefined;
+  readonly file?: string | undefined;
   readonly missing?: LocaleCode | undefined;
   readonly unused?: boolean | undefined;
 }
@@ -317,6 +405,7 @@ export interface LibraryOptions {
   readonly calls?: readonly CallSpec[];
   readonly regex?: readonly RegexScannerSpec[];
   readonly placeholders?: readonly PlaceholderSyntax[];
+  readonly messageSyntax?: MessageSyntax;
   readonly derivedKeys?: readonly string[];
   readonly namespace?: {
     readonly separator?: string;
@@ -343,6 +432,10 @@ export interface LinePosition {
   readonly line: number;
   readonly character: number;
 }
+export interface LiteralSyntax {
+  readonly id: string;
+  readonly find: (_: string) => readonly MessageLiteral[];
+}
 export interface LocaleCoverage {
   readonly locale: LocaleCode;
   readonly total: number;
@@ -357,6 +450,7 @@ export interface LocaleFinder {
   readonly id: string;
   readonly override?: boolean | undefined;
   readonly find: (_: FinderContext) => Promise<readonly ResourceCandidate[]>;
+  readonly holdsBlock?: ((_: string) => boolean) | undefined;
   readonly resolveNew?: ((_: {
     readonly locale: LocaleCode;
     readonly namespace: string | undefined;
@@ -378,6 +472,10 @@ export interface LocaleInfo {
   readonly requiredPluralCategories: readonly Intl.LDMLPluralRule[];
   readonly requiredOrdinalCategories: readonly Intl.LDMLPluralRule[];
 }
+export interface LocalePair {
+  readonly from: LocaleCode;
+  readonly to: LocaleCode;
+}
 export interface Location {
   readonly path: string;
   readonly range: TextRange;
@@ -386,6 +484,18 @@ export interface Logger {
   readonly info: (_: string) => void;
   readonly warn: (_: string) => void;
   readonly error: (_: string) => void;
+}
+export interface MachineRecord {
+  readonly translator: string;
+  readonly model?: string | undefined;
+  readonly prompt?: string | undefined;
+  readonly time: string;
+  readonly value: string;
+}
+export interface MachineSource {
+  readonly translator: string;
+  readonly model?: string | undefined;
+  readonly prompt?: string | undefined;
 }
 export interface ManifestReader {
   readonly id: string;
@@ -412,12 +522,46 @@ export interface MessageChange {
   readonly author?: string | undefined;
   readonly value?: MessageLeaf | undefined;
 }
+export interface MessageCheckInput {
+  readonly key: KeyString;
+  readonly locale: LocaleCode;
+  readonly value: string;
+  readonly source: string;
+  readonly sourceLocale: LocaleCode;
+  readonly localeInfo: LocaleInfo;
+  readonly sourceLocaleInfo: LocaleInfo;
+  readonly placeholders: (_: string) => readonly Placeholder[];
+  readonly glossary: readonly GlossaryEntry[];
+  readonly options: JsonObject;
+}
+export interface MessageDiagnostic {
+  readonly message: string;
+  readonly severity?: Severity | undefined;
+}
 export interface MessageHistory {
   readonly changes: ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, MessageChange>>;
-  readonly valueAt?: ((_: KeyString, _: LocaleCode, _: number) => MessageLeaf | undefined) | undefined;
+  readonly files?: ReadonlyMap<string, ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, MessageChange>>> | undefined;
+  readonly valueAt?: ((_: KeyString, _: LocaleCode, _: number, _?: string) => MessageLeaf | undefined) | undefined;
+}
+export interface MessageLiteral {
+  readonly syntax: string;
+  readonly text: string;
+  readonly value: string;
+  readonly range: TextRange;
+}
+export interface MessageRef {
+  readonly key: KeyString;
+  readonly file: string | undefined;
+}
+export interface MessageSyntax {
+  readonly literals?: readonly LiteralSyntax[] | undefined;
+  readonly reserved?: string | undefined;
+}
+export interface MessageTextContext extends StaticTextContext {
+  readonly placeholder?: ((_: Placeholder) => string | undefined) | undefined;
 }
 export interface MessageTree {
-  readonly [segment: string]: MessageLeaf | MessageTree;
+  readonly [segment: string]: MessageNode;
 }
 export interface NamespaceOptions {
   readonly separator?: string | false | undefined;
@@ -439,6 +583,7 @@ export interface OverlayHost extends Host {
 }
 export interface ParamsSource {
   readonly arg: number | readonly number[];
+  readonly property?: string | undefined;
   readonly options?: readonly string[] | undefined;
 }
 export interface ParseResult {
@@ -463,6 +608,7 @@ export interface PlaceholderProblem {
 export interface PlaceholderSyntax {
   readonly id: string;
   readonly find: (_: string) => readonly Placeholder[];
+  readonly canMatchTemplate?: ((_: string, _: readonly Placeholder[]) => boolean) | undefined;
   readonly validate?: ((_: string) => readonly string[]) | undefined;
   readonly example?: string | undefined;
   readonly reference?: boolean | undefined;
@@ -472,6 +618,7 @@ export interface Plan {
   readonly id: string;
   readonly revision: number;
   readonly ops: readonly EditOp[];
+  readonly answers?: Answers | undefined;
   readonly changes: readonly FileChange[];
   readonly decisions: readonly Decision[];
   readonly warnings: readonly string[];
@@ -493,12 +640,15 @@ export interface Plugin {
   readonly checks?: readonly Check[] | undefined;
   readonly reporters?: readonly Reporter[] | undefined;
   readonly placeholders?: readonly PlaceholderSyntax[] | undefined;
+  readonly messageSyntax?: MessageSyntax | undefined;
   readonly histories?: readonly HistoryProvider[] | undefined;
   readonly reviewStores?: readonly ReviewStore[] | undefined;
   readonly normalizeKey?: ((_: string, _: KeyContext) => string | undefined) | undefined;
   readonly derivedKeys?: readonly string[] | undefined;
   readonly transformResource?: ResourceTransform | undefined;
   readonly translatePrompt?: ((_: PromptDraft, _: PromptContext) => void) | undefined;
+  readonly translators?: readonly Translator[] | undefined;
+  readonly transformTranslation?: ((_: string, _: TransformTranslationContext) => string) | undefined;
   readonly reviewEdit?: ((_: ReviewEdit, _: ReviewEditContext) => readonly FileWrite[] | undefined) | undefined;
   readonly localeInfo?: ((_: LocaleCode) => Partial<LocaleInfo> | undefined) | undefined;
 }
@@ -555,10 +705,12 @@ export interface PluginRegistry {
   readonly checks: ReadonlyMap<string, Check>;
   readonly reporters: ReadonlyMap<string, Reporter>;
   readonly placeholders: readonly PlaceholderSyntax[];
+  readonly messageSyntax: MessageSyntax;
   readonly manifests: readonly ManifestReader[];
   readonly extractors: readonly Extractor[];
   readonly histories: readonly HistoryProvider[];
   readonly reviewStores: readonly ReviewStore[];
+  readonly translators: ReadonlyMap<string, Translator>;
   readonly conflicts: readonly CapabilityConflict[];
   readonly formatFor: (_: string, _?: string) => Format | undefined;
   readonly formatIdFor: (_: string, _?: string) => string | undefined;
@@ -600,17 +752,28 @@ export interface Project {
   readonly namespaced: boolean;
   readonly reporters: ReadonlyMap<string, Reporter>;
   readonly placeholderSyntaxes: readonly PlaceholderSyntax[];
+  readonly messageSyntax: MessageSyntax;
   readonly extractTemplates: readonly ExtractTemplate[];
   readonly keys: (_?: KeyQuery) => KeyString[];
   readonly search: (_: string, _?: SearchOptions) => SearchMatch[];
-  readonly get: (_: KeyString) => KeyInfo | undefined;
-  readonly message: (_: KeyString, _: LocaleCode) => Message | undefined;
-  readonly lookup: (_: KeyString, _: LocaleCode) => Message | undefined;
+  readonly get: (_: KeyString, _?: string) => KeyInfo | undefined;
+  readonly message: (_: KeyString, _: LocaleCode, _?: string) => Message | undefined;
+  readonly staticText: (_: KeyString, _: LocaleCode) => StaticText | undefined;
+  readonly lookup: (_: KeyString, _: LocaleCode, _?: string) => Message | undefined;
   readonly parseKey: (_: string) => KeyString;
   readonly usages: (_?: UsageQuery) => UsageMatch[];
   readonly keyAt: (_: string, _: number) => KeyTarget | undefined;
   readonly nodes: (_: string) => readonly ResourceNode[];
   readonly locations: (_: KeyString) => readonly ResourceNode[];
+  readonly sourceKeyAt: (_: string, _: TextRange, _: KeyString) => {
+    raw: string | undefined;
+    scope: Omit<Scope, "range">;
+  };
+  readonly sourceKeysAt: (_: readonly {
+    path: string;
+    range: TextRange;
+    key: KeyString;
+  }[]) => readonly (string | undefined)[];
   readonly keySlots: (_: string) => readonly TextRange[];
   readonly hardStrings: (_?: string) => readonly (HardString & {
     readonly path: string;
@@ -619,18 +782,28 @@ export interface Project {
   readonly loadHistory: (_?: {
     readonly watch?: boolean | undefined;
   }) => Promise<void>;
-  readonly history: (_: KeyString, _: LocaleCode) => MessageChange | undefined;
-  readonly valueAt: (_: KeyString, _: LocaleCode, _: number) => MessageLeaf | undefined;
+  readonly history: (_: KeyString, _: LocaleCode, _?: string) => MessageChange | undefined;
+  readonly valueAt: (_: KeyString, _: LocaleCode, _: number, _?: string) => MessageLeaf | undefined;
   readonly reviews: (_?: ReviewFilter) => readonly ReviewThread[];
   readonly reviewFile: string | undefined;
   readonly reviewAuthor: () => Promise<ReviewAuthor | undefined>;
+  readonly machine: (_: KeyString, _: LocaleCode) => MachineRecord | undefined;
+  readonly planApprovals: (_: ApprovalQuery) => ApprovalPlan;
+  readonly translators: ReadonlyMap<string, Translator>;
+  readonly planTranslation: (_: TranslationOptions) => Promise<TranslationJob>;
+  readonly translate: (_: TranslationJob, _?: {
+    readonly signal?: AbortSignal | undefined;
+  }) => TranslationRun;
   readonly prompt: (_: "translate" | "review", _: LocaleCode, _?: PromptOptions) => PromptData;
   readonly explain: () => ProjectExplanation;
   readonly localeInfo: (_: LocaleCode) => LocaleInfo;
   readonly text: (_: string) => string | undefined;
   readonly owns: (_: string) => boolean;
-  readonly plan: (_: readonly EditOp[]) => Plan;
+  readonly plan: (_: readonly EditOp[], _?: {
+    readonly answers?: Answers | undefined;
+  }) => Plan;
   readonly planUnused: (_?: UnusedQuery) => UnusedDeletion;
+  readonly planFixes: (_: readonly Diagnostic[], _?: FixQuery) => FixPlan;
   readonly apply: (_: Plan, _?: {
     readonly answers?: Answers | undefined;
   }) => Promise<ApplyResult>;
@@ -761,6 +934,7 @@ export interface ReportInput {
   readonly diagnostics: readonly Diagnostic[];
   readonly coverage: readonly LocaleCoverage[];
   readonly summary: ReportSummary;
+  readonly fix?: FixSummary | undefined;
 }
 export interface ReportSummary {
   readonly errors: number;
@@ -829,6 +1003,23 @@ export interface ResolvedConfig {
     readonly file: string;
     readonly author: ReviewAuthor | undefined;
   };
+  readonly translate: {
+    readonly translators: readonly string[] | undefined;
+    readonly locales: {
+      readonly [locale: string]: readonly string[];
+    };
+    readonly subject: string | undefined;
+    readonly rules: {
+      readonly [locale: string]: readonly string[];
+    };
+    readonly limit: number;
+    readonly budget: {
+      readonly usd?: number | undefined;
+      readonly characters?: number | undefined;
+    };
+    readonly retries: number;
+    readonly cache: boolean;
+  };
   readonly pluginConfigs: Partial<PluginConfigs>;
   readonly origins: {
     readonly [key: string]: ConfigOrigin;
@@ -839,6 +1030,8 @@ export interface Resource {
   readonly path: string;
   readonly locale: LocaleCode;
   readonly namespace: string | undefined;
+  readonly layer: MessageLayer;
+  readonly file: string | undefined;
   readonly format: string;
   readonly block: ResourceBlock | undefined;
   readonly readonly: boolean;
@@ -854,9 +1047,12 @@ export interface ResourceCandidate {
   readonly path: string;
   readonly locale: LocaleCode;
   readonly namespace: string | undefined;
+  readonly layer?: MessageLayer | undefined;
+  readonly file?: string | undefined;
   readonly format?: string | undefined;
   readonly block?: ResourceBlock | undefined;
   readonly readonly?: boolean | undefined;
+  readonly execute?: boolean | undefined;
   readonly keySeparator?: KeySeparator | undefined;
 }
 export interface ResourceNode {
@@ -910,6 +1106,14 @@ export interface ReviewData {
       readonly [locale: LocaleCode]: string;
     };
   };
+  readonly machine?: {
+    readonly [key: KeyString]: {
+      readonly [locale: LocaleCode]: MachineRecord;
+    };
+  } | undefined;
+  readonly files?: {
+    readonly [file: string]: ReviewLayer;
+  } | undefined;
 }
 export interface ReviewEdit {
   readonly type: ReviewType | "resolve-review" | "apply-suggestion";
@@ -928,11 +1132,37 @@ export interface ReviewFile {
   readonly x18n: 1;
   readonly threads?: ReviewData["threads"] | undefined;
   readonly sources?: ReviewData["sources"] | undefined;
+  readonly machine?: ReviewData["machine"] | undefined;
+  readonly files?: {
+    readonly [file: string]: {
+      readonly threads?: ReviewData["threads"] | undefined;
+      readonly sources?: ReviewData["sources"] | undefined;
+      readonly machine?: ReviewData["machine"] | undefined;
+    };
+  } | undefined;
 }
 export interface ReviewFilter {
   readonly key?: KeyString | undefined;
+  readonly file?: string | undefined;
   readonly locale?: LocaleCode | undefined;
   readonly open?: boolean | undefined;
+}
+export interface ReviewLayer {
+  readonly threads: {
+    readonly [key: KeyString]: {
+      readonly [locale: LocaleCode]: readonly ReviewComment[];
+    };
+  };
+  readonly sources: {
+    readonly [key: KeyString]: {
+      readonly [locale: LocaleCode]: string;
+    };
+  };
+  readonly machine?: {
+    readonly [key: KeyString]: {
+      readonly [locale: LocaleCode]: MachineRecord;
+    };
+  } | undefined;
 }
 export interface ReviewOptions {
   readonly enabled?: boolean | undefined;
@@ -946,6 +1176,7 @@ export interface ReviewStore {
 }
 export interface ReviewThread {
   readonly key: KeyString;
+  readonly file?: string | undefined;
   readonly locale: LocaleCode;
   readonly comments: readonly ThreadComment[];
   readonly state: ReviewState | undefined;
@@ -984,12 +1215,14 @@ export interface Scope {
 }
 export interface SearchMatch {
   readonly key: KeyString;
+  readonly file?: string | undefined;
   readonly locale: LocaleCode;
   readonly value: string;
   readonly score: number;
 }
 export interface SearchOptions {
   readonly exact?: boolean | undefined;
+  readonly matchTemplates?: boolean | undefined;
 }
 export interface SerializableConfig {
   readonly $schema?: string | undefined;
@@ -1021,6 +1254,7 @@ export interface SerializableConfig {
   readonly glossary?: readonly GlossaryEntry[] | undefined;
   readonly history?: boolean | HistoryOptions | undefined;
   readonly review?: ReviewOptions | undefined;
+  readonly translate?: TranslateConfig | undefined;
   readonly projects?: readonly string[] | undefined;
 }
 export interface Setup {
@@ -1037,6 +1271,14 @@ export interface SourceFile {
   readonly text: string;
   readonly extension: string;
 }
+export interface StaticText {
+  readonly value: string;
+}
+export interface StaticTextContext {
+  readonly value: string;
+  readonly syntax: MessageSyntax;
+  readonly placeholders: readonly PlaceholderSyntax[];
+}
 export interface TextEdit {
   readonly range: TextRange;
   readonly text: string;
@@ -1047,6 +1289,203 @@ export interface TextRange {
 }
 export interface ThreadComment extends ReviewComment {
   readonly stale: boolean;
+}
+export interface TransformTranslationContext {
+  readonly key: KeyString;
+  readonly source: string;
+  readonly from: LocaleCode;
+  readonly to: LocaleCode;
+  readonly translator: string;
+}
+export interface TranslateBatch {
+  readonly from: LocaleCode;
+  readonly to: LocaleCode;
+  readonly fromInfo: LocaleInfo;
+  readonly toInfo: LocaleInfo;
+  readonly items: readonly TranslateItem[];
+  readonly glossary: readonly {
+    readonly term: string;
+    readonly translation: string | undefined;
+    readonly doNotTranslate: boolean;
+    readonly note: string | undefined;
+  }[];
+  readonly rules: readonly string[];
+  readonly examples: readonly {
+    readonly source: string;
+    readonly target: string;
+  }[];
+  readonly subject: string | undefined;
+  readonly prompt: TranslatorPrompt;
+  readonly signal: AbortSignal;
+}
+export interface TranslateBatchResult {
+  readonly items: readonly TranslatedItem[];
+  readonly usage?: TranslationUsage | undefined;
+  readonly model?: string | undefined;
+}
+export interface TranslateConfig {
+  readonly translators?: readonly string[] | undefined;
+  readonly locales?: {
+    readonly [locale: string]: readonly string[];
+  } | undefined;
+  readonly subject?: string | undefined;
+  readonly rules?: {
+    readonly [locale: string]: readonly string[];
+  } | undefined;
+  readonly limit?: number | undefined;
+  readonly budget?: {
+    readonly usd?: number | undefined;
+    readonly characters?: number | undefined;
+  } | undefined;
+  readonly retries?: number | undefined;
+  readonly cache?: boolean | undefined;
+}
+export interface TranslatedItem {
+  readonly id: string;
+  readonly text: string;
+  readonly declined?: string | undefined;
+}
+export interface TranslateItem {
+  readonly id: string;
+  readonly key: KeyString;
+  readonly text: string;
+  readonly placeholders: readonly ItemPlaceholder[];
+  readonly description?: string | undefined;
+  readonly context?: readonly {
+    readonly path: string;
+    readonly line: number;
+    readonly snippet: string;
+  }[] | undefined;
+  readonly related?: readonly {
+    readonly locale: LocaleCode;
+    readonly value: string;
+  }[] | undefined;
+  readonly previous?: {
+    readonly source: string;
+    readonly translation: string;
+    readonly diff: string;
+  } | undefined;
+  readonly retry?: {
+    readonly output: string;
+    readonly problems: readonly string[];
+  } | undefined;
+}
+export interface TranslationBudget {
+  readonly usd?: number | undefined;
+  readonly characters?: number | undefined;
+}
+export interface TranslationCandidate {
+  readonly key: KeyString;
+  readonly locale: LocaleCode;
+  readonly value: string;
+  readonly translator: string;
+  readonly derived: "fresh" | "update";
+  readonly issues: readonly TranslationIssue[];
+  readonly write: TranslationWrite;
+  readonly cached: boolean;
+}
+export interface TranslationIssue {
+  readonly code: string;
+  readonly severity: "error" | "warning" | "info";
+  readonly message: string;
+}
+export interface TranslationJob {
+  readonly id: string;
+  readonly revision: number;
+  readonly items: readonly TranslationJobItem[];
+  readonly skipped: readonly TranslationSkip[];
+  readonly estimate: readonly TranslatorEstimate[];
+}
+export interface TranslationJobItem {
+  readonly key: KeyString;
+  readonly locale: LocaleCode;
+  readonly translator: string;
+  readonly kind: "fresh" | "update" | "cached";
+}
+export interface TranslationOptions {
+  readonly to: readonly LocaleCode[] | "all";
+  readonly keys?: string | readonly KeyString[] | undefined;
+  readonly namespace?: string | undefined;
+  readonly stale?: boolean | undefined;
+  readonly check?: boolean | readonly string[] | undefined;
+  readonly translators?: readonly (string | Translator)[] | undefined;
+  readonly write?: TranslationWrite | undefined;
+  readonly overwrite?: boolean | undefined;
+  readonly limit?: number | undefined;
+  readonly budget?: TranslationBudget | undefined;
+  readonly retries?: number | undefined;
+  readonly cache?: boolean | undefined;
+  readonly retryRejected?: boolean | undefined;
+}
+export interface TranslationRejection {
+  readonly key: KeyString;
+  readonly locale: LocaleCode;
+  readonly translators: readonly string[];
+  readonly output?: string | undefined;
+  readonly issues: readonly TranslationIssue[];
+}
+export interface TranslationResult {
+  readonly candidates: readonly TranslationCandidate[];
+  readonly rejected: readonly TranslationRejection[];
+  readonly skipped: readonly TranslationSkip[];
+  readonly usage: {
+    readonly [translator: string]: TranslationUsage;
+  };
+  readonly cancelled: boolean;
+  readonly plan: Plan;
+}
+export interface TranslationRun extends AsyncIterable<TranslationEvent> {
+  readonly result: Promise<TranslationResult>;
+}
+export interface TranslationSkip {
+  readonly key: KeyString;
+  readonly locale: LocaleCode;
+  readonly reason: TranslationSkipReason;
+}
+export interface TranslationUsage {
+  readonly requests: number;
+  readonly characters?: number | undefined;
+  readonly inputTokens?: number | undefined;
+  readonly outputTokens?: number | undefined;
+  readonly costUsd?: number | undefined;
+}
+export interface Translator {
+  readonly id: string;
+  readonly features: TranslatorFeatures;
+  readonly supports?: ((_: LocalePair, _: TranslatorContext) => boolean | Promise<boolean>) | undefined;
+  readonly fingerprint?: string | undefined;
+  readonly override?: boolean | undefined;
+  readonly translate: (_: TranslateBatch, _: TranslatorContext) => Promise<TranslateBatchResult>;
+}
+export interface TranslatorContext {
+  readonly secret: (_: SecretRef) => string | undefined;
+  readonly logger: Logger | undefined;
+  readonly cache: CacheStore | undefined;
+}
+export interface TranslatorEstimate {
+  readonly translator: string;
+  readonly items: number;
+  readonly characters: number;
+  readonly batches: number;
+  readonly paid: boolean;
+}
+export interface TranslatorFeatures {
+  readonly placeholders: "xml" | "token" | "raw";
+  readonly context: boolean;
+  readonly feedback: boolean;
+  readonly update: boolean;
+  readonly glossary: "native" | "prompt" | "none";
+  readonly batch: {
+    readonly maxItems: number;
+    readonly maxChars?: number | undefined;
+  };
+  readonly concurrency?: number | undefined;
+  readonly paid: boolean;
+}
+export interface TranslatorPrompt {
+  readonly system: string;
+  readonly user: string;
+  readonly version: string;
 }
 export interface TreeLeaf {
   readonly path: readonly string[];
@@ -1059,6 +1498,7 @@ export interface UnusedDeletion {
 }
 export interface UnusedKeyDeletion {
   readonly key: KeyString;
+  readonly file?: string | undefined;
   readonly messages: readonly {
     readonly locale: LocaleCode;
     readonly path: string;
@@ -1075,12 +1515,17 @@ export interface Usage {
   readonly range: TextRange;
   readonly expression: TextRange | undefined;
   readonly params?: readonly string[] | undefined;
+  readonly paramValues?: Readonly<Record<string, string>> | undefined;
   readonly defaultValue?: string | undefined;
   readonly description?: string | undefined;
+  readonly subtree?: boolean | undefined;
+  readonly text?: boolean | undefined;
   readonly scanner: string;
   readonly kind: UsageKind;
   readonly dynamic: false | "prefix" | "unknown";
   readonly locale: LocaleCode | undefined;
+  readonly layer: MessageLayer;
+  readonly file: string | undefined;
   readonly scopeNamespace: string | undefined;
   readonly scopePrefix: string | undefined;
 }
@@ -1089,12 +1534,18 @@ export interface UsageCandidate {
   readonly range: TextRange;
   readonly expression?: TextRange | undefined;
   readonly params?: readonly string[] | undefined;
+  readonly paramValues?: Readonly<Record<string, string>> | undefined;
   readonly defaultValue?: string | undefined;
   readonly description?: string | undefined;
+  readonly subtree?: boolean | undefined;
+  readonly text?: boolean | undefined;
   readonly kind: UsageKind;
   readonly dynamic: false | "prefix" | "unknown";
+  readonly layer?: MessageLayer | undefined;
   readonly namespace?: string | undefined;
   readonly keyPrefix?: string | undefined;
+  readonly unreadableNamespace?: boolean | undefined;
+  readonly unreadableKeyPrefix?: boolean | undefined;
   readonly locale?: LocaleCode | undefined;
 }
 export interface UsageContext {
@@ -1120,6 +1571,7 @@ export interface UsageQuery {
   readonly key?: KeyString | undefined;
   readonly prefix?: KeyString | undefined;
   readonly path?: string | undefined;
+  readonly file?: string | undefined;
 }
 export interface UserConfig extends Omit<SerializableConfig, "presets" | "plugins" | "checks" | "history" | "ignoreKeys"> {
   readonly presets?: "auto" | readonly PresetOption[] | undefined;
@@ -1160,6 +1612,15 @@ export interface WriteOptions {
 // #endregion
 
 // #region Types
+export type ApprovalSkipReason = "empty" | "already-approved" | "value-changed" | "failing-check" | "changes-requested" | "stale" | "read-only" | "limit";
+export type ArrayDeletePlan = {
+  readonly kind: "empty";
+} | {
+  readonly kind: "truncate";
+  readonly from: number;
+} | {
+  readonly kind: "none";
+};
 export type CheckLevel = Severity | "off";
 export type CheckSetting = CheckLevel | readonly [CheckLevel, JsonObject];
 export type ConfigDraft = { -readonly [K in keyof Omit<ResolvedConfig, "origins" | "name">]: ResolvedConfig[K]; };
@@ -1169,6 +1630,11 @@ export type EditOp = {
   readonly key: KeyString;
   readonly locale: LocaleCode;
   readonly value: MessageLeaf;
+  readonly file?: string | undefined;
+  readonly replace?: boolean;
+  readonly machine?: (MachineSource & {
+    readonly time?: string | undefined;
+  }) | undefined;
 } | {
   readonly type: "rename";
   readonly from: KeyString;
@@ -1183,6 +1649,8 @@ export type EditOp = {
   readonly type: "delete";
   readonly key: KeyString;
   readonly locales?: "all" | readonly LocaleCode[];
+  readonly file?: string | undefined;
+  readonly layer?: "global" | undefined;
 } | {
   readonly type: "extract";
   readonly items: readonly ExtractItem[];
@@ -1193,6 +1661,7 @@ export type EditOp = {
   readonly type: "review";
   readonly key: KeyString;
   readonly locale: LocaleCode;
+  readonly file?: string | undefined;
   readonly review: ReviewType;
   readonly text?: string | undefined;
   readonly suggestion?: string | undefined;
@@ -1209,6 +1678,7 @@ export type EditOp = {
   readonly type: "mark-fresh";
   readonly key: KeyString;
   readonly locales?: readonly LocaleCode[] | undefined;
+  readonly file?: string | undefined;
 };
 export type ErrorCode = keyof typeof errorDefinitions;
 export type FileChange = {
@@ -1223,6 +1693,7 @@ export type FileChange = {
   readonly type: "delete";
   readonly path: string;
 };
+export type FixLevel = "safe" | "unsafe";
 export type HistoryOptions = Partial<HistoryConfigs>;
 export type JsonPrimitive = string | number | boolean | null;
 export type JsonValue = JsonPrimitive | readonly JsonValue[] | JsonObject;
@@ -1242,11 +1713,14 @@ export type KeyTarget = {
   readonly source: "resource";
 };
 export type LocaleCode = string;
+export type MessageLayer = "global" | "file";
 export type MessageLeaf = string | number | boolean | null;
+export type MessageNode = MessageLeaf | MessageTree | readonly MessageNode[];
 export type MessageOp = {
   readonly type: "set";
   readonly path: readonly string[];
   readonly value: MessageLeaf;
+  readonly shape?: readonly ("array" | "object")[] | undefined;
 } | {
   readonly type: "delete";
   readonly path: readonly string[];
@@ -1273,7 +1747,28 @@ export type ReporterLoader = () => Promise<{
 export type ResourceId = string;
 export type ReviewState = "changes-requested" | "approved" | "stale-approval" | "suggested" | "commented";
 export type ReviewType = "comment" | "approve" | "request-change" | "suggestion";
+export type SecretRef = string | {
+  readonly env: string;
+};
 export type Severity = "error" | "warning" | "info" | "hint";
+export type TranslationEvent = {
+  readonly type: "batch-start";
+  readonly translator: string;
+  readonly locale: LocaleCode;
+  readonly items: number;
+} | {
+  readonly type: "candidate";
+  readonly candidate: TranslationCandidate;
+} | {
+  readonly type: "rejected";
+  readonly rejection: TranslationRejection;
+} | {
+  readonly type: "usage";
+  readonly translator: string;
+  readonly usage: TranslationUsage;
+};
+export type TranslationSkipReason = "unsupported-pair" | "read-only" | "limit" | "budget" | "cached-rejection" | "cancelled" | "kept";
+export type TranslationWrite = "value" | "suggestion" | "none";
 export type UsageKind = "call" | "selector" | "accessor" | "constant" | "marker";
 export type X18nError = Diagnostic$1 & {
   readonly name: ErrorCode;
@@ -1285,6 +1780,7 @@ export type X18nError = Diagnostic$1 & {
 export declare function applyMessageOps(_: MessageTree, _: readonly MessageOp[]): MessageTree;
 export declare function applyTextEdits(_: string, _: readonly TextEdit[]): string;
 export declare function buildTree(_: Iterable<TreeLeaf>): MessageTree;
+export declare function compareKeyPath(_: KeyString, _: KeyString): number;
 export declare function createLibraryPlugin(_: LibraryOptions): Plugin;
 export declare function createLineIndex(_: string): LineIndex;
 export declare function createMemoryHost(_?: Readonly<Record<string, string>>, _?: string): MemoryHost;
@@ -1296,6 +1792,7 @@ export declare function defineConfig(_: UserConfig & { readonly [K in keyof Plug
 export declare function definePlugin<const T extends Plugin>(_: T): T;
 export declare function definePlugin<O, const T extends Plugin>(_: (_: O) => T): (_: O) => T;
 export declare function definePreset<const T extends Preset>(_: T): T;
+export declare function defineTranslator<const T extends Translator>(_: T): T;
 export declare function diffText(_: string, _: string): TextEdit[];
 export declare function envelope<T>(_: string, _: T, _?: readonly WireDiagnostic[], _?: readonly ErrorInfo[]): Envelope<T>;
 export declare function extensionOf(_: string): string;
@@ -1305,23 +1802,29 @@ export declare function hashText(_: string): string;
 export declare function isJsonObject(_: unknown): value is JsonObject;
 export declare function isKeyUnder(_: KeyString, _: KeyString, _?: KeySeparator): boolean;
 export declare function isMessageLeaf(_: unknown): value is MessageLeaf;
+export declare function isMessageObject(_: MessageNode): node is MessageTree;
 export declare function isMessageTree(_: unknown): value is MessageTree;
 export declare function isPreset(_: Plugin | Preset): value is Preset;
 export declare function isX18nError(_: unknown): error is X18nError;
 export declare function joinKey(_: string | undefined, _: readonly string[], _?: KeySeparator): KeyString;
 export declare function keyMatcher(_: readonly KeyPattern[], _?: KeySeparator): (_: KeyString) => boolean;
 export declare function localeSpellingKey(_: LocaleCode): string;
+export declare function maskPlaceholders(_: string, _: readonly Placeholder[], _: "xml" | "token" | "raw"): Masked;
 export declare function parseLocaleInfo(_: LocaleCode): LocaleInfo;
 export declare function parseMessageBatch(_: Project, _: JsonValue): EditOp[];
 export declare function pathId(_: readonly string[]): string;
 export declare function pathMatcher(_: readonly string[]): (_: string) => boolean;
 export declare function placeholderProblems(_: Project, _: readonly EditOp[]): PlaceholderProblem[];
+export declare function planArrayDelete(_: readonly boolean[], _: number): ArrayDeletePlan;
 export declare function rangeContains(_: TextRange, _: number): boolean;
 export declare function relatedLocales(_: LocaleCode, _: readonly LocaleCode[], _: LocaleCode, _: Readonly<Record<LocaleCode, LocaleCode>>): LocaleCode[];
 export declare function renderExplanation(_: ProjectExplanation, _?: string | undefined): string;
+export declare function renderMessageText(_: MessageTextContext): string;
 export declare function renderPrompt(_: PromptData): string;
+export declare function renderTranslatorPrompt(_: PromptInput): TranslatorPrompt;
 export declare function replaceKeyPrefix(_: KeyString, _: KeyString, _: KeyString): KeyString;
 export declare function resolveConfig(_: ResolveConfigOptions): Promise<Setup>;
+export declare function resolveStaticText(_: StaticTextContext): StaticText | undefined;
 export declare function sortTree(_: MessageTree, _: (_: string, _: string) => number): MessageTree;
 export declare function splitKey(_: KeyString, _?: boolean, _?: KeySeparator): KeyId;
 export declare function toErrorInfo(_: unknown): ErrorInfo;
@@ -1334,7 +1837,8 @@ export declare function validate<T>(_: v.GenericSchema<T>, _: unknown): {
   readonly success: false;
   readonly issues: readonly SchemaIssue[];
 };
-export declare function walkLeaves(_: MessageTree, _?: readonly string[]): Generator<TreeLeaf>;
+export declare function walkLeaves(_: MessageTree | readonly MessageNode[], _?: readonly string[]): Generator<TreeLeaf>;
+export declare function wordDiff(_: string, _: string): string;
 // #endregion
 
 // #region Variables
@@ -1343,8 +1847,17 @@ export declare const contractVersion: number;
 export declare const errors: ErrorHandles;
 export declare const PluginFileSchema: v.GenericSchema<PluginFile>;
 export declare const ReviewFileSchema: v.GenericSchema<ReviewFile>;
+export declare const TRANSLATOR_PROMPT_VERSION: string;
 // #endregion
 
 // #region Referenced (internal)
 type ErrorHandles = { readonly [C in ErrorCode]: (..._: Parameters<Diagnostics<typeof errorDefinitions, []>[C]>) => X18nError; };
+interface Masked {
+  readonly text: string;
+  readonly placeholders: readonly ItemPlaceholder[];
+  readonly restore: (_: string) => string;
+}
+type PromptInput = Omit<TranslateBatch, "prompt" | "signal"> & {
+  readonly mode: Translator["features"]["placeholders"];
+};
 // #endregion

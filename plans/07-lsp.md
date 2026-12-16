@@ -38,9 +38,9 @@ Package `@x18n/lsp`, binary `x18n-lsp` (`--stdio`, `--node-ipc`, `--socket=<port
 | --- | --- | --- |
 | `textDocument/inlayHint` | Display-locale value after each key usage, truncated at `annotationMaxLength` (40). Missing values show in a warning style. Used when in-place mode is off, and for keys that in-place mode cannot cover. | `editor/annotation.ts` |
 | `textDocument/hover` | Table of all locale values (with when each changed and an outdated mark, [19-history.md](./19-history.md)) and the number of usages. Command links (open in UI, copy translate prompt, translate with agent) appear only for the commands the client lists in `hoverCommands`: most clients (Zed, for one) open a `command:` URL as a link and fail. The VS Code extension lists all three. | `editor/hover.ts` |
-| `textDocument/completion` | Keys at key slots reported by scanners, filtered by scope prefix. The item detail shows the source value. Trigger characters `.`, `'`, `"`, `` ` ``, `:`. | `editor/completion.ts` |
+| `textDocument/completion` | Keys at key slots reported by scanners, filtered by scope prefix. The item detail shows the source value. `completionItem/resolve` returns the all-locale documentation for the selected item. Trigger characters `.`, `'`, `"`, `` ` ``, `:`. | `editor/completion.ts` |
 | `textDocument/publishDiagnostics` (pull diagnostics when supported) | **Exactly the diagnostics `x18n check` reports** for the file, with the same config. The only extra is `hard-string` when `extract.autoDetect` is on. | `editor/problems.ts` |
-| `textDocument/codeAction` | Quick fixes from diagnostic `fixes`: add missing key, fill from source, extract string, ignore string, replace a selection with an existing key that has the same value. | `editor/refactor.ts`, `editor/extract.ts` |
+| `textDocument/codeAction` | Quick fixes from diagnostic `fixes`: add missing key, fill from source, extract string, ignore string, replace a selection with an existing key that has the same value. Also refactor-inline: replace a translate call by its display-locale text, when the call passes no argument after the key (an optional trailing comma is allowed, because another argument can choose a locale or carry params) and `Project.staticText` proves the text needs no runtime input. Offered only where a plain string fits: a script at any place in the expression, a template only as the whole interpolation or the whole quoted attribute value. Escaped for that context. Params are never filled in and only the display locale is used. | `editor/refactor.ts`, `editor/extract.ts` |
 | `textDocument/documentSymbol` | Key tree in resource files. | new |
 | `workspace/symbol` | Search keys and values across the project. | new |
 | `textDocument/codeLens` (opt-in) | In resource files: "used 3 times", "missing in de, fr". | new |
@@ -56,12 +56,13 @@ All methods use the `x18n/` prefix. Shapes are valibot schemas shared with the c
 | --- | --- | --- |
 | `x18n/projects` | request | Active projects, locales, source locale. |
 | `x18n/keyAt` | request | The key or resource node at a position, or `null`. The VS Code client uses it for TypeScript coexistence ([08-vscode.md](./08-vscode.md)). |
+| `x18n/keyInfo` | request | Structured key details for editor UIs: locale values and states, history, review threads and usage counts. |
 | `x18n/tree` | request | Key tree with coverage per node, for tree views. Lazy by parent key. |
 | `x18n/progress` | request | Coverage per locale with missing and empty key lists. |
-| `x18n/fileKeys` | request | Keys used in a document, keys not found, hard strings (Current File view). |
+| `x18n/fileKeys` | request | Keys used in a document with their usage counts, keys not found, hard strings (Current File view). |
 | `x18n/usageReport` | request | Unused and missing keys with locations, sorted by project and key. |
 | `x18n/unusedDeletion` | request | Dry run of `x18n.deleteUnused`: per project, the keys with a location per message, the kept keys with the usages that keep them, and warnings. |
-| `x18n/search` | request | Keys by value in any locale (fuzzy, or `exact`), best first, with the locale entry and the usages (reverse search). |
+| `x18n/search` | request | Keys by value in any locale, best first, with the locale entry and the usages (reverse search). `exact` turns off fuzzy matching and `matchTemplates` also matches messages with filled-in placeholders. |
 | `x18n/decorations` | request | Ranges, values and states for in-place annotations. |
 | `x18n/setDisplayLocale` | notification | Per-client display locale. |
 | `x18n/openUi` | request | Start or reuse the UI server for a project; returns `{ url, token }`. |
@@ -82,5 +83,5 @@ The server reads editor UX settings from `initializationOptions`: `annotationMax
 
 ## Testing
 
-- In-process tests: create the connection over `PassThrough` streams and drive it with JSON-RPC client messages, against fixture projects on a memory host. Cover definition, implementation, references (from both sides), rename (whole key, subtree, flat key, namespace move, conflict, dynamic warning), and diagnostics equal to `x18n check` output.
+- In-process tests: create the connection over `PassThrough` streams and drive it with JSON-RPC client messages, against fixture projects on a memory host. Cover definition, implementation, references (from both sides), rename (whole key, subtree, flat key, namespace move, conflict, dynamic warning), and diagnostics that match the file locations in `x18n check` output. Project diagnostics without a location stay out of `textDocument/publishDiagnostics`.
 - One smoke test spawns the built binary over stdio.

@@ -26,7 +26,7 @@ The engine is `@x18n/core`. It does no file access itself and knows no editor. A
 - The [UI](/surfaces/ui) shows every key across locales in a table. It runs as a local server, or as a static report.
 - The [MCP server](/agents/mcp) gives the same tools to coding agents.
 
-Every surface reads the same config and reports the same diagnostics. A fix that you make in the editor shows in the UI, and `x18n check` in CI agrees with both.
+Every surface uses the same configuration and checks. The editor shows diagnostics with a file location. The CLI and UI also report project issues such as a [missing required locale](/checks/required-locales).
 
 ## Libraries and formats
 

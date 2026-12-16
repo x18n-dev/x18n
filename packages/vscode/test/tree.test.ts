@@ -291,7 +291,7 @@ describe('usageReportItems', () => {
     })
     expect([unused!.description, missing!.description]).toEqual(['1', '1'])
     const [titel] = await missing!.children!()
-    expect(titel).toMatchObject({ label: 'app.titel', description: '2 usages', location })
+    expect(titel).toMatchObject({ label: 'app.titel', description: 'Usages: 2', location })
     expect(await titel!.children!()).toHaveLength(2)
   })
 })
@@ -352,8 +352,42 @@ describe('reviewItems', () => {
       ref: { project: 'app', key: 'app.title' },
     })
     expect((await items[0]!.children!()).map(c => [c.label, c.description])).toEqual([
-      ['Too formal', 'request-change · Ada · 2026-10-15'],
+      ['Too formal', 'requested a change · Ada · 2026-10-15'],
       ['suggests "Anmelden"', 'suggestion · Ada · 2026-10-15'],
     ])
+  })
+
+  it('carries the host file of a block thread in its ref', () => {
+    const items = reviewItems({
+      threads: [
+        {
+          project: 'app',
+          key: 'title',
+          file: 'src/Banner.vue',
+          locale: 'de',
+          state: 'changes-requested',
+          location: {
+            uri: 'file:///w/src/Banner.vue',
+            range: range(2),
+          },
+          comments: [
+            {
+              author: { name: 'Ada' },
+              time: '2026-10-15T09:12:00Z',
+              resolved: false,
+              stale: false,
+              id: 'a',
+              type: 'request-change',
+              text: 'Too formal',
+              suggestion: undefined,
+            },
+          ],
+        },
+      ],
+    })
+    expect(items[0]).toMatchObject({
+      label: 'title',
+      ref: { project: 'app', key: 'title', file: 'src/Banner.vue' },
+    })
   })
 })

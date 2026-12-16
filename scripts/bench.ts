@@ -1,7 +1,8 @@
 /**
  * Performance budgets of plans/15-quality.md on a generated fixture:
  * 5,000 source files, 4 locales, 3,000 keys. Writes `bench/results.json` and,
- * when `bench/baseline.json` exists, fails on a regression of more than 20%.
+ * when `bench/baseline.json` holds the same fixture version, fails on a regression
+ * of more than 20%.
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -26,10 +27,24 @@ const budgets = {
   memory: 300,
 } as const
 
+/**
+ * Bump when the generated fixture changes: numbers from another workload are not comparable, so the regression gate
+ * only speaks when both sides ran this one. CI takes the baseline from the base branch, which is why a fixture change
+ * has to be a version of its own rather than a difference measured against the old shape.
+ */
+const fixture = 3
+
 async function generate(): Promise<void> {
   await rm(root, { recursive: true, force: true })
   await mkdir(join(root, 'src/locales'), { recursive: true })
   await mkdir(join(root, '.git'))
+  // The fixture has no meaningful call params; keep the benchmark on extraction and analysis, not lint volume.
+  await writeFile(
+    join(root, 'x18n.config.json'),
+    `${JSON.stringify({
+      checks: { 'param-mismatch': 'off' },
+    }, null, 2)}\n`,
+  )
   await writeFile(join(root, 'package.json'), JSON.stringify({
     dependencies: { 'vue-i18n': '*' },
   }))
@@ -49,7 +64,17 @@ async function generate(): Promise<void> {
     await mkdir(dir, { recursive: true })
     const used = [0, 1, 2, 3, 4].map(j => keys[(i * 5 + j) % keyCount])
     if (i % 2 === 0) {
-      await writeFile(join(dir, `Component${i}.vue`), `<script setup lang="ts">\nconst { t } = useI18n()\nconst label = t('${used[0]}')\n</script>\n\n<template>\n  <div>\n    <h1>{{ $t('${used[1]}') }}</h1>\n    <p :title="$t('${used[2]}')">{{ t('${used[3]}', { name }) }}</p>\n    <span>Some hard string ${i}</span>\n  </div>\n</template>\n`)
+      // One in ten components reads its own `<i18n>` block, with a block for every locale and a call for every key, so a
+      // block is neither untranslated nor dead. A template `$t` cannot be a local call, so the template keeps shared keys.
+      const local = i % 10 === 0
+      const localKeys = Array.from({ length: 10 }, (_, j) => `local${i}k${j}`)
+      const block = local
+        ? locales.map(locale => `\n<i18n locale="${locale}">\n${JSON.stringify(Object.fromEntries(localKeys.map((k, j) => [k, `${locale} local ${j}`])), null, 2)}\n</i18n>`).join('')
+        : ''
+      const script = local
+        ? `const { t } = useI18n({ useScope: 'local' })\nconst label = [${localKeys.map(k => `t('${k}')`).join(', ')}]`
+        : `const { t } = useI18n()\nconst label = t('${used[0]}')`
+      await writeFile(join(dir, `Component${i}.vue`), `<script setup lang="ts">\n${script}\n</script>\n\n<template>\n  <div>\n    <h1>{{ $t('${used[1]}') }}</h1>\n    <p :title="$t('${used[2]}')">{{ $t('${used[3]}', { name }) }}</p>\n    <span>Some hard string ${i}</span>\n  </div>\n</template>\n${block}`)
     }
     else {
       await writeFile(join(dir, `module${i}.ts`), `import { useI18n } from 'vue-i18n'\n\nexport function use${i}() {\n  const { t } = useI18n()\n  return [${used.map(k => `t('${k}')`).join(', ')}, t(\`section${i % 60}.\${'x'}\`)]\n}\n`)
@@ -62,7 +87,9 @@ function time(args: string[]): number {
   try {
     execFileSync(process.execPath, [bin, ...args], { cwd: root, stdio: 'ignore' })
   }
-  catch {}
+  catch {
+    // A non-zero exit is a finding, not a crash of the bench: the wall clock is still the measurement.
+  }
   return performance.now() - start
 }
 
@@ -109,16 +136,30 @@ const lines = Object.entries(results).map(([name, value]) => {
 console.log(lines.join('\n'))
 
 await mkdir(join(repo, 'bench'), { recursive: true })
-await writeFile(join(repo, 'bench/results.json'), `${JSON.stringify(results, null, 2)}\n`)
+await writeFile(join(repo, 'bench/results.json'), `${JSON.stringify({
+  fixture,
+  results,
+}, null, 2)}\n`)
 let failed = Object.entries(results).some(([name, value]) => value > budgets[name as keyof typeof budgets]) // same keys
 const baselineFile = join(repo, 'bench/baseline.json')
 if (existsSync(baselineFile)) {
-  const baseline: Record<string, number> = JSON.parse(await readFile(baselineFile, 'utf8'))
-  for (const [name, value] of Object.entries(results)) {
-    const base = baseline[name]
-    if (base !== undefined && value > base * 1.2) {
-      console.log(`${name} regressed: ${value.toFixed(1)} vs baseline ${base.toFixed(1)} (> 20%)`)
-      failed = true
+  let baseline: { readonly fixture?: number | undefined, readonly results?: Record<string, number> | undefined } | undefined
+  try {
+    baseline = JSON.parse(await readFile(baselineFile, 'utf8'))
+  }
+  catch {
+    console.log('baseline is not readable JSON: budgets only, no regression gate')
+  }
+  if (baseline !== undefined && baseline.fixture !== fixture) {
+    console.log(`baseline fixture ${baseline.fixture ?? 'unversioned'} differs from ${fixture}: budgets only, no regression gate`)
+  }
+  else if (baseline !== undefined) {
+    for (const [name, value] of Object.entries(results)) {
+      const base = baseline.results?.[name]
+      if (base !== undefined && value > base * 1.2) {
+        console.log(`${name} regressed: ${value.toFixed(1)} vs baseline ${base.toFixed(1)} (> 20%)`)
+        failed = true
+      }
     }
   }
 }

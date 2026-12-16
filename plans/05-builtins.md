@@ -22,7 +22,7 @@ Tiers decide the release: tier 1 ships in 1.0 with full parity tests, tier 2 in 
 
 | Id | Extensions | Read | Write | Library | Tier |
 | --- | --- | --- | --- | --- | --- |
-| `json` | json | yes | in place | `jsonc-parser` to read, shared literal editor to write | 1 |
+| `json` | json | yes | in place | `jsonc-parser` to read, shared literal editor to write. An array stays an array in the tree and the file. Its items have the keys `list.0`, `list.1`. | 1 |
 | `jsonc` | jsonc | yes | in place | `jsonc-parser` | 1 |
 | `json5` | json5 | yes | in place | `json5` to read, shared literal editor to write | 1 |
 | `yaml` | yml, yaml | yes | in place, keeps comments | `yaml` v2 Document API | 1 |
@@ -43,9 +43,9 @@ Tiers decide the release: tier 1 ships in 1.0 with full parity tests, tier 2 in 
 By default the `js` / `ts` format never runs user code. A file that is not a static literal is reported as `X18N2004`, with a hint to use JSON or YAML or to opt in to execution.
 
 Execution is opt-in per resource pattern (`resources: [{ pattern: 'src/locales/{locale}.ts', execute: true }]`):
-- It runs in Node only, through the same loader as `x18n.config.ts`, and re-runs on change.
+- It runs in Node only, through the same loader as `x18n.config.ts` (`Host.executeModule`), and re-runs on change. A default export that is a function is a loader and is called with the locale; a file that throws is `X18N2005`.
 - Executed resources are read-only, because computed values cannot be written back. A write fails with a coded error naming the resource.
-- In the browser, executed resources are skipped with a notice.
+- A host without `executeModule` (the browser) reads executed resources statically.
 
 ## Locale finders
 
@@ -74,17 +74,16 @@ Detection uses the dependencies listed. "Parity" means the i18n-ally framework w
 
 | Preset | Detect | Adds | Tier |
 | --- | --- | --- | --- |
-| `vue-i18n` | vue-i18n, vuex-i18n, @intlify/*, petite-vue-i18n | `$t`, `t`, `tc`, `te`, `d`, `n`, `v-t`, `<i18n-t>`, `useI18n` factory, linked messages `@:key`, `sfc-blocks` | 1 |
+| `vue-i18n` | vue-i18n, vuex-i18n, @intlify/*, petite-vue-i18n | `$t`, `t`, `tc`, `te`, `d`, `n`, `v-t`, `<i18n-t>`, `useI18n` factory, linked messages `@:key`, literal interpolation `{'@'}` and `\@`, `sfc-blocks` | 1 |
 | `nuxt-i18n` | @nuxtjs/i18n | `vue-i18n` + Nuxt `langDir` from `nuxt.config` when static, `i18n/locales` default | 1 |
 | `nuxt-i18n-micro` | nuxt-i18n-micro | `$t`, `$ts`, `$tc`, `$has`, `useI18n` / `useNuxtApp` factories, `translationDir` from `nuxt.config` (`locales` default), page files as `pages.{route}` keys that a page component's usages prefer over global keys | 2 |
 | `i18next` | i18next | `t`, the selector form `t($ => $.a.b)`, namespaces `ns:key` (folder namespaces keep `/`), plural and context suffixes, `{{x}}` placeholders; reads an i18next-cli `i18next.config.*` statically (locales, output pattern, namespaces, extra calls, ignore) | 1 |
 | `react-i18next` | react-i18next, next-i18next | `i18next` + `useTranslation(ns)` factory, `<Trans i18nKey>`, `<Translation>` render prop, `withTranslation(ns)` for the whole file, `keyPrefix` on all three factories | 1 |
 | `next-intl` | next-intl | `useTranslations(ns)` / `getTranslations` factories, `t.rich`, `t.markup`, `t.raw`, ICU placeholders | 1 |
 | `react-intl` | react-intl, @formatjs/* | `formatMessage({ id })`, `<FormattedMessage id>`, `defineMessages`, ICU | 1 |
-| `svelte-i18n` | svelte-i18n | `$_`, `$t`, `$format` | 1 |
+| `svelte-i18n` | svelte-i18n, sveltekit-i18n | `$_`, `$t`, `$format`, `_`, `t`, `format` read params from `options.values`; `$t` reads a plain object when only sveltekit-i18n is installed; `$json`, `json` take a locale; the stores `_`, `t`, `format`, `json` are read with `get`; a module named `*i18n*`, `i18n/index` or `translate`/`locale` adds the names it re-exports from the library as callees | 1 |
 | `vscode-extension` | vscode, @types/vscode | `nls` finder, `%key%` in `package.json`, `l10n.t` | 1 |
 | `general` | always last | hard-string extraction for JS/TS/HTML, no scanners | 1 |
-| `sveltekit-i18n` | sveltekit-i18n | `$t` | 2 |
 | `svelte-i18next` | svelte-i18next | `i18next` + `$i18n.t` store calls, Svelte templates | 2 |
 | `next-international` | next-international | `useI18n`, `useScopedI18n(scope)` | 2 |
 | `next-translate` | next-translate | `{locale}/{namespace}.json`, `ns:key` | 2 |
@@ -111,9 +110,29 @@ Detection uses the dependencies listed. "Parity" means the i18n-ally framework w
 | `ember-intl` | ember-intl | `t` helper | 3 |
 | `polyglot`, `globalize`, `i18n-tag`, `ui5`, `php-gettext`, `php-joomla`, `jekyll`, `ruby-i18n-js` | as in i18n-ally | port of the i18n-ally definition | 3 |
 
+### Runtime conformance
+
+The conformance suite in `test/conformance/` checks a preset's message and lookup behavior against the real runtime package. The adapters are the manifest of covered runtimes and tested baseline majors. Exact versions come from the `runtime` catalogue and lockfile, and failures print the resolved version.
+
+| Preset | Runtime package | Baseline major |
+| --- | --- | --- |
+| `vue-i18n`, `nuxt-i18n` | `vue-i18n` (parser from `@intlify/message-compiler`) | 11 |
+| `i18next`, `react-i18next`, `svelte-i18next`, `angular-i18next` | `i18next` | 27 |
+| `next-intl` | `use-intl` | 4 |
+| `react-intl`, `ember-intl`, `adonisjs` | `@formatjs/intl` (shared ICU engine; parser from `@formatjs/icu-messageformat-parser`) | 6 |
+| `svelte-i18n` | `svelte-i18n` (parser from `intl-messageformat` 10) | 4 |
+| `lingui` | `@lingui/core` (parser from `@messageformat/parser`) | 6 |
+| `fluent-vue`, `fluent-react` | `@fluent/bundle` | 0 |
+| `polyglot` | `node-polyglot` | 2 |
+| `gravity-ui-i18n` | `@gravity-ui/i18n` | 1 |
+| `vscode-extension` | `@vscode/l10n` | 0 |
+| `nuxt-i18n-micro` | `@i18n-micro/core` | 2 |
+
+Presets without an adapter rely on hand-written fixture tests. The remaining presets need a runtime this Node package cannot load (Angular compiler, browser or extension host, PHP, Ruby, Python, Flutter/Dart, .NET/Android, Rust) or compile messages ahead of time (`paraglide`, `lit-localize`). A difference from the runtime is either an x18n bug or an intentional approximation listed with a reason in `test/conformance/support/divergences.ts`, which the suite asserts still differs. See [15-quality.md](./15-quality.md#tests) and issue #201.
+
 ## Checks
 
-`x18n check` and the editor report the same diagnostics ([06-cli.md](./06-cli.md), [07-lsp.md](./07-lsp.md)). "Invalid", "untranslated" and "unused" keys map to these checks:
+The [CLI](./06-cli.md) and [language server](./07-lsp.md) use the same checks. The language server publishes only diagnostics with a file location.
 
 | Id | `recommended` | Reports |
 | --- | --- | --- |
@@ -128,6 +147,7 @@ Detection uses the dependencies listed. "Parity" means the i18n-ally framework w
 | `redundant-translation` | warning | A message in a locale with a fallback (`localeFallbacks`) that equals the message it falls back to. The fix deletes it. |
 | `unused-key` | warning | A key with no usage, after `keysInUse`, derived keys and dynamic prefixes. Skipped when the project has no scanners. |
 | `locale-code-conflict` | warning | Two locale codes that differ only in spelling (`zh_CN` and `zh-CN`). |
+| `required-locales` | off | A required locale has no resource in the project, or a discovery filter excludes it. See [D49](./decisions.md#d49---keep-required-locales-separate-from-discovery-filters). |
 | `dynamic-key` | off | A fully dynamic key (`t(key)`) that no check can follow. Off: a dynamic key is a legitimate pattern, and nothing in the message files fixes it. |
 | `identical-to-source` | info | Target equals source (often untranslated copy). Skips locales of the source language, values without letters once placeholders and tags are removed, URLs, e-mail addresses, short all-caps words and `doNotTranslate` glossary terms. Info, not warning: cognates ("Plugins" in German) still match, and `strict` must not fail on them. |
 | `key-style` | off | Key does not match a naming rule (options: `case`, `pattern`). Off: without options it has no rule, and the array form that sets them also sets the severity. |

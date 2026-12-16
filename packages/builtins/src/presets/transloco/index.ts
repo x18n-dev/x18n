@@ -19,9 +19,15 @@ export function transloco(): Preset {
               'translate',
               'translocoService.translate',
               'transloco.translate',
+            ],
+          },
+          {
+            // `selectTranslate` returns an observable of the message, not the message.
+            callee: [
               'translocoService.selectTranslate',
               'transloco.selectTranslate',
             ],
+            text: false,
           },
         ],
         regex: [

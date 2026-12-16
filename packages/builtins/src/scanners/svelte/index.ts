@@ -1,5 +1,5 @@
 import type { HardString, Plugin, Scanner, ScanResult, TextRange, UsageCandidate } from '@x18n/core'
-import { isTextAttribute, loadParser, scanSource } from '../shared/js'
+import { createScanScope, isTextAttribute, loadParser, scanSource } from '../shared/js'
 
 type SvelteCompiler = typeof import('svelte/compiler')
 let compiler: Promise<SvelteCompiler> | undefined
@@ -14,6 +14,20 @@ function isSvelteNode(value: unknown): value is SvelteNode {
   return typeof value === 'object' && value !== null && 'type' in value && typeof value.type === 'string' && 'start' in value && typeof value.start === 'number' && 'end' in value && typeof value.end === 'number'
 }
 
+// `<style>` blocks outside comments, found the way `preprocess` from `svelte/compiler` finds them for style preprocessors.
+const styleBlocks = /<!--[\s\S]*?-->|(<style(?:\s+[^=>'"/\s]+=(?:"[^"]*"|'[^']*'|[^"'>\s]+)|\s+[^=>'"/\s]+)*\s*>)([\s\S]*?)<\/style>/g
+
+/**
+ * Blanks the content of every `<style>` block, keeping offsets and line breaks. Used when a component
+ * does not parse as is: the parser rejects SCSS, Less and other style languages, which a preprocessor
+ * may apply without a `lang`, and styles hold no usages.
+ */
+function blankStyles(text: string): string {
+  return text.replace(styleBlocks, (block, open?: string, content = '') => open === undefined
+    ? block
+    : `${open}${content.replace(/[^\r\n]/g, ' ')}</style>`)
+}
+
 const expressionTypes = new Set([
   'ExpressionTag',
   'HtmlTag',
@@ -25,7 +39,7 @@ const expressionTypes = new Set([
   'KeyBlock',
 ])
 
-function textHardString(node: SvelteNode, data: string, attribute: SvelteNode & { name?: unknown } | undefined, textAttributes: readonly string[] | undefined, out: HardString[]): void {
+function textHardString(node: SvelteNode, data: string, raw: string, attribute: SvelteNode & { name?: unknown } | undefined, textAttributes: readonly string[] | undefined, out: HardString[]): void {
   const text = data.trim()
   if (!text || !/\p{L}/u.test(text))
     return
@@ -41,10 +55,11 @@ function textHardString(node: SvelteNode, data: string, attribute: SvelteNode & 
     }
     return
   }
-  const start = node.start + data.indexOf(text)
+  // `data` decodes entities, so its offsets do not match the source. `raw` is the source text.
+  const start = node.start + (raw.length - raw.trimStart().length)
   out.push({
     text,
-    range: { start, end: start + text.length },
+    range: { start, end: node.start + raw.trimEnd().length },
     kind: 'svelte-text',
   })
 }
@@ -69,7 +84,21 @@ export function svelte(): Plugin {
         keySlots.push(...result.keySlots ?? [])
         hardStrings.push(...result.hardStrings ?? [])
       }
-      const ast: unknown = parse(file.text, { modern: true })
+      let ast: unknown
+      try {
+        ast = parse(file.text, { modern: true })
+      }
+      catch (error) {
+        // Retry with blank styles, which is enough when only a style block failed to parse.
+        try {
+          ast = parse(blankStyles(file.text), { modern: true })
+        }
+        catch {
+          throw error
+        }
+      }
+      // Scripts first, so template expressions see what they import and declare (`const tr = get(_)`).
+      const scope = createScanScope()
       const scan = (text: string, offset: number, expression: boolean): void => {
         try {
           add(scanSource(parseJs, text, {
@@ -78,6 +107,7 @@ export function svelte(): Plugin {
             filename: 'component.ts',
             expression,
             hardStrings: !expression,
+            scope,
           }))
         }
         catch {}
@@ -95,14 +125,12 @@ export function svelte(): Plugin {
             visit(child, parentType, attribute)
           return
         }
-        if (node.type === 'Script' && 'content' in node && isSvelteNode(node.content)) {
-          scan(file.text.slice(node.content.start, node.content.end), node.content.start, false)
+        if (node.type === 'Script')
           return
-        }
         if (expressionTypes.has(node.type) && 'expression' in node && isSvelteNode(node.expression))
           scan(file.text.slice(node.expression.start, node.expression.end), node.expression.start, true)
-        if (node.type === 'Text' && 'data' in node && typeof node.data === 'string') {
-          textHardString(node, node.data, parentType === 'Attribute'
+        if (node.type === 'Text' && 'data' in node && typeof node.data === 'string' && 'raw' in node && typeof node.raw === 'string') {
+          textHardString(node, node.data, node.raw, parentType === 'Attribute'
             ? attribute
             : undefined, ctx.config.extract.attributes, hardStrings)
         }
@@ -114,6 +142,17 @@ export function svelte(): Plugin {
             visit(child, node.type, owner)
         }
       }
+      const scripts: SvelteNode[] = []
+      if (typeof ast === 'object' && ast !== null) {
+        for (const key of ['module', 'instance']) {
+          const script: unknown = Reflect.get(ast, key)
+          if (isSvelteNode(script) && 'content' in script && isSvelteNode(script.content))
+            scripts.push(script.content)
+        }
+      }
+      // Module script first: it is the outer scope, so instance bindings overwrite its own and win in the template.
+      for (const content of scripts)
+        scan(file.text.slice(content.start, content.end), content.start, false)
       visit(ast, '', undefined)
       return { usages, keySlots, hardStrings }
     },

@@ -1,6 +1,7 @@
 import type { Answers, Diagnostic, EditOp, KeyString, LineIndex, LocaleCode, LocaleCoverage, MessageChange, MessageState, Plan, ReviewState, Usage, UsageMatch, WireDiagnostic } from '@x18n/core'
-import type { AnalysisView, ApplyView, ExplainView, HistoryView, KeyDetail, KeyTable, PlanView, ProjectSummary, Snippet, UiProject, UnusedDeletionQuery, UnusedDeletionView, UsageView } from './types'
+import type { AnalysisView, ApplyView, DiagnosticCount, DiagnosticPage, DiagnosticQuery, ExplainView, HistoryView, KeyDetail, KeyTable, PlanView, ProjectSummary, Snippet, UiProject, UnusedDeletionQuery, UnusedDeletionView, UsageView } from './types'
 import { createLineIndex, errors, placeholderProblems, toWireDiagnostic } from '@x18n/core'
+import { diagnosticPageSize, localeProblemCodes } from './constants'
 
 /** The named project, or the only one. */
 export function pickProject(projects: readonly UiProject[], name: string | undefined): UiProject {
@@ -51,25 +52,53 @@ function outdatedByKey(coverage: readonly LocaleCoverage[]): Map<KeyString, Loca
 const recentRevisions = 8
 const keysPerRevision = 20
 
+interface GroupedKeys {
+  readonly updatedAt: number
+  readonly view: HistoryView
+  readonly keys: Map<string, { readonly key: KeyString, readonly file: string | undefined, readonly locales: LocaleCode[] }>
+}
+
+/** The layers whose messages carry history: the shared one, then the files that own messages. */
+function historyLayers(project: UiProject['project']): (string | undefined)[] {
+  return [
+    undefined,
+    ...new Set(project.resources.flatMap(r => r.layer === 'file' && r.file !== undefined
+      ? [r.file]
+      : [])),
+  ]
+}
+
+/** Files one change into its revision group, merging the locales of a key. */
+function recordHistory(groups: Map<string, GroupedKeys>, key: KeyString, file: string | undefined, locale: LocaleCode, change: MessageChange): void {
+  const id = change.revision ?? 'local'
+  const group = groups.get(id) ?? {
+    updatedAt: change.updatedAt,
+    view: historyView(change),
+    keys: new Map(),
+  }
+  const keyId = file === undefined
+    ? key
+    : `${file}\u0000${key}`
+  const entry = group.keys.get(keyId) ?? {
+    key,
+    file,
+    locales: [],
+  }
+  entry.locales.push(locale)
+  group.keys.set(keyId, entry)
+  groups.set(id, group)
+}
+
 /** The latest revisions, each with the keys it changed and the locales of a key merged into one entry. */
 function recentChangeGroups(project: UiProject['project']): ProjectSummary['changes'] {
-  const groups = new Map<string, { updatedAt: number, view: HistoryView, keys: Map<KeyString, LocaleCode[]> }>()
-  for (const key of project.keys()) {
-    for (const locale of project.locales) {
-      const change = project.history(key, locale)
-      if (!change)
-        continue
-      const id = change.revision ?? 'local'
-      const group = groups.get(id) ?? {
-        updatedAt: change.updatedAt,
-        view: historyView(change),
-        keys: new Map(),
+  const groups = new Map<string, GroupedKeys>()
+  for (const file of historyLayers(project)) {
+    for (const key of project.keys({ file })) {
+      for (const locale of project.locales) {
+        const change = project.history(key, locale, file)
+        if (change)
+          recordHistory(groups, key, file, locale, change)
       }
-      group.keys.set(key, [
-        ...group.keys.get(key) ?? [],
-        locale,
-      ])
-      groups.set(id, group)
     }
   }
   return [
@@ -84,17 +113,34 @@ function recentChangeGroups(project: UiProject['project']): ProjectSummary['chan
     .map(({ view, keys }) => ({
       ...view,
       total: keys.size,
-      keys: [...keys].sort(([a], [b]) => a.localeCompare(b)).slice(0, keysPerRevision).map(([key, locales]) => ({ key, locales })),
+      keys: [
+        ...keys.values(),
+      ]
+        .sort((a, b) => a.key.localeCompare(b.key) || (a.file ?? '').localeCompare(b.file ?? ''))
+        .slice(0, keysPerRevision)
+        .map(({ key, file, locales }) => ({
+          key,
+          ...file === undefined
+            ? {}
+            : { file },
+          locales,
+        })),
     }))
+}
+
+function countByCode(diagnostics: readonly Diagnostic[]): DiagnosticCount[] {
+  const byCode = new Map<string, DiagnosticCount>()
+  for (const d of diagnostics) {
+    const entry = byCode.get(d.code)
+    byCode.set(d.code, { code: d.code, severity: d.severity, count: (entry?.count ?? 0) + 1 })
+  }
+  return [
+    ...byCode.values(),
+  ].sort((a, b) => b.count - a.count || a.code.localeCompare(b.code))
 }
 
 export function summarize({ name, project }: UiProject): ProjectSummary {
   const analysis = project.analyze()
-  const byCode = new Map<string, ProjectSummary['diagnostics']['byCode'][number]>()
-  for (const d of analysis.diagnostics) {
-    const entry = byCode.get(d.code)
-    byCode.set(d.code, { code: d.code, severity: d.severity, count: (entry?.count ?? 0) + 1 })
-  }
   const count = (severities: readonly string[]): number => analysis.diagnostics.filter(d => severities.includes(d.severity)).length
   return {
     name,
@@ -125,9 +171,7 @@ export function summarize({ name, project }: UiProject): ProjectSummary {
       errors: count(['error']),
       warnings: count(['warning']),
       infos: count(['info', 'hint']),
-      byCode: [
-        ...byCode.values(),
-      ].sort((a, b) => b.count - a.count || a.code.localeCompare(b.code)),
+      byCode: countByCode(analysis.diagnostics),
     },
     presets: project.explain().presets.filter(p => p.reason === 'listed' || p.reason === 'detected').map(p => p.name),
     changes: recentChangeGroups(project),
@@ -139,11 +183,18 @@ export function summarize({ name, project }: UiProject): ProjectSummary {
 
 export function keyTable({ name, project }: UiProject): KeyTable {
   const analysis = project.analyze()
-  const unused = new Set(analysis.unused)
-  const diagnostics = new Map<KeyString, number>()
+  // One identity per message: the same spelling in two layers is two rows.
+  const idOf = (key: KeyString, file: string | undefined): string => file === undefined
+    ? key
+    : `${file}\u0000${key}`
+  // A key one layer still reads is only unused in the layer that does not.
+  const unused = new Set(analysis.unusedMessages.map(ref => idOf(ref.key, ref.file)))
+  const diagnostics = new Map<string, number>()
   for (const d of analysis.diagnostics) {
-    if (d.key !== undefined)
-      diagnostics.set(d.key, (diagnostics.get(d.key) ?? 0) + 1)
+    if (d.key !== undefined) {
+      const id = idOf(d.key, d.file)
+      diagnostics.set(id, (diagnostics.get(id) ?? 0) + 1)
+    }
   }
   const missing = new Map<KeyString, string[]>()
   for (const c of analysis.coverage) {
@@ -157,23 +208,40 @@ export function keyTable({ name, project }: UiProject): KeyTable {
     }
   }
   const outdated = outdatedByKey(analysis.coverage)
-  const reviews = new Map<KeyString, Record<LocaleCode, ReviewState>>()
+  const reviews = new Map<string, Record<LocaleCode, ReviewState>>()
   for (const thread of project.reviews({ open: true })) {
     if (thread.state) {
-      reviews.set(thread.key, {
-        ...reviews.get(thread.key),
+      const id = idOf(thread.key, thread.file)
+      reviews.set(id, {
+        ...reviews.get(id),
         [thread.locale]: thread.state,
       })
     }
+  }
+  // Global keys first, then the keys each component owns, so a block message is listed with its file.
+  const entries: { readonly key: KeyString, readonly file: string | undefined }[] = [
+    ...project.keys().map(key => ({ key, file: undefined })),
+  ]
+  for (const file of new Set(project.resources.flatMap(r => r.layer === 'file' && r.file !== undefined
+    ? [r.file]
+    : []))) {
+    for (const key of project.keys({ file }))
+      entries.push({ key, file })
   }
   const now = Date.now()
   return {
     project: name,
     sourceLocale: project.sourceLocale,
     locales: project.locales,
-    rows: project.keys().map((key) => {
-      const info = project.get(key)
-      const times = project.locales.flatMap(locale => project.history(key, locale)?.updatedAt ?? []).map(at => Math.min(at, now))
+    rows: entries.map(({ key, file }) => {
+      const info = project.get(key, file)
+      // A plain loop: no arrays per key, and no `Math.max(...spread)` on large projects.
+      let changedAt: number | undefined
+      for (const locale of project.locales) {
+        const at = project.history(key, locale, file)?.updatedAt
+        if (at !== undefined)
+          changedAt = Math.max(changedAt ?? -Infinity, Math.min(at, now))
+      }
       const states: Record<LocaleCode, MessageState> = {}
       for (const m of info?.messages ?? []) {
         if (m.state)
@@ -181,17 +249,18 @@ export function keyTable({ name, project }: UiProject): KeyTable {
       }
       return {
         key,
+        ...file === undefined
+          ? {}
+          : { file },
         namespace: info?.namespace,
         label: info?.label,
         values: Object.fromEntries((info?.messages ?? []).map(m => [m.locale, m.value])),
         missing: missing.get(key) ?? [],
-        unused: unused.has(key),
-        diagnostics: diagnostics.get(key) ?? 0,
+        unused: unused.has(idOf(key, file)),
+        diagnostics: diagnostics.get(idOf(key, file)) ?? 0,
         outdated: outdated.get(key) ?? [],
-        changedAt: times.length
-          ? Math.max(...times)
-          : undefined,
-        reviews: reviews.get(key) ?? {},
+        changedAt,
+        reviews: reviews.get(idOf(key, file)) ?? {},
         states,
       }
     }),
@@ -222,11 +291,18 @@ function snippet(index: LineIndex, line: number, around = 2): Snippet {
   }
 }
 
-function usageView(p: UiProject, usage: Usage, possible = false): UsageView {
+function usageView(p: UiProject, usage: Usage, possible = false, ownerOf?: (usage: Usage) => string | undefined): UsageView {
   const index = lineIndex(p, usage.path)
   const position = index.position(usage.range.start)
+  const messageFile = ownerOf?.(usage)
   return {
     key: usage.key,
+    ...usage.file === undefined
+      ? {}
+      : { file: usage.file },
+    ...messageFile === undefined
+      ? {}
+      : { messageFile },
     raw: usage.raw,
     path: usage.path,
     line: position.line + 1,
@@ -240,34 +316,80 @@ function usageView(p: UiProject, usage: Usage, possible = false): UsageView {
 }
 
 export function usageViews(p: UiProject, matches: readonly UsageMatch[]): UsageView[] {
-  return matches.map(m => usageView(p, m.usage, m.possible))
+  // The host file a call resolves to: its own file's layer when that layer holds the key, else the shared layer.
+  const owned = new Map<string, Set<KeyString>>()
+  const ownerOf = (usage: Usage): string | undefined => {
+    if (usage.file === undefined || usage.key === undefined)
+      return undefined
+    let keys = owned.get(usage.file)
+    if (!keys) {
+      keys = new Set(p.project.keys({ file: usage.file }))
+      owned.set(usage.file, keys)
+    }
+    return keys.has(usage.key)
+      ? usage.file
+      : undefined
+  }
+  return matches.map(m => usageView(p, m.usage, m.possible, ownerOf))
 }
 
 function wire(p: UiProject, diagnostics: readonly Diagnostic[]): WireDiagnostic[] {
   return diagnostics.map(d => toWireDiagnostic(p.name, d, path => p.project.text(path)))
 }
 
-export function keyDetail(p: UiProject, key: KeyString): KeyDetail | null {
+export function keyDetail(p: UiProject, key: KeyString, file?: string): KeyDetail | null {
   const { project } = p
-  const info = project.get(project.parseKey(key))
+  const info = project.get(project.parseKey(key), file)
   if (!info)
     return null
   const syntaxes = project.placeholderSyntaxes
   const outdated = new Set(outdatedByKey(project.analyze().coverage).get(info.key))
-  const source = project.message(info.key, project.sourceLocale)?.value
+  const source = project.message(info.key, project.sourceLocale, file)?.value
   const sourceThen = (change: MessageChange | undefined): string | undefined => {
-    const then = change && project.valueAt(info.key, project.sourceLocale, change.updatedAt)
+    const then = change && project.valueAt(info.key, project.sourceLocale, change.updatedAt, file)
     return then === undefined || then === source
       ? undefined
       : String(then)
   }
+  // Calls of the same spelling that resolve to another layer: the shared message or another component's block.
+  const resolvedFile = (usage: Usage): string | undefined => usage.layer === 'file' && usage.file !== undefined && project.keys({ file: usage.file }).includes(info.key)
+    ? usage.file
+    : undefined
+  const others = new Map<string | undefined, UsageMatch[]>()
+  const hasGlobal = project.get(info.key) !== undefined
+  for (const match of project.usages({ key: info.key })) {
+    const owner = resolvedFile(match.usage)
+    if (owner === file)
+      continue
+    // A call whose key resolves to no message (missing-key) belongs to no layer's message list.
+    if (owner === undefined && !hasGlobal)
+      continue
+    const list = others.get(owner) ?? []
+    list.push(match)
+    others.set(owner, list)
+  }
+  const otherUsages = [
+    ...others,
+  ]
+    .map(([owner, matches]) => ({
+      file: owner,
+      usages: usageViews(p, matches),
+    }))
+    .sort((a, b) => (a.file === undefined
+      ? -1
+      : b.file === undefined
+        ? 1
+        : a.file.localeCompare(b.file)))
   return {
     project: p.name,
     key: info.key,
+    ...file === undefined
+      ? {}
+      : { file },
     namespace: info.namespace,
     label: info.label,
     messages: info.messages.map((m) => {
-      const change = project.history(info.key, m.locale)
+      const change = project.history(info.key, m.locale, file)
       const path = project.resources.find(r => r.id === m.resource)?.path ?? m.resource
       return {
         locale: m.locale,
@@ -288,6 +410,7 @@ export function keyDetail(p: UiProject, key: KeyString): KeyDetail | null {
     }),
     missing: info.missing,
     usages: usageViews(p, info.usages),
+    otherUsages,
     diagnostics: wire(p, info.diagnostics),
     reviews: info.reviews,
   }
@@ -297,10 +420,62 @@ export function analysisView(p: UiProject): AnalysisView {
   const analysis = p.project.analyze()
   return {
     project: p.name,
-    diagnostics: wire(p, analysis.diagnostics),
     unused: analysis.unused,
+    unusedMessages: analysis.unusedMessages,
     undefinedUsages: analysis.undefinedUsages.map(u => usageView(p, u)),
   }
+}
+
+const sortedDiagnostics = new WeakMap<object, Diagnostic[]>()
+
+/** Diagnostics of the project, errors first and otherwise in analysis order; sorted once per analysis. */
+function byErrorsFirst(p: UiProject): Diagnostic[] {
+  const analysis = p.project.analyze()
+  let sorted = sortedDiagnostics.get(analysis)
+  if (!sorted) {
+    sorted = analysis.diagnostics.toSorted((a, b) => Number(b.severity === 'error') - Number(a.severity === 'error'))
+    sortedDiagnostics.set(analysis, sorted)
+  }
+  return sorted
+}
+
+/** One page of the diagnostics that match the query; only that page is converted to the wire shape. */
+export function diagnosticPage(p: UiProject, query: DiagnosticQuery): DiagnosticPage {
+  const page = query.page ?? 0
+  const inLocale = query.locale === undefined
+    ? byErrorsFirst(p)
+    : byErrorsFirst(p).filter(d => d.locale === query.locale)
+  const codes = query.codes && new Set(query.codes)
+  const matching = codes
+    ? inLocale.filter(d => codes.has(d.code))
+    : inLocale
+  return {
+    project: p.name,
+    total: matching.length,
+    page,
+    pageSize: diagnosticPageSize,
+    byCode: countByCode(inLocale),
+    items: wire(p, matching.slice(page * diagnosticPageSize, (page + 1) * diagnosticPageSize)),
+  }
+}
+
+/** Every query the SPA sends for a project, for the static build: all pages of all diagnostics, of each code, and of each locale's problems. */
+export function diagnosticQueries(p: UiProject): DiagnosticQuery[] {
+  const all = byErrorsFirst(p)
+  const out: DiagnosticQuery[] = []
+  const add = (filter: Omit<DiagnosticQuery, 'project' | 'page'>, count: number): void => {
+    for (let page = 0; page === 0 || page * diagnosticPageSize < count; page++)
+      out.push({ project: p.name, ...filter, page })
+  }
+  add({}, all.length)
+  for (const { code, count } of countByCode(all)) {
+    add({
+      codes: [code],
+    }, count)
+  }
+  for (const locale of p.project.locales)
+    add({ codes: localeProblemCodes, locale }, all.filter(d => d.locale === locale && localeProblemCodes.includes(d.code)).length)
+  return out
 }
 
 export function explainView(p: UiProject): ExplainView {
@@ -318,8 +493,8 @@ function planView(plan: Plan, problems: PlanView['problems']): PlanView {
   }
 }
 
-export function previewOps(p: UiProject, ops: readonly EditOp[]): PlanView {
-  return planView(p.project.plan(ops), placeholderProblems(p.project, ops))
+export function previewOps(p: UiProject, ops: readonly EditOp[], answers?: Answers): PlanView {
+  return planView(p.project.plan(ops, { answers }), placeholderProblems(p.project, ops))
 }
 
 /** Plans and applies ops; placeholder problems block the write unless `force`. */
@@ -332,7 +507,7 @@ export async function applyOps(p: UiProject, input: readonly EditOp[], options: 
         ? { ...op, author }
         : op)
     : input
-  const plan = p.project.plan(ops)
+  const plan = p.project.plan(ops, { answers: options.answers })
   const problems = placeholderProblems(p.project, ops)
   if (problems.length > 0 && !options.force) {
     return {
@@ -341,10 +516,10 @@ export async function applyOps(p: UiProject, input: readonly EditOp[], options: 
       revision: p.project.revision,
     }
   }
-  const answers: Record<string, string> = Object.fromEntries(plan.decisions.map(d => [d.id, options.answers?.[d.id] ?? d.default]))
+  const answers: Record<string, string> = Object.fromEntries(plan.decisions.map(d => [d.id, d.default]))
   const result = await p.project.apply(plan, { answers })
   return {
-    ...planView(plan, problems),
+    ...planView({ ...plan, changes: result.changes }, problems),
     applied: true,
     revision: result.revision,
   }
@@ -358,6 +533,9 @@ export async function unusedDeletionView(p: UiProject, query: UnusedDeletionQuer
     deleted: deletion.keys,
     kept: deletion.kept.map(k => ({
       key: k.key,
+      ...k.file === undefined
+        ? {}
+        : { file: k.file },
       usages: k.usages.map(u => usageView(p, u, true)),
     })),
   }

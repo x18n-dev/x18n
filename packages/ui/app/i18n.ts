@@ -32,8 +32,12 @@ export const uiLocales = [
   'pt-BR',
   'ru',
   'tr',
+  'ar',
 ] as const
 type UiLocale = typeof uiLocales[number]
+
+/** UI languages written right to left; `<html dir>` follows, and the layout mirrors through logical CSS. */
+const rtlLocales: readonly UiLocale[] = ['ar']
 
 const loaders = import.meta.glob<Tree>(['./locales/*.json', '!./locales/en.json'], { import: 'default' })
 const fallback = flatten(en)
@@ -80,6 +84,9 @@ export function setupI18n(): void {
   watchEffect(async () => {
     const code = uiLocale.value
     document.documentElement.lang = code
+    document.documentElement.dir = rtlLocales.includes(code)
+      ? 'rtl'
+      : 'ltr'
     const tree = code === 'en'
       ? undefined
       : await loaders[`./locales/${code}.json`]?.()

@@ -1,15 +1,16 @@
 import type { KeyPattern } from '../types/config'
-import type { EditOp, KeyString, Usage } from '../types/model'
-import type { KeptUnusedKey, Plan, ResourceNode, UnusedDeletion, UnusedKeyDeletion, UnusedQuery } from '../types/project'
+import type { EditOp, KeyString, MessageRef, Usage } from '../types/model'
+import type { KeptUnusedKey, Plan, UnusedDeletion, UnusedKeyDeletion, UnusedQuery } from '../types/project'
 import { keyMatcher, splitKey } from '../keys'
 
 export interface UnusedDeletionOptions {
-  /** `analyze().unused`: already leaves out keys that static, prefix and derived usages, `keysInUse` and references reach. */
-  readonly unused: readonly KeyString[]
+  /** `analyze().unusedMessages`: already leaves out keys that static, prefix and derived usages, `keysInUse` and references reach. */
+  readonly unused: readonly MessageRef[]
   readonly usages: readonly Usage[]
   readonly namespaced: boolean
   readonly ignoreKeys: readonly KeyPattern[]
-  readonly locations: (key: KeyString) => readonly ResourceNode[]
+  /** The messages of one layer, in locale order. */
+  readonly messages: (key: KeyString, file: string | undefined) => readonly { readonly locale: string, readonly path: string }[]
   readonly plan: (ops: readonly EditOp[]) => Plan
 }
 
@@ -35,59 +36,96 @@ function scopeMatcher(usage: Usage, namespaced: boolean): ((key: KeyString) => b
   }
 }
 
-export function planUnusedDeletion(options: UnusedDeletionOptions, query: UnusedQuery = {}): UnusedDeletion {
-  const ignored = keyMatcher(options.ignoreKeys)
-  const match = query.glob
-    ? keyMatcher([query.glob])
-    : undefined
-  const candidates = [...options.unused].filter(key => !ignored(key)
-    && (match === undefined || match(key))
-    && (query.namespace === undefined || splitKey(key, options.namespaced).namespace === query.namespace)).sort()
+/** Fully dynamic usages (`t(key)`), split by whether a scope bounds the keys they may reach. */
+export interface DynamicReach {
+  /** The scoped fully dynamic usages that may reach `key`. */
+  readonly reaching: (key: KeyString) => readonly Usage[]
+  /** Fully dynamic usages without a scope: they may reach any key. */
+  readonly unscoped: readonly Usage[]
+}
 
+export function dynamicReach(usages: readonly Usage[], namespaced: boolean): DynamicReach {
   const scoped: { usage: Usage, reaches: (key: KeyString) => boolean }[] = []
   const unscoped: Usage[] = []
-  for (const usage of options.usages) {
+  for (const usage of usages) {
     if (usage.dynamic !== 'unknown')
       continue
-    const reaches = scopeMatcher(usage, options.namespaced)
+    const reaches = scopeMatcher(usage, namespaced)
     if (reaches)
       scoped.push({ usage, reaches })
     else
       unscoped.push(usage)
   }
-
-  const keys: UnusedKeyDeletion[] = []
-  const kept: KeptUnusedKey[] = []
-  for (const key of candidates) {
-    const usages = scoped.filter(s => s.reaches(key)).map(s => s.usage)
-    if (usages.length > 0) {
-      kept.push({ key, usages })
-      continue
-    }
-    keys.push({
-      key,
-      messages: options.locations(key).filter(node => node.leaf).map(node => ({ locale: node.locale, path: node.path })),
-    })
+  return {
+    reaching: key => scoped.filter(s => s.reaches(key)).map(s => s.usage),
+    unscoped,
   }
+}
 
-  const plan = options.plan(keys.map(({ key }) => ({ type: 'delete', key, locales: 'all' })))
-  if (unscoped.length === 0 || keys.length === 0)
-    return { plan, keys, kept }
+/** The plan warning for deleting unused keys while fully dynamic usages without a scope may reach any key. */
+export function unscopedWarning(unscoped: readonly Usage[]): string {
   const files = [
     ...new Set(unscoped.map(usage => usage.path)),
   ].sort()
   const shown = files.length > 5
     ? `${files.slice(0, 5).join(', ')} and ${files.length - 5} more files`
     : files.join(', ')
-  const warning = `${unscoped.length} usage${unscoped.length === 1
+  return `${unscoped.length} usage${unscoped.length === 1
     ? ' has'
     : 's have'} a fully dynamic key (in ${shown}) that may reach any key; list the keys they use in \`usage.keysInUse\` to keep them.`
+}
+
+export function planUnusedDeletion(options: UnusedDeletionOptions, query: UnusedQuery = {}): UnusedDeletion {
+  const ignored = keyMatcher(options.ignoreKeys)
+  const match = query.glob
+    ? keyMatcher([query.glob])
+    : undefined
+  const candidates = [...options.unused]
+    .filter(ref => !ignored(ref.key)
+      && (match === undefined || match(ref.key))
+      && (query.namespace === undefined || splitKey(ref.key, options.namespaced).namespace === query.namespace))
+    .sort((a, b) => a.key.localeCompare(b.key) || (a.file ?? '').localeCompare(b.file ?? ''))
+
+  const reach = dynamicReach(options.usages, options.namespaced)
+  const keys: UnusedKeyDeletion[] = []
+  const kept: KeptUnusedKey[] = []
+  for (const ref of candidates) {
+    const usages = reach.reaching(ref.key)
+    if (usages.length > 0) {
+      kept.push({
+        key: ref.key,
+        ...ref.file === undefined
+          ? {}
+          : { file: ref.file },
+        usages,
+      })
+      continue
+    }
+    keys.push({
+      key: ref.key,
+      ...ref.file === undefined
+        ? {}
+        : { file: ref.file },
+      messages: options.messages(ref.key, ref.file),
+    })
+  }
+
+  const plan = options.plan(keys.map(({ key, file }) => ({
+    type: 'delete',
+    key,
+    ...file === undefined
+      ? { layer: 'global' as const }
+      : { file },
+    locales: 'all',
+  })))
+  if (reach.unscoped.length === 0 || keys.length === 0)
+    return { plan, keys, kept }
   return {
     plan: {
       ...plan,
       warnings: [
         ...plan.warnings,
-        warning,
+        unscopedWarning(reach.unscoped),
       ],
     },
     keys,

@@ -39,7 +39,36 @@ export interface KeyAtResult {
   readonly project: string
   readonly key: string
   readonly type: 'key' | 'subtree'
+  /** Host file of the file layer (the component that owns the message), relative to the project root; omitted for the global layer. */
+  readonly file?: string | undefined
   readonly range: Range
+}
+
+export interface KeyInfoLocale {
+  readonly code: string
+  readonly flag: string | undefined
+  readonly value: string | undefined
+  readonly state?: string | undefined
+  readonly changed: string | undefined
+  readonly outdated: boolean
+  readonly source: boolean
+  readonly present: boolean
+}
+
+export interface KeyInfoResult {
+  readonly project: string
+  readonly key: string
+  readonly type: 'key' | 'subtree'
+  /** Host file of the file layer (the component that owns the message), relative to the project root; omitted for the global layer. */
+  readonly file?: string | undefined
+  readonly label?: string | undefined
+  readonly range: Range
+  readonly locales: readonly KeyInfoLocale[]
+  readonly threads: readonly { readonly locale: string, readonly state: string }[]
+  /** Calls that resolve to this message: the layer named by `file`, or the shared message. */
+  readonly usages: number
+  /** Every call of the key spelling, across all layers. */
+  readonly totalUsages: number
 }
 
 export interface TreeParams {
@@ -76,6 +105,8 @@ export interface FileKey {
   readonly value: string | undefined
   readonly missing: boolean
   readonly dynamic: boolean
+  /** Usages of the key in the project; prefix usages that may reach it count too. Omitted for dynamic entries. */
+  readonly usages?: number | undefined
 }
 
 export interface FileKeysResult {
@@ -91,13 +122,17 @@ export interface UsageReportResult {
 export interface SearchParams {
   /** Text of a value in any locale, ignoring case. */
   readonly query: string
-  /** Only values containing the query; by default a fuzzy match also counts. */
+  /** Turn off fuzzy matching. */
   readonly exact?: boolean | undefined
+  /** Also match the full query against messages with filled-in placeholders. */
+  readonly matchTemplates?: boolean | undefined
 }
 
 export interface SearchMatch {
   readonly project: string
   readonly key: string
+  /** Host file of the file layer (the component that owns the message), relative to the project root; omitted for the global layer. */
+  readonly file?: string | undefined
   /** The best-matching locale, source first on ties. */
   readonly locale: string
   readonly value: string
@@ -111,6 +146,7 @@ export interface Decoration {
   /** The whole call holding the key, when the scanner knows it. */
   readonly expression?: Range | undefined
   readonly key: string
+  /** The display value: the display-locale message with static call params filled. */
   readonly value: string | undefined
   readonly state: 'ok' | 'missing' | 'dynamic'
 }
@@ -142,6 +178,8 @@ export interface TranslatePromptParams {
 export interface ReviewsParams {
   readonly project?: string | undefined
   readonly key?: string | undefined
+  /** Only threads of one layer: those the given host file owns. Without it, every layer. */
+  readonly file?: string | undefined
   readonly locale?: string | undefined
   /** Only unresolved comments, and only threads that have some. */
   readonly open?: boolean | undefined
@@ -165,6 +203,8 @@ export interface ReviewCommentInfo {
 export interface ReviewThreadInfo {
   readonly project: string
   readonly key: string
+  /** Host file of the file layer (the component that owns the message), relative to the project root; omitted for the global layer. */
+  readonly file?: string | undefined
   readonly locale: string
   readonly state: 'changes-requested' | 'approved' | 'stale-approval' | 'suggested' | 'commented' | undefined
   readonly comments: readonly ReviewCommentInfo[]
@@ -185,10 +225,10 @@ export interface UnusedDeletionParams {
 export interface UnusedDeletionResult {
   readonly projects: readonly {
     readonly project: string
-    /** Keys to delete, sorted, with one location per message. */
-    readonly keys: readonly { readonly key: string, readonly locations: readonly Location[] }[]
-    /** Unused keys left alone because fully dynamic usages in a scope may reach them, sorted. */
-    readonly kept: readonly { readonly key: string, readonly usages: readonly Location[] }[]
+    /** Messages to delete, sorted, one entry per key and layer, with one location per locale. */
+    readonly keys: readonly { readonly key: string, readonly file?: string | undefined, readonly locations: readonly Location[] }[]
+    /** Unused messages left alone because fully dynamic usages in a scope may reach them, sorted. */
+    readonly kept: readonly { readonly key: string, readonly file?: string | undefined, readonly usages: readonly Location[] }[]
     readonly warnings: readonly string[]
   }[]
 }
@@ -202,6 +242,7 @@ export interface ChangedParams {
 export interface Methods {
   readonly projects: 'x18n/projects'
   readonly keyAt: 'x18n/keyAt'
+  readonly keyInfo: 'x18n/keyInfo'
   readonly tree: 'x18n/tree'
   readonly progress: 'x18n/progress'
   readonly fileKeys: 'x18n/fileKeys'
@@ -220,6 +261,7 @@ export interface Methods {
 export const methods: Methods = {
   projects: 'x18n/projects',
   keyAt: 'x18n/keyAt',
+  keyInfo: 'x18n/keyInfo',
   tree: 'x18n/tree',
   progress: 'x18n/progress',
   fileKeys: 'x18n/fileKeys',
@@ -235,9 +277,11 @@ export const methods: Methods = {
   changed: 'x18n/changed',
 }
 
-/** Commands for `workspace/executeCommand`. */
+/** Commands for `workspace/executeCommand`. `file` is the host file of the message's layer; without it a command acts on the global layer. */
 export interface Commands {
+  /** `{ project?, key, file?, locale?, value }`: sets one value. `locale` defaults to the source locale. */
   readonly set: 'x18n.set'
+  /** `{ project?, key, file?, locale? }`: deletes a key in one locale, or in all locales. */
   readonly delete: 'x18n.delete'
   /** `{ project? }`: deletes the keys of `x18n/unusedDeletion` through `workspace/applyEdit`. */
   readonly deleteUnused: 'x18n.deleteUnused'
@@ -245,7 +289,7 @@ export interface Commands {
   readonly extract: 'x18n.extract'
   /** `{ uri: <folder> }` -> `{ files: { path, content }[], notes, removable }`; nothing is written. */
   readonly migrateI18nAlly: 'x18n.migrateI18nAlly'
-  /** `{ project?, key, locale, review, text?, suggestion? }`: adds a review comment, written to disk at once. */
+  /** `{ project?, key, file?, locale, review, text?, suggestion? }`: adds a review comment, written to disk at once. */
   readonly review: 'x18n.review'
   /** `{ project?, id }` */
   readonly resolveReview: 'x18n.resolveReview'

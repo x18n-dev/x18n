@@ -1,7 +1,19 @@
-import { readFile } from 'node:fs/promises'
+import { execFile } from 'node:child_process'
+import { chmod, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import process from 'node:process'
+import { fileURLToPath } from 'node:url'
 import { expect, test } from '@playwright/test'
 import { buildReport, fixture, project, serveStatic, startUi } from './workspace'
+
+function runCli(root: string, args: string[]): Promise<void> {
+  const bin = fileURLToPath(new URL('../../../cli/bin.mjs', import.meta.url))
+  return new Promise((resolve, reject) => {
+    execFile(process.execPath, [bin, ...args], { cwd: root }, error => error
+      ? reject(error)
+      : resolve())
+  })
+}
 
 test('edits a value in the grid and writes the locale file', async ({ page }) => {
   const { root, dispose } = await fixture()
@@ -13,7 +25,14 @@ test('edits a value in the grid and writes the locale file', async ({ page }) =>
     await cell.dblclick()
     await page.getByLabel('Value of nav.about in de').fill('Über uns')
     await page.keyboard.press('Enter')
-    await expect.poll(async () => JSON.parse(await readFile(join(root, 'src/locales/de.json'), 'utf8')).nav.about).toBe('Über uns')
+    await expect.poll(async () => {
+      try {
+        return JSON.parse(await readFile(join(root, 'src/locales/de.json'), 'utf8')).nav.about
+      }
+      catch {
+        return undefined
+      }
+    }).toBe('Über uns')
     await expect(cell).toContainText('Über uns')
   }
   finally {
@@ -44,6 +63,43 @@ test('edits a value on the key page with save and cancel', async ({ page }) => {
     await expect.poll(async () => JSON.parse(await readFile(join(root, 'src/locales/de.json'), 'utf8')).nav.about).toBe('Über uns')
     await expect(editor).toHaveCount(0)
     await expect(value).toContainText('Über uns')
+  }
+  finally {
+    child.kill()
+    await dispose()
+  }
+})
+
+test('the grid context menu renames a key and deletes a value', async ({ page }) => {
+  const { root, dispose } = await fixture()
+  const { info, child } = await startUi(root)
+  try {
+    await page.goto(info.link!)
+    await page.getByRole('link', { name: 'Keys', exact: true }).click()
+
+    await page.locator('[data-key="nav.about"] [data-col="0"]').click({ button: 'right' })
+    await page.getByRole('menu', { name: 'Actions for nav.about' }).getByRole('menuitem', { name: 'Rename key' }).click()
+    await page.getByLabel('New name for nav.about').fill('nav.aboutUs')
+    await page.keyboard.press('Enter')
+    await expect.poll(async () => JSON.parse(await readFile(join(root, 'src/locales/en.json'), 'utf8')).nav.aboutUs).toBe('About')
+    await expect.poll(() => readFile(join(root, 'src/App.vue'), 'utf8')).toContain(`v-t="'nav.aboutUs'"`)
+
+    // The context menu event on the grid opens the menu at the cursor cell. Headless Chromium on
+    // macOS does not synthesize that event from Shift+F10, so dispatch it directly.
+    const cell = page.locator('[data-key="nav.aboutUs"] [data-locale="de"]')
+    await cell.click()
+    await page.locator('[role="grid"]').dispatchEvent('contextmenu')
+    const menu = page.getByRole('menu', { name: 'Actions for nav.aboutUs in de' })
+    const remove = menu.getByRole('menuitem', { name: 'Delete in de' })
+    await remove.click()
+    await menu.getByRole('menuitem', { name: 'Click again to confirm' }).click()
+    await expect(menu).toHaveCount(0)
+    await expect.poll(async () => JSON.parse(await readFile(join(root, 'src/locales/de.json'), 'utf8')).nav.aboutUs).toBeUndefined()
+
+    // A missing translation is reported on the source message; its fixes show on the cell they fill.
+    await page.locator('[data-key="pages.about.title"] [data-locale="de"]').click({ button: 'right' })
+    await page.getByRole('menuitem', { name: 'Copy the source value' }).click()
+    await expect.poll(async () => JSON.parse(await readFile(join(root, 'src/locales/de.json'), 'utf8')).pages?.about?.title).toBe('About us')
   }
   finally {
     child.kill()
@@ -178,6 +234,14 @@ test('the static report renders keys without edit controls', async ({ page }) =>
     await expect(page.locator('[data-placeholder]', { hasText: '{name}' })).toBeVisible()
     await expect(page.getByTitle('Edit', { exact: true })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Copy translate prompt' })).toHaveCount(0)
+    // Diagnostics come a page at a time; the SPA must ask exactly what the build dumped.
+    await page.goto(`${server.url}#/diagnostics`)
+    await expect(page.getByText('placeholder-mismatch').first()).toBeVisible()
+    await page.getByRole('button', { name: /unused-key/ }).click()
+    await expect(page.locator('main').getByText('is not used.').first()).toBeVisible()
+    await expect(page.locator('main').getByText('has different placeholders')).toHaveCount(0)
+    await page.goto(`${server.url}#/locales/de`)
+    await expect(page.getByText(/placeholder-mismatch/).first()).toBeVisible()
   }
   finally {
     server.close()
@@ -264,6 +328,375 @@ ${units.join('\n')}
   }
   finally {
     server.close()
+    await dispose()
+  }
+})
+
+for (const mode of ['one', 'file', 'selected']) {
+  test(`extracts an edited key through the ${mode} action`, async ({ page }) => {
+    const { root, dispose } = await project({
+      'x18n.config.json': JSON.stringify({
+        presets: ['vue-i18n'],
+        resources: [
+          { pattern: 'locales/{locale}.json' },
+        ],
+      }),
+      'locales/en.json': '{}',
+      'src/App.vue': '<template><h1>Welcome aboard</h1></template>',
+    })
+    const { info, child } = await startUi(root)
+    try {
+      await page.goto(info.link!)
+      await page.getByRole('link', { name: 'Extract', exact: true }).click()
+      await page.getByRole('textbox', { name: 'Key', exact: true }).fill('page.$&')
+      if (mode === 'one') {
+        await page.getByRole('button', { name: 'Extract this string', exact: true }).click()
+      }
+      else if (mode === 'file') {
+        await page.getByRole('button', { name: 'Extract this file', exact: true }).click()
+      }
+      else {
+        await page.getByRole('checkbox').check()
+        await page.getByRole('button', { name: 'Extract (1)', exact: true }).click()
+      }
+      await expect.poll(() => readFile(join(root, 'src/App.vue'), 'utf8')).toContain('$t(\'page.$&\')')
+      await expect.poll(async () => JSON.parse(await readFile(join(root, 'locales/en.json'), 'utf8')).page?.['$&']).toBe('Welcome aboard')
+      await expect(page.getByText('No hard-coded strings found.')).toBeVisible()
+    }
+    finally {
+      child.kill()
+      await dispose()
+    }
+  })
+}
+
+test('refreshing extraction rows keeps only edits to the same selection', async ({ page }) => {
+  const { root, dispose } = await project({
+    'x18n.config.json': JSON.stringify({
+      presets: ['vue-i18n'],
+      resources: [
+        { pattern: 'locales/{locale}.json' },
+      ],
+    }),
+    'locales/en.json': '{}',
+    'src/App.vue': '<template><p>Keep this draft</p><p>Same message</p><p>Same message</p></template>',
+  })
+  const { info, child } = await startUi(root)
+  try {
+    await page.goto(info.link!)
+    await page.getByRole('link', { name: 'Extract', exact: true }).click()
+    const keys = page.getByRole('textbox', { name: 'Key', exact: true })
+    const picks = page.getByRole('checkbox')
+    await keys.nth(0).fill('keep.edit')
+    await picks.nth(0).check()
+    await keys.nth(1).fill('first.edit')
+    await picks.nth(1).check()
+    await page.getByRole('button', { name: 'Extract this string', exact: true }).nth(1).click()
+    await expect(keys).toHaveCount(2)
+    await expect(keys.nth(0)).toHaveValue('keep.edit')
+    await expect(picks.nth(0)).toBeChecked()
+    await expect(picks.nth(1)).not.toBeChecked()
+  }
+  finally {
+    child.kill()
+    await dispose()
+  }
+})
+
+test('a changed namespace clears a pick at the same source range', async ({ page }) => {
+  const app = (namespace: string): string => `export const App = () => <h1>Welcome aboard</h1>
+export default withTranslation('${namespace}')(App)`
+  const { root, dispose } = await project({
+    'x18n.config.json': JSON.stringify({
+      presets: ['react-i18next'],
+      namespace: { default: 'translation' },
+      resources: [
+        { pattern: 'locales/{locale}/{namespace}.json' },
+      ],
+    }),
+    'locales/en/translation.json': '{}',
+    'locales/en/other.json': '{}',
+    'src/App.tsx': app('translation'),
+  })
+  const { info, child } = await startUi(root)
+  try {
+    await page.goto(info.link!)
+    await page.getByRole('link', { name: 'Extract', exact: true }).click()
+    const key = page.getByRole('textbox', { name: 'Key', exact: true }).first()
+    const pick = page.getByRole('checkbox').first()
+    await key.fill('translation:edited')
+    await pick.check()
+    await writeFile(join(root, 'src/App.tsx'), app('other'))
+    await expect(pick).not.toBeChecked()
+    await expect(key).toHaveValue('translation:welcomeAboard')
+  }
+  finally {
+    child.kill()
+    await dispose()
+  }
+})
+
+function layerProject(): Record<string, string> {
+  const value = (data: object): string => JSON.stringify(data)
+  return {
+    'package.json': value({
+      dependencies: { 'vue-i18n': '*' },
+    }),
+    'src/locales/en.json': value({
+      'title': 'Shared title',
+      'dead': 'Shared dead',
+      'ghost': 'Shared ghost',
+      'shared-only': 'Shared only',
+    }),
+    'src/locales/de.json': value({
+      'title': 'Geteilter Titel',
+      'dead': 'Geteilt tot',
+      'ghost': 'Geteilt Geist',
+      'shared-only': 'Nur geteilt',
+    }),
+    'src/Global.vue': `<template>\n  <p>{{ $t('title') }}</p>\n  <p>{{ $t('dead') }}</p>\n</template>\n`,
+    'src/Banner.vue': `<script setup lang="ts">\nimport { useI18n } from 'vue-i18n'\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template>\n  <p>{{ t('title') }}</p>\n  <p>{{ t('title') }}</p>\n  <p>{{ t('ghost') }}</p>\n  <p>{{ t('shared-only') }}</p>\n</template>\n<i18n locale="en">{ "title": "Block title", "dead": "Block dead", "ghost": "Block ghost" }</i18n>\n<i18n locale="de">{ "title": "Block-Titel", "dead": "Block tot", "ghost": "Block Geist" }</i18n>\n`,
+    'src/Footer.vue': `<script setup lang="ts">\nimport { useI18n } from 'vue-i18n'\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template>\n  <p>{{ t('title') }}</p>\n</template>\n<i18n locale="en">{ "title": "Footer title", "dead": "Footer dead" }</i18n>\n<i18n locale="de">{ "title": "Footer-Titel", "dead": "Footer tot" }</i18n>\n`,
+  }
+}
+
+async function openKeys(page: import('@playwright/test').Page): Promise<void> {
+  await page.getByRole('link', { name: 'Keys', exact: true }).click()
+}
+
+test('lists shared and block messages as separate rows and opens each detail', async ({ page }) => {
+  const { root, dispose } = await project(layerProject())
+  const { info, child } = await startUi(root)
+  try {
+    await page.goto(info.link!)
+    await openKeys(page)
+    const titleRows = page.locator('[data-key="title"]')
+    await expect(titleRows).toHaveCount(3)
+    const banner = titleRows.filter({ hasText: 'src/Banner.vue' })
+    const footer = titleRows.filter({ hasText: 'src/Footer.vue' })
+    await expect(banner).toContainText('Block title')
+    await expect(footer).toContainText('Footer title')
+    await expect(titleRows.filter({ hasText: 'Shared title' })).not.toContainText('src/Banner.vue')
+    await expect(titleRows.filter({ hasText: 'Shared title' })).not.toContainText('src/Footer.vue')
+
+    await banner.locator('[data-col="0"]').dblclick()
+    await expect(page).toHaveURL(/\/keys\/title\?file=src%2FBanner\.vue$/)
+    await expect(page.locator('body')).toContainText('src/Banner.vue')
+    await expect(page.getByText('Block title').first()).toBeVisible()
+    await expect(page.getByText('Shared title')).toHaveCount(0)
+
+    await openKeys(page)
+    await titleRows.filter({ hasText: 'Shared title' }).locator('[data-col="0"]').dblclick()
+    await expect(page).toHaveURL(/\/keys\/title$/)
+    await expect(page.getByText('Shared title').first()).toBeVisible()
+  }
+  finally {
+    child.kill()
+    await dispose()
+  }
+})
+
+test('shows other layers and layer usage counts on a key page', async ({ page }) => {
+  const { root, dispose } = await project(layerProject())
+  const { info, child } = await startUi(root)
+  try {
+    await page.goto(info.link!)
+    await openKeys(page)
+    await page.locator('[data-key="title"]').filter({ hasText: 'src/Banner.vue' }).locator('[data-col="0"]').dblclick()
+    await expect(page).toHaveURL(/\/keys\/title\?file=src%2FBanner\.vue$/)
+    await expect(page.getByText('Usages (2/4)')).toBeVisible()
+    await expect(page.getByText('Other layers (2)')).toBeVisible()
+    await expect(page.locator('body')).toContainText('src/Footer.vue')
+    await expect(page.locator('body')).toContainText('Shared')
+
+    await openKeys(page)
+    await page.locator('[data-key="title"]').filter({ hasText: 'Shared title' }).locator('[data-col="0"]').dblclick()
+    await expect(page).toHaveURL(/\/keys\/title$/)
+    await expect(page.getByText('Usages (1/4)')).toBeVisible()
+    await expect(page.getByText('Other layers (3)')).toBeVisible()
+    await expect(page.locator('body')).toContainText('src/Banner.vue')
+    await expect(page.locator('body')).toContainText('src/Footer.vue')
+  }
+  finally {
+    child.kill()
+    await dispose()
+  }
+})
+
+test('labels usages by their layer and links to that message', async ({ page }) => {
+  const { root, dispose } = await project(layerProject())
+  const { info, child } = await startUi(root)
+  try {
+    await page.goto(info.link!)
+    await page.getByRole('link', { name: 'Usages', exact: true }).click()
+    await page.getByRole('tab', { name: /^All/ }).click()
+    const blockLinks = page.locator('a[href="#/keys/title?file=src%2FBanner.vue"]')
+    await expect(blockLinks).toHaveCount(2)
+    await expect(blockLinks.first().locator('..')).toContainText('src/Banner.vue')
+    const sharedLink = page.locator('a[href="#/keys/title"]')
+    await expect(sharedLink).toHaveCount(1)
+    await expect(sharedLink.locator('..')).toContainText('Shared')
+    const fallbackLink = page.locator('a[href="#/keys/shared-only"]')
+    await expect(fallbackLink).toHaveCount(1)
+    await expect(fallbackLink.locator('..')).toContainText('Shared')
+
+    await blockLinks.first().click()
+    await expect(page).toHaveURL(/\/keys\/title\?file=src%2FBanner\.vue$/)
+    await expect(page.getByText('Block title').first()).toBeVisible()
+    await page.getByRole('link', { name: 'Usages', exact: true }).click()
+    await page.getByRole('tab', { name: /^All/ }).click()
+    await page.locator('a[href="#/keys/title"]').click()
+    await expect(page).toHaveURL(/\/keys\/title$/)
+    await expect(page.getByText('Shared title').first()).toBeVisible()
+  }
+  finally {
+    child.kill()
+    await dispose()
+  }
+})
+
+test('lists unused messages by layer and deletes only the unused message', async ({ page }) => {
+  const { root, dispose } = await project(layerProject())
+  const { info, child } = await startUi(root)
+  try {
+    await page.goto(info.link!)
+    await page.getByRole('link', { name: 'Usages', exact: true }).click()
+    await page.getByRole('tab', { name: /^Unused/ }).click()
+    const bannerDead = page.locator('a[href="#/keys/dead?file=src%2FBanner.vue"]')
+    const footerDead = page.locator('a[href="#/keys/dead?file=src%2FFooter.vue"]')
+    const sharedGhost = page.locator('a[href="#/keys/ghost"]')
+    await expect(bannerDead).toHaveCount(1)
+    await expect(footerDead).toHaveCount(1)
+    await expect(sharedGhost).toHaveCount(1)
+    await expect(page.locator('a[href="#/keys/dead"]')).toHaveCount(0)
+    await expect(bannerDead).toContainText('src/Banner.vue')
+    await expect(footerDead).toContainText('src/Footer.vue')
+    await expect(sharedGhost).toContainText('Shared')
+
+    await page.getByRole('button', { name: 'Delete unused keys' }).click()
+    await page.getByRole('button', { name: 'Delete 3 keys' }).click()
+    await expect(page.getByRole('status')).toContainText('Deleted keys: 3. Changed files: 4.')
+    const en = JSON.parse(await readFile(join(root, 'src/locales/en.json'), 'utf8')) as Record<string, string>
+    const de = JSON.parse(await readFile(join(root, 'src/locales/de.json'), 'utf8')) as Record<string, string>
+    expect(en).toEqual({ 'title': 'Shared title', 'dead': 'Shared dead', 'shared-only': 'Shared only' })
+    expect(de).toEqual({ 'title': 'Geteilter Titel', 'dead': 'Geteilt tot', 'shared-only': 'Nur geteilt' })
+    const banner = await readFile(join(root, 'src/Banner.vue'), 'utf8')
+    expect(banner).toContain('Block ghost')
+    expect(banner).not.toContain('Block dead')
+    const footer = await readFile(join(root, 'src/Footer.vue'), 'utf8')
+    expect(footer).toContain('Footer title')
+    expect(footer).not.toContain('Footer dead')
+    await expect(page.locator('a[href="#/keys/dead?file=src%2FBanner.vue"]')).toHaveCount(0)
+  }
+  finally {
+    child.kill()
+    await dispose()
+  }
+})
+
+test('keeps reviews of one key and locale separate per layer', async ({ page }) => {
+  const { root, dispose } = await project(layerProject())
+  await runCli(root, [
+    'review',
+    'comment',
+    'title',
+    '--locale',
+    'de',
+    '--text',
+    'Shared note',
+    '--author',
+    'Ada <ada@example.com>',
+  ])
+  await runCli(root, [
+    'review',
+    'comment',
+    'title',
+    '--locale',
+    'de',
+    '--text',
+    'Block note',
+    '--file',
+    'src/Banner.vue',
+    '--author',
+    'Ada <ada@example.com>',
+  ])
+  await runCli(root, [
+    'review',
+    'comment',
+    'title',
+    '--locale',
+    'de',
+    '--text',
+    'Footer note',
+    '--file',
+    'src/Footer.vue',
+    '--author',
+    'Ada <ada@example.com>',
+  ])
+  const { info, child } = await startUi(root)
+  try {
+    await page.goto(info.link!)
+    await page.getByRole('link', { name: /^Reviews/ }).click()
+    const shared = page.locator('article').filter({
+      has: page.locator('a[href="#/keys/title"]'),
+    })
+    const block = page.locator('article').filter({
+      has: page.locator('a[href="#/keys/title?file=src%2FBanner.vue"]'),
+    })
+    const footer = page.locator('article').filter({
+      has: page.locator('a[href="#/keys/title?file=src%2FFooter.vue"]'),
+    })
+    await expect(shared).toContainText('Geteilter Titel')
+    await expect(block).toContainText('Block-Titel')
+    await expect(footer).toContainText('Footer-Titel')
+    await block.locator('a[href="#/keys/title?file=src%2FBanner.vue"]').click()
+    await expect(page).toHaveURL(/\/keys\/title\?file=src%2FBanner\.vue$/)
+    await expect(page.getByText('Block-Titel')).toBeVisible()
+  }
+  finally {
+    child.kill()
+    await dispose()
+  }
+})
+
+test('reports a failed extraction, keeps the row and clears the banner on retry', async ({ page }) => {
+  test.skip(process.platform === 'win32', 'chmod has no read-only folder on Windows')
+  const { root, dispose } = await project({
+    'x18n.config.json': JSON.stringify({
+      presets: ['vue-i18n'],
+      resources: [
+        { pattern: 'locales/{locale}.json' },
+      ],
+    }),
+    'locales/en.json': '{}',
+    'src/App.vue': '<template><p>First string</p></template>',
+  })
+  const { info, child } = await startUi(root)
+  const locales = join(root, 'locales')
+  const messages = join(locales, 'en.json')
+  try {
+    await page.goto(info.link!)
+    await page.getByRole('link', { name: 'Extract', exact: true }).click()
+    // The write happens in the RPC, so a read-only folder fails after the click and not on the page.
+    await chmod(locales, 0o500)
+    await chmod(messages, 0o400)
+    await page.getByRole('button', { name: 'Extract this string', exact: true }).click()
+    const alert = page.getByRole('alert')
+    await expect(alert).toBeVisible()
+    await expect(alert).toContainText('Not done')
+    await expect(page.getByRole('textbox', { name: 'Key', exact: true })).toHaveCount(1)
+    await expect(page.getByText('No hard-coded strings found.')).toHaveCount(0)
+
+    await chmod(locales, 0o700)
+    await chmod(messages, 0o600)
+    await page.getByRole('button', { name: 'Extract this string', exact: true }).click()
+    await expect(page.getByRole('alert')).toHaveCount(0)
+    await expect.poll(async () => JSON.parse(await readFile(messages, 'utf8')).firstString).toBe('First string')
+  }
+  finally {
+    await chmod(locales, 0o700).catch(() => {})
+    await chmod(messages, 0o600).catch(() => {})
+    child.kill()
     await dispose()
   }
 })

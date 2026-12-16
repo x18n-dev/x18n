@@ -79,7 +79,31 @@
     "sort": "Sort",
     "sortKey": "Key",
     "sortRecent": "Recently changed",
-    "reviewed": "Reviewed"
+    "reviewed": "Reviewed",
+    "helpMenu": "Right click or Shift+F10 for actions"
+  },
+  "menu": {
+    "keyLabel": "Actions for {key}",
+    "valueLabel": "Actions for {key} in {locale}",
+    "open": "Open key",
+    "rename": "Rename key",
+    "renameLabel": "New name for {key}",
+    "copyKey": "Copy key",
+    "copyValue": "Copy value",
+    "copyPrompt": "Copy translate prompt",
+    "openFile": "Open in editor",
+    "edit": "Edit value",
+    "review": "Review",
+    "comment": "Comment…",
+    "requestChange": "Request change…",
+    "suggest": "Suggest a value…",
+    "markFresh": "Mark as up to date",
+    "fixes": "Fixes",
+    "loadingFixes": "Looking for fixes…",
+    "deleteKey": "Delete key",
+    "deleteValue": "Delete in {locale}",
+    "confirm": "Click again to confirm",
+    "failed": "Not done: {message}"
   },
   "value": {
     "missing": "missing",
@@ -108,7 +132,9 @@
     "openInEditor": "Open in editor",
     "showAllLocales": "Show all locales",
     "file": "File",
-    "description": "Note"
+    "description": "Note",
+    "otherLayers": "Other layers ({count})",
+    "sharedLayer": "Shared"
   },
   "prompt": {
     "copy": "Copy translate prompt",
@@ -165,7 +191,8 @@
     "existing": "Reuses an existing key",
     "new": "Creates a new key",
     "file": "Extract this file",
-    "differs": "Its source message differs from this string; extraction keeps the existing messages."
+    "differs": "Its source message differs from this string; extraction keeps the existing messages.",
+    "uncertain": "Paired by order: another row with the same text appeared or disappeared, so check this key before extracting."
   },
   "project": {
     "presets": "Presets",

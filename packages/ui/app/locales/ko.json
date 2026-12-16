@@ -29,7 +29,9 @@
     "values": "값",
     "showAllLocales": "모든 로캘 표시",
     "file": "파일",
-    "description": "메모"
+    "description": "메모",
+    "otherLayers": "다른 레이어 ({count})",
+    "sharedLayer": "공유"
   },
   "edit": {
     "dismiss": "닫기",
@@ -52,7 +54,8 @@
     "new": "새 키를 만듭니다",
     "none": "하드코딩된 문자열이 없습니다.",
     "one": "이 문자열 추출",
-    "strings": "문자열: {count}"
+    "strings": "문자열: {count}",
+    "uncertain": "순서로 연결했습니다. 같은 텍스트가 다른 곳에서 늘거나 줄었으니 추출 전에 이 키를 확인하세요."
   },
   "keys": {
     "allNamespaces": "모든 네임스페이스",
@@ -78,7 +81,31 @@
     "sort": "정렬",
     "sortKey": "키",
     "sortRecent": "최근 변경",
-    "reviewed": "리뷰 있음"
+    "reviewed": "리뷰 있음",
+    "helpMenu": "오른쪽 클릭 또는 Shift+F10으로 작업"
+  },
+  "menu": {
+    "keyLabel": "{key} 작업",
+    "valueLabel": "{locale}의 {key} 작업",
+    "open": "키 열기",
+    "rename": "키 이름 바꾸기",
+    "renameLabel": "{key}의 새 이름",
+    "copyKey": "키 복사",
+    "copyValue": "값 복사",
+    "copyPrompt": "번역 프롬프트 복사",
+    "openFile": "편집기에서 열기",
+    "edit": "값 편집",
+    "review": "리뷰",
+    "comment": "댓글…",
+    "requestChange": "변경 요청…",
+    "suggest": "값 제안…",
+    "markFresh": "최신으로 표시",
+    "fixes": "수정",
+    "loadingFixes": "수정 사항 찾는 중…",
+    "deleteKey": "키 삭제",
+    "deleteValue": "{locale}에서 삭제",
+    "confirm": "확인하려면 다시 클릭",
+    "failed": "실행하지 못함: {message}"
   },
   "locale": {
     "complete": "모든 키가 번역되었습니다.",

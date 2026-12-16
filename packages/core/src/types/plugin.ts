@@ -1,4 +1,4 @@
-import type { CallSpec, ConfigDraft, ExtractTemplate, KeySeparator, ResolvedConfig, SerializableConfig } from './config'
+import type { CallSpec, ConfigDraft, ExtractTemplate, GlossaryEntry, KeySeparator, ResolvedConfig, SerializableConfig } from './config'
 import type { Disposable, Host } from './host'
 import type {
   Diagnostic,
@@ -9,7 +9,9 @@ import type {
   LocaleInfo,
   Location,
   Message,
+  MessageLayer,
   MessageLeaf,
+  MessageRef,
   MessageState,
   MessageTree,
   NodeRange,
@@ -24,11 +26,15 @@ import type {
   UsageKind,
 } from './model'
 import type { ReviewComment, ReviewFilter, ReviewStore, ReviewThread, ReviewType } from './review'
+import type { Translator } from './translate'
 
 export interface ConfigContext {
   readonly host: Host
   /** The user config as written, before presets ran. */
   readonly user: SerializableConfig
+  /** Dependency names of the project manifests, the same set detection reads. */
+  readonly dependencies: ReadonlySet<string>
+  readonly hasDependency: (name: string) => boolean
 }
 
 export interface ManifestReader {
@@ -51,10 +57,16 @@ export interface ResourceCandidate {
   readonly path: string
   readonly locale: LocaleCode
   readonly namespace: string | undefined
+  /** `file` when only one source file reads the messages of this resource. Default `global`. */
+  readonly layer?: MessageLayer | undefined
+  /** The source file that owns a `file` layer resource. */
+  readonly file?: string | undefined
   /** Format id hint; otherwise picked by extension. */
   readonly format?: string | undefined
   readonly block?: ResourceBlock | undefined
   readonly readonly?: boolean | undefined
+  /** Run the file through `Host.executeModule` instead of parsing it (from `ResourceSpec.execute`). Implies read-only. */
+  readonly execute?: boolean | undefined
   /** Key separator of the resource, over the config's (from `ResourceSpec.keySeparator`). */
   readonly keySeparator?: KeySeparator | undefined
 }
@@ -64,12 +76,34 @@ export interface FinderContext {
   readonly config: ResolvedConfig
   /** Extensions of every registered format. */
   readonly extensions: readonly string[]
+  /**
+   * State that lasts between the discoveries of this project, so a finder does not read and parse the same file twice.
+   * The project owns the store: one finder instance serves every project of a workspace.
+   */
+  readonly cache: FinderCache
+  /**
+   * The paths that changed since the last discovery, when a change caused this one. A finder MAY use it to skip files
+   * that did not change, and MUST still answer with every candidate it has, as it does without it. Undefined asks for a
+   * discovery from scratch.
+   */
+  readonly changed?: readonly string[] | undefined
+}
+
+/** One entry per finder, of the type that finder asks for, kept by the project. */
+export interface FinderCache {
+  get: <T>(key: string, create: () => T) => T
 }
 
 export interface LocaleFinder {
   readonly id: string
   readonly override?: boolean | undefined
   readonly find: (ctx: FinderContext) => Promise<readonly ResourceCandidate[]>
+  /**
+   * True when a file holds a block this finder reads. A changed file that holds none yet is a plain source file, so the
+   * project asks this before deciding whether the change needs a discovery. A cheap test on the text: the finder decides,
+   * and the project never reads the syntax of a library.
+   */
+  readonly holdsBlock?: ((text: string) => boolean) | undefined
   /**
    * Where a new resource for (locale, namespace) should go. Used by edits that create files.
    * `model` is the existing resource the new one would otherwise mirror: the key's source file when it has one.
@@ -110,8 +144,17 @@ export interface ParseResult {
 }
 
 export type MessageOp
-  = | { readonly type: 'set', readonly path: readonly string[], readonly value: MessageLeaf }
-    | { readonly type: 'delete', readonly path: readonly string[] }
+  = | {
+    readonly type: 'set'
+    readonly path: readonly string[]
+    readonly value: MessageLeaf
+    /**
+     * What each parent on the path is when it does not exist yet: `shape[i]` is the node at `path.slice(0, i + 1)`.
+     * A parent that exists keeps its own shape. Without a shape a new parent is an object.
+     */
+    readonly shape?: readonly ('array' | 'object')[] | undefined
+  }
+  | { readonly type: 'delete', readonly path: readonly string[] }
 
 /** A built-in format known by its extensions only: the module behind `load` is imported when a file of that format is read. */
 export interface FormatEntry {
@@ -141,6 +184,10 @@ export interface LazyScanner extends ScannerEntry {
 
 export interface Format {
   readonly id: string
+  /** Each key occupies one property, even when its name contains the key separator. */
+  readonly flatKeys?: boolean | undefined
+  /** Adjust key replacements for compound names. Return undefined to use the ordinary edit operations. */
+  readonly editKeys?: ((text: string, edits: readonly TextEdit[], ctx: FormatContext) => readonly TextEdit[] | undefined) | undefined
   /** File extensions without the dot. */
   readonly extensions: readonly string[]
   readonly parse: (text: string, ctx: FormatContext) => ParseResult
@@ -170,14 +217,26 @@ export interface UsageCandidate {
   readonly expression?: TextRange | undefined
   /** Names of the params the call passes, when they are all static. */
   readonly params?: readonly string[] | undefined
+  /** Values of the params that are static strings, by name. */
+  readonly paramValues?: Readonly<Record<string, string>> | undefined
   /** The default value the call writes in code. */
   readonly defaultValue?: string | undefined
   /** A description of the message written next to the key in code. */
   readonly description?: string | undefined
+  /** The call takes the whole subtree under the key (`CallSpec.subtree`). */
+  readonly subtree?: boolean | undefined
+  /** `false` when the call does not return the message text. */
+  readonly text?: boolean | undefined
   readonly kind: UsageKind
   readonly dynamic: false | 'prefix' | 'unknown'
+  /** `file` when the translate function reads the messages of its own file. Default `global`. */
+  readonly layer?: MessageLayer | undefined
   readonly namespace?: string | undefined
   readonly keyPrefix?: string | undefined
+  /** The namespace comes from code the scanner cannot read: only a key written with its namespace (`ns:key`) resolves. */
+  readonly unreadableNamespace?: boolean | undefined
+  /** The key prefix comes from code the scanner cannot read: only a key written with its namespace (`ns:key`) resolves. */
+  readonly unreadableKeyPrefix?: boolean | undefined
   readonly locale?: LocaleCode | undefined
 }
 
@@ -231,6 +290,8 @@ export interface Extractor {
 export interface DiagnosticInput {
   readonly message: string
   readonly key?: KeyString | undefined
+  /** The source file that owns the message, when the diagnostic is about a message of the file layer. */
+  readonly file?: string | undefined
   readonly locale?: LocaleCode | undefined
   /** Defaults to the message range of `key` in `locale` (or the source locale). */
   readonly location?: Location | undefined
@@ -265,8 +326,10 @@ export interface MessageChange {
 
 export interface MessageHistory {
   readonly changes: ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, MessageChange>>
+  /** The same for the messages a source file owns, by that file. */
+  readonly files?: ReadonlyMap<string, ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, MessageChange>>> | undefined
   /** The value a message had at a time, for translate prompts of stale messages. */
-  readonly valueAt?: ((key: KeyString, locale: LocaleCode, at: number) => MessageLeaf | undefined) | undefined
+  readonly valueAt?: ((key: KeyString, locale: LocaleCode, at: number, file?: string) => MessageLeaf | undefined) | undefined
 }
 
 export interface HistoryContext {
@@ -305,15 +368,32 @@ export interface CheckContext {
   /** True when at least one scanner is registered. */
   readonly hasScanners: boolean
   readonly keys: () => readonly KeyString[]
+  /** The keys of one layer: the global one without `file`, else those the file owns. */
+  readonly keysOf: (file?: string) => readonly KeyString[]
+  /** The source files that own `file` layer messages, sorted. Each one is a layer of its own. */
+  readonly layers: () => readonly string[]
   readonly messages: (locale?: LocaleCode) => Iterable<Message>
-  readonly message: (key: KeyString, locale: LocaleCode) => Message | undefined
-  /** Every resource message of a key in a locale, more than one when duplicated across files. */
-  readonly duplicates: (key: KeyString, locale: LocaleCode) => readonly Message[]
+  /** A message of the key: the global layer first, then any file layer. A `file` reads that layer's message only. */
+  readonly message: (key: KeyString, locale: LocaleCode, file?: string) => Message | undefined
+  /**
+   * Every resource message of a key in a locale, more than one when duplicated across files. With `file`, the messages of
+   * that file's layer only, which is where a duplicate inside one component shows up.
+   */
+  readonly duplicates: (key: KeyString, locale: LocaleCode, file?: string) => readonly Message[]
   /** The plural form a key is, from the `{plural}` and `{ordinal}` derived-key rules. */
   readonly formOf: (key: KeyString) => PluralForm | undefined
   readonly usages: () => Iterable<Usage>
   readonly coverage: () => readonly LocaleCoverage[]
   readonly unused: () => readonly KeyString[]
+  /**
+   * The unused messages by identity: a key and the file that owns it, or the global layer. A key that one layer still reads
+   * is listed here for the layer that does not, which a delete can then take on its own.
+   */
+  readonly unusedMessages: () => readonly MessageRef[]
+  /** True for an array item that a delete emptied: it keeps its index, and it is not a message to report. */
+  readonly removed: (key: KeyString) => boolean
+  /** Fully dynamic usages in a scope (`keyPrefix`, namespace) that may reach the key. `planUnused` keeps a key they reach. */
+  readonly dynamicUsages: (key: KeyString) => readonly Usage[]
   /** Usages whose key is not defined in the source locale. */
   readonly undefinedUsages: () => readonly Usage[]
   readonly placeholders: (value: string) => readonly Placeholder[]
@@ -324,7 +404,7 @@ export interface CheckContext {
   readonly text: (path: string) => string | undefined
   readonly hardStrings: () => Iterable<HardString & { readonly path: string }>
   /** When a message last changed, from the history providers. Undefined until history is loaded. */
-  readonly history: (key: KeyString, locale: LocaleCode) => MessageChange | undefined
+  readonly history: (key: KeyString, locale: LocaleCode, file?: string) => MessageChange | undefined
   readonly reviews: (filter?: ReviewFilter) => readonly ReviewThread[]
 }
 
@@ -335,6 +415,39 @@ export interface Check {
   readonly docs?: string | undefined
   readonly override?: boolean | undefined
   readonly run: (ctx: CheckContext) => Iterable<DiagnosticInput>
+  /** Judges one candidate value on its own, without the project. Translation runs call it on every translator output. */
+  readonly message?: ((input: MessageCheckInput) => Iterable<MessageDiagnostic>) | undefined
+}
+
+/** One candidate value of a message, for `Check.message`. */
+export interface MessageCheckInput {
+  readonly key: KeyString
+  readonly locale: LocaleCode
+  readonly value: string
+  readonly source: string
+  readonly sourceLocale: LocaleCode
+  readonly localeInfo: LocaleInfo
+  readonly sourceLocaleInfo: LocaleInfo
+  /** Placeholders of a value, by every placeholder syntax of the project. */
+  readonly placeholders: (value: string) => readonly Placeholder[]
+  readonly glossary: readonly GlossaryEntry[]
+  /** The options of the check from config. */
+  readonly options: JsonObject
+}
+
+export interface MessageDiagnostic {
+  readonly message: string
+  /** Default: the check's configured level. */
+  readonly severity?: Severity | undefined
+}
+
+/** What `transformTranslation` gets beside the value. */
+export interface TransformTranslationContext {
+  readonly key: KeyString
+  readonly source: string
+  readonly from: LocaleCode
+  readonly to: LocaleCode
+  readonly translator: string
 }
 
 export interface ReportSummary {
@@ -351,13 +464,28 @@ export interface ReportInput {
   readonly diagnostics: readonly Diagnostic[]
   readonly coverage: readonly LocaleCoverage[]
   readonly summary: ReportSummary
+  /** Set with `x18n check --fix`; `diagnostics` are then the ones left after the fixes (or before them, in a dry run). */
+  readonly fix?: FixSummary | undefined
+}
+
+/** What `x18n check --fix` did in a project. */
+export interface FixSummary {
+  /** False in a dry run. */
+  readonly applied: boolean
+  /** Diagnostics whose fix is in the plan. */
+  readonly fixed: number
+  /** Diagnostics left out because their only bulk fix is `unsafe` (pass `--fix=unsafe`). */
+  readonly skipped: number
+  /** Files the plan writes, relative to the project root. */
+  readonly files: readonly string[]
+  readonly warnings: readonly string[]
 }
 
 /** What a check baseline left out (`x18n check --baseline`). */
 export interface BaselineSummary {
   /** Known diagnostics that the baseline left out of the report. */
   readonly suppressed: number
-  /** Baseline entries that no longer occur, to drop with `--update-baseline`. */
+  /** Known diagnostic occurrences that passed the filters but did not match a diagnostic in this run. */
   readonly fixed: number
 }
 
@@ -378,6 +506,11 @@ export interface Reporter {
 export interface PlaceholderSyntax {
   readonly id: string
   readonly find: (value: string) => readonly Placeholder[]
+  /**
+   * Opt these occurrences into whole-message search. Literal spans are blanked, preserving offsets.
+   * Called once per message, even with no occurrences, so a rule can reject unsupported syntax.
+   */
+  readonly canMatchTemplate?: ((syntaxText: string, occurrences: readonly Placeholder[]) => boolean) | undefined
   /** Syntax errors in a value, for the `invalid-syntax` check. */
   readonly validate?: ((value: string) => readonly string[]) | undefined
   /** Text used in prompts, for example `{name}`. */
@@ -388,8 +521,38 @@ export interface PlaceholderSyntax {
   readonly implicit?: readonly string[] | undefined
 }
 
+/** A span of a message value that the message syntax decodes to fixed text, such as a quoted character. */
+export interface MessageLiteral {
+  readonly syntax: string
+  /** Text as written, for example `{'@'}`. */
+  readonly text: string
+  /** The text it stands for, for example `@`. */
+  readonly value: string
+  readonly range: TextRange
+}
+
+/** Text that a message syntax decodes to fixed text. A plugin registers the forms its library has. */
+export interface LiteralSyntax {
+  readonly id: string
+  /** Every literal span of a value, in value order. */
+  readonly find: (value: string) => readonly MessageLiteral[]
+}
+
+/**
+ * How a message's text becomes the text it renders, when no runtime input is involved. Merged from
+ * every plugin, so a project with two libraries fails closed on both.
+ */
+export interface MessageSyntax {
+  /** Text the syntax decodes to fixed text: an escaped character, a quoted literal. */
+  readonly literals?: readonly LiteralSyntax[] | undefined
+  /** Characters that start syntax whose text is not the character itself, such as a linked message. */
+  readonly reserved?: string | undefined
+}
+
 export interface KeyContext {
   readonly path: string
+  /** The resolved key separator, so a key written with brackets splits the way the project reads keys. */
+  readonly keySeparator: KeySeparator
 }
 
 export interface ResourceTransformContext {
@@ -472,6 +635,7 @@ export interface Plugin {
   readonly checks?: readonly Check[] | undefined
   readonly reporters?: readonly Reporter[] | undefined
   readonly placeholders?: readonly PlaceholderSyntax[] | undefined
+  readonly messageSyntax?: MessageSyntax | undefined
   readonly histories?: readonly HistoryProvider[] | undefined
   /** Only one store is active: the last one, so a plugin's store replaces the built-in one. */
   readonly reviewStores?: readonly ReviewStore[] | undefined
@@ -481,6 +645,10 @@ export interface Plugin {
   readonly derivedKeys?: readonly string[] | undefined
   readonly transformResource?: ResourceTransform | undefined
   readonly translatePrompt?: ((draft: PromptDraft, ctx: PromptContext) => void) | undefined
+  /** Machine translation services and models. */
+  readonly translators?: readonly Translator[] | undefined
+  /** Changes a translator's output before the message checks run (typography, casing). Runs in plugin order. */
+  readonly transformTranslation?: ((value: string, ctx: TransformTranslationContext) => string) | undefined
   /** Called for each review edit of a plan, in op order. The writes it returns go into the same plan. */
   readonly reviewEdit?: ((edit: ReviewEdit, ctx: ReviewEditContext) => readonly FileWrite[] | undefined) | undefined
   /** Display data for a locale code. The first plugin that returns a value wins. */

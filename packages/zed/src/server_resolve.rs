@@ -79,6 +79,14 @@ pub fn use_npx_fallback(settings: &Value) -> bool {
         .unwrap_or(false)
 }
 
+/// Whether this worktree wants the language server. Absent means on, matching `x18n.enabled`.
+pub fn worktree_enabled(settings: &Value) -> bool {
+    settings
+        .get("enabled")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
+}
+
 /// Initialization options `@x18n/lsp` reads during `initialize`.
 pub fn build_initialization_options(settings: &Value) -> Value {
     let mut map = Map::new();
@@ -198,6 +206,9 @@ mod tests {
             &serde_json::json!({"useLocalServer": false})
         ));
         assert!(use_npx_fallback(&serde_json::json!({"useNpx": true})));
+        assert!(worktree_enabled(&Value::Null));
+        assert!(worktree_enabled(&serde_json::json!({"enabled": true})));
+        assert!(!worktree_enabled(&serde_json::json!({"enabled": false})));
     }
 
     #[test]
