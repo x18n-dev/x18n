@@ -45,6 +45,10 @@ The Zed registry builds the WASM module from `packages/zed`. Do not commit `exte
 - CLI `--json` output, LSP `x18n/*` requests, RPC functions and MCP tools are wire contracts. Changing them needs schema or snapshot test updates.
 - `test/exports.test.ts` snapshots the public API of every published package. Run `pnpm test -u` only for intended API changes.
 
+## Release gate
+
+`pnpm release` pushes a `v*` tag that starts `.github/workflows/release.yml`. Before the release jobs run, the `gate` job checks every open issue labeled `release-gate`. Any unchecked `- [ ]` task in an issue body fails the workflow and lists the remaining items in the log. Add tasks that must land before the next release to an open `release-gate` issue, link the issue or PR for each item, and check or close it when done. No open issue with the label means the gate passes.
+
 ## Before you open a PR
 
 All gates MUST pass:
