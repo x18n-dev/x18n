@@ -1,8 +1,8 @@
 import type { NavigationMenuItem } from '@nuxt/ui/components/NavigationMenu.vue'
 import type { NavigationItem } from 'comark-content'
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
-import type { DocsLocale } from '../utils/locales'
 import type { PageGroup } from '../../preset-groups'
+import type { DocsLocale } from '../utils/locales'
 import { docsLocales, localizePath } from '../utils/locales'
 
 export interface NavGroup {
