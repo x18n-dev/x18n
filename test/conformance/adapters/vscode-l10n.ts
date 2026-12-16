@@ -43,14 +43,14 @@ export const vscodeL10nAdapter: RuntimeAdapter = {
       config({ contents: bundle })
       return bundle
     }
+    // @vscode/l10n exposes no presence query; presence is read from the bundle configured for the runtime.
     return {
       has(key, locale) {
-        use(locale)
-        return t(key) !== key
+        return Object.hasOwn(use(locale), key)
       },
       render(query: RenderQuery): RenderResult {
         try {
-          use(query.locale)
+          const bundle = use(query.locale)
           const params: Record<string, string | number> = {}
           for (const [key, value] of Object.entries(query.params ?? {})) {
             params[key] = value instanceof Date
@@ -60,7 +60,7 @@ export const vscodeL10nAdapter: RuntimeAdapter = {
           const text = String(t(query.key, params))
           return {
             text,
-            missing: text === query.key,
+            missing: !Object.hasOwn(bundle, query.key),
           }
         }
         catch (error) {

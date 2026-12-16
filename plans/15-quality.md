@@ -42,7 +42,7 @@
 
 Test behaviour, not implementation: assert outputs and file contents, avoid module mocks; the host interface is the seam.
 
-Runtime conformance packages live in the `runtime` pnpm catalog and the private `@x18n/conformance` workspace package, never in published packages. Tested baselines for 18 Node-loadable presets are listed in [05-builtins.md](./05-builtins.md#runtime-conformance). Adapters use the runtime's own parser and Node entry; a mismatch or a passing known divergence names the case, runtime version and both observations. The previous-major compatibility matrix is a follow-up.
+Runtime conformance packages live in the `runtime` pnpm catalog and the private `@x18n/conformance` workspace package, never in published packages. Tested baselines for 18 Node-loadable presets are listed in [05-builtins.md](./05-builtins.md#runtime-conformance). Adapters use the runtime's own parser and Node entry; a mismatch or a passing known divergence names the case, runtime version and both observations. Where a runtime exposes no presence query (`@vscode/l10n`), the adapter reads the bundle configured for the runtime and records the approximation beside it. The previous-major compatibility matrix is a follow-up.
 
 ## Performance budgets
 

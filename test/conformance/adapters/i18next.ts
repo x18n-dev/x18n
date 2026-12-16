@@ -2,24 +2,41 @@ import type { Fixture, RenderQuery, RenderResult, RuntimeAdapter, RuntimeInstanc
 import i18next from 'i18next'
 import { packageVersion } from './version'
 
-const interpolationPattern = /\{\{(.+?)\}\}/g
+let probe: ReturnType<typeof i18next.createInstance> | undefined
+let collecting: Set<string> | undefined
 
-function normalizePlaceholder(raw: string): string {
-  let name = raw.trim()
-  if (name.startsWith('-'))
-    name = name.slice(1).trim()
-  const comma = name.indexOf(',')
-  return (comma === -1
-    ? name
-    : name.slice(0, comma)).trim()
+function probeInstance(): ReturnType<typeof i18next.createInstance> {
+  if (!probe) {
+    const instance = i18next.createInstance()
+    void instance.init({
+      lng: 'en',
+      fallbackLng: false,
+      initAsync: false,
+      interpolation: { escapeValue: false },
+      missingInterpolationHandler: (_text: string, value: unknown) => {
+        if (collecting && Array.isArray(value) && typeof value[1] === 'string') {
+          const separator = instance.options.interpolation?.formatSeparator ?? ','
+          const name = value[1].trim().split(separator)[0]?.trim()
+          if (name)
+            collecting.add(name)
+        }
+        return ''
+      },
+    })
+    probe = instance
+  }
+  return probe
 }
 
 function placeholdersOf(message: string): string[] {
   const names = new Set<string>()
-  for (const match of message.matchAll(interpolationPattern)) {
-    const name = normalizePlaceholder(match[1] ?? '')
-    if (name)
-      names.add(name)
+  collecting = names
+  try {
+    // Let i18next's own interpolator parse the message; its missing handler receives the matched variable.
+    void probeInstance().services.interpolator.interpolate(message, {}, 'en', {})
+  }
+  finally {
+    collecting = undefined
   }
   return [...names].sort()
 }

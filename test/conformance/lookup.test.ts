@@ -10,19 +10,21 @@ const directFixture = {
     en: {
       shared: 'Shared EN',
       onlyEn: 'Only EN',
+      self: 'self',
     },
     fr: {
       shared: 'Partagé FR',
       onlyFr: 'Seulement FR',
+      self: 'self',
     },
   },
 }
-const directKeys = ['shared', 'onlyEn', 'onlyFr'] as const
+const directKeys = ['shared', 'onlyEn', 'onlyFr', 'self'] as const
 
 describe.each(adapters)('$id key lookup', (adapter) => {
   it('finds the keys of each locale exactly where x18n finds them', async () => {
     const project = await fixtureProject(adapter, directFixture)
-    const runtime = adapter.create(directFixture)
+    const runtime = await adapter.create(directFixture)
     for (const locale of directFixture.locales) {
       for (const key of directKeys) {
         const x18nHas = project.message(key, locale) !== undefined
@@ -52,7 +54,7 @@ const fallbackKeys = ['fallbackShared', 'fallbackOnlyEn'] as const
 describe.each(adapters)('$id missing messages without locale fallback', (adapter) => {
   it('reports a missing key exactly where the runtime does', async () => {
     const project = await fixtureProject(adapter, missingFixture)
-    const runtime = adapter.create(missingFixture)
+    const runtime = await adapter.create(missingFixture)
     const coverage = new Map(project.analyze().coverage.map(item => [item.locale, item]))
     for (const locale of missingFixture.locales) {
       for (const key of fallbackKeys) {
@@ -74,7 +76,7 @@ const fallbackFixture = {
 describe.each(adapters.filter(adapter => adapter.supportsLocaleFallback))('$id locale fallback', (adapter) => {
   it('resolves a key through the fallback locale exactly where x18n expects it', async () => {
     const project = await fixtureProject(adapter, fallbackFixture)
-    const runtime = adapter.create(fallbackFixture)
+    const runtime = await adapter.create(fallbackFixture)
     const coverage = new Map(project.analyze().coverage.map(item => [item.locale, item]))
     for (const locale of fallbackFixture.locales) {
       for (const key of fallbackKeys) {

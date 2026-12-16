@@ -44,9 +44,10 @@ export const gravityUiAdapter: RuntimeAdapter = {
     }
   },
   create(fixture: Fixture): RuntimeInstance {
+    const fallback = fixture.fallbackLocale || undefined
     const i18n = new I18N({
-      ...(fixture.fallbackLocale
-        ? { fallbackLang: fixture.fallbackLocale }
+      ...(fallback
+        ? { fallbackLang: fallback }
         : {}),
     })
     for (const locale of fixture.locales) {
@@ -60,11 +61,13 @@ export const gravityUiAdapter: RuntimeAdapter = {
       },
       render(query: RenderQuery): RenderResult {
         try {
+          const direct = i18n.has('default', query.key, query.locale)
+          const inherited = fallback !== undefined && fallback !== query.locale && i18n.has('default', query.key, fallback)
           i18n.setLang(query.locale)
           const text = String(i18n.i18n('default', query.key, { ...query.params }))
           return {
             text,
-            missing: text === query.key,
+            missing: !direct && !inherited,
           }
         }
         catch (error) {

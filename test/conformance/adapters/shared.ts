@@ -1,5 +1,7 @@
 import type { RuntimeAdapter } from './types'
 
+export const MISSING_VALUE = '__x18n_conformance_missing__'
+
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }

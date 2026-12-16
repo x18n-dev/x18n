@@ -35,7 +35,7 @@ describe.each(cases)('$id', ({ adapter, messageCase }) => {
       },
     }
     const project = await fixtureProject(adapter, fixture)
-    const runtime = adapter.create(fixture)
+    const runtime = await adapter.create(fixture)
     return { locale, project, runtime }
   }
 

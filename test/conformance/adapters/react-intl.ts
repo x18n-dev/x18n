@@ -2,20 +2,8 @@ import type { Fixture, RenderQuery, RenderResult, RuntimeAdapter, RuntimeInstanc
 import { parse } from '@formatjs/icu-messageformat-parser'
 import { createIntl, createIntlCache } from '@formatjs/intl'
 import { icuPlaceholders } from './icu'
+import { flattenMessages } from './shared'
 import { packageVersion } from './version'
-
-function flattenMessages(tree: Readonly<Record<string, unknown>>, prefix = '', out: Record<string, string> = {}): Record<string, string> {
-  for (const [key, value] of Object.entries(tree)) {
-    const id = prefix
-      ? `${prefix}.${key}`
-      : key
-    if (typeof value === 'string')
-      out[id] = value
-    else if (value && typeof value === 'object' && !Array.isArray(value))
-      flattenMessages(value as Readonly<Record<string, unknown>>, id, out)
-  }
-  return out
-}
 
 export const reactIntlAdapter: RuntimeAdapter = {
   id: 'react-intl',
@@ -42,20 +30,20 @@ export const reactIntlAdapter: RuntimeAdapter = {
     }
   },
   create(fixture: Fixture): RuntimeInstance {
-    const messagesByLocale = new Map<string, Record<string, string>>()
     const intls = new Map<string, ReturnType<typeof createIntl>>()
     for (const locale of fixture.locales) {
-      const messages = flattenMessages((fixture.messages[locale] ?? {}) as Readonly<Record<string, unknown>>)
-      messagesByLocale.set(locale, messages)
       intls.set(locale, createIntl({
         locale,
-        messages,
+        messages: flattenMessages(fixture.messages[locale] ?? {}),
         onError: () => {},
       }, createIntlCache()))
     }
     return {
       has(key, locale) {
-        return Object.hasOwn(messagesByLocale.get(locale) ?? {}, key)
+        const intl = intls.get(locale)
+        return intl
+          ? Object.hasOwn(intl.messages, key)
+          : false
       },
       render(query: RenderQuery): RenderResult {
         const intl = intls.get(query.locale)
@@ -70,7 +58,7 @@ export const reactIntlAdapter: RuntimeAdapter = {
           const text = String(intl.formatMessage({ id: query.key }, query.params))
           return {
             text,
-            missing: !Object.hasOwn(messagesByLocale.get(query.locale) ?? {}, query.key),
+            missing: !Object.hasOwn(intl.messages, query.key),
           }
         }
         catch (error) {

@@ -58,7 +58,7 @@ describe.each(pluralAdapters)('$id plural categories', (adapter) => {
     if (adapter.family === 'i18next') {
       const base = `plural_${locale}_item`
       const messages = Object.fromEntries(categories.map(category => [`${base}_${category}`, category]))
-      const runtime = adapter.create({
+      const runtime = await adapter.create({
         sourceLocale: locale,
         locales: [locale],
         fallbackLocale: false,
@@ -77,7 +77,7 @@ describe.each(pluralAdapters)('$id plural categories', (adapter) => {
     else {
       const key = `plural_${locale}_msg`
       const prefix = `${locale}: `
-      const runtime = adapter.create({
+      const runtime = await adapter.create({
         sourceLocale: locale,
         locales: [locale],
         fallbackLocale: false,

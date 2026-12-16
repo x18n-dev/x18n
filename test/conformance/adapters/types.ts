@@ -49,5 +49,5 @@ export interface RuntimeAdapter {
   readonly supportsSyntaxValidation: boolean
   readonly supportsPluralCategories: boolean
   parseMessage: (message: string, locale: string) => ParseObservation
-  create: (fixture: Fixture) => RuntimeInstance
+  create: (fixture: Fixture) => RuntimeInstance | Promise<RuntimeInstance>
 }

@@ -3,18 +3,8 @@ import { IntlMessageFormat } from 'intl-messageformat'
 import { addMessages, locale as currentLocale, dictionary, init, t } from 'svelte-i18n'
 import { get } from 'svelte/store'
 import { icuPlaceholders } from './icu'
+import { MISSING_VALUE } from './shared'
 import { packageVersion } from './version'
-
-function hasInTree(tree: unknown, key: string): boolean {
-  const parts = key.split('.')
-  let node: unknown = tree
-  for (const part of parts) {
-    if (!node || typeof node !== 'object' || Array.isArray(node) || !(part in node))
-      return false
-    node = (node as Readonly<Record<string, unknown>>)[part]
-  }
-  return typeof node === 'string'
-}
 
 export const svelteI18nAdapter: RuntimeAdapter = {
   id: 'svelte-i18n',
@@ -43,31 +33,41 @@ export const svelteI18nAdapter: RuntimeAdapter = {
     }
   },
   create(fixture: Fixture): RuntimeInstance {
+    // svelte-i18n keeps its dictionary at module level; clear it so fixtures never share messages or lookup cache.
+    dictionary.set({})
     for (const locale of fixture.locales)
       addMessages(locale, fixture.messages[locale] ?? {})
-    init({
-      initialLocale: fixture.sourceLocale,
-      fallbackLocale: fixture.fallbackLocale || '',
-      handleMissingMessage: () => undefined,
-    })
+    const fallback = fixture.fallbackLocale || ''
+    function configure(allowFallback: boolean): void {
+      init({
+        initialLocale: fixture.sourceLocale,
+        fallbackLocale: allowFallback ? fallback : '',
+        handleMissingMessage: () => undefined,
+      })
+    }
+    function query(key: string, locale: string, params: RenderQuery['params'], allowFallback: boolean): RenderResult {
+      configure(allowFallback)
+      // svelte-i18n formats with the current locale, while the query names the locale explicitly.
+      currentLocale.set(locale)
+      // svelte-i18n skips ICU formatting without a values object, so pass an empty one for static messages.
+      const text = String(get(t)(key, {
+        locale,
+        values: { ...params },
+        default: MISSING_VALUE,
+      }))
+      return {
+        text,
+        missing: text === MISSING_VALUE,
+      }
+    }
+    configure(true)
     return {
       has(key, locale) {
-        const dict = get(dictionary) as Readonly<Record<string, unknown>>
-        return hasInTree(dict[locale], key)
+        return !query(key, locale, undefined, false).missing
       },
-      render(query: RenderQuery): RenderResult {
+      render(request: RenderQuery): RenderResult {
         try {
-          // svelte-i18n formats with the current locale, while the query names the locale explicitly.
-          currentLocale.set(query.locale)
-          // svelte-i18n skips ICU formatting without a values object, so pass an empty one for static messages.
-          const text = String(get(t)(query.key, {
-            locale: query.locale,
-            values: { ...query.params },
-          }))
-          return {
-            text,
-            missing: text === query.key,
-          }
+          return query(request.key, request.locale, request.params, true)
         }
         catch (error) {
           return {

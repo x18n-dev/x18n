@@ -19,6 +19,11 @@ export const messageCases: readonly MessageCase[] = [
     message: 'Hello world',
   },
   {
+    id: 'static-key-equals-value',
+    capability: 'static',
+    message: 'message',
+  },
+  {
     id: 'static-vue-literal-at',
     capability: 'static',
     family: 'vue-i18n',

@@ -1,6 +1,7 @@
 import type { ParseObservation, RenderQuery, RenderResult, RuntimeAdapter, RuntimeInstance } from './types'
 import { baseCompile } from '@intlify/message-compiler'
 import { createI18n } from 'vue-i18n'
+import { MISSING_VALUE } from './shared'
 import { packageVersion } from './version'
 
 interface VueNode {
@@ -90,10 +91,13 @@ export const vueI18nAdapter: RuntimeAdapter = {
       },
       render(query: RenderQuery): RenderResult {
         try {
-          const text = String(i18n.global.t(query.key, (query.params ?? {}) as never, { locale: query.locale }))
+          const text = String(i18n.global.t(query.key, (query.params ?? {}) as never, {
+            locale: query.locale,
+            default: MISSING_VALUE,
+          }))
           return {
             text,
-            missing: text === query.key,
+            missing: text === MISSING_VALUE,
           }
         }
         catch (error) {
