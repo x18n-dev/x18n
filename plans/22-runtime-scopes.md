@@ -381,7 +381,7 @@ Surveyed on 2026-12-16 from package source, types and documentation (evidence le
 | Containers | Locale JSON files or loader responses, optionally one folder per scope (`{namespaces}/{locale}.json`); loaded into `TranslocoService.translations` per scope and language. |
 | Scope types | Named scopes (lazy-loaded folders, loader scopes or aliases) and inline structural-directive scopes with `prefix`/`read`; provider scope via `provideTranslocoScope`/`TRANSLOCO_SCOPE` (multi provider). No component message layer. |
 | Default scope | `TranslocoService.translate(key)` uses the active language and the global key; a scope adds a prefix when `scopes.autoPrefixKeys` is on. Structural directives add `prefix.` to `t(...)` in their element; a provider scope and inline scope resolve through `ScopeResolver`. |
-| Selection | Literal structural-directive `prefix`/`read` or provider scope; literal/array key path (`scope.key`); `prepareTransloco` config for default/fallback languages; loader scope objects with alias. Scope selection is static from the template/provider, language selection is reactive. |
+| Selection | Literal structural-directive `prefix`/`read` or provider scope; literal/array key path (`scope.key`); `provideTransloco` config for default/fallback languages; loader scope objects with alias. Scope selection is static from the template/provider, language selection is reactive. |
 | Block syntax | None. Scope loaders are folders or loader definitions, not SFC blocks. |
 | Lookup order | Active language, then configured fallback language(s); scope prefix is applied to the key, then the key is looked up in the loaded translation map; missing handler/fallback strategy handles the rest. |
 | Ownership | Translations live in the service map per language and scope; a scope folder's keys are namespaced by its camelCase alias (or an explicit alias). |
@@ -412,14 +412,14 @@ Surveyed on 2026-12-16 from package source, types and documentation (evidence le
 | --- | --- |
 | Containers | The i18next resource store loaded by angular-i18next; same namespace files and async namespace loading as i18next. |
 | Scope types | i18next namespaces plus Angular provider scopes: `I18NEXT_NAMESPACE` prefixes a namespace (`nsSeparator`), `I18NEXT_SCOPE` prefixes a key scope (`keySeparator`); both can be string or array and are resolved through the Angular injector hierarchy. `I18NEXT_INSTANCE` can supply a custom i18next instance. |
-| Default scope | `I18NextPipe` injects `ns` and `scope` from the nearest providers and prepends scope then namespace by default; `PrependScope`/`prependNamespace` options can turn either off. `I18NextService` direct calls do not use these provider prefixes. |
+| Default scope | `I18NextPipe` injects `ns` and `scope` from the nearest providers and prepends scope then namespace by default; `prependScope`/`prependNamespace` options can turn either off. `I18NextService` direct calls do not use these provider prefixes. |
 | Selection | Provider tokens in a module/component subtree; literal pipe options `ns`, `prependScope`, `prependNamespace`; route `I18NEXT_NAMESPACE_RESOLVER` for lazy namespaces; `I18NEXT_INSTANCE` for a separate instance. |
 | Block syntax | None. |
 | Lookup order | i18next namespace and `fallbackNS` lookup, then the language fallback hierarchy; scope is prepended to the key before namespace resolution. Arrays fall back through their entries. |
 | Ownership | Language/namespace resources in the i18next store; provider scopes select the prefixed key, not a separate message store, unless a custom `I18NEXT_INSTANCE` is supplied. |
 | Static readability | Provider values and literal pipe options are readable; the preset scans project provider scopes and pipe spans. Runtime provider changes, route-loaded namespaces and dynamic keys are not static. |
 | Write behavior | Writes go to namespace locale files; no block insertion. |
-| API consequence | Namespace and scope prefixes are preset/Angular data. The provider/injector hierarchy is a project-scope input, not a core layer; `I18NEXT_INSTANCE` is instance isolation |
+| API consequence | Namespace and scope prefixes are preset/Angular data. The provider/injector hierarchy is a project-scope input, not a core layer; `I18NEXT_INSTANCE` is instance isolation. |
 | Evidence | `angular-i18next` 22.0.0 `fesm2022/angular-i18next.mjs` (`I18NextPipe.transform`, `prependScope`, `prependNamespace`, `I18NEXT_SCOPE`, `I18NEXT_NAMESPACE`); `types/angular-i18next.d.ts`; package README; current preset scanner and project scan. |
 
 ### @angular/localize 22.3.3
