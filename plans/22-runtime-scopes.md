@@ -1,6 +1,6 @@
 # 22 - Runtime scopes and blocks (RFC)
 
-**Status**: draft, request for discussion. Tracked in [#203](https://github.com/x18n-dev/x18n/issues/203). Phases 1 to 3 are recorded below. This document records the survey to run before changing the core scope and block APIs. The conclusions belong in this document and in [decisions.md](./decisions.md) once settled. Implementation bugs and immediate follow-ups stay in [21-local-messages.md](./21-local-messages.md).
+**Status**: draft, request for discussion. Tracked in [#203](https://github.com/x18n-dev/x18n/issues/203). All four survey phases are recorded below. This document records the survey to run before changing the core scope and block APIs. The conclusions belong in this document and in [decisions.md](./decisions.md) once settled. Implementation bugs and immediate follow-ups stay in [21-local-messages.md](./21-local-messages.md).
 
 ## Context
 
@@ -454,13 +454,117 @@ Surveyed on 2026-12-16 from package source, types and documentation (evidence le
 | API consequence | Namespace is a folder/key path and locale is a dictionary module. Flat generated files are preset resources; no message layer or namespace separator rule beyond nested object paths. |
 | Evidence | `typesafe-i18n` 5.27.1 `types/runtime/src/core.d.mts` (translation functions, namespaces), generator types (`namespaces`), package README (async locale loading, base fallback advice); current typesafe-i18n preset and docs. |
 
+## Phase 4 results: file and module registries
+
+Surveyed on 2026-12-16 from package source, types, runtime docs and current presets. `node-polyglot` 2.6.0 and `svelte-i18n` 4.0.1 are also exercised by the conformance suite; the other runtimes are source or preset evidence (level 1, with runtime details noted as unverified).
+
+### i18next `src` and module loading (i18next 27.2.13)
+
+| Field | Finding |
+| --- | --- |
+| Containers | The same language/namespace resource store, filled either by inline `resources` or by a backend module and `use(backend)`; resources can arrive from HTTP, bundled modules or custom loaders. |
+| Scope types | Same namespaces and instance scope as the base i18next survey. Module loading adds lazy-loaded namespaces and languages, not a new message layer. |
+| Default scope | Namespace defaults, `fallbackNS` and language fallback are unchanged. A namespace can be unavailable until `loadNamespaces`/backend loading completes; `hasLoadedNamespace` reports readiness. |
+| Selection | Backend `loadPath`/options and `ns`/`lng` arguments; runtime lazy loading; literal namespace and language options where configured. |
+| Block syntax | None. |
+| Lookup order | Same namespace then language chain as i18next; a namespace still loading may miss until its resources arrive. |
+| Ownership | Each backend load stores language/namespace resources in the instance store; a custom backend can map the same key to separate files per namespace. |
+| Static readability | Literal resources and init options are readable. Backend `loadPath`, dynamic module imports and namespaces loaded on demand are runtime config; the current preset does not read backend paths, so users provide resource patterns. |
+| Write behavior | Writes go to the configured namespace resource files; no block insertion. |
+| API consequence | No new layer. Backend loading is a carrier/runtime concern; resource patterns or a future config hook can expose loadPath without changing core. |
+| Evidence | `i18next` 27.2.13 `index.d.ts` (`BackendModule`, `use`, `loadNamespaces`, `hasLoadedNamespace`) and `dist/esm/i18next.js` (`Connector`, `loadNamespaces`); current i18next preset. |
+
+### cargo-i18n 0.2.13 (Fluent / i18n-embed)
+
+| Field | Finding |
+| --- | --- |
+| Containers | Fluent files at `{assets_dir}/{locale}/*.ftl`, configured by `i18n.toml` (`fluent.assets_dir`, default `i18n`); Rust source calls the `fl!` macro. |
+| Scope types | None beyond the Fluent message id and locale; `fl!` can take a loader plus an id, or an id and an attribute. Attributes are derived keys (`{key}.*`). |
+| Default scope | The selected locale's Fluent assets; `fallback_language` in `i18n.toml` is read as the source locale. Runtime fallback loading was not executed in this pass. |
+| Selection | `i18n.toml` `fluent.assets_dir` and `fallback_language`; Rust `fl!` macro calls; no runtime scope option. |
+| Block syntax | None; `.ftl` files are separate locale resources. |
+| Lookup order | Fluent message id lookup in the selected locale, with attributes as derived keys; exact runtime fallback not verified here. |
+| Ownership | Each crate/locale `.ftl` file owns message ids; one `i18n.toml` per project root is read by x18n, while a workspace with per-crate manifests needs explicit resources. |
+| Static readability | `.ftl` files, `i18n.toml` and literal `fl!` ids are readable. The Fluent runtime loader and dynamic message ids are runtime state; gettext (`tr!`, `.po`) is outside this preset. |
+| Write behavior | Writes edit the crate's `.ftl` files; no block insertion. |
+| API consequence | Fluent asset layout and fallback language are preset config. No namespace or message layer; per-crate workspace manifests are a resource-pattern follow-up. |
+| Evidence | `cargo-i18n` 0.2.13 release; `plans`/preset `cargo-i18n` docs and source (`i18n.toml`, `fl!` patterns, derived attributes); Fluent syntax from the Fluent preset/conformance. |
+
+### i18nice 0.16.0 (and python-i18n)
+
+| Field | Finding |
+| --- | --- |
+| Containers | YAML/JSON locale files named by the default `{namespace}.{locale}.{format}`, under `translations/` or `locales/`; file folders add namespace segments; each file starts with the locale root key. |
+| Scope types | Namespace from the filename/folder path (key prefix such as `admin.foo.hi`) plus nested message paths; no component or parent scope. |
+| Default scope | The `t` call's locale and default namespace; plural keys are sub-keys (`zero`, `one`, `few`, `many`) of the called key. Runtime default-locale and fallback configuration was not executed here. |
+| Selection | `load_path` and `filename_format` config determine resources; literal `i18n.t('key')` / `t('key')` calls; `skip_locale_root_data` is not supported by the preset. |
+| Block syntax | None. |
+| Lookup order | Namespace then nested path in the locale dictionary; plural sub-keys follow the active locale's plural rules; runtime fallback details unverified. |
+| Ownership | The locale file and namespace path own the message; locale root wraps all keys in the file. |
+| Static readability | Locale files, namespace paths and literal Python calls are readable; runtime locale/fallback configuration is project runtime state. |
+| Write behavior | Writes edit the locale YAML/JSON inside the locale root; no block insertion. |
+| API consequence | Namespace is a file/folder prefix and keys are nested objects; `localeRoot` transform and percent-brace placeholders are preset data. No new layer. |
+| Evidence | `i18nice` 0.16.0 release; current i18nice preset and docs (`filename_format`, namespace paths, plural sub-keys, locale root); runtime fallback details marked unverified. |
+
+### ruby-rails (Rails 8.1.4 / i18n 1.15.2)
+
+| Field | Finding |
+| --- | --- |
+| Containers | `config/locales/{locale}.yml`, nested `**/*.{locale}.yml` and `{locale}/**/*.yml`; each file starts with the locale root key and nested YAML keys. |
+| Scope types | Nested key paths plus view-derived lazy lookups: `t('.title')` in `app/views/users/index.html.erb` resolves to `users.index.title`, with partial `_` names and view extensions normalized. No namespace or component layer. |
+| Default scope | The active Rails locale plus `I18n` default/fallback configuration; `t('key')`, `t(:key)` and `I18n.t('key')` read the YAML tree under the locale root. Runtime fallback configuration is not parsed by x18n. |
+| Selection | Literal keys or view-relative lazy keys; Rails locale/fallback config in Ruby code; no `useScope` option. |
+| Block syntax | None. |
+| Lookup order | Nested YAML key path in the active locale, with Rails locale fallback when configured; missing behavior belongs to Rails I18n. |
+| Ownership | The locale YAML file owns the tree under its locale root; lazy view lookups derive a key prefix from the view file path. |
+| Static readability | YAML keys, literal `t` calls and view-relative lazy paths are readable; Rails config for default/fallback locales and dynamic keys are runtime state. |
+| Write behavior | Writes edit the YAML tree under the file's locale root; no block insertion. |
+| API consequence | Nested keys plus a view-path-derived prefix (like a scope/prefix), with locale-root transform and percent-brace placeholders as preset data. Runtime fallback config can be a follow-up config hook. |
+| Evidence | `rails` 8.1.4 and `i18n` 1.15.2 releases; current ruby-rails preset and docs (resource patterns, `localeRoot`, `railsLazyKey`, view suffix rules). |
+
+### polyglot 2.6.0 (node-polyglot)
+
+| Field | Finding |
+| --- | --- |
+| Containers | A phrase map per `Polyglot` instance; nested phrase objects passed to `extend`/`replace` are flattened to dot keys. No locale files or SFC blocks are owned by the runtime. |
+| Scope types | Instance scope only; no namespaces, component scope or parent chain. `locale()` stores the locale used for plural rules. |
+| Default scope | The instance's phrase map; `t(key, options)` looks up the exact flat key, falling back to `options._` when present, then `onMissingKey`/warning and the key itself. |
+| Selection | Instance creation and `extend`/`replace`/`unset` calls; `locale()` for plural selection; no per-call scope option. |
+| Block syntax | None. |
+| Lookup order | Exact flat key only; nested objects are flattened at `extend` time. No locale fallback; plural forms are selected from the phrase's polyglot plural delimiter using the current locale. |
+| Ownership | One phrase map per instance; instances are independent and can hold different locales or message sets. |
+| Static readability | Literal keys and phrase maps are readable; runtime `extend`/`replace`, locale changes and dynamic keys are runtime state. |
+| Write behavior | Writes edit the configured locale JSON/JS resources; no block insertion; nested writes follow the flattened key convention. |
+| API consequence | Flat phrase map with percent-brace placeholders and polyglot plural rules; no namespace or layer. Instance isolation is runtime state. |
+| Evidence | `node-polyglot` 2.6.0 `index.js` (`Polyglot`, `t`, `extend`, `has`, `locale`, plural delimiter, missing handling); package README; conformance adapter. |
+
+### svelte-i18n 4.0.1
+
+| Field | Finding |
+| --- | --- |
+| Containers | Module-level Svelte stores: `$dictionary` per locale filled by `addMessages` or async `register` loaders; JSON/JS message dictionaries with nested paths. |
+| Scope types | No namespaces or component-local messages. The store is global per module instance; `$locale` selects the active locale and `$t`/`$_` format from the shared dictionary. |
+| Default scope | The active locale dictionary; `lookup` tries the locale and its sub-locales (`en-US` before `en`), then `fallbackLocale` and its sub-locales; missing uses `handleMissingMessage`, `default`, or the key. |
+| Selection | `init({ initialLocale, fallbackLocale, ... })`, `$locale`, `register` loader queue and `waitLocale`; literal message keys; no per-call scope. |
+| Block syntax | None. |
+| Lookup order | Nested dictionary path via the locale chain and fallback locale; missing message handler or default. ICU MessageFormat is used for messages. |
+| Ownership | One dictionary per locale in the module-level store; loaders merge partial dictionaries per locale; component files share it. |
+| Static readability | Literal keys, dictionaries and init fallback config are readable; async loaders, runtime locale changes and loader queues are runtime state. |
+| Write behavior | Writes edit locale JSON/dictionaries; no block insertion; async loader registration is runtime code. |
+| API consequence | Flat/nested dictionaries with locale fallback and global stores; no namespace or message layer. The conformance suite exercises fallback, plurals and fresh-module isolation already. |
+| Evidence | `svelte-i18n` 4.0.1 `dist/runtime.js` (`lookup`, `getPossibleLocales`, `getSubLocales`, `addMessages`, `init`, `registerLocaleLoader`); package README; conformance adapters and isolation test. |
+
 ## Next survey plan
 
-Phases 1 to 3 establish the component-local, namespace/factory and framework/container facts above. The last survey group runs next, producing one section in this document with evidence levels and conformance cases for every observed fact:
+All four survey phases are recorded. No new core API should be designed from a single runtime; settle the open questions below in a decisions entry, then split the core/preset refactor into small PRs in this order:
 
-1. **Phase 4: file and module registries** (`i18next` `src`/module loading, `cargo-i18n`, `i18nice`, `ruby-rails`, `polyglot`, `svelte-i18n`). Focus: carriers, locale fallback, generated resources and static readability; only record differences from the common file case.
+1. Generic block insertion hook: remove core planner's Vue block and format hardcoding and let the finder/preset provide insertion.
+2. Per-block layer plus `<i18n global>` / `globalSFCScope`, then align `src` ownership with plan D5.
+3. Locale-aware usage/unused and coverage reachability.
+4. Extraction binding layer and per-call `useScope` reading.
+5. Incremental resource index invalidation and bench coverage.
 
-Follow-ups from Phases 1 to 3 before core API design:
+Follow-ups from the survey before or alongside the refactor:
 
 - Verify `src` block ownership and duplicate `src` references across components for vue-i18n, nuxt-i18n and fluent-vue.
 - Add namespace-specific conformance cases for i18next `fallbackNS`/`defaultNS`, next-intl strict namespace lookup, next-international flat scope and `#` plural keys, nuxt-i18n-micro route chunks, and react-intl flat key separators.
