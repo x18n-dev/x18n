@@ -2251,6 +2251,7 @@ exports[`rpc functions > pages diagnostics, errors first, filtered by code and l
           "ops": [
             {
               "key": "unused",
+              "layer": "global",
               "locales": "all",
               "type": "delete",
             },
@@ -2280,6 +2281,7 @@ exports[`rpc functions > pages diagnostics, errors first, filtered by code and l
           "ops": [
             {
               "key": "linked",
+              "layer": "global",
               "locales": "all",
               "type": "delete",
             },

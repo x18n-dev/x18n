@@ -305,7 +305,7 @@ function redundantMessage(ctx: CheckContext, message: Message, file: string | un
             key: message.key,
             locales: [message.locale],
             ...file === undefined
-              ? {}
+              ? { layer: 'global' as const }
               : { file },
           },
         ],
@@ -482,7 +482,7 @@ export const unusedKey: Check = {
                 key,
                 locales: 'all',
                 ...file === undefined
-                  ? {}
+                  ? { layer: 'global' as const }
                   : { file },
               },
             ],

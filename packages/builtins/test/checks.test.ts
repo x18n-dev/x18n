@@ -320,6 +320,28 @@ describe('a message of a component block', () => {
     ])
   })
 
+  it('fixes a shared unused key without deleting the block message of the same name', async () => {
+    const { project: p, files } = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': json({ shared: 'Shared', dead: 'Dead' }),
+      'src/locales/de.json': json({ shared: 'Geteilt', dead: 'Tot' }),
+      'src/Hello.vue': component(`const { t } = useI18n({ useScope: 'local' })`, `{\n  "hello": "Hi",\n  "dead": "Block dead"\n}`),
+    })
+    const unused = p.analyze().diagnostics.filter(d => d.code === 'unused-key' && d.file === undefined)
+    expect(unused.map(d => d.key)).toEqual(['dead'])
+    const fixes = p.planFixes(unused, { unsafe: true })
+    expect(fixes.skipped).toEqual([])
+    await p.apply(fixes.plan)
+    expect(p.message('dead', 'en')).toBeUndefined()
+    expect(p.message('dead', 'de')).toBeUndefined()
+    expect(p.message('dead', 'en', 'src/Hello.vue')?.value).toBe('Block dead')
+    expect(files.get('src/locales/en.json')).not.toContain('"dead"')
+    expect(files.get('src/locales/de.json')).not.toContain('"dead"')
+    expect(files.get('src/Hello.vue')).toContain('"dead": "Block dead"')
+  })
+
   it('locates a message diagnostic in the block that holds it', async () => {
     const { project: p } = await createTestProject({
       'package.json': json({
@@ -473,6 +495,42 @@ const { t } = useI18n({ useScope: 'local' })
     // The block holds en only; the shared layer holds de, so the message is present in de.
     expect(analysis.coverage.find(c => c.locale === 'de')!.missing).not.toContain('title')
     expect(analysis.diagnostics.filter(d => d.code === 'missing-translation')).toEqual([])
+  })
+
+  it('fixes a redundant shared translation without deleting the block message of the same name', async () => {
+    const { project: p, files } = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': json({ title: 'App' }),
+      'src/locales/de.json': json({ title: 'App' }),
+      'src/Global.vue': '<template><p>{{ $t(\'title\') }}</p></template>\n',
+      'src/Hello.vue': `<script setup lang="ts">
+const { t } = useI18n({ useScope: 'local' })
+</script>
+<template><p>{{ t('title') }}</p></template>
+<i18n locale="en">
+{ "title": "Block" }
+</i18n>
+<i18n locale="de">
+{ "title": "Block DE" }
+</i18n>
+`,
+    }, {
+      localeFallbacks: { de: 'en' },
+    })
+    const redundant = p.analyze().diagnostics.filter(d => d.code === 'redundant-translation' && d.file === undefined)
+    expect(redundant.map(d => [d.key, d.locale])).toEqual([
+      ['title', 'de'],
+    ])
+    const fixes = p.planFixes(redundant, { unsafe: true })
+    expect(fixes.skipped).toEqual([])
+    await p.apply(fixes.plan)
+    expect(p.message('title', 'de')).toBeUndefined()
+    expect(p.message('title', 'en')?.value).toBe('App')
+    expect(p.message('title', 'de', 'src/Hello.vue')?.value).toBe('Block DE')
+    expect(files.get('src/locales/de.json')).not.toContain('"title"')
+    expect(files.get('src/Hello.vue')).toContain('"title": "Block DE"')
   })
 
   it('reads redundant-translation and identical-to-source in the block layer', async () => {
