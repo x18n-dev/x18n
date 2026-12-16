@@ -130,7 +130,7 @@ function score(row: KeyRow, q: string): number {
   return best
 }
 
-const rows = computed<KeyRow[]>(() => {
+const matches = computed<KeyRow[]>(() => {
   const q = query.value.toLowerCase()
   const candidates = filtered.value
   if (!q) {
@@ -159,15 +159,39 @@ const rows = computed<KeyRow[]>(() => {
   return scored.sort((a, b) => b.score - a.score).map(s => s.row)
 })
 
-const { list, containerProps, wrapperProps, scrollTo } = useVirtualList(rows, { itemHeight: ROW_HEIGHT, overscan: 12 })
-
 // Spreadsheet-like cursor: column 0 is the key, then one column per locale.
 const active = ref({ row: 0, col: 0 })
+let hasSelection = false
 const editing = ref<{ key: string, file?: string | undefined, locale: string, draft: string }>()
 const problem = ref<{ key: string, file?: string | undefined, locale: string, value: string, message: string }>()
-const renaming = ref<{ key: string, draft: string }>()
+const renaming = ref<{ key: string, file?: string | undefined, draft: string }>()
 const searchInput = useTemplateRef<HTMLInputElement>('searchInput')
 const editor = useTemplateRef<HTMLInputElement[]>('editor')
+const renameInput = useTemplateRef<HTMLInputElement[]>('renameInput')
+
+function rowId(row: Pick<KeyRow, 'key' | 'file'>): string {
+  return keyIdentity(row.key, row.file)
+}
+
+// A previous save can filter out the row being edited. Keep its latest values
+// at the old position until the user leaves the editor, without changing the search results.
+const rows = computed<KeyRow[]>((before) => {
+  const result = matches.value
+  const draft = editing.value ?? renaming.value
+  if (!draft || !before || before === result)
+    return result
+  const id = rowId(draft)
+  const isDraft = (row: KeyRow) => rowId(row) === id
+  if (result.some(isDraft))
+    return result
+  const index = before.findIndex(isDraft)
+  const row = table.value?.rows.find(isDraft)
+  return row && index >= 0
+    ? result.toSpliced(index, 0, row)
+    : result
+})
+
+const { list, containerProps, wrapperProps, scrollTo } = useVirtualList(rows, { itemHeight: ROW_HEIGHT, overscan: 12 })
 
 // A key to put the cursor on once it shows up, after a rename.
 let follow: string | undefined
@@ -176,31 +200,58 @@ let movingEditor = false
 watch([rows, table], async ([next, current], [before, previous]) => {
   // A save can remove a preceding row or change the search order.
   const { row, col } = active.value
-  const key = before[row]?.key
-  const refreshed = current !== previous && current?.project === previous?.project
-  let found = follow === undefined
-    ? -1
-    : next.findIndex(entry => entry.key === follow)
-  if (found >= 0)
-    follow = undefined
-  else if (refreshed && key !== undefined && next[row]?.key !== key)
-    found = next.findIndex(entry => entry.key === key)
-  if (found >= 0) {
-    move(found, col)
-    // Moving a focused input in the DOM can fire blur during the render.
-    const input = editor.value?.[0]
-    if (input && input === document.activeElement) {
-      movingEditor = true
-      await nextTick()
-      movingEditor = false
-      if (document.activeElement === document.body && document.hasFocus())
-        input.focus()
+  if (follow !== undefined) {
+    const renamed = next.findIndex(entry => rowId(entry) === follow)
+    if (renamed >= 0) {
+      follow = undefined
+      move(renamed, col)
+      return
     }
-    return
   }
-  active.value = {
-    row: Math.min(row, Math.max(next.length - 1, 0)),
-    col,
+  const input = editor.value?.[0] ?? renameInput.value?.[0]
+  const focused = input && input === document.activeElement
+  const selected = before[row]
+  const refreshed = current !== previous && current?.project === previous?.project
+  let reveal = false
+  if (refreshed && selected && (hasSelection || focused)) {
+    const id = rowId(selected)
+    if (!next[row] || rowId(next[row]) !== id) {
+      const found = next.findIndex(entry => rowId(entry) === id)
+      if (found >= 0) {
+        reveal = (focused || inView(row)) && !inView(found)
+        move(found, col, false)
+      }
+      else if (focused) {
+        // A filtered draft stays in rows. A deleted key has no editor to return to.
+        editing.value = undefined
+        renaming.value = undefined
+        containerProps.ref.value?.focus()
+      }
+    }
+  }
+  if (active.value.row >= next.length) {
+    active.value = {
+      row: Math.max(next.length - 1, 0),
+      col,
+    }
+  }
+
+  // Moving a focused input in the DOM can fire blur during the render.
+  if (!reveal && !(refreshed && focused))
+    return
+  movingEditor = !!focused
+  await nextTick()
+  if (reveal) {
+    // The new position may be beyond the old scroll height.
+    scrollTo(active.value.row)
+    await nextTick()
+  }
+  movingEditor = false
+  if (focused && document.activeElement === document.body && document.hasFocus()) {
+    const field = editor.value?.[0] ?? renameInput.value?.[0]
+    field?.focus()
+    if (field && field !== input)
+      field.setSelectionRange(input.selectionStart, input.selectionEnd)
   }
 })
 
@@ -208,18 +259,65 @@ const columns = computed(() => locales.value.length
   ? `minmax(16rem, 1.2fr) repeat(${locales.value.length}, minmax(12rem, 1fr))`
   : '1fr')
 
-function move(row: number, col: number): void {
+function inView(row: number): boolean {
+  const el = containerProps.ref.value
+  const top = row * ROW_HEIGHT
+  // The sticky header takes up one row.
+  return !!el && top >= el.scrollTop && top + ROW_HEIGHT * 2 <= el.scrollTop + el.clientHeight
+}
+
+function move(row: number, col: number, reveal = true): void {
+  hasSelection = true
   const next = {
     row: Math.max(0, Math.min(rows.value.length - 1, row)),
     col: Math.max(0, Math.min(locales.value.length, col)),
   }
   active.value = next
-  const el = containerProps.ref.value
-  if (el) {
-    const top = next.row * ROW_HEIGHT
-    if (top < el.scrollTop || top + ROW_HEIGHT * 2 > el.scrollTop + el.clientHeight)
-      scrollTo(next.row)
+  if (reveal && !inView(next.row))
+    scrollTo(next.row)
+}
+
+// Blur can remove a row between mousedown and click. Keep both clicks of a
+// double-click on the cell that was under the pointer at the first press.
+let pressed: string | undefined
+
+function cellAt(target: EventTarget | null): { row: number, col: number } | undefined {
+  if (!(target instanceof Element))
+    return
+  const cell = target.closest<HTMLElement>('[data-col]')
+  const row = cell?.closest<HTMLElement>('[data-row]')
+  if (cell && row) {
+    return {
+      row: Number(row.dataset.row),
+      col: Number(cell.dataset.col),
+    }
   }
+}
+
+function selectCell(event: MouseEvent): void {
+  if (event.detail > 1)
+    return
+  pressed = undefined
+  const cell = cellAt(event.target)
+  if (!cell || event.target instanceof HTMLInputElement)
+    return
+  const row = rows.value[cell.row]
+  if (!row)
+    return
+  pressed = rowId(row)
+  let index = cell.row
+  if (rows.value !== matches.value) {
+    containerProps.ref.value?.focus()
+    index = rows.value.findIndex(entry => rowId(entry) === pressed)
+  }
+  if (index >= 0)
+    move(index, cell.col)
+}
+
+function activatePressed(): void {
+  const row = rows.value[active.value.row]
+  if (row && rowId(row) === pressed)
+    activate()
 }
 
 async function startEdit(row: KeyRow, locale: string): Promise<void> {
@@ -270,8 +368,8 @@ async function commit(action: 'blur' | 'Enter' | 'Tab' | 'force'): Promise<void>
     return
   pendingFocus = undefined
   containerProps.ref.value?.focus()
-  if (action === 'Tab')
-    move(active.value.row, active.value.col + 1)
+  if (action === 'Tab' && rows.value.length)
+    move(active.value.row, active.value.col + 1, inView(active.value.row))
 }
 
 function cancel(): void {
@@ -358,22 +456,20 @@ const menu = shallowRef<{ at: MenuPosition, row: KeyRow, locale: string | undefi
 // The key's diagnostics and files, loaded when the menu opens; undefined while loading.
 const menuDetail = shallowRef<KeyDetail | null>()
 const failure = ref<string>()
-const renameInput = useTemplateRef<HTMLInputElement[]>('renameInput')
 const reviewing = shallowRef<{ at: MenuPosition, key: string, file?: string | undefined, locale: string, current: MessageLeaf | undefined, type: ReviewType }>()
 const reviewPanel = useTemplateRef<HTMLElement>('reviewPanel')
 
 onClickOutside(reviewPanel, () => closeReview())
 
 function onContextMenu(event: MouseEvent): void {
-  const target = event.target as HTMLElement
+  const target = event.target
   // Editors keep the browser's menu, for cut and paste.
-  if (target.closest('input'))
+  if (target instanceof Element && target.closest('input'))
     return
-  const cell = target.closest<HTMLElement>('[data-col]')
-  const row = cell?.closest<HTMLElement>('[data-row]')
+  const cell = cellAt(target)
   event.preventDefault()
-  if (cell && row) {
-    openMenu(Number(row.dataset.row), Number(cell.dataset.col), { x: event.clientX, y: event.clientY })
+  if (cell) {
+    openMenu(cell.row, cell.col, { x: event.clientX, y: event.clientY })
     return
   }
   // The context menu key and Shift+F10 target the grid itself: open at the cursor cell.
@@ -692,7 +788,7 @@ const menuLabel = computed(() => {
 async function startRename(row: KeyRow): Promise<void> {
   if (!canWrite.value)
     return
-  renaming.value = { key: row.key, draft: row.key }
+  renaming.value = { key: row.key, file: row.file, draft: row.key }
   await nextTick()
   renameInput.value?.[0]?.select()
 }
@@ -706,7 +802,7 @@ async function commitRename(): Promise<void> {
   containerProps.ref.value?.focus()
   if (!to || to === edit.key)
     return
-  follow = to
+  follow = keyIdentity(to, edit.file)
   await run([
     {
       type: 'rename',
@@ -841,6 +937,9 @@ function closeReview(): void {
       :aria-label="t('keys.grid')"
       :aria-rowcount="rows.length"
       @keydown="onKey"
+      @mousedown.left="selectCell"
+      @click="!$event.detail && selectCell($event)"
+      @dblclick="activatePressed"
       @contextmenu="onContextMenu"
     >
       <div class="sticky top-0 z-20 grid border-b border-strong bg-base" :style="{ gridTemplateColumns: columns, height: `${ROW_HEIGHT}px` }" role="row">
@@ -856,7 +955,7 @@ function closeReview(): void {
       <div v-bind="wrapperProps">
         <div
           v-for="{ data: row, index } in list"
-          :key="keyIdentity(row.key, row.file)"
+          :key="rowId(row)"
           class="grid border-b border-base"
           :class="index === active.row ? 'bg-hover' : ''"
           :style="{ gridTemplateColumns: columns, height: `${ROW_HEIGHT}px` }"
@@ -871,17 +970,15 @@ function closeReview(): void {
             role="gridcell"
             data-col="0"
             :title="titleOf(row)"
-            @click="move(index, 0)"
-            @dblclick="open(row)"
           >
             <input
-              v-if="renaming && renaming.key === row.key"
+              v-if="renaming && rowId(renaming) === rowId(row)"
               ref="renameInput"
               v-model="renaming.draft"
               class="w-full bg-transparent outline-none"
               :aria-label="t('menu.renameLabel', { key: row.key })"
               @keydown="onRenameKey"
-              @blur="renaming = undefined"
+              @blur="!movingEditor && (renaming = undefined)"
               @dblclick.stop
             >
             <template v-else>
@@ -901,11 +998,9 @@ function closeReview(): void {
             role="gridcell"
             :data-locale="locale"
             :data-col="col + 1"
-            @click="move(index, col + 1)"
-            @dblclick="startEdit(row, locale)"
           >
             <input
-              v-if="editing && editing.key === row.key && editing.locale === locale"
+              v-if="editing && rowId(editing) === rowId(row) && editing.locale === locale"
               ref="editor"
               v-model="editing.draft"
               dir="auto"
@@ -913,6 +1008,7 @@ function closeReview(): void {
               :aria-label="t('keys.editValue', { key: row.key, locale })"
               @keydown="onEditorKey"
               @blur="!movingEditor && commit('blur')"
+              @dblclick.stop
             >
             <template v-else>
               <span class="truncate" dir="auto" :title="String(row.values[locale] ?? '')"><MessageText :value="row.values[locale]" inline /></span>
