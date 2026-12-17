@@ -23,7 +23,7 @@ import type { UiServers } from './ui'
 import { relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { extractItems, findCandidates } from '@x18n/builtins/extractors'
-import { createLineIndex, createOverlayHost, isX18nError, joinKey, renderExplanation, renderMessageText, renderPrompt, splitKey, toErrorInfo } from '@x18n/core'
+import { createLineIndex, createOverlayHost, displayResourceId, isX18nError, joinKey, renderExplanation, renderMessageText, renderPrompt, splitKey, toErrorInfo } from '@x18n/core'
 import { loadWorkspace, migrateI18nAlly } from '@x18n/node'
 import {
   CodeActionKind,
@@ -345,7 +345,7 @@ class Server {
   }
 
   resourcePath(entry: ServerProject, id: string): string {
-    return entry.project.resources.find(r => r.id === id)?.path ?? id
+    return entry.project.resources.find(r => r.id === id)?.path ?? displayResourceId(id)
   }
 
   /** ---- Lifecycle ---- */

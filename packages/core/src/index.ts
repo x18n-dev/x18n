@@ -27,6 +27,7 @@ export type { PromptData, PromptIssue, PromptItem, PromptOptions, RelatedValue, 
 export { maskPlaceholders, renderTranslatorPrompt, TRANSLATOR_PROMPT_VERSION, wordDiff } from './project/translate'
 export { ignoreLocaleOrigin, resolveConfig } from './resolve'
 export type { Builtins, PresetExplanation, ResolveConfigOptions, Setup } from './resolve'
+export { displayResourceId } from './resource-id'
 export { ConfigSchema, isJsonObject, PluginFileSchema, ReviewFileSchema, validate } from './schema'
 export type { PluginFile, ReviewFile, SchemaIssue } from './schema'
 export { renderMessageText, resolveStaticText } from './static-text'

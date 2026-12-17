@@ -565,6 +565,7 @@ describe('rename resource selection', () => {
   }
   const a = 'actions/a.json'
   const b = 'actions/b.json'
+  const resourceId = (path: string): string => `${path}@en:actions`
   const calls = 'src/calls.ts'
 
   it.each([
@@ -599,8 +600,8 @@ describe('rename resource selection', () => {
     const preview = project.plan(ops)
     const answers = Object.fromEntries(preview.decisions.map(d => [d.id, d.default]))
     expect((await project.apply(preview, { answers })).changes).toEqual(preview.changes)
-    expect(project.message(moveFirst ? nested : 'actions:group.tip', 'en')?.resource).toBe(b)
-    expect(project.message('actions:label.something', 'en')?.resource).toBe(a)
+    expect(project.message(moveFirst ? nested : 'actions:group.tip', 'en')?.resource).toBe(resourceId(b))
+    expect(project.message('actions:label.something', 'en')?.resource).toBe(resourceId(a))
     expect(project.message('actions:label', 'en')?.value).toBe('Keep')
   })
 
@@ -631,8 +632,14 @@ describe('rename resource selection', () => {
     ])
     const answers = Object.fromEntries(plan.decisions.map(d => [d.id, d.default]))
     expect(Object.values(answers).sort()).toEqual(group
-      ? [b, c]
-      : [a, b])
+      ? [
+          resourceId(b),
+          resourceId(c),
+        ]
+      : [
+          resourceId(a),
+          resourceId(b),
+        ])
     expect((await project.apply(plan, { answers })).changes).toEqual(plan.changes)
     expect(project.message('actions:label', 'en')?.value).toBe('Keep')
     expect(project.message(group ? 'actions:label.something' : 'actions:group.tip', 'en')?.value).toBe('Tip')
@@ -655,7 +662,7 @@ describe('rename resource selection', () => {
       { type: 'rename', from: 'common:hint', to: 'actions:group.tip' },
       { type: 'rename', from: 'actions:group.tip', to: 'actions:list.label' },
     ])
-    expect(plan.decisions[0]?.default).toBe(b)
+    expect(plan.decisions[0]?.default).toBe(resourceId(b))
   })
 
   it('can free a candidate even when the other candidate is permanently blocked', async () => {
@@ -675,7 +682,7 @@ describe('rename resource selection', () => {
       { type: 'rename', from: 'actions:staging.tip', to: 'actions:group.tip' },
       { type: 'rename', from: 'common:another', to: 'actions:group.tip.extra' },
     ])
-    expect(plan.decisions[0]?.default).toBe(b)
+    expect(plan.decisions[0]?.default).toBe(resourceId(b))
   })
 
   it('offers separate choices when two messages pass through the same key', async () => {
@@ -701,9 +708,14 @@ describe('rename resource selection', () => {
     const plan = project.plan(ops)
     const [first, second] = plan.decisions
     expect(first!.id).not.toBe(second!.id)
-    const answers = { [first!.id]: b, [second!.id]: a }
+    const answers = {
+      [first!.id]: resourceId(b),
+      [second!.id]: resourceId(a),
+    }
     expect(conflictReason(() => project.plan(ops, {
-      answers: { [first!.id]: a },
+      answers: {
+        [first!.id]: resourceId(a),
+      },
     }))).toContain('actions:first')
     const preview = project.plan(ops, { answers })
     expect(Object.fromEntries(files)).toEqual(before)
@@ -810,13 +822,15 @@ describe('rename resource selection', () => {
     const plan = project.plan([crossRename])
     expect(plan.decisions).toEqual([])
     expect(() => project.plan([crossRename], {
-      answers: { 'target:actions:undo.label:en': a },
+      answers: {
+        'target:actions:undo.label:en': resourceId(a),
+      },
     })).toThrow(/array/)
     await project.apply(plan)
     expect(JSON.parse(files.get(a)!)).toEqual({
       undo: ['Keep'],
     })
-    expect(project.message(crossRename.to, 'en')?.resource).toBe(b)
+    expect(project.message(crossRename.to, 'en')?.resource).toBe(resourceId(b))
   })
 
   it('uses the writable resource when equally ranked files include a read-only one', async () => {
@@ -874,7 +888,9 @@ describe('rename resource selection', () => {
     const plan = project.plan([crossRename])
     expect(plan.changes.map(change => change.path)).toContain(safe)
     expect(plan.changes.map(change => change.path)).not.toContain(blocked)
-    const answers = { 'target:actions:undo.label:en': blocked }
+    const answers = {
+      'target:actions:undo.label:en': resourceId(blocked),
+    }
     await expect(project.apply(plan, { answers })).rejects.toMatchObject({
       code: 'X18N4002',
       why: expect.stringContaining(blocked),
@@ -917,8 +933,11 @@ describe('rename resource selection', () => {
       'actions/other.json': json({ unrelated: 'Other' }),
     }, config)
     const [choice] = project.plan([crossRename]).decisions
-    expect(choice?.options.map(option => option.id)).toEqual([a, b])
-    expect(choice?.default).toBe(a)
+    expect(choice?.options.map(option => option.id)).toEqual([
+      resourceId(a),
+      resourceId(b),
+    ])
+    expect(choice?.default).toBe(resourceId(a))
   })
 
   it('can change a file choice after the placed message moves again', async () => {
@@ -939,13 +958,17 @@ describe('rename resource selection', () => {
       { type: 'rename', from: 'actions:save', to: 'actions:staged.note.label' },
     ] as const
     const choice = project.plan(ops).decisions[0]!
-    expect(choice.default).toBe(b)
+    expect(choice.default).toBe(resourceId(b))
     expect(conflictReason(() => project.plan(ops, {
-      answers: { [choice.id]: a },
+      answers: {
+        [choice.id]: resourceId(a),
+      },
     }))).toContain(a)
     expect(Object.fromEntries(files)).toEqual(before)
     await project.apply(project.plan(ops, {
-      answers: { [choice.id]: b },
+      answers: {
+        [choice.id]: resourceId(b),
+      },
     }))
     expect(project.message('actions:staged.note', 'en')?.value).toBe('Tip')
     expect(project.message('actions:staged.note.label', 'en')?.value).toBe('Save')
@@ -969,7 +992,10 @@ describe('rename resource selection', () => {
     const second = { type: 'rename', from: 'actions:save', to: 'actions:group.tip.label' } as const
     const ops = [first, second]
     const [choice] = project.plan([first]).decisions
-    expect(choice?.options.map(option => option.id)).toEqual([a, b])
+    expect(choice?.options.map(option => option.id)).toEqual([
+      resourceId(a),
+      resourceId(b),
+    ])
     const initial = project.plan(ops)
     const offered = initial.decisions.flatMap(decision => decision.options.map(option => option.id))
     expect([
@@ -978,7 +1004,9 @@ describe('rename resource selection', () => {
     ]).toContain(b)
 
     const unsafe = {
-      answers: { [choice!.id]: a },
+      answers: {
+        [choice!.id]: resourceId(a),
+      },
     }
     const reason = conflictReason(() => project.plan(ops, unsafe))
     expect(reason).toContain(second.to)
@@ -988,7 +1016,9 @@ describe('rename resource selection', () => {
     expect(Object.fromEntries(files)).toEqual(before)
 
     const safe = {
-      answers: { [choice!.id]: b },
+      answers: {
+        [choice!.id]: resourceId(b),
+      },
     }
     const preview = project.plan(ops, safe)
     const previewFiles = new Map(files)

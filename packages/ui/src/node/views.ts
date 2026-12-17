@@ -1,6 +1,6 @@
 import type { Answers, Diagnostic, EditOp, KeyString, LineIndex, LocaleCode, LocaleCoverage, MessageChange, MessageRef, MessageState, Plan, ReviewState, Usage, UsageMatch, WireDiagnostic } from '@x18n/core'
 import type { AnalysisView, ApplyView, DiagnosticCount, DiagnosticPage, DiagnosticQuery, ExplainView, HistoryView, KeyDetail, KeyTable, PlanView, ProjectSummary, Snippet, UiProject, UnusedDeletionQuery, UnusedDeletionView, UsageView } from './types'
-import { createLineIndex, errors, placeholderProblems, toWireDiagnostic } from '@x18n/core'
+import { createLineIndex, displayResourceId, errors, placeholderProblems, toWireDiagnostic } from '@x18n/core'
 import { diagnosticPageSize, localeProblemCodes } from './constants'
 
 /** The named project, or the only one. */
@@ -415,7 +415,7 @@ export function keyDetail(p: UiProject, key: KeyString, file?: string): KeyDetai
     label: info.label,
     messages: info.messages.map((m) => {
       const change = project.history(info.key, m.locale, file)
-      const path = project.resources.find(r => r.id === m.resource)?.path ?? m.resource
+      const path = project.resources.find(r => r.id === m.resource)?.path ?? displayResourceId(m.resource)
       return {
         locale: m.locale,
         value: m.value,

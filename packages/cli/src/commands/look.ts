@@ -1,7 +1,7 @@
 import type { KeyString, LocaleCoverage, MessageLeaf, MessageState, SearchOptions } from '@x18n/core'
 import type { LoadedProject } from '@x18n/node'
 import type { GlobalOptions } from '../context'
-import { renderExplanation } from '@x18n/core'
+import { displayResourceId, renderExplanation } from '@x18n/core'
 import { displayPath, locate, openWorkspace, out, printJson, wireDiagnostics } from '../context'
 
 function percent(coverage: LocaleCoverage): number {
@@ -204,7 +204,7 @@ export async function get(input: string, options: GlobalOptions): Promise<void> 
     const info = project.get(project.parseKey(input))
     if (!info)
       return []
-    const resourceOf = (id: string): string => project.resources.find(r => r.id === id)?.path ?? id
+    const resourceOf = (id: string): string => project.resources.find(r => r.id === id)?.path ?? displayResourceId(id)
     return [
       {
         name: loaded.name,

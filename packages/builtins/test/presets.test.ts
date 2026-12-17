@@ -930,7 +930,7 @@ ${Object.entries(entries).map(([name, value]) => `  <data name="${name}" xml:spa
     expect(written.get('src/App/Resources/SharedResource.de.resx')).toBe(data({ Hello: 'Hallo {0}', Title: 'Titel' }))
     expect(written.get('src/App/Resources/SharedResource.fr.resx')).toContain('  <data name="Title" xml:space="preserve">\n    <value>Titre</value>\n  </data>\n</root>\n')
     expect(project.locales).toEqual(['en', 'de', 'fr', 'pt-BR'])
-    expect(project.message('Title', 'fr')?.resource).toBe('src/App/Resources/SharedResource.fr.resx')
+    expect(project.message('Title', 'fr')?.resource).toBe('src/App/Resources/SharedResource.fr.resx@fr')
   })
 
   it('reads `X.<name>.resx` as a locale only when `X.resx` exists', async () => {
@@ -941,8 +941,8 @@ ${Object.entries(entries).map(([name, value]) => `  <data name="${name}" xml:spa
       'Resources/Pages.App.resx': data({ Title: 'App' }),
     })
     expect(project.locales).toEqual(['en', 'de'])
-    expect(project.message('Title', 'en')?.resource).toBe('Resources/Pages.App.resx')
-    expect(project.message('Home', 'de')?.resource).toBe('Resources/Views.Shared.Nav.de.resx')
+    expect(project.message('Title', 'en')?.resource).toBe('Resources/Pages.App.resx@en')
+    expect(project.message('Home', 'de')?.resource).toBe('Resources/Views.Shared.Nav.de.resx@de')
   })
 
   it('compares composite format items, not escaped braces', async () => {
@@ -2358,7 +2358,7 @@ describe('vue-i18n <i18n src> blocks', () => {
       'src/locales/en.json': json({ shared: 'x' }),
       'src/Hello.vue': script,
     })
-    expect(project.resources.map(r => r.id)).toEqual(['src/locales/en.json'])
+    expect(project.resources.map(r => r.id)).toEqual(['src/locales/en.json@en'])
     files.set('src/Hello.vue', `${script}<i18n locale="en">\n{\n  "hello": "Hi"\n}\n</i18n>\n`)
     await project.update([
       {
@@ -2366,8 +2366,23 @@ describe('vue-i18n <i18n src> blocks', () => {
         path: 'src/Hello.vue',
       },
     ])
-    expect(project.resources.map(r => r.id).includes('src/Hello.vue#0')).toBe(true)
+    expect(project.resources.map(r => r.id).includes('src/Hello.vue#0@en')).toBe(true)
     expect(project.message('hello', 'en', 'src/Hello.vue')?.value).toBe('Hi')
+  })
+
+  it('keeps src blocks for the same file and different locales distinct', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/shared.json': json({ hello: 'Hello' }),
+      'src/A.vue': '<i18n src="./shared.json" locale="en"></i18n>\n',
+      'src/B.vue': '<i18n src="./shared.json" locale="de"></i18n>\n',
+    })
+    expect(project.resources.filter(r => r.path === 'src/shared.json').map(r => [r.id, r.locale])).toEqual([
+      ['src/shared.json@en', 'en'],
+      ['src/shared.json@de', 'de'],
+    ])
+    expect(project.message('hello', 'en')?.value).toBe('Hello')
+    expect(project.message('hello', 'de')?.value).toBe('Hello')
   })
 
   it('keeps reading every block after an edit moves them', async () => {
@@ -2913,8 +2928,8 @@ h1 { color: red; }
       r.layer,
       r.file,
     ])).toEqual([
-      ['src/locales/en.json', 'global', undefined],
-      ['src/Hello.vue#0', 'file', 'src/Hello.vue'],
+      ['src/locales/en.json@en', 'global', undefined],
+      ['src/Hello.vue#0@en', 'file', 'src/Hello.vue'],
     ])
     // The call reads the block, which shadows the shared `title`; `extra` and the shared `title` are unread.
     expect(project.analyze().diagnostics.filter(d => d.code === 'key-conflict')).toEqual([])

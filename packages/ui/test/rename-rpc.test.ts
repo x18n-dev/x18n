@@ -13,6 +13,7 @@ const files = {
   'b.json': '{"group":{"helpB":"B"},"undo":{"other":"Keep"}}',
   'common.json': '{"hint":"Tip"}',
 }
+const resourceId = (path: string): string => `${path}@en:actions`
 const first = { type: 'rename', from: 'common:hint', to: 'actions:group.tip' } as const
 let root: string
 let workspace: Workspace
@@ -65,7 +66,9 @@ it('previews and applies two dependent renames after changing the first file cho
   const choice = decisions[0]!
   const unsafe = {
     ops,
-    answers: { [choice.id]: 'a.json' },
+    answers: {
+      [choice.id]: resourceId('a.json'),
+    },
   }
   await expect(ctx.rpc.invokeLocal('x18n:plan', unsafe)).rejects.toMatchObject({ code: 'X18N4002' })
   await expect(ctx.rpc.invokeLocal('x18n:apply', unsafe)).rejects.toMatchObject({ code: 'X18N4002' })
@@ -73,7 +76,9 @@ it('previews and applies two dependent renames after changing the first file cho
 
   const safe = {
     ops,
-    answers: { [choice.id]: 'b.json' },
+    answers: {
+      [choice.id]: resourceId('b.json'),
+    },
   }
   const preview = await ctx.rpc.invokeLocal('x18n:plan', safe)
   expect(preview.decisions).toEqual([])
@@ -99,8 +104,10 @@ it('returns the selected file from the MCP preview and confirm calls', async () 
   const ops = [first]
   const { decisions } = await ctx.rpc.invokeLocal('x18n:plan', { ops })
   const choice = decisions[0]!
-  expect(choice.default).toBe('a.json')
-  const answers = { [choice.id]: 'b.json' }
+  expect(choice.default).toBe(resourceId('a.json'))
+  const answers = {
+    [choice.id]: resourceId('b.json'),
+  }
   const rename = { from: first.from, to: first.to, answers }
   const selected = {
     decisions: [],
@@ -144,7 +151,9 @@ it('asks for a new preview if the selected file no longer qualifies', async () =
     { ...first, to: 'actions:group.tip.label' },
   ]
   const { decisions } = await ctx.rpc.invokeLocal('x18n:plan', { ops })
-  const answers = { [decisions[0]!.id]: 'b.json' }
+  const answers = {
+    [decisions[0]!.id]: resourceId('b.json'),
+  }
   const rename = { from: first.from, to: ops[0]!.to, answers }
   const preview = await ctx.rpc.invokeLocal('x18n:plan', { ops, answers })
   expect(preview.changes.map(c => c.path)).toContain('b.json')
@@ -167,10 +176,12 @@ it('keeps the selected file when apply defaults a second decision', async () => 
   ]
   const { decisions } = await ctx.rpc.invokeLocal('x18n:plan', { ops })
   expect(decisions).toHaveLength(2)
-  const answers = { [decisions[0]!.id]: 'b.json' }
+  const answers = {
+    [decisions[0]!.id]: resourceId('b.json'),
+  }
   const preview = await ctx.rpc.invokeLocal('x18n:plan', { ops, answers })
   expect(preview.decisions).toEqual([decisions[1]])
-  expect(preview.decisions[0]!.default).toBe('a.json')
+  expect(preview.decisions[0]!.default).toBe(resourceId('a.json'))
   expect(await ctx.rpc.invokeLocal('x18n:apply', { ops, answers })).toMatchObject({ ...preview, applied: true })
   const written = await readResources()
   expect(JSON.parse(written['a.json']!).group).toEqual({ helpA: 'A', note: 'Note' })
@@ -185,7 +196,9 @@ it('rejects an explicit unsafe target even when the preview has no pending decis
   const preview = await ctx.rpc.invokeLocal('x18n:plan', { ops })
   expect(preview.decisions).toEqual([])
   expect(preview.changes.map(c => c.path).sort()).toEqual(['b.json', 'common.json'])
-  const answers = { 'target:actions:undo.label:en': 'a.json' }
+  const answers = {
+    'target:actions:undo.label:en': resourceId('a.json'),
+  }
   await expect(ctx.rpc.invokeLocal('x18n:apply', { ops, answers })).rejects.toMatchObject({ code: 'X18N4002' })
   await expect(ctx.agent.invoke('x18n:rename_key', { ...rename, answers })).rejects.toMatchObject({ code: 'X18N4002' })
   await expect(ctx.agent.invoke('x18n:rename_key', { ...rename, answers, confirm: true })).rejects.toMatchObject({ code: 'X18N4002' })

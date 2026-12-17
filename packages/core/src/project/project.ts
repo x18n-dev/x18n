@@ -17,6 +17,7 @@ import { isKeyUnder, joinKey, keyJoiner, keyMatcher, keySeparatorOf, pathMatcher
 import { parseLocaleInfo, resolveFallbacks } from '../locale'
 import { isMessageLeaf, isMessageTree, pathId, walkLeaves } from '../message-tree'
 import { extensionOf } from '../plugins'
+import { displayResourcePath, resourceIdOf } from '../resource-id'
 import { createTemplateScorer, resolveStaticText } from '../static-text'
 import { hashText, rangeContains } from '../text'
 import { createAnalyzer } from './analysis'
@@ -471,18 +472,17 @@ export function createProject(options: CreateProjectOptions): Project {
       const found = await finder.find(ctx)
       const kept: string[] = []
       for (const candidate of found) {
-        const id = candidate.block
-          ? `${candidate.path}#${candidate.block.index}`
-          : candidate.path
+        const id = resourceIdOf(candidate)
         const previous = seen.get(id)
+        const displayPath = displayResourcePath(candidate)
         if (previous) {
-          duplicates.push({ path: id, finder: finder.id, keptFrom: previous })
+          duplicates.push({ path: displayPath, finder: finder.id, keptFrom: previous })
           continue
         }
         seen.set(id, finder.id)
         if (!localeFilter(candidate.locale))
           continue
-        kept.push(id)
+        kept.push(displayPath)
         out.push({
           path: candidate.path,
           locale: candidate.locale,
@@ -552,9 +552,7 @@ export function createProject(options: CreateProjectOptions): Project {
 
   function parseResource(candidate: Candidate, text: string, executed?: Executed): ResourceState {
     const format = registry.formatFor(candidate.path, candidate.format)
-    const id = candidate.block
-      ? `${candidate.path}#${candidate.block.index}`
-      : candidate.path
+    const id = resourceIdOf(candidate)
     const resource: Resource = {
       id,
       path: candidate.path,
@@ -738,9 +736,7 @@ export function createProject(options: CreateProjectOptions): Project {
       const text = fileTexts.get(candidate.path)
       if (text === undefined)
         continue
-      const id = candidate.block
-        ? `${candidate.path}#${candidate.block.index}`
-        : candidate.path
+      const id = resourceIdOf(candidate)
       const previous = resourceStates.get(id)
       const content = candidate.block
         ? text.slice(candidate.block.range.start, candidate.block.range.end)

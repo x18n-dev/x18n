@@ -1,3 +1,4 @@
+import { displayResourceId } from '@x18n/core'
 import { describe, expect, it } from 'vitest'
 import { createTestProject, json } from './_utils'
 
@@ -54,6 +55,42 @@ describe('project read path', () => {
     expect(missing.message).toBe('"home.subtitle" is missing in fr.')
     const text = project.text('src/locales/en.json')!
     expect(text.slice(missing.location!.range.start, missing.location!.range.end)).toBe('subtitle')
+  })
+
+  it('keeps resources distinct by locale and namespace when the path matches', async () => {
+    const { project } = await createTestProject({
+      'messages.json': json({ hello: 'Hello' }),
+    }, {
+      namespace: { separator: ':' },
+      resources: [
+        { pattern: 'messages.json', locale: 'en', namespace: 'common' },
+        { pattern: 'messages.json', locale: 'en', namespace: 'actions' },
+        { pattern: 'messages.json', locale: 'fr', namespace: 'common' },
+        { pattern: 'messages.json', locale: 'fr', namespace: 'actions' },
+      ],
+    })
+    expect(project.resources.map(r => r.id).sort()).toEqual([
+      'messages.json@en:actions',
+      'messages.json@en:common',
+      'messages.json@fr:actions',
+      'messages.json@fr:common',
+    ])
+    expect(project.message('common:hello', 'en')?.value).toBe('Hello')
+    expect(project.message('actions:hello', 'fr')?.value).toBe('Hello')
+  })
+
+  it('escapes resource id delimiters in paths, locales and namespaces', async () => {
+    const { project } = await createTestProject({
+      'msg@x#y%z.json': json({ hello: 'Hello' }),
+    }, {
+      namespace: { separator: ':' },
+      resources: [
+        { pattern: 'msg@x#y%z.json', locale: 'pt_BR', namespace: 'a:b' },
+      ],
+    })
+    const id = project.resources[0]!.id
+    expect(id).toBe('msg%40x%23y%25z.json@pt_BR:a%3Ab')
+    expect(displayResourceId(id)).toBe('msg@x#y%z.json')
   })
 
   it('lists the diagnostics of a key, and follows edits', async () => {
