@@ -28,6 +28,7 @@
     "lint": "eslint --cache",
     "lint:docs": "pnpm -C docs run lint",
     "release": "bumpp",
+    "release:notes": "tsx scripts/release-notes.ts",
     "test": "pnpm run build && vitest",
     "typecheck": "turbo run typecheck && tsc",
     "ci": "pnpm run lint && pnpm run lint:docs && pnpm run typecheck && pnpm run knip && pnpm run test --run && x18n check --strict && pnpm -C docs run generate --check",
