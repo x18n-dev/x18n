@@ -65,6 +65,12 @@ export interface LocaleInfo {
 export interface MessageRef {
   readonly key: KeyString
   readonly file: string | undefined
+  /** Complete host set of a multi-host file resource. */
+  readonly hosts?: readonly string[] | undefined
+  /** Stable id of a multi-host or ambiguous file resource; its `file` is the first host. */
+  readonly resource?: ResourceId | undefined
+  /** Resource path when a host layer holds more than one resource for the key. */
+  readonly resourcePath?: string | undefined
 }
 
 /** Which layer a message lives in: `global` for resources the whole project reads, `file` for a resource only its host source file reads. */
@@ -84,10 +90,12 @@ export interface Resource {
   readonly path: string
   readonly locale: LocaleCode
   readonly namespace: string | undefined
-  /** `file` when only `file` reads the messages of this resource. Orthogonal to namespace. */
+  /** `file` when only its host files read the messages of this resource. Orthogonal to namespace. */
   readonly layer: MessageLayer
-  /** The source file that owns a `file` layer resource, such as the `.vue` file of an `<i18n>` block. Undefined for the global layer. */
+  /** The source file that owns a single-host `file` layer resource, such as the `.vue` file of an `<i18n>` block. Undefined for the global layer and a multi-host resource. */
   readonly file: string | undefined
+  /** Sorted unique host files of a multi-host `file` layer resource, such as a `src` block several components reference. Undefined for single-host and global resources. */
+  readonly hosts: readonly string[] | undefined
   readonly format: string
   readonly block: ResourceBlock | undefined
   /** True for read-only formats and for resources loaded with `execute: true`. */
@@ -180,6 +188,12 @@ export type EditOp
     readonly key: KeyString
     readonly locales?: 'all' | readonly LocaleCode[]
     readonly file?: string | undefined
+    /** Complete host set of a multi-host file resource, so a delete reaches only that resource. */
+    readonly hosts?: readonly string[] | undefined
+    /** Exact file resource to delete from, when a key lives in more than one resource of a host. */
+    readonly resource?: ResourceId | undefined
+    /** File-layer resource path plus `hosts` select every locale resource of one block or source. */
+    readonly resourcePath?: string | undefined
     /** `global` takes the key out of the shared layer only, leaving a component block with the same spelling alone. */
     readonly layer?: 'global' | undefined
   }
@@ -244,6 +258,8 @@ export interface Diagnostic {
   readonly key: KeyString | undefined
   /** The source file that owns the message, when the diagnostic is about a message of the file layer. */
   readonly file?: string | undefined
+  /** Exact resource of a multi-host file layer message. */
+  readonly resource?: ResourceId | undefined
   readonly locale: LocaleCode | undefined
   readonly location: Location | undefined
   readonly fixes: readonly Fix[]

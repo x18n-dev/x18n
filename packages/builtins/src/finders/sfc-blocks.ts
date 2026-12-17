@@ -192,7 +192,7 @@ export function sfcBlocks(options: SfcBlocksOptions = {}): Plugin {
           ].sort(compareByPath)
           if (components.length === 0)
             return []
-          const references = countReferences(components)
+          const references = collectReferences(components)
           const readSrc = async (path: string): Promise<string | undefined> => {
             if (!srcTexts.has(path))
               srcTexts.set(path, await ctx.host.readFile(path))
@@ -289,19 +289,26 @@ async function refreshComponents(
   })
 }
 
-/** The components that reference each `src` file: one host may own it, several hosts share it. */
-function countReferences(components: readonly ParsedComponent[]): Map<string, Set<string>> {
-  const references = new Map<string, Set<string>>()
-  for (const { path, blocks } of components) {
+/** One block that references a `src` file, with the host and layer it gives the referenced content. */
+interface SrcReference {
+  readonly host: string
+  readonly layer: MessageLayer
+  readonly locale: string | undefined
+}
+
+/** The blocks that reference each `src` file: one host may own it, several hosts share it. */
+function collectReferences(components: readonly ParsedComponent[]): Map<string, SrcReference[]> {
+  const references = new Map<string, SrcReference[]>()
+  for (const { path, layer, blocks } of components) {
     for (const block of blocks) {
       const src = block.src === undefined
         ? undefined
         : srcFile(path, block.src, block.lang)
       if (!src)
         continue
-      const hosts = references.get(src.path) ?? new Set<string>()
-      hosts.add(path)
-      references.set(src.path, hosts)
+      const list = references.get(src.path) ?? []
+      list.push({ host: path, layer, locale: block.locale })
+      references.set(src.path, list)
     }
   }
   return references
@@ -332,10 +339,10 @@ function inlineCandidates(
   }, sourceLocale)
 }
 
-/** The resources of a block that reads a `src` file, and nothing when that file does not read or is already emitted. */
+/** The resources of a block that reads a `src` file, and nothing when that file does not read or was already emitted. */
 async function srcCandidates(
   bases: readonly Format[],
-  references: ReadonlyMap<string, Set<string>>,
+  references: ReadonlyMap<string, readonly SrcReference[]>,
   readSrc: (path: string) => Promise<string | undefined>,
   emitted: Set<string>,
   host: string,
@@ -348,17 +355,11 @@ async function srcCandidates(
     : srcFile(host, block.src, block.lang)
   if (!src)
     return []
-  const id = `${src.path}\u0000${block.locale ?? ''}`
-  if (emitted.has(id))
-    return []
   const srcText = await readSrc(src.path)
   if (srcText === undefined)
     return []
-  emitted.add(id)
-  // One component on the file layer owns the file. Several components share it, so it is global.
-  const owned = references.get(src.path)?.size === 1 && layer === 'file'
   // Locales of a `src` file share it, so each is a block that spans the whole file.
-  return blockResources(bases, {
+  const candidates = blockResources(bases, {
     path: src.path,
     content: srcText,
     locale: block.locale,
@@ -367,17 +368,54 @@ async function srcCandidates(
       range: { start: 0, end: srcText.length },
       lang: src.lang,
     },
-    layer: owned ? 'file' : 'global',
-    file: owned ? host : undefined,
+    layer: 'file',
+    file: host,
     src: true,
   }, sourceLocale)
+  return candidates.flatMap((candidate): ResourceCandidate[] => {
+    const id = `${src.path}\u0000${candidate.locale}`
+    if (emitted.has(id))
+      return []
+    emitted.add(id)
+    const covering = (references.get(src.path) ?? []).filter(ref => ref.locale === undefined || ref.locale === candidate.locale)
+    const list = covering.length > 0
+      ? covering
+      : [
+          { host, layer, locale: block.locale },
+        ]
+    if (list.some(ref => ref.layer === 'global')) {
+      return [
+        {
+          ...candidate,
+          layer: 'global' as const,
+          file: undefined,
+          hosts: undefined,
+        },
+      ]
+    }
+    const hosts = [
+      ...new Set(list.map(ref => ref.host)),
+    ].sort()
+    return [
+      {
+        ...candidate,
+        layer: 'file' as const,
+        file: hosts.length === 1
+          ? hosts[0]
+          : undefined,
+        hosts: hosts.length > 1
+          ? hosts
+          : undefined,
+      },
+    ]
+  })
 }
 
 /** One resource per block and locale, with the layer that `references` and the host's composer scope give it. */
 async function blockCandidates(
   bases: readonly Format[],
   components: readonly ParsedComponent[],
-  references: ReadonlyMap<string, Set<string>>,
+  references: ReadonlyMap<string, readonly SrcReference[]>,
   readSrc: (path: string) => Promise<string | undefined>,
   sourceLocale: string,
 ): Promise<ResourceCandidate[]> {

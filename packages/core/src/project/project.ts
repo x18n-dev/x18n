@@ -1,5 +1,6 @@
 import type { X18nError } from '../errors'
 import type { Setup } from '../resolve'
+import type { FileLayer } from '../resource-hosts'
 import type { KeySeparator } from '../types/config'
 import type { FileEvent, Host } from '../types/host'
 import type { Diagnostic, KeyString, LocaleCode, LocaleInfo, Message, MessageLayer, MessageLeaf, MessageNode, MessageTree, Resource, TextRange, Usage } from '../types/model'
@@ -15,8 +16,9 @@ import { errors, isX18nError, toErrorInfo } from '../errors'
 import { fuzzyScore } from '../fuzzy'
 import { isKeyUnder, joinKey, keyJoiner, keyMatcher, keySeparatorOf, pathMatcher, splitKeyPath, splitNamespace } from '../keys'
 import { parseLocaleInfo, resolveFallbacks } from '../locale'
-import { isMessageLeaf, isMessageTree, pathId, walkLeaves } from '../message-tree'
+import { cloneTree, isMessageLeaf, isMessageTree, pathId, walkLeaves } from '../message-tree'
 import { extensionOf } from '../plugins'
+import { resourceHosts } from '../resource-hosts'
 import { displayResourcePath, resourceIdOf } from '../resource-id'
 import { createTemplateScorer, resolveStaticText } from '../static-text'
 import { hashText, rangeContains } from '../text'
@@ -49,6 +51,7 @@ interface Candidate {
   readonly namespace: string | undefined
   readonly layer: MessageLayer
   readonly file: string | undefined
+  readonly hosts: readonly string[] | undefined
   readonly format: string | undefined
   readonly block: Resource['block']
   readonly readonly: boolean
@@ -85,23 +88,6 @@ function fileByKeyOf(index: ResourceIndex): ReadonlyMap<KeyString, ReadonlyMap<L
   return index.fileByKey ??= mergeFileMessages(index.files)
 }
 
-/** The source files that own a key, built once per index: a usage of it reads its own file first. */
-function filesByKeyOf(index: ResourceIndex): ReadonlyMap<KeyString, readonly string[]> {
-  if (index.filesByKey !== undefined)
-    return index.filesByKey
-  const owners = new Map<KeyString, string[]>()
-  for (const [file, table] of index.files) {
-    for (const key of table.messages.keys()) {
-      const list = owners.get(key)
-      if (list)
-        list.push(file)
-      else
-        owners.set(key, [file])
-    }
-  }
-  return index.filesByKey = owners
-}
-
 /** Every file layer message by key and locale, for lookups that do not name a file. Built once per index. */
 function mergeFileMessages(files: ReadonlyMap<string, MessageTable>): ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, readonly Message[]>> {
   const merged = new Map<KeyString, Map<LocaleCode, Message[]>>()
@@ -114,10 +100,15 @@ function mergeFileMessages(files: ReadonlyMap<string, MessageTable>): ReadonlyMa
       }
       for (const [locale, list] of byLocale) {
         const existing = target.get(locale)
-        if (existing)
-          existing.push(...list)
-        else
+        if (existing) {
+          for (const message of list) {
+            if (!existing.some(item => item.resource === message.resource))
+              existing.push(message)
+          }
+        }
+        else {
           target.set(locale, [...list])
+        }
       }
     }
   }
@@ -146,7 +137,8 @@ interface ResourceIndex {
   /** Built on first use: the same messages by key and locale, for a lookup that does not name a file. */
   fileByKey?: ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, readonly Message[]>> | undefined
   /** Built on first use: the source files that own a key, for a usage that has to know which layer it reads. */
-  filesByKey?: ReadonlyMap<KeyString, readonly string[]> | undefined
+  /** For each key, the file-layer resources that hold it, one entry per resource. */
+  readonly fileLayersByKey: ReadonlyMap<KeyString, readonly FileLayer[]>
 }
 
 interface UsageIndex {
@@ -237,6 +229,26 @@ function comparePath(a: string, b: string): number {
     : a > b
       ? 1
       : 0
+}
+
+function parseJson<T>(text: string): T | undefined {
+  try {
+    return JSON.parse(text) as T
+  }
+  catch {
+    return undefined
+  }
+}
+
+/** Sorted unique members of a file-layer resource: empty for the global layer. */
+function ownerList(layer: MessageLayer, file: string | undefined, hosts: readonly string[] | undefined): readonly string[] {
+  if (layer !== 'file')
+    return []
+  return [
+    ...new Set(hosts ?? (file === undefined
+      ? []
+      : [file])),
+  ].sort(comparePath)
 }
 
 function insertSortedUsage(list: Usage[], usage: Usage): void {
@@ -489,6 +501,7 @@ export function createProject(options: CreateProjectOptions): Project {
           namespace: candidate.namespace,
           layer: candidate.layer ?? 'global',
           file: candidate.file,
+          hosts: candidate.hosts,
           format: candidate.format,
           block: candidate.block,
           readonly: candidate.readonly === true || candidate.execute === true,
@@ -553,13 +566,20 @@ export function createProject(options: CreateProjectOptions): Project {
   function parseResource(candidate: Candidate, text: string, executed?: Executed): ResourceState {
     const format = registry.formatFor(candidate.path, candidate.format)
     const id = resourceIdOf(candidate)
+    const layer = candidate.layer ?? 'global'
+    const owners = ownerList(layer, candidate.file, candidate.hosts)
     const resource: Resource = {
       id,
       path: candidate.path,
       locale: candidate.locale,
       namespace: candidate.namespace,
-      layer: candidate.layer ?? 'global',
-      file: candidate.file,
+      layer,
+      file: owners.length === 1
+        ? owners[0]
+        : undefined,
+      hosts: owners.length > 1
+        ? owners
+        : undefined,
       format: format?.id ?? 'unknown',
       block: candidate.block,
       readonly: candidate.readonly || !format || (!format.edit && !format.serialize),
@@ -661,7 +681,7 @@ export function createProject(options: CreateProjectOptions): Project {
       throw errors.X18N2003({ path: candidate.path, reason: 'the executed module did not give an object of messages' })
     // A plain copy, so a module namespace or a frozen object does not leak into the project.
     return {
-      tree: JSON.parse(JSON.stringify(executed.value)) as MessageTree,
+      tree: cloneTree(executed.value),
     }
   }
 
@@ -743,7 +763,9 @@ export function createProject(options: CreateProjectOptions): Project {
         : text
       // An executed file also re-runs when it is reread, since what it imports may have changed.
       const rerun = candidate.execute && (reread === 'all' || reread.has(candidate.path))
-      if (previous && !rerun && previous.execute === candidate.execute && previous.hash === hashText(content) && previous.resource.locale === candidate.locale && previous.resource.namespace === candidate.namespace && previous.resource.keySeparator === candidate.keySeparator && previous.offset === (candidate.block?.range.start ?? 0)) {
+      const hosts = ownerList(candidate.layer ?? 'global', candidate.file, candidate.hosts)
+      const sameHosts = previous === undefined || resourceHosts(previous.resource).join('\u0000') === hosts.join('\u0000')
+      if (previous && !rerun && sameHosts && previous.execute === candidate.execute && previous.hash === hashText(content) && previous.resource.locale === candidate.locale && previous.resource.namespace === candidate.namespace && previous.resource.keySeparator === candidate.keySeparator && previous.offset === (candidate.block?.range.start ?? 0)) {
         order.push({ id, previous })
       }
       else {
@@ -929,11 +951,14 @@ export function createProject(options: CreateProjectOptions): Project {
         const cacheKey = `scan:${scanSignature}:${path}:${hash}`
         cacheKeys.set(path, cacheKey)
         const cached = await host.cache.get(cacheKey)
-        if (cached !== undefined) {
+        const result = cached === undefined
+          ? undefined
+          : parseJson<ScanResult>(cached)
+        if (result !== undefined) {
           setFileState(path, {
             hash,
             text,
-            result: JSON.parse(cached) as ScanResult,
+            result,
             error: undefined,
           }) // written by this function below
           changed.push(path)
@@ -1008,6 +1033,7 @@ export function createProject(options: CreateProjectOptions): Project {
     nodes: Map<string, ResourceNode[]>,
     hasTransforms: boolean,
     configJoiner: string,
+    keys?: Set<KeyString>,
   ): void {
     const { messages, keyPaths, parents, arrays } = table
     const { resource } = state
@@ -1032,6 +1058,7 @@ export function createProject(options: CreateProjectOptions): Project {
           : '')
     const isSource = resource.locale === sourceLocale
     const recordLeaf = (key: KeyString, child: MessageLeaf, storedPath: string[], id: string, range: { readonly key: TextRange, readonly value: TextRange } | undefined, path: string[], splitHere: boolean): void => {
+      keys?.add(key)
       if (isSource)
         hasSourceKeys = true
       let byLocale = messages.get(key)
@@ -1115,18 +1142,68 @@ export function createProject(options: CreateProjectOptions): Project {
     const configJoiner = keyJoiner(config.keySeparator)
     const global = createMessageTable()
     const files = new Map<string, MessageTable>()
+    const fileLayersByKey = new Map<KeyString, FileLayer[]>()
+    const tableFor = (host: string): MessageTable => {
+      let table = files.get(host)
+      if (!table) {
+        table = createMessageTable()
+        files.set(host, table)
+      }
+      return table
+    }
+    const mergeTable = (target: MessageTable, source: MessageTable): void => {
+      for (const [key, byLocale] of source.messages) {
+        let targetLocales = target.messages.get(key)
+        if (!targetLocales) {
+          targetLocales = new Map()
+          target.messages.set(key, targetLocales)
+        }
+        for (const [locale, list] of byLocale) {
+          const existing = targetLocales.get(locale)
+          if (existing)
+            existing.push(...list)
+          else
+            targetLocales.set(locale, [...list])
+        }
+      }
+      for (const [key, path] of source.keyPaths) {
+        if (!target.keyPaths.has(key))
+          target.keyPaths.set(key, path)
+      }
+      for (const key of source.parents)
+        target.parents.add(key)
+      for (const key of source.arrays)
+        target.arrays.add(key)
+      target.hasSourceKeys ||= source.hasSourceKeys
+      target.needsExtraParents ||= source.needsExtraParents
+    }
     for (const state of resourceStates.values()) {
       const { resource } = state
-      let table = global
-      if (resource.layer === 'file' && resource.file !== undefined) {
-        let own = files.get(resource.file)
-        if (!own) {
-          own = createMessageTable()
-          files.set(resource.file, own)
-        }
-        table = own
+      if (resource.layer !== 'file') {
+        indexResourceState(state, global, nodes, hasTransforms, configJoiner)
+        continue
       }
-      indexResourceState(state, table, nodes, hasTransforms, configJoiner)
+      const hosts = resourceHosts(resource)
+      if (hosts.length === 0)
+        continue
+      const keys = new Set<KeyString>()
+      if (hosts.length === 1) {
+        indexResourceState(state, tableFor(hosts[0]!), nodes, hasTransforms, configJoiner, keys)
+      }
+      else {
+        const own = createMessageTable()
+        indexResourceState(state, own, nodes, hasTransforms, configJoiner, keys)
+        for (const host of hosts)
+          mergeTable(tableFor(host), own)
+      }
+      for (const key of keys) {
+        const list = fileLayersByKey.get(key) ?? []
+        if (!list.some(item => item.path === resource.path && item.hosts.join('\u0000') === hosts.join('\u0000'))) {
+          const layer: FileLayer = { hosts, path: resource.path, resource: resource.id }
+          list.push(layer)
+        }
+        fileLayersByKey.set(key, list)
+      }
     }
     const finish = (table: MessageTable): void => {
       // Parent keys of every leaf, so `t('a')` on an object is known when flat keys contain separators.
@@ -1151,7 +1228,12 @@ export function createProject(options: CreateProjectOptions): Project {
     finish(global)
     for (const table of files.values())
       finish(table)
-    return { global, files, nodes }
+    return {
+      global,
+      files,
+      nodes,
+      fileLayersByKey,
+    }
   }
 
   function resIdx(): ResourceIndex {
@@ -1422,19 +1504,17 @@ export function createProject(options: CreateProjectOptions): Project {
     const global = index.global.messages.get(key)
     if (index.files.size === 0)
       return global
-    const merged = new Map<LocaleCode, Message[]>(global ?? [])
+    const merged = new Map<LocaleCode, Message[]>()
+    for (const [locale, list] of global ?? [])
+      merged.set(locale, [...list])
     for (const table of index.files.values()) {
       for (const [locale, list] of table.messages.get(key) ?? []) {
-        const existing = merged.get(locale)
-        if (existing) {
-          merged.set(locale, [
-            ...existing,
-            ...list,
-          ])
+        const existing = merged.get(locale) ?? []
+        for (const message of list) {
+          if (!existing.some(item => item.resource === message.resource))
+            existing.push(message)
         }
-        else {
-          merged.set(locale, [...list])
-        }
+        merged.set(locale, existing)
       }
     }
     return merged.size > 0
@@ -1557,7 +1637,7 @@ export function createProject(options: CreateProjectOptions): Project {
         messages: r.global.messages,
         fileMessages: fileMessagesOf(r),
         fileMessageByKey: fileByKeyOf(r),
-        filesByKey: filesByKeyOf(r),
+        filesByKey: r.fileLayersByKey,
         parents: r.global.parents,
         arrays: r.global.arrays,
         usages: () => getAllUsages(ui),
@@ -1725,10 +1805,23 @@ export function createProject(options: CreateProjectOptions): Project {
   /** The calls that resolve to a message: its own file's when it holds the key, else the shared message. */
   function usagesOfMessage(key: KeyString, file?: string): UsageMatch[] {
     const matches = usageMatches({ key })
-    if (file !== undefined)
-      return matches.filter(({ usage }) => usage.layer === 'file' && usage.file === file)
-    const owners = filesByKeyOf(resIdx()).get(key)
-    return matches.filter(({ usage }) => usage.layer === 'global' || (usage.file !== undefined && owners?.includes(usage.file) !== true))
+    const layers = resIdx().fileLayersByKey.get(key)
+    if (file !== undefined) {
+      const matched = layers?.filter(item => item.hosts.includes(file)) ?? []
+      if (matched.length === 0)
+        return []
+      return matches.filter(({ usage }) => usage.layer === 'file' && usage.file !== undefined && matched.some(layer => layer.hosts.includes(usage.file!)))
+    }
+    return matches.filter(({ usage }) => usage.layer === 'global' || (usage.file !== undefined && layers?.some(layer => layer.hosts.includes(usage.file!)) !== true))
+  }
+
+  function diagnosticInFile(diagnostic: Diagnostic, file: string): boolean {
+    if (diagnostic.file === file || (diagnostic.file === undefined && diagnostic.location?.path === file))
+      return true
+    if (diagnostic.resource === undefined)
+      return false
+    const resource = resourceStates.get(diagnostic.resource)?.resource
+    return resource !== undefined && resourceHosts(resource).includes(file)
   }
 
   function get(key: KeyString, file?: string): KeyInfo | undefined {
@@ -1754,7 +1847,7 @@ export function createProject(options: CreateProjectOptions): Project {
       usages: usagesOfMessage(key, file),
       diagnostics: diagnosticsOf(key).filter(d => file === undefined
         ? d.file === undefined
-        : d.file === file || (d.file === undefined && d.location?.path === file)),
+        : diagnosticInFile(d, file)),
       reviews: reviews({ key, file }),
     }
   }
@@ -2292,10 +2385,26 @@ export function createProject(options: CreateProjectOptions): Project {
       usages: getAllUsages(ensureUsageIndex()),
       namespaced,
       ignoreKeys: config.ignoreKeys,
-      messages: (key, file) => (get(key, file)?.messages ?? []).map(message => ({
-        locale: message.locale,
-        path: resourceStates.get(message.resource)?.resource.path ?? message.resource,
-      })),
+      messages: (key, file, resource, resourcePath) => {
+        const table = file === undefined
+          ? resIdx().global
+          : resIdx().files.get(file)
+        const messages: { readonly locale: LocaleCode, readonly path: string }[] = []
+        for (const [locale, list] of table?.messages.get(key) ?? []) {
+          const message = resourcePath !== undefined
+            ? list.find(item => (resourceStates.get(item.resource)?.resource.path ?? item.resource) === resourcePath)
+            : resource === undefined
+              ? list[0]
+              : list.find(item => item.resource === resource)
+          if (message) {
+            messages.push({
+              locale,
+              path: resourceStates.get(message.resource)?.resource.path ?? message.resource,
+            })
+          }
+        }
+        return messages.sort((a, b) => locales.indexOf(a.locale) - locales.indexOf(b.locale))
+      },
       plan: ops => planner.plan(ops),
     }, query),
     planFixes: (diagnostics, query) => planFixes(diagnostics, {

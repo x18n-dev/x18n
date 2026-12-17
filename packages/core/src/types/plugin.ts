@@ -59,8 +59,10 @@ export interface ResourceCandidate {
   readonly namespace: string | undefined
   /** `file` when only one source file reads the messages of this resource. Default `global`. */
   readonly layer?: MessageLayer | undefined
-  /** The source file that owns a `file` layer resource. */
+  /** The source file that owns a single-host `file` layer resource. */
   readonly file?: string | undefined
+  /** Sorted unique host files of a multi-host `file` layer resource. `file` is undefined when set. */
+  readonly hosts?: readonly string[] | undefined
   /** Format id hint; otherwise picked by extension. */
   readonly format?: string | undefined
   readonly block?: ResourceBlock | undefined
@@ -292,6 +294,8 @@ export interface DiagnosticInput {
   readonly key?: KeyString | undefined
   /** The source file that owns the message, when the diagnostic is about a message of the file layer. */
   readonly file?: string | undefined
+  /** Exact resource of a multi-host file layer message. */
+  readonly resource?: ResourceId | undefined
   readonly locale?: LocaleCode | undefined
   /** Defaults to the message range of `key` in `locale` (or the source locale). */
   readonly location?: Location | undefined

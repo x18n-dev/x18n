@@ -16,6 +16,7 @@ import type {
   MessageRef,
   NodeRange,
   Resource,
+  ResourceId,
   TextEdit,
   TextRange,
   Usage,
@@ -121,6 +122,12 @@ export interface UnusedKeyDeletion {
   readonly key: KeyString
   /** The host file of the message's layer, undefined for the shared layer. */
   readonly file?: string | undefined
+  /** Complete host set of a multi-host file resource. */
+  readonly hosts?: readonly string[] | undefined
+  /** Stable id of a multi-host file resource. */
+  readonly resource?: ResourceId | undefined
+  /** Resource path when a host holds more than one file resource for the key. */
+  readonly resourcePath?: string | undefined
   /** One entry per message, in locale order. */
   readonly messages: readonly { readonly locale: LocaleCode, readonly path: string }[]
 }
@@ -130,6 +137,12 @@ export interface KeptUnusedKey {
   readonly key: KeyString
   /** The host file of the message's layer, undefined for the shared layer. */
   readonly file?: string | undefined
+  /** Complete host set of a multi-host file resource. */
+  readonly hosts?: readonly string[] | undefined
+  /** Stable id of a multi-host file resource. */
+  readonly resource?: ResourceId | undefined
+  /** Resource path when a host holds more than one file resource for the key. */
+  readonly resourcePath?: string | undefined
   readonly usages: readonly Usage[]
 }
 

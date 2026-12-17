@@ -1,6 +1,6 @@
 import type { Answers, Diagnostic, EditOp, KeyString, LineIndex, LocaleCode, LocaleCoverage, MessageChange, MessageRef, MessageState, Plan, ReviewState, Usage, UsageMatch, WireDiagnostic } from '@x18n/core'
 import type { AnalysisView, ApplyView, DiagnosticCount, DiagnosticPage, DiagnosticQuery, ExplainView, HistoryView, KeyDetail, KeyTable, PlanView, ProjectSummary, Snippet, UiProject, UnusedDeletionQuery, UnusedDeletionView, UsageView } from './types'
-import { createLineIndex, displayResourceId, errors, placeholderProblems, toWireDiagnostic } from '@x18n/core'
+import { createLineIndex, displayResourceId, errors, placeholderProblems, resourceHosts, toWireDiagnostic } from '@x18n/core'
 import { diagnosticPageSize, localeProblemCodes } from './constants'
 
 /** The named project, or the only one. */
@@ -62,8 +62,8 @@ interface GroupedKeys {
 function historyLayers(project: UiProject['project']): (string | undefined)[] {
   return [
     undefined,
-    ...new Set(project.resources.flatMap(r => r.layer === 'file' && r.file !== undefined
-      ? [r.file]
+    ...new Set(project.resources.flatMap(r => r.layer === 'file'
+      ? resourceHosts(r)
       : [])),
   ]
 }
@@ -235,8 +235,8 @@ export function keyTable({ name, project }: UiProject): KeyTable {
   const entries: MessageRef[] = [
     ...project.keys().map(key => ({ key, file: undefined })),
   ]
-  for (const file of new Set(project.resources.flatMap(r => r.layer === 'file' && r.file !== undefined
-    ? [r.file]
+  for (const file of new Set(project.resources.flatMap(r => r.layer === 'file'
+    ? resourceHosts(r)
     : []))) {
     for (const key of project.keys({ file }))
       entries.push({ key, file })

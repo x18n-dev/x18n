@@ -1,5 +1,5 @@
-import type { Check, CheckContext, DiagnosticInput, GlossaryEntry, KeyString, LocaleCode, Message, MessageChange, Placeholder, Plugin, ResolvedConfig } from '@x18n/core'
-import { createPlaceholderComparer, ignoreLocaleOrigin, localeSpellingKey } from '@x18n/core'
+import type { Check, CheckContext, DiagnosticInput, GlossaryEntry, KeyString, LocaleCode, Message, MessageChange, Placeholder, Plugin, ResolvedConfig, Resource } from '@x18n/core'
+import { createPlaceholderComparer, ignoreLocaleOrigin, localeSpellingKey, resourceHosts } from '@x18n/core'
 import { extractableHardStrings } from '../extractors'
 import { prefixedCheckIds } from '../shared/check-ids'
 
@@ -7,9 +7,46 @@ function list(items: readonly string[]): string {
   return items.join(', ')
 }
 
-/** The file that owns each resource, so a diagnostic about a message can name its layer. */
-function filesOf(ctx: CheckContext): ReadonlyMap<string, string | undefined> {
-  return new Map(ctx.resources.map(resource => [resource.id, resource.file]))
+type CheckLayer = Pick<DiagnosticInput, 'file' | 'resource'>
+
+function layerFields(layer: CheckLayer | undefined): CheckLayer {
+  if (layer === undefined)
+    return {}
+  return {
+    ...layer.file === undefined
+      ? {}
+      : { file: layer.file },
+    ...layer.resource === undefined
+      ? {}
+      : { resource: layer.resource },
+  }
+}
+
+function layerOfResource(resource: Resource): CheckLayer {
+  const hosts = resourceHosts(resource)
+  return {
+    file: hosts[0],
+    ...hosts.length > 1
+      ? { resource: resource.id }
+      : {},
+  }
+}
+
+function messageFields(ctx: CheckContext, resourceId: string, file: string | undefined): CheckLayer {
+  const resource = ctx.resources.find(item => item.id === resourceId)
+  return resource === undefined
+    ? (file === undefined
+        ? {}
+        : { file })
+    : layerFields(layerOfResource(resource))
+}
+
+/** The layer of each resource, so a diagnostic about a message names its host and exact multi-host resource. */
+function filesOf(ctx: CheckContext): ReadonlyMap<string, CheckLayer> {
+  return new Map(ctx.resources.map(resource => [
+    resource.id,
+    layerOfResource(resource),
+  ]))
 }
 
 /**
@@ -94,14 +131,15 @@ export const missingTranslation: Check = {
         ? undefined
         : ctx.message(other, ctx.sourceLocale))
       // A message of a component's own block stays in that file, in a block the plan inserts when it is missing.
-      const file = source === undefined
+      const resource = source === undefined
         ? undefined
-        : ctx.resources.find(r => r.id === source.resource)?.file
+        : ctx.resources.find(r => r.id === source.resource)
+      const fields = resource === undefined
+        ? {}
+        : layerFields(layerOfResource(resource))
       yield {
         key,
-        ...file === undefined
-          ? {}
-          : { file },
+        ...fields,
         locale: ctx.sourceLocale,
         message: `"${key}" is missing in ${list(locales)}.`,
         fixes: [
@@ -113,9 +151,9 @@ export const missingTranslation: Check = {
               key,
               locale,
               value: '',
-              ...file === undefined
+              ...fields.file === undefined
                 ? {}
-                : { file },
+                : { file: fields.file },
             })),
           },
           ...source
@@ -128,9 +166,9 @@ export const missingTranslation: Check = {
                     key,
                     locale,
                     value: source.value,
-                    ...file === undefined
+                    ...fields.file === undefined
                       ? {}
-                      : { file },
+                      : { file: fields.file },
                   })),
                 },
               ]
@@ -174,11 +212,15 @@ export const staleTranslation: Check = {
           const target = ctx.history(key, coverage.locale, file)
           if (source === undefined || target === undefined || target.updatedAt >= source.updatedAt)
             continue
+          const message = ctx.message(key, coverage.locale, file) ?? ctx.message(key, ctx.sourceLocale, file)
+          const fields = message === undefined
+            ? layerFields(file === undefined
+                ? undefined
+                : { file })
+            : messageFields(ctx, message.resource, file)
           yield {
             key,
-            ...file === undefined
-              ? {}
-              : { file },
+            ...fields,
             locale: coverage.locale,
             message: `"${key}" in ${coverage.locale} is older than ${ctx.sourceLocale} (source ${changed(source)}).`,
           }
@@ -237,12 +279,9 @@ export const emptyTranslation: Check = {
       // An empty message in a locale with a fallback means "use the fallback".
       // An array item that a delete emptied is gone, not untranslated.
       if (message.value === '' && !hasFallback.has(message.locale) && !ctx.removed(message.key)) {
-        const file = files.get(message.resource)
         yield {
           key: message.key,
-          ...file === undefined
-            ? {}
-            : { file },
+          ...layerFields(files.get(message.resource)),
           locale: message.locale,
           message: `"${message.key}" is empty in ${message.locale}.`,
         }
@@ -280,7 +319,8 @@ export const redundantTranslation: Check = {
 }
 
 /** The diagnostic for a message that repeats the value of the locale it falls back to, or undefined when it differs. */
-function redundantMessage(ctx: CheckContext, message: Message, file: string | undefined, code: LocaleCode): DiagnosticInput | undefined {
+function redundantMessage(ctx: CheckContext, message: Message, layer: CheckLayer | undefined, code: LocaleCode): DiagnosticInput | undefined {
+  const file = layer?.file
   const inherited = readMessage(ctx, message.key, code, file)
   if (!inherited || inherited.value === '')
     return undefined
@@ -291,9 +331,7 @@ function redundantMessage(ctx: CheckContext, message: Message, file: string | un
     return undefined
   return {
     key: message.key,
-    ...file === undefined
-      ? {}
-      : { file },
+    ...layerFields(layer),
     locale: message.locale,
     message: `"${message.key}" in ${message.locale} is the same as in ${code}, which it falls back to.`,
     fixes: [
@@ -307,7 +345,7 @@ function redundantMessage(ctx: CheckContext, message: Message, file: string | un
             locales: [message.locale],
             ...file === undefined
               ? { layer: 'global' as const }
-              : { file },
+              : { file, resource: message.resource },
           },
         ],
       },
@@ -328,11 +366,10 @@ function* duplicateConflicts(ctx: CheckContext, key: KeyString, file: string | u
     const files = [
       ...new Set(copies.map(m => paths.get(m.resource) ?? m.resource)),
     ]
+    const fields = messageFields(ctx, copies[0]!.resource, file)
     yield {
       key,
-      ...file === undefined
-        ? {}
-        : { file },
+      ...fields,
       locale,
       message: `"${key}" is defined ${copies.length} times in ${locale} (${list(files)}).`,
     }
@@ -461,12 +498,18 @@ export const unusedKey: Check = {
   * run(ctx) {
     if (!ctx.hasScanners)
       return
-    for (const { key, file } of ctx.unusedMessages()) {
-      yield {
-        key,
+    for (const { key, file, hosts, resource, resourcePath } of ctx.unusedMessages()) {
+      const fields: CheckLayer = {
         ...file === undefined
           ? {}
           : { file },
+        ...resource === undefined
+          ? {}
+          : { resource },
+      }
+      yield {
+        key,
+        ...fields,
         message: file === undefined
           ? `"${key}" is not used.`
           : `"${key}" in ${file} is not used.`,
@@ -487,6 +530,12 @@ export const unusedKey: Check = {
                 ...file === undefined
                   ? { layer: 'global' as const }
                   : { file },
+                ...hosts === undefined
+                  ? {}
+                  : { hosts },
+                ...resourcePath === undefined
+                  ? {}
+                  : { resourcePath },
               },
             ],
           },
@@ -501,6 +550,7 @@ function* placeholderConflicts(ctx: CheckContext, key: KeyString, file: string |
   const source = readMessage(ctx, key, ctx.sourceLocale, file)
   if (typeof source?.value !== 'string')
     return
+  const fields = messageFields(ctx, source.resource, file)
   for (const locale of ctx.locales) {
     if (locale === ctx.sourceLocale)
       continue
@@ -520,9 +570,7 @@ function* placeholderConflicts(ctx: CheckContext, key: KeyString, file: string |
     ].filter(Boolean)
     yield {
       key,
-      ...file === undefined
-        ? {}
-        : { file },
+      ...fields,
       locale,
       message: `"${key}" in ${locale} has different placeholders than ${ctx.sourceLocale}: ${parts.join('; ')}.`,
     }
@@ -646,12 +694,11 @@ export const invalidSyntax: Check = {
     for (const message of ctx.messages()) {
       if (typeof message.value !== 'string')
         continue
-      const file = files.get(message.resource)
+      const layer = files.get(message.resource)
+      const file = layer?.file
       const input = (text: string): DiagnosticInput => ({
         key: message.key,
-        ...file === undefined
-          ? {}
-          : { file },
+        ...layerFields(layer),
         locale: message.locale,
         message: text,
       })
@@ -716,13 +763,12 @@ export const identicalToSource: Check = {
     for (const message of ctx.messages()) {
       if (skipped.has(message.locale) || typeof message.value !== 'string' || message.value === '')
         continue
-      const file = files.get(message.resource)
+      const layer = files.get(message.resource)
+      const file = layer?.file
       if (readMessage(ctx, message.key, ctx.sourceLocale, file)?.value === message.value && !staysTheSame(message.value, ctx.placeholders(message.value), terms)) {
         yield {
           key: message.key,
-          ...file === undefined
-            ? {}
-            : { file },
+          ...layerFields(layer),
           locale: message.locale,
           message: `"${message.key}" in ${message.locale} is the same as in ${ctx.sourceLocale}.`,
         }
@@ -762,9 +808,14 @@ export const keyStyle: Check = {
       const segments = ctx.config.keySeparator === false
         ? [path]
         : path.split(ctx.config.keySeparator)
-      const layer = file === undefined
-        ? {}
-        : { file }
+      const source = file === undefined
+        ? undefined
+        : ctx.message(key, ctx.sourceLocale, file)
+      const layer = source === undefined
+        ? layerFields(file === undefined
+            ? undefined
+            : { file })
+        : messageFields(ctx, source.resource, file)
       if (rule && !segments.every(segment => rule.test(segment))) {
         yield {
           key,
@@ -856,18 +907,22 @@ function* glossaryDiagnostics(ctx: Parameters<Check['run']>[0], entry: GlossaryE
         ]
   })
   for (const [key, file] of keysByLayer(ctx)) {
-    const source = readMessage(ctx, key, ctx.sourceLocale, file)?.value
+    const sourceMessage = readMessage(ctx, key, ctx.sourceLocale, file)
+    const source = sourceMessage?.value
     if (typeof source !== 'string' || !inSource(source))
       continue
+    const fields = sourceMessage === undefined
+      ? layerFields(file === undefined
+          ? undefined
+          : { file })
+      : messageFields(ctx, sourceMessage.resource, file)
     for (const { locale, expected, inValue } of targets) {
       const value = readMessage(ctx, key, locale, file)?.value
       if (typeof value !== 'string' || value === '' || inValue(value))
         continue
       yield {
         key,
-        ...file === undefined
-          ? {}
-          : { file },
+        ...fields,
         locale,
         message: `"${key}" in ${locale} should use "${expected}" for "${entry.term}".`,
       }

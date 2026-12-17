@@ -51,6 +51,7 @@ export function renderTranslatorPrompt(_) {}
 export function replaceKeyPrefix(_, _, _) {}
 export async function resolveConfig(_) {}
 export function resolveStaticText(_) {}
+export function resourceHosts(_) {}
 export function sortTree(_, _) {}
 export function splitKey(_, _, _) {}
 export function toErrorInfo(_) {}

@@ -23,7 +23,7 @@ import type { UiServers } from './ui'
 import { relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { extractItems, findCandidates } from '@x18n/builtins/extractors'
-import { createLineIndex, createOverlayHost, displayResourceId, isX18nError, joinKey, renderExplanation, renderMessageText, renderPrompt, splitKey, toErrorInfo } from '@x18n/core'
+import { createLineIndex, createOverlayHost, displayResourceId, isX18nError, joinKey, renderExplanation, renderMessageText, renderPrompt, resourceHosts, splitKey, toErrorInfo } from '@x18n/core'
 import { loadWorkspace, migrateI18nAlly } from '@x18n/node'
 import {
   CodeActionKind,
@@ -213,6 +213,24 @@ function posix(path: string): string {
     : path
 }
 
+/** The file-layer host to query for a key in this document: the document itself when it hosts the key, else a host of the resource. */
+function layerOwnerOf(project: Project, path: string, key: string): string | undefined {
+  const fileResources = project.resources.filter(resource => resource.layer === 'file')
+  const ordered = [
+    ...fileResources.filter(resource => resource.path === path),
+    ...fileResources.filter(resource => resource.path !== path && resourceHosts(resource).includes(path)),
+  ]
+  for (const resource of ordered) {
+    const hosts = resourceHosts(resource)
+    if (hosts.includes(path) && project.keys({ file: path }).includes(key))
+      return path
+    const owner = hosts.find(file => project.keys({ file }).includes(key))
+    if (owner !== undefined)
+      return owner
+  }
+  return undefined
+}
+
 /** The file that owns the message a key target names, when it belongs to the file layer. */
 function ownedFile(project: Project, path: string, target: KeyTarget): string | undefined {
   if (target.type !== 'key')
@@ -225,10 +243,8 @@ function ownedFile(project: Project, path: string, target: KeyTarget): string | 
   }
   if (target.source !== 'resource')
     return undefined
-  // A block message sits in the resource under the cursor, and `file` is the component that owns it.
-  return project.resources.find(resource => resource.layer === 'file' && resource.file !== undefined
-    && (resource.path === path || resource.file === path)
-    && project.keys({ file: resource.file }).includes(target.key))?.file
+  // A block message sits in the resource under the cursor, and `file` is a component that hosts it.
+  return layerOwnerOf(project, path, target.key)
 }
 
 /** Hover links to client commands. A client lists the ones it runs in `hoverCommands`; others get no links. */
@@ -919,7 +935,9 @@ class Server {
     const range = this.range(at.entry, at.path, slot)
     const { separator, fallback } = project.config.namespace
     // A component that owns a block also completes its own keys.
-    const owner = project.resources.find(r => r.file === at.path)?.file
+    const owner = project.resources.some(r => r.layer === 'file' && resourceHosts(r).includes(at.path))
+      ? at.path
+      : undefined
     const blockKeys = owner === undefined
       ? undefined
       : new Set(project.keys({ file: owner }))
@@ -1549,10 +1567,8 @@ class Server {
     const { entry, path } = found
     const locale = this.displayLocale(entry)
     const isResource = entry.project.nodes(path).length > 0
-    // The file layer that owns a key of this document: a component's inline block, or the component of a `src` block.
-    const ownerOf = (key: string): string | undefined => entry.project.resources.find(resource => resource.layer === 'file' && resource.file !== undefined
-      && (resource.path === path || resource.file === path)
-      && entry.project.keys({ file: resource.file }).includes(key))?.file
+    // The file layer that owns a key of this document: the component itself, or a host of a `src` block.
+    const ownerOf = (key: string): string | undefined => layerOwnerOf(entry.project, path, key)
     const keys: P.FileKey[] = isResource
       ? entry.project.nodes(path).filter(n => n.leaf).map((n) => {
           const file = ownerOf(n.key)
