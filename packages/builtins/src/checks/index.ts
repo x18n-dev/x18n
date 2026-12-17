@@ -50,13 +50,11 @@ function filesOf(ctx: CheckContext): ReadonlyMap<string, CheckLayer> {
 }
 
 /**
- * The message a call or a check reads: the file's own when that file has one, else the shared one. Follows the lookup
- * order of a usage, so a check never compares a call against another layer.
+ * The message a call or a check reads through the project's resolution chain, so a check never compares a call against
+ * another layer or locale than the call resolves to.
  */
 function readMessage(ctx: CheckContext, key: KeyString, locale: LocaleCode, file: string | undefined): Message | undefined {
-  return file === undefined
-    ? ctx.message(key, locale)
-    : ctx.message(key, locale, file) ?? ctx.message(key, locale)
+  return ctx.lookup(key, locale, file)
 }
 
 /** Every key with the layer that owns it: the shared layer first, then each file. */

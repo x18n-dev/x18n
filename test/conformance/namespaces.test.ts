@@ -86,6 +86,9 @@ describe('namespace and key containers', () => {
     expectSame('translation:own', { key: 'own', locale: 'en' }, 'en')
     expectSame('common:greet', { key: 'greet', locale: 'en', namespace: 'common' }, 'en')
     expectSame('common:greet', { key: 'greet', locale: 'fr', namespace: 'common' }, 'fr')
+    // A lookup in the default namespace walks the configured fallback namespace at the preset's order.
+    expect(project.lookup('translation:fallback', 'en')?.value).toBe('Fallback EN')
+    expect(project.lookup('translation:missing', 'en')).toBeUndefined()
     expectSame('common:nested.greet', {
       key: 'greet',
       locale: 'en',

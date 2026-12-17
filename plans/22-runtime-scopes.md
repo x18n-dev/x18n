@@ -202,7 +202,7 @@ Compiler: `@intlify/unplugin-vue-i18n` 11.2.9.
 
 Current conformance gaps observed by executing vue-i18n 11.5.2:
 
-- A local block with only `de` and `fallbackLocale: ['de']` resolves `en` through the local fallback chain to `Local DE`. `scope.test.ts` uses `fallbackLocale: false` and misses this order; it also needs the existing `scope-partial-locale-global-reachable` case updated for the new order.
+- A local block with only `de` and `fallbackLocale: ['de']` resolves `en` through the local fallback chain to `Local DE`. Covered by `scope-locale-fallback-order`; per-locale reachability of the shared layer is covered by `scope-partial-locale-global-reachable`.
 - A component with both `__i18n` and `__i18nGlobal` and default local `useI18n()` does not merge the global block; another component reads missing. Global scope or the legacy mixin does merge it. Not covered by `scope.test.ts`.
 - Same-locale blocks deep-copy in order with later-key override and non-overlap preservation. Not covered.
 - `createI18n()` defaults to legacy mode; Options API `$t` reads component `i18n` option and `__i18n` blocks. Current scope cases only use `legacy: false` and do not cover the legacy path.

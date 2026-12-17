@@ -136,6 +136,35 @@ export interface BlockInsertion {
   readonly insert: (blocks: readonly { readonly locale: LocaleCode, readonly content: string }[]) => readonly TextEdit[]
 }
 
+/** Where one step of a message resolution reads: a layer, a locale and a file for a file layer. */
+export interface ResolutionStep {
+  /** Key to look up at this step; defaults to the query key. */
+  readonly key?: KeyString | undefined
+  readonly locale: LocaleCode
+  readonly layer: MessageLayer
+  /** Host file of a file-layer step; defaults to the query file. */
+  readonly file?: string | undefined
+}
+
+export interface ResolutionQuery {
+  readonly key: KeyString
+  readonly locale: LocaleCode
+  readonly layer: MessageLayer
+  readonly file: string | undefined
+}
+
+export interface ResolutionContext {
+  readonly sourceLocale: LocaleCode
+  readonly locales: readonly LocaleCode[]
+  /** A locale, then its fallbacks nearest first. */
+  readonly localeChain: (locale: LocaleCode) => readonly LocaleCode[]
+  readonly namespace: ResolvedConfig['namespace']
+  readonly namespaced: boolean
+}
+
+/** Supplies the ordered steps a message lookup walks for a query. The first plugin that returns steps wins. */
+export type MessageResolver = (query: ResolutionQuery, ctx: ResolutionContext) => readonly ResolutionStep[] | undefined
+
 /** The file of one key, from a locale finder's `resolveKey`. */
 export interface KeyFile {
   readonly path: string
@@ -396,6 +425,8 @@ export interface CheckContext {
   readonly messages: (locale?: LocaleCode) => Iterable<Message>
   /** A message of the key: the global layer first, then any file layer. A `file` reads that layer's message only. */
   readonly message: (key: KeyString, locale: LocaleCode, file?: string) => Message | undefined
+  /** The message the resolution chain reaches for a call in `file`, or the shared layer without one. */
+  readonly lookup: (key: KeyString, locale: LocaleCode, file?: string) => Message | undefined
   /**
    * Every resource message of a key in a locale, more than one when duplicated across files. With `file`, the messages of
    * that file's layer only, which is where a duplicate inside one component shows up.
@@ -664,6 +695,8 @@ export interface Plugin {
 
   /** Turns raw key text into canonical form. The first plugin that returns a value wins. */
   readonly normalizeKey?: ((raw: string, ctx: KeyContext) => string | undefined) | undefined
+  /** Supplies the ordered message resolution chain. The first plugin that returns steps wins. */
+  readonly resolveMessage?: MessageResolver | undefined
   readonly derivedKeys?: readonly string[] | undefined
   readonly transformResource?: ResourceTransform | undefined
   readonly translatePrompt?: ((draft: PromptDraft, ctx: PromptContext) => void) | undefined

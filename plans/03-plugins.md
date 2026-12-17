@@ -35,6 +35,8 @@ interface Plugin {
   readonly translators?: readonly Translator[]
 
   readonly normalizeKey?: (raw: string, ctx: KeyContext) => string | undefined
+  /** Ordered steps a message lookup walks for a query; the first plugin that returns steps wins. */
+  readonly resolveMessage?: (query: ResolutionQuery, ctx: ResolutionContext) => readonly ResolutionStep[] | undefined
   readonly derivedKeys?: readonly string[]
   readonly transformResource?: ResourceTransform
   readonly translatePrompt?: (draft: PromptDraft, ctx: PromptContext) => void
@@ -290,6 +292,7 @@ One walk does the work: `renderMessageText(ctx)` decodes the literals and replac
 ### Key hooks
 
 - `normalizeKey(raw, ctx)`: turns the raw key text into canonical form. Example: i18next `ns:a.b` becomes namespace `ns`, path `a.b`; next-translate `ns:a` the same. Replaces i18n-ally `rewriteKeys`.
+- `resolveMessage(query, ctx)`: returns the ordered resolution steps for a lookup, each naming a layer, locale, optional key and optional host file. The context supplies the locale fallback chain (`localeChain`), namespaces and whether keys are namespaced. A step lets a preset order the file-layer locale fallback before the shared layer, put namespaces outer and languages inner, or map a route to its chunk key. Reachability, unused messages, coverage and checks walk the same steps.
 - `derivedKeys`: rules like `{key}_plural`, `{key}_*`, `{key}_{plural}`. When `{key}` is used, the derived keys count as used. When a derived key exists, `{key}` resolves. `{plural}` and `{ordinal}` match CLDR categories, so each locale needs the categories of its own language.
 - `transformResource`: `{ read(tree, ctx), write(tree, ctx) }`. Example: Rails removes the top-level locale key on read and adds it back on write. `describe(tree, ctx)` returns descriptions the stored tree holds beside the messages (Chrome's `description` next to `message`).
 
