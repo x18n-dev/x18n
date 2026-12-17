@@ -63,7 +63,7 @@ export interface RuntimeInstance {
   has: (key: string, locale: string, options?: LookupOptions) => boolean
 }
 
-export type RuntimeFamily = 'vue-i18n' | 'braces' | 'i18next' | 'icu' | 'fluent' | 'polyglot' | 'gravity'
+export type RuntimeFamily = 'vue-i18n' | 'braces' | 'i18next' | 'icu' | 'fluent' | 'polyglot' | 'gravity' | 'colon' | 'angular'
 
 export interface RuntimeAdapter {
   readonly id: string

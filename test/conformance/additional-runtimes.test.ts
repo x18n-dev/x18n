@@ -1,0 +1,235 @@
+import type { Project } from '@x18n/core'
+import { describe, expect, it } from 'vitest'
+import { angularLocalizeAdapter } from './adapters/angular-localize'
+import { laravelVueI18nAdapter } from './adapters/laravel-vue-i18n'
+import { nextInternationalAdapter } from './adapters/next-international'
+import { typesafeI18nAdapter } from './adapters/typesafe-i18n'
+import { divergenceFor } from './support/divergences'
+import { fixtureProject } from './support/project'
+
+function json(value: unknown): string {
+  return `${JSON.stringify(value, null, 2)}\n`
+}
+
+function messageText(project: Project, key: string, locale: string): string | undefined {
+  const value = project.message(key, locale)?.value
+  return value === undefined || value === null
+    ? undefined
+    : String(value)
+}
+
+describe('additional runtimes', () => {
+  it('matches next-international scope prefixes and root keys', async () => {
+    const messages = {
+      auth: {
+        login: 'Login',
+        title: 'Title',
+      },
+      title: 'Root',
+    }
+    const fixture = {
+      sourceLocale: 'en',
+      locales: ['en'],
+      fallbackLocale: false as const,
+      messages: { en: messages },
+      files: {
+        'locales/en.json': json(messages),
+      },
+    }
+    const project = await fixtureProject(nextInternationalAdapter, fixture)
+    const runtime = await nextInternationalAdapter.create(fixture)
+    expect(messageText(project, 'auth.login', 'en')).toBe('Login')
+    expect(runtime.render({ key: 'login', locale: 'en', scope: 'auth' })).toEqual({
+      text: 'Login',
+      missing: false,
+    })
+    expect(runtime.render({ key: 'title', locale: 'en', scope: 'auth' })).toEqual({
+      text: 'Title',
+      missing: false,
+    })
+    expect(project.message('auth.root', 'en')).toBeUndefined()
+    expect(runtime.render({ key: 'root', locale: 'en', scope: 'auth' }).missing).toBe(true)
+    expect(messageText(project, 'title', 'en')).toBe('Root')
+    expect(runtime.render({ key: 'title', locale: 'en' })).toEqual({
+      text: 'Root',
+      missing: false,
+    })
+  })
+
+  it('records next-international plural divergences', async () => {
+    const pluralFixture = {
+      sourceLocale: 'en',
+      locales: ['en'],
+      fallbackLocale: false as const,
+      messages: {
+        en: {
+          'items#zero': 'Zero',
+          'items#one': 'One',
+          'items#other': 'Other',
+        },
+      },
+    }
+    const pluralRuntime = await nextInternationalAdapter.create(pluralFixture)
+    expect(pluralRuntime.render({
+      key: 'items',
+      locale: 'en',
+      params: { count: 0 },
+    })).toEqual({
+      text: 'Zero',
+      missing: false,
+    })
+    expect(pluralRuntime.render({
+      key: 'items',
+      locale: 'en',
+      params: { count: 2 },
+    })).toEqual({
+      text: 'Other',
+      missing: false,
+    })
+    const expected = [
+      ...(await fixtureProject(nextInternationalAdapter, pluralFixture)).localeInfo('en').pluralCategories,
+    ].sort()
+    const observed = new Set<string>()
+    for (const [count, text] of [
+      [0, 'Zero'],
+      [1, 'One'],
+      [2, 'Other'],
+    ] as const) {
+      const result = pluralRuntime.render({
+        key: 'items',
+        locale: 'en',
+        params: { count },
+      })
+      expect(result).toEqual({ text, missing: false })
+      observed.add(text.toLowerCase())
+    }
+    const pluralDivergence = divergenceFor('plural', 'next-international', 'plural-next-international-zero')
+    expect(pluralDivergence).toBeDefined()
+    expect([...observed].sort()).not.toEqual(expected)
+
+    const bugFixture = {
+      sourceLocale: 'en',
+      locales: ['en'],
+      fallbackLocale: false as const,
+      messages: {
+        en: {
+          'auth.items#one': 'Scoped one',
+          'items#other': 'Unscoped other',
+        },
+      },
+      files: {
+        'locales/en.json': json({
+          'auth.items#one': 'Scoped one',
+          'items#other': 'Unscoped other',
+        }),
+      },
+    }
+    const bugProject = await fixtureProject(nextInternationalAdapter, bugFixture)
+    const bugRuntime = await nextInternationalAdapter.create(bugFixture)
+    const runtimeText = bugRuntime.render({
+      key: 'items',
+      locale: 'en',
+      scope: 'auth',
+      params: { count: 2 },
+    })
+    expect(runtimeText).toEqual({
+      text: 'Unscoped other',
+      missing: false,
+    })
+    expect(messageText(bugProject, 'auth.items#other', 'en')).toBeUndefined()
+    const bugDivergence = divergenceFor('plural', 'next-international', 'plural-next-international-scoped-other-fallback')
+    expect(bugDivergence).toBeDefined()
+    expect(messageText(bugProject, 'auth.items#other', 'en')).not.toEqual(runtimeText.text)
+  })
+
+  it('matches typesafe-i18n namespaces and typed interpolation', async () => {
+    const messages = {
+      dashboard: {
+        title: 'Dashboard',
+      },
+      hello: 'Hello {name}',
+    }
+    const fixture = {
+      sourceLocale: 'en',
+      locales: ['en'],
+      fallbackLocale: false as const,
+      messages: { en: messages },
+      files: {
+        'locales/en.json': json(messages),
+      },
+    }
+    const project = await fixtureProject(typesafeI18nAdapter, fixture)
+    const runtime = await typesafeI18nAdapter.create(fixture)
+    expect(messageText(project, 'dashboard.title', 'en')).toBe('Dashboard')
+    expect(runtime.render({ key: 'dashboard.title', locale: 'en' })).toEqual({
+      text: 'Dashboard',
+      missing: false,
+    })
+    expect(runtime.render({
+      key: 'hello',
+      locale: 'en',
+      params: { name: 'Ada' },
+    })).toEqual({
+      text: 'Hello Ada',
+      missing: false,
+    })
+  })
+
+  it('reads laravel slash paths and fallback maps', async () => {
+    const messages = {
+      en: {
+        auth: { failed: 'Failed' },
+        fallback: { only: 'Fallback only' },
+      },
+      fr: {
+        auth: { failed: 'Échec' },
+      },
+    }
+    const fixture = {
+      sourceLocale: 'en',
+      locales: ['en', 'fr'],
+      fallbackLocale: 'en' as const,
+      messages,
+      files: {
+        'locales/en.json': json(messages.en),
+        'locales/fr.json': json(messages.fr),
+      },
+    }
+    const project = await fixtureProject(laravelVueI18nAdapter, fixture)
+    const runtime = await laravelVueI18nAdapter.create(fixture)
+    expect(messageText(project, 'auth.failed', 'en')).toBe('Failed')
+    expect(runtime.render({ key: 'auth/failed', locale: 'en' })).toEqual({
+      text: 'Failed',
+      missing: false,
+    })
+    const missingInFrench = new Map(project.analyze().coverage.map(item => [item.locale, item]))
+    const runtimeMissing = runtime.render({ key: 'fallback.only', locale: 'fr' }).missing
+    expect(missingInFrench.get('fr')?.missing.includes('fallback.only') ?? true).toBe(runtimeMissing)
+    expect(runtimeMissing).toBe(false)
+  })
+
+  it('matches angular localize message keys through the runtime', async () => {
+    const messages = {
+      title: 'Title',
+      nested: { label: 'Nested' },
+    }
+    const fixture = {
+      sourceLocale: 'en',
+      locales: ['en'],
+      fallbackLocale: false as const,
+      messages: { en: messages },
+      files: {
+        'locales/en.json': json(messages),
+      },
+    }
+    const project = await fixtureProject(angularLocalizeAdapter, fixture)
+    const runtime = await angularLocalizeAdapter.create(fixture)
+    expect(messageText(project, 'nested.label', 'en')).toBe('Nested')
+    expect(runtime.render({ key: 'nested.label', locale: 'en' })).toEqual({
+      text: 'Nested',
+      missing: false,
+    })
+    expect(project.message('missing', 'en')).toBeUndefined()
+    expect(runtime.render({ key: 'missing', locale: 'en' }).missing).toBe(true)
+  })
+})

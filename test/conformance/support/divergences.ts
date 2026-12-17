@@ -99,6 +99,20 @@ const knownDivergences: readonly KnownDivergence[] = [
     reason: 'i18next selects the optional _zero suffix for count 0 whenever it exists, while x18n reports the CLDR categories of the locale.',
     issue: trackingIssue,
   }))),
+  {
+    capability: 'plural',
+    runtime: 'next-international',
+    caseId: 'plural-next-international-zero',
+    reason: 'next-international selects the `#zero` form whenever count is 0 regardless of the locale CLDR categories, while x18n reports the CLDR categories of the locale.',
+    issue: trackingIssue,
+  },
+  {
+    capability: 'plural',
+    runtime: 'next-international',
+    caseId: 'plural-next-international-scoped-other-fallback',
+    reason: 'next-international falls back to the unscoped `#other` key when a scoped plural form is missing, while x18n requires the scoped key.',
+    issue: trackingIssue,
+  },
 ]
 
 export function divergenceFor(capability: string, runtime: string, caseId: string): KnownDivergence | undefined {
