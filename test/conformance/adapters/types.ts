@@ -1,16 +1,44 @@
+import type { UserConfig } from '@x18n/core'
+
 type MessageNode = string | { readonly [key: string]: MessageNode }
+
+type LocaleMessages = Readonly<Record<string, Readonly<Record<string, MessageNode>>>>
+type LocaleMessageGroups = Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, MessageNode>>>>>>
 
 export interface Fixture {
   readonly sourceLocale: string
   readonly locales: readonly string[]
   readonly fallbackLocale?: string | false | undefined
-  /** Message tree of each locale, keyed by locale code. */
-  readonly messages: Readonly<Record<string, Readonly<Record<string, MessageNode>>>>
+  /** Message tree of each locale for the default namespace, root route chunk or default keyset. */
+  readonly messages: LocaleMessages
+  /** Named namespaces per locale, keyed by locale and namespace. */
+  readonly namespaces?: LocaleMessageGroups | undefined
+  /** Named keysets per locale, keyed by locale and keyset. */
+  readonly keysets?: LocaleMessageGroups | undefined
+  /** Route chunks per locale, keyed by locale and route. The `index` chunk is the root. */
+  readonly routes?: LocaleMessageGroups | undefined
+  /** x18n config overrides for the fixture project. */
+  readonly config?: Omit<UserConfig, 'sourceLocale' | 'locales' | 'presets'> | undefined
+  /** Extra files for the fixture project, merged over the generated locale files. */
+  readonly files?: Readonly<Record<string, string>> | undefined
 }
 
 type ParamValue = string | number | Date
 
-export interface RenderQuery {
+export interface LookupOptions {
+  /** Namespace selected by the call, for runtimes with namespace containers. */
+  readonly namespace?: string | undefined
+  /** Keyset selected by the call, for runtimes with keyset containers. */
+  readonly keyset?: string | undefined
+  /** Route chunk selected by the call, for runtimes with route-scoped chunks. */
+  readonly route?: string | undefined
+  /** Scope prefix selected by the call, for runtimes with flat scope prefixes. */
+  readonly scope?: string | undefined
+  /** Key prefix applied to the lookup, for runtime factories with a fixed prefix. */
+  readonly keyPrefix?: string | undefined
+}
+
+export interface RenderQuery extends LookupOptions {
   readonly key: string
   readonly locale: string
   readonly params?: Readonly<Record<string, ParamValue>> | undefined
@@ -32,7 +60,7 @@ export interface ParseObservation {
 export interface RuntimeInstance {
   render: (query: RenderQuery) => RenderResult
   /** Whether the runtime finds the key in exactly this locale, without locale fallback. */
-  has: (key: string, locale: string) => boolean
+  has: (key: string, locale: string, options?: LookupOptions) => boolean
 }
 
 export type RuntimeFamily = 'vue-i18n' | 'braces' | 'i18next' | 'icu' | 'fluent' | 'polyglot' | 'gravity'

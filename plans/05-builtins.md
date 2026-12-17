@@ -117,20 +117,22 @@ The conformance suite in `test/conformance/` checks a preset's message and looku
 | Preset | Runtime package | Baseline major | Coverage |
 | --- | --- | --- | --- |
 | `vue-i18n` | `vue-i18n` (parser from `@intlify/message-compiler`) | 11 | Real vue-i18n runtime, including component scope cases |
-| `nuxt-i18n` | `vue-i18n` | 11 | Alias of vue-i18n; Nuxt config and routing are not executed |
-| `i18next` | `i18next` | 27 | Real runtime engine; namespace/keyPrefix/backend cases still follow up |
-| `react-i18next`, `svelte-i18next`, `angular-i18next` | `i18next` | 27 | Alias: base i18next engine only; binding/provider behavior is not covered |
-| `next-intl` | `use-intl` | 4 | Real core runtime; namespace strictness cases follow up |
+| `nuxt-i18n` | `vue-i18n` | 11 | Alias: vue-i18n engine only; Nuxt config, routing and SFC blocks are not executed |
+| `i18next` | `i18next` | 27 | Real i18next engine; namespace, fallbackNS and keyPrefix fixture inputs are supported, cases follow up |
+| `react-i18next`, `svelte-i18next`, `angular-i18next` | `i18next` | 27 | Alias: base i18next engine only; React, Svelte and Angular bindings, providers and templates are not covered |
+| `next-intl` | `use-intl` | 4 | Real use-intl core; namespace fixture input is supported, strictness cases follow up |
 | `react-intl` | `@formatjs/intl` (parser from `@formatjs/icu-messageformat-parser`) | 6 | Real ICU engine; React provider scope is not covered |
-| `ember-intl`, `adonisjs` | `@formatjs/intl` | 6 | Alias: shared ICU engine only |
+| `ember-intl`, `adonisjs` | `@formatjs/intl` | 6 | Alias: shared ICU engine only; Ember/AdonisJS bindings and providers are not covered |
 | `svelte-i18n` | `svelte-i18n` (parser from `intl-messageformat` 10) | 4 | Real runtime, fallback and fresh-module isolation |
 | `lingui` | `@lingui/core` (parser from `@messageformat/parser`) | 6 | Real runtime message engine; no namespace/scope layer |
-| `fluent-vue` | `@fluent/bundle` | 0 | Base Fluent engine only; Vue root-bundle matching and `src` behavior are not covered |
+| `fluent-vue` | `@fluent/bundle` | 0 | Base Fluent engine only; Vue root-bundle matching, file layer and `src` behavior are not covered |
 | `fluent-react` | `@fluent/bundle` | 0 | Alias: base Fluent engine only; `@fluent/react` 0.15.2 `LocalizationProvider`/`l10n` context is not covered |
 | `polyglot` | `node-polyglot` | 2 | Real runtime engine |
-| `gravity-ui-i18n` | `@gravity-ui/i18n` | 1 | Real engine message syntax; keyset/fallback cases follow up |
+| `gravity-ui-i18n` | `@gravity-ui/i18n` | 1 | Real engine message syntax; keyset/fallback fixture inputs are supported, cases follow up |
 | `vscode-extension` | `@vscode/l10n` | 0 | Real bundle formatting; configured-bundle/process scope only |
-| `nuxt-i18n-micro` | `@i18n-micro/core` | 2 | Real storage engine; adapter currently sets `supportsLocaleFallback: false` and does not cover route/index chunks |
+| `nuxt-i18n-micro` | `@i18n-micro/core` | 2 | Real storage engine with locale fallback and route/index chunks |
+
+Alias rows share their base engine's adapter. They cover message syntax, lookup, fallback and plural rules only, not the framework binding (provider, context, template, routing or file layer) that the preset detects. Real-binding coverage requires dedicated cases and is listed in the Coverage column.
 
 Presets without an adapter rely on hand-written fixture tests. Node-loadable adapters that still need to be added or extended include `next-international`, `typesafe-i18n`, `laravel-vue-i18n` and `@angular/localize` (the `$localize` runtime message API; the Angular template compiler is not Node-loadable). The remaining presets need a runtime this Node package cannot load (Angular template compiler, browser or extension host, PHP, Ruby, Python, Flutter/Dart, .NET/Android, Rust) or compile messages ahead of time (`paraglide`, `lit-localize`). They stay source-level or fixture evidence until a suitable runtime adapter exists and MUST NOT be described as runtime conformance. A difference from the runtime is either an x18n bug or an intentional approximation listed with a reason in `test/conformance/support/divergences.ts`, which the suite asserts still differs. See [`plans/22-runtime-scopes.md`](./22-runtime-scopes.md) for the survey coverage gaps and [15-quality.md](./15-quality.md#tests) and issue #201.
 
