@@ -177,6 +177,8 @@ export type EditOp
     readonly value: MessageLeaf
     /** The source file that owns the message in the file layer. Without it the key is a global one. */
     readonly file?: string | undefined
+    /** Exact resource when the layer holds more than one message for the key. */
+    readonly resource?: ResourceId | undefined
     readonly replace?: boolean
     /** The value comes from a translator: recorded in the review file as machine-translated. `time` is filled in when planned. */
     readonly machine?: (MachineSource & { readonly time?: string | undefined }) | undefined

@@ -764,10 +764,10 @@ export interface Project {
   readonly extractTemplates: readonly ExtractTemplate[];
   readonly keys: (_?: KeyQuery) => KeyString[];
   readonly search: (_: string, _?: SearchOptions) => SearchMatch[];
-  readonly get: (_: KeyString, _?: string) => KeyInfo | undefined;
-  readonly message: (_: KeyString, _: LocaleCode, _?: string) => Message | undefined;
+  readonly get: (_: KeyString, _?: string, _?: ResourceId) => KeyInfo | undefined;
+  readonly message: (_: KeyString, _: LocaleCode, _?: string, _?: ResourceId) => Message | undefined;
   readonly staticText: (_: KeyString, _: LocaleCode) => StaticText | undefined;
-  readonly lookup: (_: KeyString, _: LocaleCode, _?: string) => Message | undefined;
+  readonly lookup: (_: KeyString, _: LocaleCode, _?: string, _?: ResourceId) => Message | undefined;
   readonly parseKey: (_: string) => KeyString;
   readonly usages: (_?: UsageQuery) => UsageMatch[];
   readonly keyAt: (_: string, _: number) => KeyTarget | undefined;
@@ -1644,6 +1644,7 @@ export type EditOp = {
   readonly locale: LocaleCode;
   readonly value: MessageLeaf;
   readonly file?: string | undefined;
+  readonly resource?: ResourceId | undefined;
   readonly replace?: boolean;
   readonly machine?: (MachineSource & {
     readonly time?: string | undefined;

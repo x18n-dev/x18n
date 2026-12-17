@@ -3,7 +3,7 @@ import type { Setup } from '../resolve'
 import type { FileLayer } from '../resource-hosts'
 import type { KeySeparator } from '../types/config'
 import type { FileEvent, Host } from '../types/host'
-import type { Diagnostic, KeyString, LocaleCode, LocaleInfo, Message, MessageLayer, MessageLeaf, MessageNode, MessageTree, Resource, TextRange, Usage } from '../types/model'
+import type { Diagnostic, KeyString, LocaleCode, LocaleInfo, Message, MessageLayer, MessageLeaf, MessageNode, MessageTree, Resource, ResourceId, TextRange, Usage } from '../types/model'
 import type { FinderCache, FinderContext, HardString, HistoryContext, KeyFile, ParseResult, ScanResult, SourceFile } from '../types/plugin'
 import type { Analysis, KeyInfo, KeyTarget, Project, ProjectChange, ProjectExplanation, ResourceNode, SearchMatch, SearchOptions, UsageMatch } from '../types/project'
 import type { MachineRecord, ReviewData, ReviewFilter, ReviewThread } from '../types/review'
@@ -1522,12 +1522,19 @@ export function createProject(options: CreateProjectOptions): Project {
       : undefined
   }
 
-  function message(key: KeyString, locale: LocaleCode, file?: string): Message | undefined {
+  function messageList(key: KeyString, locale: LocaleCode, file?: string): readonly Message[] {
     const index = resIdx()
     const table = file === undefined
       ? index.global
       : index.files.get(file)
-    return table?.messages.get(key)?.get(locale)?.[0]
+    return table?.messages.get(key)?.get(locale) ?? []
+  }
+
+  function message(key: KeyString, locale: LocaleCode, file?: string, resource?: ResourceId): Message | undefined {
+    const list = messageList(key, locale, file)
+    return resource === undefined
+      ? list[0]
+      : list.find(item => item.resource === resource)
   }
 
   const history = createHistory({
@@ -1824,7 +1831,7 @@ export function createProject(options: CreateProjectOptions): Project {
     return resource !== undefined && resourceHosts(resource).includes(file)
   }
 
-  function get(key: KeyString, file?: string): KeyInfo | undefined {
+  function get(key: KeyString, file?: string, resource?: ResourceId): KeyInfo | undefined {
     const index = resIdx()
     const { messages, keyPaths } = file === undefined
       ? index.global
@@ -1832,11 +1839,23 @@ export function createProject(options: CreateProjectOptions): Project {
         messages: new Map(),
         keyPaths: new Map(),
       }
-    const byLocale = messages.get(key)
-    if (!byLocale)
+    const raw: ReadonlyMap<LocaleCode, readonly Message[]> | undefined = messages.get(key)
+    if (!raw)
+      return undefined
+    let byLocale: ReadonlyMap<LocaleCode, readonly Message[]> = raw
+    if (resource !== undefined) {
+      const filtered = new Map<LocaleCode, Message[]>()
+      for (const [locale, list] of raw) {
+        const found = list.filter(item => item.resource === resource)
+        if (found.length > 0)
+          filtered.set(locale, found)
+      }
+      byLocale = filtered
+    }
+    if (byLocale.size === 0)
       return undefined
     const id = keyPaths.get(key)!
-    const list = locales.flatMap(locale => byLocale.get(locale)?.slice(0, 1) ?? [])
+    const list = locales.flatMap(locale => (byLocale.get(locale) ?? []).slice(0, 1))
     return {
       key,
       namespace: id.namespace,
@@ -2113,7 +2132,8 @@ export function createProject(options: CreateProjectOptions): Project {
       reviews: reviewSource(),
       reviewProblem: reviewProblem(),
     }),
-    message: (key, locale, file) => message(key, locale, file),
+    message: (key, locale, file, resource) => message(key, locale, file, resource),
+    messagesInLayer: (key, locale, file) => messageList(key, locale, file),
     messages: (key, file) => messagesOf(key, file),
     allKeys: () => {
       // Both layers: a rename or a prefix delete without a file reaches the messages a component owns too.
@@ -2296,11 +2316,11 @@ export function createProject(options: CreateProjectOptions): Project {
       }
       return found.sort((a, b) => (order.get(a.locale) ?? 0) - (order.get(b.locale) ?? 0))
     },
-    lookup(key, locale, file) {
+    lookup(key, locale, file, resource) {
       // A usage reads its own file first, then the shared messages, so a file lookup falls back to the global layer.
-      const read = (k: KeyString): Message | undefined => message(k, locale, file) ?? (file === undefined
+      const read = (k: KeyString): Message | undefined => message(k, locale, file, resource) ?? (file === undefined
         ? undefined
-        : message(k, locale))
+        : message(k, locale, undefined, resource))
       const exact = read(key)
       if (exact)
         return exact
