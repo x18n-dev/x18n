@@ -409,6 +409,7 @@ export interface CheckContext {
 }
 
 export interface Check {
+  /** Unique within the plugin list. Built-in checks use the `x18n:` prefix. */
   readonly id: string
   readonly defaultSeverity: Severity | 'off'
   readonly description?: string | undefined

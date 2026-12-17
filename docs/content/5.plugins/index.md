@@ -50,3 +50,7 @@ Plugins and presets that a module exports load in Node only. A plugin can set `r
 ## Names and ids
 
 Each plugin has a `name`. Names are unique, and the built-in plugins use the `x18n:` prefix. Each capability has an `id`, unique within its kind. Two capabilities with the same id stop the load with [X18N1002](/errors/x18n1002), unless the later one sets `override: true`.
+
+The `x18n:` prefix is reserved for built-in check ids. New built-in checks use it, for example `x18n:required-locales`. The built-in checks that shipped before this rule keep their bare ids such as `missing-key`, and those ids are reserved too. Third-party plugins should prefix their check ids with the plugin name, for example `acme:no-todo`.
+
+This is a convention, not a load-time check. `override: true` remains the explicit way to replace a built-in check. The remaining built-in checks will take the prefix in 1.0.

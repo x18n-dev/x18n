@@ -1043,11 +1043,16 @@ ${table(['Code', 'Title', 'Exit code'], codes.map(c => [
 
 /** ---- Checks ---- */
 
+/** Check ids may use a reserved prefix such as `x18n:`; pages use a file-safe slug. */
+function checkSlug(id: string): string {
+  return id.replace(/[^a-z0-9-]+/gi, '-').replace(/^-|-$/g, '')
+}
+
 function checkExample(id: string, severity: string): string {
   const property = /^[a-z]\w*$/i.test(id)
     ? id
     : `'${id}'`
-  const setting = id === 'required-locales'
+  const setting = id === 'x18n:required-locales'
     ? `[
       'error',
       {
@@ -1075,7 +1080,7 @@ function checkPages(): void {
       : on
         ? `The check is on by default, with the severity \`${check.defaultSeverity}\`.`
         : 'The check is off by default.'
-    page(`content/9.checks/${check.id}.md`, check.id, check.description ?? check.id, `
+    page(`content/9.checks/${checkSlug(check.id)}.md`, check.id, check.description ?? check.id, `
 ${check.description ?? ''}
 
 ${status}
@@ -1129,7 +1134,7 @@ A severity is \`error\`, \`warning\`, \`info\`, \`hint\` or \`off\`. \`strict: t
 
 ${table(['Check', 'Default', 'Description'], [
   ...allChecks.map(check => [
-    `[${check.id}](/checks/${check.id})`,
+    `[${check.id}](/checks/${checkSlug(check.id)})`,
     code(check.defaultSeverity),
     check.description ?? '',
   ]),

@@ -239,11 +239,11 @@ describe('x18n binary', { timeout: 30_000 }, () => {
 
   it('check --locale selects a required locale even when it has no resource', async () => {
     const dir = await fixture('vue-i18n')
-    await writeFile(join(dir, 'x18n.config.json'), '{"checks":{"required-locales":["warning",{"locales":["fr","ja"]}]}}')
+    await writeFile(join(dir, 'x18n.config.json'), '{"checks":{"x18n:required-locales":["warning",{"locales":["fr","ja"]}]}}')
     const result = await x18n(dir, [
       'check',
       '--only',
-      'required-locales',
+      'x18n:required-locales',
       '--locale',
       'fr',
       '--strict',
@@ -253,7 +253,7 @@ describe('x18n binary', { timeout: 30_000 }, () => {
     expect(json(result).diagnostics).toEqual([
       {
         project: basename(dir),
-        code: 'required-locales',
+        code: 'x18n:required-locales',
         severity: 'error',
         locale: 'fr',
         message: 'No resource found for required locale "fr".',

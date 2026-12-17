@@ -425,7 +425,7 @@ function isLocaleList(value: unknown): value is readonly string[] {
 }
 
 export const requiredLocales: Check = {
-  id: 'required-locales',
+  id: 'x18n:required-locales',
   defaultSeverity: 'off',
   description: 'A required locale has no resource in the project or a filter excludes it.',
   * run(ctx) {

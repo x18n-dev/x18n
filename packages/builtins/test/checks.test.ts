@@ -1,9 +1,38 @@
 import type { CheckSetting, JsonValue, UserConfig } from '@x18n/core'
 import { describe, expect, it } from 'vitest'
+import { allChecks } from '../src/checks'
 import { doubleBraces, nesting, placeholders } from '../src/placeholders'
 import { createTestProject, json } from './_utils'
 
-describe('required-locales', () => {
+describe('built-in check ids', () => {
+  // Bare ids that shipped before the `x18n:` prefix convention. Do not add new ids here.
+  const legacyIds = [
+    'dynamic-key',
+    'empty-translation',
+    'glossary',
+    'hard-string',
+    'identical-to-source',
+    'invalid-syntax',
+    'key-conflict',
+    'key-style',
+    'locale-code-conflict',
+    'missing-key',
+    'missing-translation',
+    'param-mismatch',
+    'placeholder-mismatch',
+    'redundant-translation',
+    'review-changes-requested',
+    'stale-translation',
+    'unused-key',
+  ]
+
+  it('prefixes every built-in check except the legacy ids', () => {
+    const bare = allChecks.map(check => check.id).filter(id => !id.startsWith('x18n:')).sort()
+    expect(bare).toEqual(legacyIds)
+  })
+})
+
+describe('x18n:required-locales', () => {
   function requireLocales(locales: JsonValue): CheckSetting {
     return [
       'warning',
@@ -29,10 +58,10 @@ describe('required-locales', () => {
         { pattern: 'locales/{locale}/{namespace}.json' },
       ],
       checks: {
-        'required-locales': requireLocales(['fr', 'fr']),
+        'x18n:required-locales': requireLocales(['fr', 'fr']),
       },
     })
-    const diagnostics = () => project.analyze().diagnostics.filter(d => d.code === 'required-locales')
+    const diagnostics = () => project.analyze().diagnostics.filter(d => d.code === 'x18n:required-locales')
     expect(diagnostics()).toEqual([])
 
     files.delete('locales/fr/common.json')
@@ -48,7 +77,7 @@ describe('required-locales', () => {
     ])
     expect(diagnostics()).toEqual([
       {
-        code: 'required-locales',
+        code: 'x18n:required-locales',
         locale: 'fr',
         severity: 'warning',
         message: 'No resource found for required locale "fr".',
@@ -77,12 +106,12 @@ describe('required-locales', () => {
       ],
       localeFallbacks: { 'fr-CA': 'fr' },
       checks: {
-        'required-locales': requireLocales(['en', 'fr-CA', 'zh-CN', 'custom']),
+        'x18n:required-locales': requireLocales(['en', 'fr-CA', 'zh-CN', 'custom']),
       },
     })
     const { diagnostics } = project.analyze()
     expect(diagnostics.some(d => d.code === 'invalid-resource')).toBe(true)
-    expect(diagnostics.filter(d => d.code === 'required-locales').map(d => d.locale)).toEqual(['en', 'fr-CA', 'zh-CN'])
+    expect(diagnostics.filter(d => d.code === 'x18n:required-locales').map(d => d.locale)).toEqual(['en', 'fr-CA', 'zh-CN'])
   })
 
   it('reports filter conflicts as errors and checks the other locales', async () => {
@@ -91,7 +120,7 @@ describe('required-locales', () => {
       locales: ['en', 'fr', 'ja'],
       ignoreLocales: ['fr'],
       checks: {
-        'required-locales': requireLocales(['fr', 'de', 'ja']),
+        'x18n:required-locales': requireLocales(['fr', 'de', 'ja']),
       },
     })
     expect(project.analyze().diagnostics.map(d => [d.locale, d.severity, d.message])).toEqual([
@@ -106,7 +135,7 @@ describe('required-locales', () => {
       sourceLocale: 'en',
       locales: ['en', 'fr'],
       checks: {
-        'required-locales': requireLocales(['fr']),
+        'x18n:required-locales': requireLocales(['fr']),
       },
     }
     const inRoot = await createTestProject({}, config, {
@@ -142,7 +171,7 @@ describe('required-locales', () => {
       sourceLocale: 'en',
       locales: ['en', 'fr', 'ja'],
       checks: {
-        'required-locales': requireLocales(['fr', 'ja', 'de']),
+        'x18n:required-locales': requireLocales(['fr', 'ja', 'de']),
       },
     }
     // The project config writes the list after the root config, which hides where `fr` came from.
@@ -189,11 +218,11 @@ describe('required-locales', () => {
     ]
     for (const setting of settings) {
       const { project } = await createTestProject({}, {
-        checks: { 'required-locales': setting },
+        checks: { 'x18n:required-locales': setting },
       })
       expect(project.analyze().diagnostics).toEqual([
         {
-          code: 'required-locales',
+          code: 'x18n:required-locales',
           severity: 'error',
           message: 'Expected "locales" to be a non-empty array of non-empty strings.',
           fixes: [],
