@@ -10,7 +10,7 @@ export type LocaleCode = string
 /** Canonical key string: `ns:a.b.c`, or `a.b.c` without namespace. */
 export type KeyString = string
 
-/** Resource id: the resource path, plus `#<block index>` for embedded resources. */
+/** Resource id: the path, optional block index, locale and namespace with unambiguous encoding. */
 export type ResourceId = string
 /* eslint-enable slop/no-trivial-type-aliases */
 

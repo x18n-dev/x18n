@@ -6,6 +6,7 @@ import type { Check, CheckContext, DiagnosticInput, LocaleCoverage, MessageChang
 import type { Analysis } from '../types/project'
 import { keyJoiner, keyMatcher } from '../keys'
 import { fallbackChain } from '../locale'
+import { displayResourceId } from '../resource-id'
 import { isOutdated } from './history'
 import { dynamicReach } from './unused'
 import { categoriesOf } from './usages'
@@ -327,7 +328,7 @@ function collectDiagnostics(
       const found = byLocale?.get(item.locale ?? state.sourceLocale)?.[0] ?? byLocale?.get(state.sourceLocale)?.[0]
       if (found) {
         location = {
-          path: resourcePaths.get(found.resource) ?? found.resource,
+          path: resourcePaths.get(found.resource) ?? displayResourceId(found.resource),
           range: found.range?.key ?? { start: 0, end: 0 },
         }
       }

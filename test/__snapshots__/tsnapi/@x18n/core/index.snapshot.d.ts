@@ -1794,6 +1794,7 @@ export declare function definePlugin<O, const T extends Plugin>(_: (_: O) => T):
 export declare function definePreset<const T extends Preset>(_: T): T;
 export declare function defineTranslator<const T extends Translator>(_: T): T;
 export declare function diffText(_: string, _: string): TextEdit[];
+export declare function displayResourceId(_: ResourceId): string;
 export declare function envelope<T>(_: string, _: T, _?: readonly WireDiagnostic[], _?: readonly ErrorInfo[]): Envelope<T>;
 export declare function extensionOf(_: string): string;
 export declare function fuzzyScore(_: string, _: string): number;

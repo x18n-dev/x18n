@@ -18,6 +18,7 @@ export function definePlugin(_) {}
 export function definePreset(_) {}
 export function defineTranslator(_) {}
 export function diffText(_, _) {}
+export function displayResourceId(_) {}
 export function envelope(_, _, _, _) {}
 export function extensionOf(_) {}
 export function fuzzyScore(_, _) {}

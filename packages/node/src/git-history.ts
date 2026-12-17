@@ -107,7 +107,7 @@ async function renamedFrom(top: string, commit: string, path: string): Promise<{
 interface WalkInput {
   readonly ctx: HistoryContext
   readonly top: string
-  readonly resources: ReadonlyMap<string, Resource>
+  readonly resources: ReadonlyMap<string, readonly Resource[]>
   readonly head: string
   /** Commits reachable from here are already walked. */
   readonly base: string | undefined
@@ -175,8 +175,8 @@ async function collectCommits(input: WalkInput): Promise<Map<string, Commit>> {
       const commit = commits.get(entry.sha) ?? { at: entry.at, author: entry.author, files: [] }
       commits.set(entry.sha, commit)
       for (const file of entry.files) {
-        const resource = item.paths.get(file.path)
-        if (!resource)
+        const resources = item.paths.get(file.path)
+        if (!resources?.length)
           continue
         // Path-limited logs see a renamed file as added; follow it to its old path.
         const renamed = file.status === 'A'
@@ -186,11 +186,12 @@ async function collectCommits(input: WalkInput): Promise<Map<string, Commit>> {
           queue.push({
             from: `${entry.sha}^`,
             paths: new Map([
-              [renamed.path, resource],
+              [renamed.path, resources],
             ]),
           })
         }
-        commit.files.push({ resource, before: renamed?.blob ?? file.before, after: file.after })
+        for (const resource of resources)
+          commit.files.push({ resource, before: renamed?.blob ?? file.before, after: file.after })
       }
     }
   }
@@ -270,7 +271,7 @@ async function walk(input: WalkInput): Promise<Layers> {
 }
 
 /** Messages at HEAD per layer and locale, to tell uncommitted edits. */
-async function headValues(ctx: HistoryContext, top: string, resources: ReadonlyMap<string, Resource>): Promise<Map<string, Map<LocaleCode, Map<KeyString, MessageLeaf>>>> {
+async function headValues(ctx: HistoryContext, top: string, resources: ReadonlyMap<string, readonly Resource[]>): Promise<Map<string, Map<LocaleCode, Map<KeyString, MessageLeaf>>>> {
   const out = await git(top, [
     'ls-tree',
     '-r',
@@ -280,12 +281,8 @@ async function headValues(ctx: HistoryContext, top: string, resources: ReadonlyM
   ])
   const files = out.split('\n').flatMap((line) => {
     const [meta = '', path = ''] = line.split('\t')
-    const resource = resources.get(path)
-    return resource
-      ? [
-          { resource, sha: meta.split(' ')[2]! },
-        ]
-      : []
+    const matching = resources.get(path) ?? []
+    return matching.map(resource => ({ resource, sha: meta.split(' ')[2]! }))
   })
   const blobs = await readBlobs(top, files.map(file => file.sha))
   const values = new Map<string, Map<LocaleCode, Map<KeyString, MessageLeaf>>>()
@@ -421,7 +418,17 @@ export function gitHistory(): Plugin {
       'HEAD',
     ]).catch(() => '')).trim()
     const prefix = (await run(['rev-parse', '--show-prefix'])).trim()
-    const resources = new Map(ctx.resources.filter(resource => !resource.block).map(resource => [`${prefix}${resource.path}`, resource]))
+    const resources = new Map<string, Resource[]>()
+    for (const resource of ctx.resources) {
+      if (resource.block)
+        continue
+      const path = `${prefix}${resource.path}`
+      const list = resources.get(path)
+      if (list)
+        list.push(resource)
+      else
+        resources.set(path, [resource])
+    }
     if (!head || resources.size === 0)
       return undefined
 
@@ -440,16 +447,17 @@ export function gitHistory(): Plugin {
       ? ctx.host.cache
       : undefined
     const signature = [
-      2,
+      3,
       version,
-      [...resources].map(([path, r]) => [
+      [...resources].flatMap(([path, list]) => list.map(r => [
         path,
+        r.id,
         r.locale,
         r.namespace,
         r.file ?? '',
         r.format,
         r.keySeparator,
-      ]).sort(),
+      ])).sort(),
       ctx.config.namespace,
       ctx.config.keyStyle,
       ctx.config.keySeparator,

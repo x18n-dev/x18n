@@ -10,6 +10,7 @@ import type { ResourceState } from './analysis'
 import { errors, isX18nError } from '../errors'
 import { isKeyUnder, joinKey, keyJoiner, keySeparatorOf, replaceKeyPrefix, splitKey, splitKeyPath, splitNamespace } from '../keys'
 import { applyMessageOpsInPlace, childOf, cloneTree, indexName, isEmptyNode, isMessageLeaf, pathId, sortTree, walkLeaves } from '../message-tree'
+import { displayResourceId, displayResourcePath, resourceIdOf } from '../resource-id'
 import { applyTextEdits, diffText, hashText } from '../text'
 import { findReview, noReviews, ReviewDraft, reviewId, reviewLayer, sortReviews, sourceHash, valueHash, valueText } from './reviews'
 
@@ -448,8 +449,9 @@ class PlanBuilder {
     if (resolved && !exists(resolved)) {
       const format = this.options.registry.formatFor(resolved)
       if (format?.serialize) {
+        const id = resourceIdOf({ path: resolved, locale, namespace })
         const target: Target = {
-          id: resolved,
+          id,
           path: resolved,
           locale,
           namespace,
@@ -457,7 +459,7 @@ class PlanBuilder {
           format,
           state: undefined,
         }
-        this.created.set(resolved, target)
+        this.created.set(id, target)
         return target
       }
     }
@@ -467,16 +469,18 @@ class PlanBuilder {
       path = mirrorPath(path, model.resource.namespace, namespace)
     if (!model || !format?.serialize || model.resource.block || !path || exists(path))
       throw errors.X18N4005({ key, locale })
+    const targetNamespace = namespace ?? model.resource.namespace
+    const id = resourceIdOf({ path, locale, namespace: targetNamespace })
     const target: Target = {
-      id: path,
+      id,
       path,
       locale,
-      namespace: namespace ?? model.resource.namespace,
+      namespace: targetNamespace,
       keySeparator: model.resource.keySeparator,
       format,
       state: undefined,
     }
-    this.created.set(path, target)
+    this.created.set(id, target)
     return target
   }
 
@@ -485,13 +489,18 @@ class PlanBuilder {
     const file = this.options.resolveKey(key, locale)
     if (!file)
       return undefined
-    const existing = this.state.resources.find(s => s.resource.path === file.path && !s.resource.block)
-    if (existing) {
-      if (existing.resource.locale !== locale || this.relativePath(key, existing.resource) === undefined)
+    const existing = this.state.resources.filter(s => s.resource.path === file.path && !s.resource.block)
+    if (existing.length > 0) {
+      const match = existing.find(s => s.resource.locale === locale && this.relativePath(key, s.resource) !== undefined)
+      if (!match)
         throw errors.X18N4005({ key, locale })
-      return this.targetOf(existing)
+      return this.targetOf(match)
     }
-    const pending = this.keyFiles.get(file.path)
+    const namespace = this.state.namespaced
+      ? this.keyId(key).namespace ?? this.config.namespace.default
+      : undefined
+    const id = resourceIdOf({ path: file.path, locale, namespace })
+    const pending = this.keyFiles.get(id)
     if (pending)
       return pending
     const format = file.format === undefined
@@ -500,16 +509,14 @@ class PlanBuilder {
     if (!format?.serialize)
       throw errors.X18N4005({ key, locale })
     const target: Target = {
-      id: file.path,
+      id,
       path: file.path,
       locale,
-      namespace: this.state.namespaced
-        ? this.keyId(key).namespace ?? this.config.namespace.default
-        : undefined,
+      namespace,
       format,
       state: undefined,
     }
-    this.keyFiles.set(file.path, target)
+    this.keyFiles.set(id, target)
     return target
   }
 
@@ -613,10 +620,21 @@ class PlanBuilder {
     // A single safe file may have been forced by a choice that blocked another candidate.
     const decisions = this.blockingChoices(blocked)
     if (safe.length > 1) {
+      const labelOf = (target: Target): string => {
+        const base = displayResourcePath(target)
+        return safe.filter(other => displayResourcePath(other) === base).length > 1
+          ? `${base} (${target.locale}${target.namespace === undefined
+            ? ''
+            : `:${target.namespace}`})`
+          : base
+      }
       const decision = {
         id,
         message: `Which file gets "${key}" in ${locale}?`,
-        options: safe.map(t => ({ id: t.id, label: t.id })),
+        options: safe.map(t => ({
+          id: t.id,
+          label: labelOf(t),
+        })),
         default: selected.id,
       }
       this.decisions.push(decision)
@@ -931,7 +949,7 @@ class PlanBuilder {
           continue
         }
         if (replaced !== undefined && replaced !== m.value) {
-          const path = this.stateById.get(m.resource)?.resource.path ?? m.resource
+          const path = this.stateById.get(m.resource)?.resource.path ?? displayResourceId(m.resource)
           this.warnings.push(`Copies of "${from}" in ${m.locale} have different values; "${to}" keeps the one from ${path}.`)
         }
       }

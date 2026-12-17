@@ -95,7 +95,7 @@ describe('key files', () => {
     expect(plan.changes.map(c => `${c.type}:${c.path}`)).toEqual(['create:store/fr/b2.json'])
     expect(files.get('store/fr/b2.json')).toBe(record('b2', 'Monde'))
     expect(files.get('store/fr/a1.json')).toBe(record('a1', 'Bonjour'))
-    expect(project.message('b2', 'fr')?.resource).toBe('store/fr/b2.json')
+    expect(project.message('b2', 'fr')?.resource).toBe('store/fr/b2.json@fr')
     await write(project, [
       {
         type: 'set',
@@ -163,6 +163,7 @@ describe('key files', () => {
       'store/en/copy.json': record('a1', 'Copy'),
     })
     const winner = project.message('a1', 'en')!
+    const winnerPath = project.resources.find(r => r.id === winner.resource)?.path
     const plan = await write(project, [
       { type: 'rename', from: 'a1', to: 'c3' },
     ])
@@ -171,7 +172,7 @@ describe('key files', () => {
     expect(project.message('c3', 'en')?.value).toBe(winner.value)
     expect(project.message('a1', 'en')).toBeUndefined()
     expect(plan.warnings).toEqual([
-      `Copies of "a1" in en have different values; "c3" keeps the one from ${winner.resource}.`,
+      `Copies of "a1" in en have different values; "c3" keeps the one from ${winnerPath}.`,
     ])
   })
 
