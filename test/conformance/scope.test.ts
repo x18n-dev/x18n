@@ -36,7 +36,7 @@ function emptyGlobalMessages(): Messages {
   }
 }
 
-async function scopedProject(files: Record<string, string>): Promise<Project> {
+async function scopedProject(files: Record<string, string>, options: { readonly localeFallbacks?: Readonly<Record<string, string>> } = {}): Promise<Project> {
   const host = createMemoryHost({
     'package.json': JSON.stringify({
       dependencies: { 'vue': '*', 'vue-i18n': '*' },
@@ -52,6 +52,11 @@ async function scopedProject(files: Record<string, string>): Promise<Project> {
         { pattern: 'locales/{locale}.json' },
       ],
       presets: ['vue-i18n'],
+      ...(options.localeFallbacks
+        ? {
+            localeFallbacks: { ...options.localeFallbacks },
+          }
+        : {}),
     },
     builtins: await createBuiltins(),
   })
@@ -102,6 +107,7 @@ async function renderVueApp(options: {
   readonly scope?: ScopeOptions
   readonly blocks?: readonly VueBlock[]
   readonly globalBlocks?: readonly VueBlock[]
+  readonly fallbackLocale?: string | string[] | false | undefined
 }): Promise<Readonly<Record<string, string | undefined>>> {
   const observed: Record<string, string | undefined> = {}
   const component = defineComponent({
@@ -130,7 +136,7 @@ async function renderVueApp(options: {
   const i18n = createI18n({
     legacy: false,
     locale: options.locale,
-    fallbackLocale: false,
+    fallbackLocale: options.fallbackLocale ?? false,
     messages: options.messages,
     missingWarn: false,
     fallbackWarn: false,
@@ -419,5 +425,58 @@ describe('vue-i18n component scopes', () => {
     await renderToString(app)
 
     expectScope('scope-parent-reads-ancestor', x18nText(project, 'src/Child.vue', 'local', 'en'), childText)
+  })
+
+  it('walks the local block locale fallback chain before the global layer', async () => {
+    const blocks = [
+      {
+        locale: 'de',
+        resource: { both: 'Local both DE' },
+      },
+    ] as const
+    const keys = ['both'] as const
+    const project = await scopedProject({
+      ...localeFiles(globalMessages),
+      'src/App.vue': vueApp({ keys, blocks }),
+    }, {
+      localeFallbacks: { en: 'de' },
+    })
+    const runtime = await renderVueApp({
+      messages: globalMessages,
+      locale: 'en',
+      keys,
+      blocks,
+      fallbackLocale: ['de'],
+    })
+    expectScope('scope-locale-fallback-order', x18nText(project, 'src/App.vue', 'both', 'en'), runtime.both)
+  })
+
+  it('keeps same-locale blocks separate when vue-i18n deep-copies them in order', async () => {
+    const blocks = [
+      {
+        locale: 'en',
+        resource: { a: 'A1', b: 'B1' },
+      },
+      {
+        locale: 'en',
+        resource: { a: 'A2', c: 'C2' },
+      },
+    ] as const
+    const keys = ['a', 'b', 'c'] as const
+    const project = await scopedProject({
+      ...localeFiles(emptyGlobalMessages()),
+      'src/App.vue': vueApp({ keys, blocks }),
+    })
+    const runtime = await renderVueApp({
+      messages: emptyGlobalMessages(),
+      locale: 'en',
+      keys,
+      blocks,
+    })
+    const x18nValues = Object.fromEntries(keys.map(key => [
+      key,
+      x18nText(project, 'src/App.vue', key, 'en'),
+    ]))
+    expectScope('scope-same-locale-block-merge', x18nValues, runtime)
   })
 })

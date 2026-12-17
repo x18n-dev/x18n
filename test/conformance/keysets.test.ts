@@ -1,0 +1,97 @@
+import type { Project } from '@x18n/core'
+import { describe, expect, it } from 'vitest'
+import { gravityUiAdapter } from './adapters/gravity-ui'
+import { fixtureProject } from './support/project'
+
+function json(value: unknown): string {
+  return `${JSON.stringify(value, null, 2)}\n`
+}
+
+function messageText(project: Project, key: string, locale: string): string | undefined {
+  const value = project.message(key, locale)?.value
+  return value === undefined || value === null
+    ? undefined
+    : String(value)
+}
+
+describe('gravity-ui keysets', () => {
+  it('matches keyset lookup and fallback language', async () => {
+    const appEn = {
+      title: 'Title EN',
+      fallback: 'Fallback EN',
+    }
+    const otherEn = {
+      title: 'Other EN',
+    }
+    const fixture = {
+      sourceLocale: 'en',
+      locales: ['en', 'fr'],
+      fallbackLocale: 'en' as const,
+      messages: {
+        en: {},
+        fr: {},
+      },
+      keysets: {
+        en: {
+          app: appEn,
+          other: otherEn,
+        },
+        fr: {
+          app: {},
+          other: {},
+        },
+      },
+      config: {
+        resources: [
+          { pattern: 'src/i18n-keysets/{namespaces}/{locale}.json' },
+        ],
+      },
+      files: {
+        'src/i18n-keysets/app/en.json': json(appEn),
+        'src/i18n-keysets/app/fr.json': json({}),
+        'src/i18n-keysets/other/en.json': json(otherEn),
+        'src/i18n-keysets/other/fr.json': json({}),
+      },
+    }
+    const project = await fixtureProject(gravityUiAdapter, fixture)
+    const runtime = await gravityUiAdapter.create(fixture)
+    expect(project.keys().sort()).toEqual([
+      'app.fallback',
+      'app.title',
+      'other.title',
+    ])
+
+    const expectSame = (key: string, keyset: string, locale: string): void => {
+      const x18n = messageText(project, key, locale)
+      const result = runtime.render({
+        key: key.slice(keyset.length + 1),
+        locale,
+        keyset,
+      })
+      expect(result.missing, `${keyset}:${key} missing state`).toBe(x18n === undefined)
+      expect(x18n).toEqual(result.text)
+    }
+
+    expectSame('app.title', 'app', 'en')
+    expectSame('app.fallback', 'app', 'en')
+    expectSame('other.title', 'other', 'en')
+    expect(project.message('app.other.title', 'en')).toBeUndefined()
+    expect(runtime.render({ key: 'other.title', locale: 'en', keyset: 'app' }).missing).toBe(true)
+
+    const missingInFrench = new Map(project.analyze().coverage.map(item => [item.locale, item]))
+    for (const [key, keyset] of [
+      ['app.title', 'app'],
+      ['app.fallback', 'app'],
+      ['other.title', 'other'],
+    ] as const) {
+      const runtimeMissing = runtime.render({
+        key: key.slice(keyset.length + 1),
+        locale: 'fr',
+        keyset,
+      }).missing
+      const x18nMissing = missingInFrench.get('fr')?.missing.includes(key) ?? true
+      expect(x18nMissing, `${key} fallback coverage`).toBe(runtimeMissing)
+      expect(runtimeMissing).toBe(false)
+    }
+  })
+})
