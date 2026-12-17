@@ -237,13 +237,54 @@ describe('x18n binary', { timeout: 30_000 }, () => {
     expect(github.stdout).toContain('::warning file=src/locales/de.json,line=8,col=6')
   })
 
-  it('check --locale selects a required locale even when it has no resource', async () => {
-    const dir = await fixture('vue-i18n')
-    await writeFile(join(dir, 'x18n.config.json'), '{"checks":{"required-locales":["warning",{"locales":["fr","ja"]}]}}')
-    const result = await x18n(dir, [
+  it('keeps a plugin check named required-locales separate from the built-in check', async () => {
+    const dir = await tempProject({
+      'locales/en.json': '{}',
+      'x18n.config.ts': `export default {
+  resources: [{ pattern: 'locales/{locale}.json' }],
+  plugins: [{
+    name: 'acme',
+    checks: [{
+      id: 'required-locales',
+      defaultSeverity: 'off',
+      run: () => [{ message: 'Acme requires German.' }],
+    }],
+  }],
+  checks: {
+    'required-locales': 'warning',
+    'x18n:required-locales': ['error', { locales: ['fr'] }],
+  },
+}`,
+    })
+    const plugin = await x18n(dir, [
       'check',
       '--only',
       'required-locales',
+      '--json',
+    ])
+    expect(plugin.code).toBe(0)
+    expect(json(plugin).diagnostics).toMatchObject([
+      { code: 'required-locales', severity: 'warning', message: 'Acme requires German.' },
+    ])
+
+    const both = await x18n(dir, ['check', '--reporter', 'sarif'])
+    expect(both.code).toBe(1)
+    const [run] = json(both).runs
+    expect(run.tool.driver.rules).toEqual([
+      { id: 'required-locales' },
+      { id: 'x18n:required-locales', helpUri: 'https://x18n.dev/checks/required-locales' },
+    ])
+    expect(run.results).toContainEqual(expect.objectContaining({ ruleId: 'required-locales', level: 'warning' }))
+    expect(run.results).toContainEqual(expect.objectContaining({ ruleId: 'x18n:required-locales', level: 'error' }))
+  })
+
+  it('check --locale selects a required locale even when it has no resource', async () => {
+    const dir = await fixture('vue-i18n')
+    await writeFile(join(dir, 'x18n.config.json'), '{"checks":{"x18n:required-locales":["warning",{"locales":["fr","ja"]}]}}')
+    const result = await x18n(dir, [
+      'check',
+      '--only',
+      'x18n:required-locales',
       '--locale',
       'fr',
       '--strict',
@@ -253,7 +294,7 @@ describe('x18n binary', { timeout: 30_000 }, () => {
     expect(json(result).diagnostics).toEqual([
       {
         project: basename(dir),
-        code: 'required-locales',
+        code: 'x18n:required-locales',
         severity: 'error',
         locale: 'fr',
         message: 'No resource found for required locale "fr".',

@@ -309,7 +309,7 @@ Each entry: what was decided, what else was considered, and why. New decisions g
 
 ## D49 - Keep required locales separate from discovery filters
 
-When the last resource for a locale disappears, that locale can disappear from coverage too. Use an opt-in `required-locales` check to declare which locales a project must provide. For example, `checks: { 'required-locales': ['error', { locales: ['en', 'fr'] }] }` requires both codes and allows extra locales.
+When the last resource for a locale disappears, that locale can disappear from coverage too. Use an opt-in `x18n:required-locales` check to declare which locales a project must provide. For example, `checks: { 'x18n:required-locales': ['error', { locales: ['en', 'fr'] }] }` requires both codes and allows extra locales.
 
 The source locale is required only when listed. One resource with the exact code in any namespace of the same project is enough. For example, if the project requires `fr-CA`, a fallback to `fr` can supply text but cannot satisfy that requirement.
 

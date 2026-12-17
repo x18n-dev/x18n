@@ -10,6 +10,7 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { allChecks } from '../../packages/builtins/src/checks/index'
 import { reporters } from '../../packages/builtins/src/reporters/index'
+import { checkDocSlug, prefixedCheckIds } from '../../packages/builtins/src/shared/check-ids'
 import { exitCodeFor } from '../../packages/cli/src/context'
 import { buildJsonSchema } from '../../packages/core/scripts/schema'
 import { errorDefinitions } from '../../packages/core/src/errors'
@@ -1047,7 +1048,7 @@ function checkExample(id: string, severity: string): string {
   const property = /^[a-z]\w*$/i.test(id)
     ? id
     : `'${id}'`
-  const setting = id === 'required-locales'
+  const setting = id === prefixedCheckIds.requiredLocales
     ? `[
       'error',
       {
@@ -1067,7 +1068,10 @@ function checkPages(): void {
       throw new Error(`notes.ts has notes for unknown check ${id}`)
   }
   const checksSource = 'packages/builtins/src/checks/index.ts'
-  for (const check of allChecks) {
+  const checkRows = allChecks.map((check) => {
+    const slug = checkDocSlug(check.id)
+    if (slug === undefined)
+      throw new Error(`The check ID ${check.id} conflicts with a prefixed check's documentation path`)
     const optIn = optInChecks.includes(check.id)
     const on = check.defaultSeverity !== 'off' && !optIn
     const status = optIn
@@ -1075,7 +1079,7 @@ function checkPages(): void {
       : on
         ? `The check is on by default, with the severity \`${check.defaultSeverity}\`.`
         : 'The check is off by default.'
-    page(`content/9.checks/${check.id}.md`, check.id, check.description ?? check.id, `
+    page(`content/9.checks/${slug}.md`, check.id, check.description ?? check.id, `
 ${check.description ?? ''}
 
 ${status}
@@ -1094,7 +1098,12 @@ ${checkExample(check.id, on ? 'off' : 'warning')}
 
 - ${sourceLink(checksSource)}
 `)
-  }
+    return [
+      `[${check.id}](/checks/${slug})`,
+      code(check.defaultSeverity),
+      check.description ?? '',
+    ]
+  })
   page(`content/9.checks/${invalidResource.id}.md`, invalidResource.id, invalidResource.description, `
 ${invalidResource.description}
 
@@ -1128,11 +1137,7 @@ export default defineConfig({
 A severity is \`error\`, \`warning\`, \`info\`, \`hint\` or \`off\`. \`strict: true\` (or \`x18n check --strict\`) turns every warning into an error. \`ignoreKeys\` removes keys from every check.
 
 ${table(['Check', 'Default', 'Description'], [
-  ...allChecks.map(check => [
-    `[${check.id}](/checks/${check.id})`,
-    code(check.defaultSeverity),
-    check.description ?? '',
-  ]),
+  ...checkRows,
   [
     `[${invalidResource.id}](/checks/${invalidResource.id})`,
     code('error'),

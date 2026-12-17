@@ -1,5 +1,5 @@
 ---
-title: 'required-locales'
+title: 'x18n:required-locales'
 description: 'A required locale has no resource in the project or a filter excludes it.'
 ---
 
@@ -26,7 +26,7 @@ import { defineConfig } from '@x18n/core'
 
 export default defineConfig({
   checks: {
-    'required-locales': [
+    'x18n:required-locales': [
       'error',
       {
         locales: ['en', 'fr'],
@@ -36,7 +36,7 @@ export default defineConfig({
 })
 ```
 
-`x18n check --only required-locales` runs this check alone. `x18n check --skip required-locales` skips it for one run.
+`x18n check --only x18n:required-locales` runs this check alone. `x18n check --skip x18n:required-locales` skips it for one run.
 
 ## Source
 

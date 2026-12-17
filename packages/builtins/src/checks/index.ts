@@ -1,6 +1,7 @@
 import type { Check, CheckContext, DiagnosticInput, GlossaryEntry, KeyString, LocaleCode, Message, MessageChange, Placeholder, Plugin, ResolvedConfig } from '@x18n/core'
 import { createPlaceholderComparer, ignoreLocaleOrigin, localeSpellingKey } from '@x18n/core'
 import { extractableHardStrings } from '../extractors'
+import { prefixedCheckIds } from '../shared/check-ids'
 
 function list(items: readonly string[]): string {
   return items.join(', ')
@@ -425,7 +426,7 @@ function isLocaleList(value: unknown): value is readonly string[] {
 }
 
 export const requiredLocales: Check = {
-  id: 'required-locales',
+  id: prefixedCheckIds.requiredLocales,
   defaultSeverity: 'off',
   description: 'A required locale has no resource in the project or a filter excludes it.',
   * run(ctx) {
