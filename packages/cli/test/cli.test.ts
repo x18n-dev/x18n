@@ -735,6 +735,7 @@ const { t } = useI18n({ useScope: 'local' })
     const dir = await fixture('i18next')
     const projects = json(await x18n(dir, ['doctor', '--json'])).data.projects
     expect(projects[0].presets).toContainEqual({ name: 'react-i18next', reason: 'detected' })
+    expect(projects[0].config.origins).toMatchSnapshot()
     const { stdout } = await x18n(dir, ['doctor'])
     expect(stdout).toContain('config: none (detection only)\npresets:\n  ✓ react-i18next (detected)')
   })

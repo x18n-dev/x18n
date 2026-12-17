@@ -1,5 +1,12 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`x18n binary > doctor explains detected presets 1`] = `
+{
+  "namespace": "plugin:x18n:i18next",
+  "usage": "plugin:x18n:react-i18next",
+}
+`;
+
 exports[`x18n binary > keeps the JSON contract of every read command > check 1`] = `
 "{
   "x18n": 2,

@@ -1,5 +1,14 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
+exports[`resolveConfig > records the origin of each ignoreLocales code, not only of the list 1`] = `
+{
+  "ignoreLocales": "user",
+  "ignoreLocales.de": "plugin:acme",
+  "ignoreLocales.fr": "parent",
+  "ignoreLocales.ja": "user",
+}
+`;
+
 exports[`schemas > config schema 1`] = `
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
