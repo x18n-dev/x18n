@@ -71,6 +71,27 @@ const knownDivergences: readonly KnownDivergence[] = [
     reason: 'x18n reads `useScope: parent` as the global layer, while vue-i18n resolves it through the component tree.',
     issue: '#203',
   },
+  {
+    capability: 'scope',
+    runtime: 'vue-i18n',
+    caseId: 'scope-locale-fallback-order',
+    reason: 'x18n resolves the file layer for the requested locale before the shared layer, while vue-i18n walks the local fallbackLocale chain before the shared composer.',
+    issue: '#203',
+  },
+  {
+    capability: 'scope',
+    runtime: 'vue-i18n',
+    caseId: 'scope-same-locale-block-merge',
+    reason: 'x18n keeps same-locale component blocks as separate resources and reports overlapping keys, while vue-i18n deep-copies them in order and a later block overrides the earlier value.',
+    issue: '#203',
+  },
+  {
+    capability: 'scope',
+    runtime: 'fluent-vue',
+    caseId: 'scope-fluent-vue-root-bundle-locale',
+    reason: 'x18n treats a component `<fluent>` block as a file layer without preset root-bundle locale data, while fluent-vue only merges the block into root bundles whose locales include the block locale.',
+    issue: '#203',
+  },
   ...i18nextRuntimes.flatMap(runtime => i18nextZeroLocales.map(locale => ({
     capability: 'plural',
     runtime,
