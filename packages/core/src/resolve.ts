@@ -485,6 +485,10 @@ async function runConfigHooks(plugins: readonly Plugin[], draft: ConfigDraft, ct
       if (!before.has(code))
         origins[ignoreLocaleKey(code)] = `plugin:${plugin.name}`
     }
+    for (const code of before) {
+      if (!draft.ignoreLocales.includes(code))
+        delete origins[ignoreLocaleKey(code)]
+    }
     for (const [key, value] of Object.entries(draft)) {
       if (snapshot[key] !== JSON.stringify(value))
         origins[key] = `plugin:${plugin.name}`

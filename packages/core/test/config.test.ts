@@ -244,6 +244,33 @@ describe('resolveConfig', () => {
     expect(ignoreLocaleOrigin(setup.config.origins, 'ja')).toBe('user')
     expect(ignoreLocaleOrigin(setup.config.origins, 'de')).toBe('plugin:acme')
     expect(ignoreLocaleOrigin(setup.config.origins, 'zh')).toBe('user')
+    expect(setup.config.origins).toMatchSnapshot()
+  })
+
+  it('clears the origin of a code removed by a later plugin hook', async () => {
+    const setup = await resolveConfig({
+      host: createMemoryHost(),
+      config: {
+        plugins: [
+          {
+            name: 'first',
+            config(draft) {
+              draft.ignoreLocales = [...draft.ignoreLocales, 'fr']
+            },
+          },
+          {
+            name: 'second',
+            config(draft) {
+              draft.ignoreLocales = draft.ignoreLocales.filter(code => code !== 'fr')
+            },
+          },
+        ],
+      },
+      builtins: { plugins: [], presets: {} },
+    })
+    expect(setup.config.ignoreLocales).toEqual([])
+    expect(setup.config.origins).not.toHaveProperty('ignoreLocales.fr')
+    expect(setup.config.origins.ignoreLocales).toBe('plugin:second')
   })
 
   it('lets the first format claim an extension and records the loser', async () => {
