@@ -160,13 +160,16 @@ One table per runtime or runtime family, with evidence and the API consequence.
 
 ## Questions to settle
 
-- Does `file` remain the right layer name, or is a component or container layer a better neutral term once non-Vue runtimes are included?
-- Should block layer selection be per block instead of per component? What is the smallest hook a locale finder or preset needs?
-- Should core represent a block that belongs to the global layer, and if so how do queries, conflicts, writes and deletes address it?
-- Should `Resource.file` remain the owner field, and how should a shared `src` container be represented?
-- How should a call whose reachable layer changes by locale be modeled? A declared layer plus fallback reachability, a per-locale resolution, or a conservative answer?
-- Should block insertion be a finder hook, a format hook or a separate capability? Core must only choose the target and ask for the edit.
-- Which runtime quirks become documented divergences instead of core fields, for example component tree scope, composables returning composers or dynamic scope options?
+Settled in [decisions.md](./decisions.md):
+
+- Layer naming and block selection: D51.
+- Block insertion hook: D52.
+- Global layer blocks and their addressing: D53.
+- `src` ownership: D54.
+- Locale-dependent reachability: D55.
+- Extraction and call binding: D56.
+- Core versus preset responsibilities: D57.
+- Documented divergences and conformance gates: D58.
 
 ## Relation to follow-ups and conformance
 
@@ -177,7 +180,7 @@ One table per runtime or runtime family, with evidence and the API consequence.
 
 ## Phase 1 results: component-local runtimes
 
-Surveyed on 2026-12-16. `vue-i18n` behavior marked "observed" was executed with Vue 3.5.44 and vue-i18n 11.5.2; the other rows are from source and documentation (evidence level 1). The conformance cases live in [scope.test.ts](../../test/conformance/scope.test.ts) and their known gaps are listed in [divergences.ts](../../test/conformance/support/divergences.ts).
+Surveyed on 2026-12-16. `vue-i18n` behavior marked "observed" was executed with Vue 3.5.44 and vue-i18n 11.5.2 and `@intlify/unplugin-vue-i18n` 11.2.9; the other rows are from package source and documentation (evidence level 1). `test/conformance/scope.test.ts` currently covers composition mode with `fallbackLocale: false`; its gaps are listed under each runtime and in Follow-ups.
 
 ### vue-i18n 11.5.2
 
@@ -187,22 +190,24 @@ Compiler: `@intlify/unplugin-vue-i18n` 11.2.9.
 | --- | --- |
 | Containers | Locale files; SFC `<i18n locale="...">` or a locale map block; inline `useI18n({ messages })` or component `i18n` option; `<i18n global>` / `__i18nGlobal`. |
 | Scope types | Global composer, local component composer, parent ancestor composer, isolated composer. |
-| Default scope | `useI18n()` with an `__i18n` block is `local`; without a block it is `global`. A non-empty options object without `useScope` is `local`; an empty options object behaves like no arguments. Observed from source and execution. |
-| Selection | Literal `useScope` (`local`, `global`, `parent`, `isolated`); presence of the component block (`__i18n`); `__i18nGlobal` merges global resources when the component uses the global composer; `parent` reads the component tree. |
-| Block syntax | `<i18n locale="...">`, `<i18n lang="...">`, `<i18n src="...">`, a top-level locale map, and `<i18n global>`. The compiler option `globalSFCScope: true` turns every SFC block into global scope. A component can hold several blocks and mix local and global blocks. |
-| Lookup order | A local composer reads its own messages in the requested locale, then falls back to its root (global) composer for keys missing in that locale; global locale fallback then applies. A global composer never sees a local block. A `parent` call reads the nearest ancestor composer, or the global composer when no ancestor has one. An `isolated` composer ignores the component block and falls back to the global root for missing keys. |
-| Ownership | An inline block belongs to its component unless it is `<i18n global>` / `globalSFCScope`, which belong to the global layer. The `src` ownership rule was not re-verified in this pass and stays a follow-up. |
-| Static readability | Block attributes, literal `useScope`, and `globalSFCScope` config are readable. The `parent` target and composers returned from helpers or selected dynamically need the component tree or runtime state. |
+| Default scope | `useI18n()` with an `__i18n` block is `local`; without a block it is `global`. A non-empty options object without `useScope` is `local`; an empty options object behaves like no arguments. `createI18n()` without options defaults to legacy mode; current conformance scope cases all pass `legacy: false`. |
+| Selection | Literal `useScope` (`local`, `global`, `parent`, `isolated`); presence of the component block (`__i18n`); `__i18nGlobal` merges global resources only when a global composer setup runs (`adjustI18nResources`). With both blocks and default local `useI18n()`, `adjustI18nResources` does not run and the global block is not merged (observed SSR reader sees missing); an explicit global composer or legacy Options API mixin does run it. `parent` reads the component tree. |
+| Block syntax | `<i18n locale="...">`, `<i18n lang="...">`, `<i18n src="...">`, a top-level locale map, and `<i18n global>`. The compiler option `globalSFCScope: true` turns every SFC block into global scope. A component can hold several blocks and mix local and global blocks. Same-locale blocks compile into an `__i18n` array and are deep-copied in block order at runtime: a later block overrides a duplicate key and keeps non-overlapping keys (observed `A1+B1` then `A2+C2` yields `A2,B1,C2`). `<i18n src>` content is read at compile time by each referencing component and attached to that component's own block; two components sharing a `src` file each get a local copy, and an unreferencing component does not see it (observed Vite SSR build). |
+| Lookup order | A local composer walks its local messages through the full `fallbackLocale` chain before falling back to the root global composer. Observed: a local block with only `de`, `fallbackLocale: ['de']`, and global messages in `en` returns `Local DE` for locale `en`. A global composer never sees a local block. A `parent` call reads the nearest ancestor composer, or the global composer when no ancestor has one. An `isolated` composer ignores the component block and falls back to the global root for missing keys. |
+| Ownership | An inline block belongs to its component unless it is `<i18n global>` / `globalSFCScope`, which belong to the global layer. A `<i18n src>` file is attached to each referencing component's local block (each host is an owner); it is not promoted to global by multiple hosts. |
+| Static readability | Block attributes, literal `useScope`, and `globalSFCScope` config are readable. The `parent` target, composers returned from helpers or selected dynamically, and block activation when a global block is mixed with local scope need the component tree or runtime state. Legacy Options API `$t` reads the component `i18n` option or `__i18n` block; inline `i18n` option messages are not indexed by x18n. |
 | Write behavior | Add a locale to the owning block, insert a new `<i18n locale="...">` block, or write the global composer/global block. A global block writes in the global layer; a local block edits stay in the component. Core must ask the finder or preset for block insertion. |
-| API consequence | Core needs a per-block layer, a global-layer block resource, locale-aware reachability, a block insertion hook, and a preset config input for `globalSFCScope`. `parent` stays a documented divergence or needs an explicit component-tree input. |
-| Evidence | `vue-i18n` 11.5.2 `dist/vue-i18n.mjs` (`getScope`, `useI18n`, `createComposer`, `adjustI18nResources`); `@intlify/unplugin-vue-i18n` 11.2.9 `lib/index.mjs` and `README.md` (`globalSFCScope`); observed cases in `test/conformance/scope.test.ts`. |
+| API consequence | Core needs a per-block layer, a global-layer block resource, a multi-host file resource for shared `src`, locale-aware reachability, a block insertion hook, and a preset config input for `globalSFCScope`. `parent`, mixed-block activation and legacy-only paths stay documented divergences or need explicit inputs. |
+| Evidence | `vue-i18n` 11.5.2 `dist/vue-i18n.mjs` (`getScope`, `useI18n`, `createComposer`, `getLocaleMessages`, `adjustI18nResources`); `@intlify/unplugin-vue-i18n` 11.2.9 `lib/index.mjs` (`block.src` read at line 636, `globalSFCScope`); observed SSR cases in `test/conformance/scope.test.ts` plus local SSR probes for fallback, mixed blocks, duplicate blocks, legacy and `src`. |
 
 Current conformance gaps observed by executing vue-i18n 11.5.2:
 
-- A local call with a block that only holds `de` falls back to the shared message in `en`. x18n resolves the lookup correctly but still reports the shared message unused (`scope-partial-locale-global-reachable`).
-- `<i18n global>` is merged into the global composer by vue-i18n. x18n's finder currently treats it as a file layer block, so another component cannot see it as global (`scope-global-block-visible-globally`).
-- `useScope: parent` reads the parent component's local composer in the runtime. x18n reads it as global (`scope-parent-reads-ancestor`).
-- `useScope: global` and `useScope: isolated` both ignore the component block; x18n's layer reading agrees for the cases tested, while `isolated` still falls back to the global root for missing keys.
+- A local block with only `de` and `fallbackLocale: ['de']` resolves `en` through the local fallback chain to `Local DE`. `scope.test.ts` uses `fallbackLocale: false` and misses this order; it also needs the existing `scope-partial-locale-global-reachable` case updated for the new order.
+- A component with both `__i18n` and `__i18nGlobal` and default local `useI18n()` does not merge the global block; another component reads missing. Global scope or the legacy mixin does merge it. Not covered by `scope.test.ts`.
+- Same-locale blocks deep-copy in order with later-key override and non-overlap preservation. Not covered.
+- `createI18n()` defaults to legacy mode; Options API `$t` reads component `i18n` option and `__i18n` blocks. Current scope cases only use `legacy: false` and do not cover the legacy path.
+- `<i18n src>` compiles into each referencing component's local block; multiple hosts each get a local copy and unreferencing components do not see it. Source and Vite build verified, not covered in conformance.
+- The previously listed divergences remain: `scope-partial-locale-global-reachable`, `scope-global-block-visible-globally` and `scope-parent-reads-ancestor`.
 
 ### nuxt-i18n (@nuxtjs/i18n 10.8.0)
 
@@ -212,9 +217,9 @@ Current conformance gaps observed by executing vue-i18n 11.5.2:
 | Scope types | Same message scopes as vue-i18n. Locale routing and page locale are separate from message ownership. |
 | Default scope | Its `useI18n()` wrapper calls vue-i18n `_useI18n(options)` unchanged, so the block/options defaults are the same as vue-i18n. |
 | Selection | vue-i18n `useScope`; `i18n.customBlocks.globalSFCScope` in `nuxt.config` applies to all SFC blocks at build time. Routing and `strategy` select the request locale, not a message layer. |
-| Block syntax | Same `<i18n>` / `<i18n global>` forms and the same compiler options as vue-i18n. |
-| Lookup order | vue-i18n composer lookup with Nuxt locale detection and fallback configuration. |
-| Ownership | Same as vue-i18n; Nuxt layers contribute locale files. The `src` rule stays a follow-up. |
+| Block syntax | Same `<i18n>` / `<i18n global>` forms and the same compiler options as vue-i18n, including same-locale block merge order and compile-time `src` attachment per referencing component. |
+| Lookup order | vue-i18n composer lookup with Nuxt locale detection and fallback configuration, including the local-composer locale fallback chain before the global composer. |
+| Ownership | Same as vue-i18n; Nuxt layers contribute global locale files. A shared `<i18n src>` file is attached to each referencing component's local block, not promoted to global by multiple hosts. |
 | Static readability | `globalSFCScope`, `useScope`, block attributes and Nuxt config are readable; runtime routing or request locale does not decide the message layer. |
 | Write behavior | Same as vue-i18n, with Nuxt locale files and layers as additional global targets. |
 | API consequence | The preset must read `globalSFCScope` and `defaultSFCLang` from Nuxt config. Nuxt routing and page locale must not become message-layer concepts in core. |
@@ -228,31 +233,33 @@ Compiler: `unplugin-fluent-vue` 1.4.1.
 | --- | --- |
 | Containers | External `.ftl` bundles passed to `createFluentVue({ bundles })`; Vue SFC `<fluent locale="...">` blocks; component option `fluent` keyed by locale. The external plugin emits `<fluent locale="..." src="...">` for per-component `.ftl` files. |
 | Scope types | Global root bundles and component-local overrides. No `parent` or `isolated` selection on calls. |
-| Default scope | A component without its own block reads the root bundles. A component with a block or `fluent` option merges its own locale resources over the matching root bundles. |
+| Default scope | A component without its own block reads the root bundles. A component with a block or `fluent` option merges its own locale resources only into root bundles whose `locales` include the block locale; if no root bundle has that locale, the component block has no effect. |
 | Selection | Component option / `<fluent>` block. There is no per-call scope option; `useFluent()`, `$t`, `$ta` and `format` use the component context from `getContext`. |
-| Block syntax | `<fluent locale="en">...ftl...</fluent>`; the block type is configurable in unplugin. The transformer requires a `locale` attribute and assigns `target.fluent[locale] = source`, so one component's same-locale block is overwritten by the last one. No `global` attribute. |
-| Lookup order | A component context inherits root bundles for matching locales and adds the component resources with `allowOverrides: true`; FluentBundle formats through the negotiated locale chain. Missing keys fall through the bundle chain. |
-| Ownership | The block belongs to its component. External `<fluent src>` references a per-component generated file; shared ownership across components was not observed and needs a follow-up if a project shares one `.ftl` from several components. |
-| Static readability | Block syntax, locale attributes, component options and root bundle config are readable. Call scope is always the component context; there is no call-site scope option to read. |
+| Block syntax | `<fluent locale="en">...ftl...</fluent>`; the block type is configurable in unplugin. The transformer requires a `locale` attribute and assigns `target.fluent[locale] = source`, so one component's same-locale block is overwritten by the last one. No `global` attribute. A `<fluent src>` block is transformed per referencing component into that component's `fluent[locale]` option. |
+| Lookup order | `TranslationContext.getBundle(key)` calls `@fluent/sequence` `mapBundleSync(this.bundles.value, key)` and returns the first bundle in the caller-provided ordered iterable that contains the id; fluent-vue does no locale negotiation itself. A component context inherits matching root bundles and adds component resources with `allowOverrides: true`, preserving inherited terms/messages; missing keys fall through the bundle list. |
+| Ownership | The block belongs to its component. A shared `<fluent src>` file is attached per referencing host as a component-local override; there is no global block or automatic global ownership. |
+| Static readability | Block syntax, locale attributes, component options and root bundle config are readable. Block activation depends on the root bundle locales; call scope is always the component context. |
 | Write behavior | Add or edit keys in the component's `<fluent locale>` block or external `.ftl`; adding a locale inserts another `<fluent locale>` block. Core must not hardcode the tag or block shape. |
-| API consequence | Supports the same per-block/file layer concept as vue-i18n without a scope option. Needs a built-in block finder hook for `<fluent>` and block insertion; no parent/isolated scope. |
-| Evidence | `fluent-vue` 3.8.3 `dist/composition-Bs3KqBtF.mjs` (`useFluent`, `getContext`, `getMergedContext`); `unplugin-fluent-vue` 1.4.1 `dist/chunk-AKSUMOCZ.js` (block and external transform); package README. Source-level, not executed in this pass. |
+| API consequence | Supports the same per-block/file layer concept as vue-i18n without a scope option. Needs a built-in block finder hook for `<fluent>` and block insertion; root bundle locale matching is preset data or a documented divergence; no parent/isolated/global block. |
+| Evidence | `fluent-vue` 3.8.3 `dist/composition-Bs3KqBtF.mjs` (`useFluent`, `getContext`, `getMergedContext`, `getBundle` via `mapBundleSync`); `@fluent/sequence` `mapBundleSync`; `unplugin-fluent-vue` 1.4.1 `dist/chunk-AKSUMOCZ.js` (block and external transform); package README. Source-level, not executed in this pass. |
 
-### fluent-react 0.9.0
+### fluent-react (@fluent/react 0.15.2)
+
+The preset detects `@fluent/react`, not the old `fluent-react` 0.9.0 package.
 
 | Field | Finding |
 | --- | --- |
-| Containers | External `.ftl` files loaded into `FluentBundle` instances passed to `LocalizationProvider`; no SFC blocks or inline component message containers. |
+| Containers | External `.ftl` files loaded into `FluentBundle` instances wrapped in a `ReactLocalization` instance and passed to `LocalizationProvider` through its `l10n` prop; no SFC blocks or inline component message containers. |
 | Scope types | Provider/context subtree scope and a fallback bundle chain; no component-local, parent or isolated message scope. |
-| Default scope | The nearest ancestor `LocalizationProvider` context. `Localized`, `withLocalization` and `getString` read `ReactLocalization.getBundle(id)`, which selects the first bundle in the iterable that holds the message. |
-| Selection | React context tree and the runtime `bundles` prop; nested providers can override a subtree. There is no literal call option to select a layer. |
+| Default scope | The nearest ancestor `LocalizationProvider` context. `Localized`, `withLocalization`, `getString`, `getElement` read the provider's `ReactLocalization`; `useLocalization()` returns `{ l10n }`. Missing provider throws. |
+| Selection | React context tree and the runtime `l10n` prop (`ReactLocalization`); nested providers can override a subtree. There is no literal call option to select a layer. |
 | Block syntax | None. Messages live in external bundle resources. |
-| Lookup order | The first bundle in the negotiated fallback iterable that has the message id; missing messages return the fallback or the key. |
+| Lookup order | `ReactLocalization.getBundle(id)` calls `@fluent/sequence` `mapBundleSync(bundles, id)`, selecting the first bundle in the iterable that has the message id. `getString` returns the fallback or id and reports an error when missing; `getElement` uses message attributes for the wrapped element. |
 | Ownership | The provider owns the context. The same key in two provider subtrees is runtime context state, not a static per-file resource. |
-| Static readability | Provider subtree scope is tree-dependent and not readable from the call site. x18n can read the `.ftl` resources but not which provider a call reads. |
+| Static readability | Provider subtree scope is tree-dependent and not readable from the call site. x18n can read the `.ftl` resources but not which provider or bundle order a call reads. |
 | Write behavior | Writes go to `.ftl` files; there is no block insertion or component resource target. |
-| API consequence | Do not infer a component-local message layer from fluent-react. Provider/context scope is a documented divergence unless a future preset exposes a static scope hook. |
-| Evidence | `fluent-react` 0.9.0 `src/provider.js`, `src/localization.js`, `src/localized.js`, `src/with_localization.js`; package README. Source-level, not executed in this pass. |
+| API consequence | Do not infer a component-local message layer from fluent-react. Provider/context scope is a documented divergence unless a future preset exposes a static scope hook. The conformance adapter currently tests `@fluent/bundle` only, not the React binding. |
+| Evidence | `@fluent/react` 0.15.2 `esm/provider.js`, `esm/use_localization.js`, `esm/localization.js`, `esm/localized.js`, `esm/with_localization.js`, `esm/index.js`; package README. Source-level, not executed in this pass. |
 
 ## Phase 2 results: namespace and factory scope
 
@@ -310,33 +317,49 @@ Surveyed on 2026-12-16 from package source and documentation (evidence level 1).
 
 | Field | Finding |
 | --- | --- |
-| Containers | Locale modules (TS or JSON) flattened to dot-separated flat keys; React context provider loaded from `createI18n(locales)`. |
-| Scope types | Flat scope prefix from `useScopedI18n(scope)` / `createScopedI18n(scope)`; unscoped `useI18n()`. No nested message-tree namespace lookup. |
-| Default scope | Unscoped calls read the flat key directly. A scoped call reads `${scope}.${key}`; it does not try the unscoped key when the scoped one is missing. |
-| Selection | Literal scope argument to the scoped hook/factory; locale content and fallback locale come from `I18nProvider` props and Next config. Locale fallback is a flat spread of fallback locale content with the active locale overriding it. |
+| Containers | Locale modules (TS or JSON) flattened by `flattenLocale` to dot-separated flat keys; client React context from `createI18n(locales)` (`useI18n`/`useScopedI18n`) and server `createI18nServer(locales, config)` (`getI18n`/`getScopedI18n`, async). |
+| Scope types | Flat client `useScopedI18n(scope)` and server `getScopedI18n(scope)` scope prefixes; unscoped `useI18n()`/`getI18n()`. 1.3.1 has no `createScopedI18n` export. No nested message-tree namespace lookup. |
+| Default scope | Unscoped calls read the flat key directly. A scoped call reads `${scope}.${key}`; it does not try the unscoped key when the scoped one is missing. Locale fallback is a flat spread of fallback locale content with the active locale overriding it; provider props and Next config supply the locale. |
+| Selection | Literal scope argument to the client hook or server factory; locale content and fallback come from `I18nProvider`/server config. Server `getI18n`/`getScopedI18n` return promises. No per-call scope option. |
 | Block syntax | None. |
-| Lookup order | Flat lookup in active locale content, then fallback locale content; `#` suffixed plural keys (`key#one`, `key#other`, `#zero`) are selected with `Intl.PluralRules`. Missing keys return the key. |
-| Ownership | Messages belong to a locale module's flat map; the provider supplies the active content and fallback map. |
-| Static readability | Literal scoped key and scope argument are readable. Provider locale/loading and dynamic scope arguments are runtime state. |
+| Lookup order | Flat lookup in active locale content, then fallback locale content. Plural selection uses `#zero` whenever `count === 0` regardless of `Intl.PluralRules`; other counts use `Intl.PluralRules` to choose `#one/#few/#many/#other`. When a scoped plural form is missing, the fallback computes `baseKey = key.split('#', 1)[0]` and reads `content[\`${baseKey}#other\`]` without the scope prefix, so it can read an unscoped `#other` key. Missing keys return the key. |
+| Ownership | Messages belong to a locale module's flat map; the provider/server config supplies the active content and fallback map. |
+| Static readability | Literal scoped key and scope argument are readable. Provider locale/loading, server request locale and dynamic scope arguments are runtime state. |
 | Write behavior | Writes update flat locale modules; plural forms are keys with `#` suffixes, not nested plural objects; no block insertion. |
-| API consequence | Scope is a string prefix on flat keys, not a namespace tree. Plural `#` suffixes need preset-derived-key handling if conformance covers them; provider locale switching stays runtime state. |
-| Evidence | `next-international` 1.3.1 `dist/index.js` (`flattenLocale`, `createT`, `createScopedUsei18n`, `createI18nProvider`); current next-international preset. |
+| API consequence | Scope is a string prefix on flat keys, not a namespace tree. `#` plural suffixes, the fixed `#zero` rule and the scoped `#other` fallback bug need preset-derived-key handling and divergence tracking. |
+| Evidence | `next-international` 1.3.1 `dist/index.js` (`flattenLocale`, `createT`, `createScopedUsei18n`, `createI18nProvider`) and `dist/app/server/index.js` (`createI18nServer`, `getI18n`, `getScopedI18n`); current next-international preset. |
 
 ### nuxt-i18n-micro 4.1.5 (@i18n-micro/core 2.1.0)
 
 | Field | Finding |
 | --- | --- |
 | Containers | `TranslationStorage` chunks keyed `locale:route` (for example `en:index`, `de:about`) with nested trees; locale JSON/YAML files and route/namespace folders under `translationDir`. |
-| Scope types | Locale content per route chunk, fallback locale, and the active Nuxt route; page files also give a route-name prefix (`pages/products-id`). No component-local or isolated composer. |
-| Default scope | `t(key, params, default, route?)` reads the active locale, then the fallback locale; the active route selects a chunk. `has` checks only the active locale. |
-| Selection | Active Nuxt route or an explicit `route` argument; `translationDir` and page file layout determine resource folders; no `useScope` option. |
+| Scope types | Locale content per route chunk and per locale root `index` chunk, with fallback locale; active Nuxt route selects a chunk. No component-local or isolated composer. `pages.{route}` is an x18n preset scanner convention, not a runtime key prefix. |
+| Default scope | `t(key, params, default, route?)` reads the active locale, then the fallback locale; the active route or explicit `route` argument selects a route chunk. `has` checks only the active locale. |
+| Selection | Active Nuxt route or an explicit `route` argument; `translationDir` and page file layout determine resource folders; no `useScope` option. Preset scanner adds an optional `pages.{route}` prefix from the page file path. |
 | Block syntax | None. |
-| Lookup order | Active route chunk for the active locale, then fallback locale; route chunk and base resources may merge; missing returns `default \|\| key`. |
-| Ownership | Chunks are keyed by locale and route, so a page route can own a message subtree while shared resources serve all routes. Multiple routes can share equivalent keys in different chunks. |
-| Static readability | Page file path and Nuxt config are readable (the preset adds an optional `pages.{route}` prefix). The active runtime route and dynamic route arguments are not readable statically. |
+| Lookup order | `BaseI18n.resolveLookup` order is active locale route chunk, then active locale root `index` chunk, then fallback locale route chunk, then fallback locale root `index` chunk; active locale equals fallback stops. Missing returns `default \|\| key`. |
+| Ownership | Chunks are keyed by locale and route; an `index` chunk is shared by all routes, while a route chunk can own or shadow messages for that route. The route name is not a runtime key prefix. |
+| Static readability | Page file path and Nuxt config are readable; the preset's `pages.{route}` prefix is a static approximation, not runtime identity. The active runtime route and dynamic route arguments are not readable statically. |
 | Write behavior | Writes go to locale/namespace files or the route chunk; no block insertion. |
-| API consequence | Route/page scope is a config- and layout-derived prefix or chunk selection, not a message layer. Keep it as preset scope/prefix data and record active-route selection as a divergence. |
-| Evidence | `@i18n-micro/core` 2.1.0 `README.md` (storage model, `BaseI18n.t`, fallback and route); current nuxt-i18n-micro preset page scanner and resources. |
+| API consequence | Route/page scope is a chunk selection and layout, not a message layer or key prefix. Keep the preset's optional page prefix as an approximation and record active-route selection as a divergence; `keySeparator`/fallback are preset data. |
+| Evidence | `@i18n-micro/core` 2.1.0 `dist/index.mjs` (`resolveLookup`, `lookupLocale`, `resolveTranslations`, storage keys `locale:route`); `README.md` storage model and `BaseI18n.t`; current nuxt-i18n-micro preset page scanner and resources. |
+
+### gravity-ui-i18n 1.8.0
+
+| Field | Finding |
+| --- | --- |
+| Containers | Per-language keyset maps (`registerKeyset(lang, keysetName, data)` / `registerKeysets(lang, data)`) loaded from keyset JSON resources; a keyset is a named message container; x18n preset models keyset names as key prefixes. |
+| Scope types | Keyset namespace container inside one `I18N` instance, plus `fallbackLang`; no component, parent or isolated composer scope. Multiple `I18N` instances are isolated. |
+| Default scope | `i18n.i18n(keyset, key, params)` uses the active `lang`, then `fallbackLang` when different; `keyset(name)` returns a bound translate function; `.bind` binds the method and keyset; `has` checks the active language only. Missing returns the key. |
+| Selection | `registerKeyset`/`registerKeysets`, `setLang`/`setFallbackLang`/`getLanguageData`; literal keyset and key arguments; bound keyset function; runtime language state. |
+| Block syntax | None. |
+| Lookup order | Active language keyset key, then `fallbackLang` keyset key when different. Plurals: a `zero` field wins when `count === 0` even if the language has no zero plural form; otherwise `Intl.PluralRules` selects a form, and a missing `other` falls back to `many` then `few`. Messages can reference another keyset with `$t{keyset::key}` nesting. Missing keys fall back to the key with a warning. |
+| Ownership | Language to keyset map; the same key in different keysets is distinct; fallback looks in the same keyset under `fallbackLang`. |
+| Static readability | Keysets, keys, keyset arguments and literal nesting references are readable. Active/fallback language and runtime `registerKeyset(s)` calls are runtime state. |
+| Write behavior | Writes edit locale keyset JSON files; no block insertion; keyset name is a container/key prefix. |
+| API consequence | Keyset is a namespace-like container mapped by the preset to key prefix data. Zero-priority plural, `fallbackLang` and `$t{keyset::key}` nesting are preset rules/divergences; keyset coverage is missing from conformance. |
+| Evidence | `@gravity-ui/i18n` 1.8.0 `build/esm/index.js` (`I18N`, `registerKeyset(s)`, `i18n`, `keyset`, `has`, `fallbackLang`, `I18NTranslation`, `replaceTranslationsInheritance`), `build/esm/plural/general.js` (`getPluralViaIntl`), `README.md`; current preset and conformance adapter. |
 
 ### react-intl 12.2.3 (@formatjs/intl 6.2.1)
 
@@ -442,13 +465,13 @@ Surveyed on 2026-12-16 from package source, types and documentation (evidence le
 
 | Field | Finding |
 | --- | --- |
-| Containers | Generated TypeScript/JS modules per locale: `src/i18n/{locale}/index.ts` and namespace folders `src/i18n/{locale}/{namespace}/index.ts`; runtime dictionaries expose message functions on `LL`/`$LL` proxies or framework adapters. |
+| Containers | Generated TypeScript/JS modules per locale: `src/i18n/{locale}/index.ts` and namespace folders `src/i18n/{locale}/{namespace}/index.ts`; runtime dictionaries expose message functions on `LL`. In Svelte, `$LL` is the store subscription syntax for the generated `LL` store, not a separate proxy export. |
 | Scope types | Locale plus namespace folder; the namespace name is a key-path segment (`dashboard.title`). No component-local, provider or isolated message scope in the runtime. |
 | Default scope | The active locale's generated dictionary; namespace selection is the generated key path. There is no automatic runtime fallback to the base locale; prefill/copy the base translation or manage a fallback in the app. |
 | Selection | Locale from the app/framework adapter and async load functions; namespace from the generated folder/key path; literal `LL.path()` calls. No per-call scope option. |
 | Block syntax | None. |
 | Lookup order | Resolve the function path in the loaded locale dictionary (`LL.dashboard.title()`); the function is absent or returns an empty string when that locale is not loaded; no locale fallback in the runtime. |
-| Ownership | One generated dictionary per locale/namespace; the proxy or adapter holds the active dictionary. |
+| Ownership | One generated dictionary per locale/namespace; the `LL` object/store or framework adapter holds the active dictionary. |
 | Static readability | Generated objects, keys and literal `LL.*` calls are readable; async locale loading and dynamically selected locale are runtime state. |
 | Write behavior | Writes edit generated locale objects/modules or namespace files; no block insertion; generated types and `satisfies` wrappers must be preserved. |
 | API consequence | Namespace is a folder/key path and locale is a dictionary module. Flat generated files are preset resources; no message layer or namespace separator rule beyond nested object paths. |
@@ -456,7 +479,7 @@ Surveyed on 2026-12-16 from package source, types and documentation (evidence le
 
 ## Phase 4 results: file and module registries
 
-Surveyed on 2026-12-16 from package source, types, runtime docs and current presets. `node-polyglot` 2.6.0 and `svelte-i18n` 4.0.1 are also exercised by the conformance suite; the other runtimes are source or preset evidence (level 1, with runtime details noted as unverified).
+Surveyed on 2026-12-16 from package source, types, runtime docs and current presets. `i18next`, `node-polyglot`, `svelte-i18n`, `@lingui/core` and `@vscode/l10n` have Node-loadable runtime adapters in the conformance suite; `cargo-i18n`, `i18nice` and the Ruby runtimes are source/preset evidence only (non-Node runtimes cannot enter the current conformance suite).
 
 ### i18next `src` and module loading (i18next 27.2.13)
 
@@ -467,44 +490,45 @@ Surveyed on 2026-12-16 from package source, types, runtime docs and current pres
 | Default scope | Namespace defaults, `fallbackNS` and language fallback are unchanged. A namespace can be unavailable until `loadNamespaces`/backend loading completes; `hasLoadedNamespace` reports readiness. |
 | Selection | Backend `loadPath`/options and `ns`/`lng` arguments; runtime lazy loading; literal namespace and language options where configured. |
 | Block syntax | None. |
-| Lookup order | Same namespace then language chain as i18next; a namespace still loading may miss until its resources arrive. |
+| Lookup order | Same namespace then language chain as i18next: requested namespace chain (including `fallbackNS`) is outer, language fallback hierarchy is inner. A namespace still loading may miss until its resources arrive. |
 | Ownership | Each backend load stores language/namespace resources in the instance store; a custom backend can map the same key to separate files per namespace. |
 | Static readability | Literal resources and init options are readable. Backend `loadPath`, dynamic module imports and namespaces loaded on demand are runtime config; the current preset does not read backend paths, so users provide resource patterns. |
 | Write behavior | Writes go to the configured namespace resource files; no block insertion. |
 | API consequence | No new layer. Backend loading is a carrier/runtime concern; resource patterns or a future config hook can expose loadPath without changing core. |
-| Evidence | `i18next` 27.2.13 `index.d.ts` (`BackendModule`, `use`, `loadNamespaces`, `hasLoadedNamespace`) and `dist/esm/i18next.js` (`Connector`, `loadNamespaces`); current i18next preset. |
+| Evidence | `i18next` 27.2.13 `index.d.ts` (`BackendModule`, `use`, `loadNamespaces`, `hasLoadedNamespace`) and `dist/esm/i18next.js` (`Connector`, `loadNamespaces`, `extractFromKey` namespace/language order); current i18next preset and conformance adapter. |
 
-### cargo-i18n 0.2.13 (Fluent / i18n-embed)
+### cargo-i18n CLI 0.2.13 (i18n-embed 0.16.0 / i18n-embed-fl 0.10.1)
 
 | Field | Finding |
 | --- | --- |
-| Containers | Fluent files at `{assets_dir}/{locale}/*.ftl`, configured by `i18n.toml` (`fluent.assets_dir`, default `i18n`); Rust source calls the `fl!` macro. |
+| Runtime and version | CLI crate `cargo-i18n` 0.2.13; runtime crates `i18n-embed` 0.16.0 and `i18n-embed-fl` 0.10.1. |
+| Containers | Fluent files at `{assets_dir}/{locale}/*.ftl`, configured by `i18n.toml` (`fluent.assets_dir`, default `i18n`); `i18n-embed/src/fluent.rs` loads the Fluent assets and `i18n-embed-fl/src/lib.rs` provides the `fl!` macro; `cargo-i18n/src/` contains the CLI manifest handling. |
 | Scope types | None beyond the Fluent message id and locale; `fl!` can take a loader plus an id, or an id and an attribute. Attributes are derived keys (`{key}.*`). |
-| Default scope | The selected locale's Fluent assets; `fallback_language` in `i18n.toml` is read as the source locale. Runtime fallback loading was not executed in this pass. |
+| Default scope | The selected locale's Fluent assets; `fallback_language` in `i18n.toml` is the source and fallback language read by the Fluent loader (`i18n-embed/src/fluent.rs`). |
 | Selection | `i18n.toml` `fluent.assets_dir` and `fallback_language`; Rust `fl!` macro calls; no runtime scope option. |
 | Block syntax | None; `.ftl` files are separate locale resources. |
-| Lookup order | Fluent message id lookup in the selected locale, with attributes as derived keys; exact runtime fallback not verified here. |
+| Lookup order | Fluent message id lookup in the selected locale language chain, then the loader's `fallback_language`, with attributes as derived keys; missing returns the key. |
 | Ownership | Each crate/locale `.ftl` file owns message ids; one `i18n.toml` per project root is read by x18n, while a workspace with per-crate manifests needs explicit resources. |
 | Static readability | `.ftl` files, `i18n.toml` and literal `fl!` ids are readable. The Fluent runtime loader and dynamic message ids are runtime state; gettext (`tr!`, `.po`) is outside this preset. |
 | Write behavior | Writes edit the crate's `.ftl` files; no block insertion. |
 | API consequence | Fluent asset layout and fallback language are preset config. No namespace or message layer; per-crate workspace manifests are a resource-pattern follow-up. |
-| Evidence | `cargo-i18n` 0.2.13 release; `plans`/preset `cargo-i18n` docs and source (`i18n.toml`, `fl!` patterns, derived attributes); Fluent syntax from the Fluent preset/conformance. |
+| Evidence | `cargo-i18n` 0.2.13 `src/main.rs` and `README.md`; `i18n-embed` 0.16.0 `src/fluent.rs`; `i18n-embed-fl` 0.10.1 `src/lib.rs` and `README.md`; current cargo-i18n preset and docs. |
 
 ### i18nice 0.16.0 (and python-i18n)
 
 | Field | Finding |
 | --- | --- |
-| Containers | YAML/JSON locale files named by the default `{namespace}.{locale}.{format}`, under `translations/` or `locales/`; file folders add namespace segments; each file starts with the locale root key. |
+| Containers | YAML/JSON locale files named by the default `{namespace}.{locale}.{format}`, under `translations/` or `locales/`; file folders add namespace segments; each file starts with the locale root key. `use_locale_dirs` selects the layout `locales/{locale}/{namespace}.{format}` with `skip_locale_root_data`; the current preset does not read that layout. |
 | Scope types | Namespace from the filename/folder path (key prefix such as `admin.foo.hi`) plus nested message paths; no component or parent scope. |
-| Default scope | The `t` call's locale and default namespace; plural keys are sub-keys (`zero`, `one`, `few`, `many`) of the called key. Runtime default-locale and fallback configuration was not executed here. |
-| Selection | `load_path` and `filename_format` config determine resources; literal `i18n.t('key')` / `t('key')` calls; `skip_locale_root_data` is not supported by the preset. |
+| Default scope | The `t` call's locale and default namespace; plural keys are sub-keys (`zero`, `one`, `few`, `many`). `pluralize` does not use locale CLDR rules: `count == 0` selects `zero`, `count == 1` selects `one`, `count <= plural_few` (default 5) selects `few`, and otherwise `many`; there is no `other` branch. Config `fallback` defaults to `None`; when set, `t` searches the fallback locale and retranslates on a miss. |
+| Selection | `load_path`, `filename_format`, `use_locale_dirs`, `skip_locale_root_data`, `plural_few` and `fallback` config determine resources and lookup; literal `i18n.t('key')` / `t('key')` calls. |
 | Block syntax | None. |
-| Lookup order | Namespace then nested path in the locale dictionary; plural sub-keys follow the active locale's plural rules; runtime fallback details unverified. |
-| Ownership | The locale file and namespace path own the message; locale root wraps all keys in the file. |
-| Static readability | Locale files, namespace paths and literal Python calls are readable; runtime locale/fallback configuration is project runtime state. |
+| Lookup order | Namespace then nested path in the active locale dictionary; fixed plural thresholds; on a miss, the configured fallback locale is tried; `on_missing_translation`/`on_missing_plural` handle the final miss. |
+| Ownership | The locale file and namespace path own the message; the locale root wraps all keys in the file. |
+| Static readability | Locale files, namespace paths and literal Python calls are readable; runtime locale/fallback/plural settings are project runtime state. |
 | Write behavior | Writes edit the locale YAML/JSON inside the locale root; no block insertion. |
-| API consequence | Namespace is a file/folder prefix and keys are nested objects; `localeRoot` transform and percent-brace placeholders are preset data. No new layer. |
-| Evidence | `i18nice` 0.16.0 release; current i18nice preset and docs (`filename_format`, namespace paths, plural sub-keys, locale root); runtime fallback details marked unverified. |
+| API consequence | Namespace is a file/folder prefix and keys are nested objects. Fixed plural thresholds, fallback config and `use_locale_dirs` are preset data or divergences; `localeRoot` transform and percent-brace placeholders are preset data. |
+| Evidence | `i18nice` 0.16.0 `i18n/translator.py` (`t`, `pluralize`), `i18n/config.py` (defaults `fallback: None`, `plural_few: 5`, `use_locale_dirs: False`), `i18n/resource_loader.py` (locale dirs), `README.md`; current i18nice preset and docs. |
 
 ### ruby-rails (Rails 8.1.4 / i18n 1.15.2)
 
@@ -520,7 +544,7 @@ Surveyed on 2026-12-16 from package source, types, runtime docs and current pres
 | Static readability | YAML keys, literal `t` calls and view-relative lazy paths are readable; Rails config for default/fallback locales and dynamic keys are runtime state. |
 | Write behavior | Writes edit the YAML tree under the file's locale root; no block insertion. |
 | API consequence | Nested keys plus a view-path-derived prefix (like a scope/prefix), with locale-root transform and percent-brace placeholders as preset data. Runtime fallback config can be a follow-up config hook. |
-| Evidence | `rails` 8.1.4 and `i18n` 1.15.2 releases; current ruby-rails preset and docs (resource patterns, `localeRoot`, `railsLazyKey`, view suffix rules). |
+| Evidence | `rails` 8.1.4 and `i18n` 1.15.2 releases; current ruby-rails preset and docs (resource patterns, `localeRoot`, `railsLazyKey`, view suffix rules). Source/preset evidence, not executed. |
 
 ### polyglot 2.6.0 (node-polyglot)
 
@@ -554,21 +578,71 @@ Surveyed on 2026-12-16 from package source, types, runtime docs and current pres
 | API consequence | Flat/nested dictionaries with locale fallback and global stores; no namespace or message layer. The conformance suite exercises fallback, plurals and fresh-module isolation already. |
 | Evidence | `svelte-i18n` 4.0.1 `dist/runtime.js` (`lookup`, `getPossibleLocales`, `getSubLocales`, `addMessages`, `init`, `registerLocaleLoader`); package README; conformance adapters and isolation test. |
 
+### @lingui/core 6.13.0
+
+| Field | Finding |
+| --- | --- |
+| Containers | Compiled catalogs per locale loaded with `i18n.load(locale, messages)` or `loadAndActivate`; catalogs come from `.po` extraction and compilation, with flat message ids or descriptors; no SFC blocks. |
+| Scope types | Locale catalog per `i18n` instance (`i18n` singleton or `setupI18n()`); no namespaces, component scope or parent chain. Macros are compiled at build time. |
+| Default scope | The active locale catalog; `i18n._` and its `i18n.t` alias read the active catalog by id or descriptor; missing handler handles a miss. |
+| Selection | `i18n.load`, `loadAndActivate`, `activate`; literal message ids/descriptors from macros or calls; no per-call scope option. |
+| Block syntax | None. |
+| Lookup order | Exact flat id/descriptor in the active locale catalog; ICU MessageFormat formatting; no namespace or locale fallback chain in the core runtime. |
+| Ownership | One catalog per locale per instance; the same id is separate for each locale; no file-local resource. |
+| Static readability | Catalog ids, compiled messages and literal calls/macros are readable; runtime locale changes and catalog loading are runtime state. |
+| Write behavior | Writes update compiled catalogs or source `.po` extraction files; flat ids, no block insertion. |
+| API consequence | Flat message ids and ICU messages; instance locale only; no message layer. |
+| Evidence | `@lingui/core` 6.13.0 `dist/shared/core.Ct0EJVMB.d.mts` (`I18n.load`, `loadAndActivate`, `activate`, `_`, `t`, `setupI18n`), `README.md`; current lingui preset and conformance adapter. |
+
+### @vscode/l10n 0.0.18
+
+| Field | Finding |
+| --- | --- |
+| Containers | One configured translation bundle for the current locale through `l10n.config({ contents, fsPath or uri })`; the key is the source message string or message descriptor (`message` plus args/comment). |
+| Scope types | Process/module-global instance bundle; no namespaces, component scope, parent chain or locale fallback. |
+| Default scope | `l10n.t(message, ...args)` returns the translated string from the configured bundle or the original message; no lookup path beyond the flat source string/id. |
+| Selection | Runtime `l10n.config` loaded by the extension process/host; no scope option. |
+| Block syntax | None. |
+| Lookup order | Exact flat source message lookup in the configured bundle; no nested paths, locale fallback or namespace chain. |
+| Ownership | One bundle for the process; the extension host/loader owns it. |
+| Static readability | Literal message strings/descriptors are readable; the configured bundle and extension-host locale are runtime state. |
+| Write behavior | Writes update extension l10n bundle files; no block insertion. |
+| API consequence | Flat source-string keys, no layer or namespace; the conformance adapter covers message formatting only. |
+| Evidence | `@vscode/l10n` 0.0.18 `README.md` and `dist/main.d.ts`; current vscode-extension preset and conformance adapter. |
+
+## Capability comparison and core API surface
+
+The survey separates invariants shared across runtimes from syntax, config and tree-dependent behavior that belongs in a preset or a documented divergence. The API consequence column in each phase is collected here before reading D51 to D58.
+
+| Concern | Common rule across runtimes | Differences seen in the survey | Core exposes / preset supplies |
+| --- | --- | --- | --- |
+| Message identity and layer | A message is identified by layer, host file set when it is file-local, namespace/path and locale. Shared messages read every file; a file-layer message is read only by its host files first. | vue-i18n and fluent-vue have component-local resources; a shared `src` block attaches to each referencing host, not to global; react-intl, ngx-translate and Angular providers use context or service scopes; fluent-react has only provider context; gravity-ui has keyset containers. | Core: `MessageLayer`, `Resource.layer`, `file`/`hosts` and `block`, `Resource.id` over path/block/locale/namespace, message identity by resource. Preset/finder: classify blocks/resources and host sets. Divergences: provider/context, service-tree and keyset/runtime scope where not static. |
+| Containers and block location | Messages live in resources that may be files, SFC blocks, generated modules or inline objects; edits still address a source range or file location. | `<i18n locale>`, `<i18n global>` and `globalSFCScope`; fluent-vue `<fluent locale>` (no global attribute); generated modules in typesafe-i18n; gravity-ui keyset JSON; no blocks in fluent-react, ngx-translate, angular-localize, lingui, vscode-l10n or polyglot. | Core: `Resource.path`, `Resource.block`, source ranges, edit targets. Preset/finder: block tag, attributes, parsing and block layer hook (closed over preset config/root bundle data). Divergence: inline/runtime providers and conditional block activation. |
+| Lookup and fallback | Resolution is evaluated per locale through a preset-ordered chain; core does not assume local-layer-per-locale before global for every runtime. | vue-i18n local composer completes its locale fallback chain in the file layer before the global composer; i18next resolves requested namespaces/`fallbackNS` outer and language hierarchy inner; next-intl has strict namespace subtrees; nuxt-i18n-micro resolves active route/index then fallback route/index chunks; svelte-i18n has sub-locale and `fallbackLocale`; Rails/i18next fallback is config-driven. | Core: lookup order, message resolution and locale-aware reachability over preset-supplied ordered steps. Preset data: locale fallback chain, namespace default/fallback/separators, route/chunk order and namespace path rules. |
+| Namespace and key semantics | A key is an opaque spelling in a namespace or keyset; the runtime decides how separators and nested paths split it. | i18next uses namespace and key separators; next-intl resolves dot paths inside a namespace; next-international uses a flat dot prefix and `#` plural keys; react-intl and angular-localize treat dots as literal id characters; gravity-ui uses keyset names; laravel, ruby-rails and i18nice use root/path transforms; lingui/vscode-l10n use flat source ids. | Core: namespace/key separator data, prefix bindings and flat/nested key handling. Preset data: the exact separator, path/root transform and derived-key rules. There is no universal namespace runtime type in core. |
+| Scope selection and call binding | A call reads the layer, namespace, prefix and block/resource its static binding selects; dynamic binding is conservative. | Literal `useScope` and block presence in vue-i18n; component block overrides in fluent-vue with root bundle matching; provider tokens in angular-i18next; Angular injector child services in ngx-translate; prefix/folder scopes in transloco; provider/context scope in React libraries; keysets in gravity-ui; view-path lazy lookups in Rails; view/route prefixes in nuxt-i18n-micro. | Core: `CallSpec.layer`, resolved usage binding with layer/file/namespace/keyPrefix/resource/block and fallback declaration for unknown bindings. Preset/scanner: parse bindings, options and project provider/route/root-bundle data. Divergence: tree or runtime-selected scope. |
+| Write and block insertion | Core chooses the target by locale, namespace, layer, resource identity and host; the surface only applies the resulting plan. | New locales in vue-i18n may need `<i18n locale>`; fluent-vue needs `<fluent locale>`; global blocks and `src` blocks have distinct resource identities and owners; react-intl, angular-localize, lingui, vscode-l10n and polyglot write flat files; Rails and i18nice rewrite under a locale root; gravity-ui writes keyset JSON. | Core: target selection, identity, plan/stale checks. Finder/preset: block insertion, tag, attributes and format; format plugins: content edits; stock placement hooks: `resolveNew`/`resolveKey`. Ambiguous duplicates in global layer require resource identity. |
+| Project config and discovery | Runtime facts come from literal project config, source syntax and runtime docs, not from a library hardcoded in core. | `i18n.toml` in cargo-i18n; `angular.json` in angular-localize; `globalSFCScope` and root Fluent bundle locales; i18next backend `loadPath`; Rails locale/fallback and i18nice `fallback`/`use_locale_dirs`; nuxt-i18n-micro `translationDir`; generated locale layouts. | Core: config hooks, resource patterns and `explain()` origins. Preset: read its own config fields and expose literal values as resource/scope data. Unverified runtime config stays documented. |
+| Static readability and divergences | Static analysis claims only what literal source, layout or project config supports. | Component-tree `parent`, mixed-block `__i18nGlobal` activation, fluent-vue block with no matching root bundle locale, next-international scoped `#other` fallback bug, i18nice fixed plural thresholds, gravity-ui zero priority, React provider/context, Angular child-service/provider changes, nuxt-i18n-micro active route, dynamic options and composers returned from helpers are not static. | Core: conservative answers and no runtime evaluation. Preset/finder: project scans where syntax makes it readable. Conformance: named divergence entries with an issue, removed when the runtime agreement is fixed. |
+| Runtime verification | Every observed runtime fact should become a Node conformance case with its package version; non-Node runtimes stay source-level evidence or fixture tests. | Existing cases cover lookup, syntax, placeholders, plurals, locale fallback and fresh runtime state; Phase 1 adds vue-i18n component scopes with three tracked gaps. Adapters cover base engines; binding-specific behavior and non-Node runtimes need separate coverage. | Core: public API used by adapters. Test suite: adapters, fixtures, `.vue` scope cases and known divergences; `plans/05-builtins.md` lists aliases versus real bindings and missing Node-loadable adapters. |
+
+Core exposes types and rules; presets supply data and hooks; built-in plugins parse, scan and edit one library's syntax; anything else is a documented divergence. This is the chain from the survey tables through D51 to D58.
+
 ## Next survey plan
 
-All four survey phases are recorded. No new core API should be designed from a single runtime; settle the open questions below in a decisions entry, then split the core/preset refactor into small PRs in this order:
+All four survey phases are recorded, and the open questions are proposed as D51 to D58 in [decisions.md](./decisions.md). Split the core/preset refactor into small PRs after those decisions are agreed:
 
 1. Generic block insertion hook: remove core planner's Vue block and format hardcoding and let the finder/preset provide insertion.
-2. Per-block layer plus `<i18n global>` / `globalSFCScope`, then align `src` ownership with plan D5.
-3. Locale-aware usage/unused and coverage reachability.
-4. Extraction binding layer and per-call `useScope` reading.
+2. Per-block layer plus `<i18n global>` / `globalSFCScope`, multi-host `src` file resources and preset config inputs.
+3. Preset-ordered locale/layer resolution and locale-aware usage/unused/coverage reachability.
+4. Extraction binding and per-call `useScope` reading using the full call binding.
 5. Incremental resource index invalidation and bench coverage.
 
-Follow-ups from the survey before or alongside the refactor:
+Conformance follow-ups from the survey (separate from this decisions PR):
 
-- Verify `src` block ownership and duplicate `src` references across components for vue-i18n, nuxt-i18n and fluent-vue.
-- Add namespace-specific conformance cases for i18next `fallbackNS`/`defaultNS`, next-intl strict namespace lookup, next-international flat scope and `#` plural keys, nuxt-i18n-micro route chunks, and react-intl flat key separators.
-- Keep `keySeparator`/`nsSeparator` as preset data: i18next uses both, next-intl uses dot-path namespace resolution, and react-intl and angular-localize treat dots as literal id characters.
-- Record provider/context scope (react-intl, react-i18next, next-intl nested providers), Angular child services/providers (ngx-translate, angular-i18next, transloco scopes) and active-route scope (nuxt-i18n-micro) as documented divergences or preset project data unless a static scope hook is designed.
-- Confirm message id handling for angular-localize and namespace-folder paths for typesafe-i18n in conformance/resource tests.
-- Keep the current core API unchanged until the open questions below are settled in a decisions entry.
+- Extend `test/conformance/adapters/types.ts` `Fixture`/`RenderQuery` to support namespace, keyset, scope, route and block layer inputs, or add capability-specific adapters.
+- Fix the `nuxt-i18n-micro` adapter (`supportsLocaleFallback: false` and missing route/root chunk fallback) and add `next-international`, `typesafe-i18n`, `laravel-vue-i18n` and `@angular/localize` Node-loadable adapters or fixture comparisons where possible.
+- Distinguish aliases from real binding coverage in `plans/05-builtins.md`: react-i18next, svelte-i18next, angular-i18next, ember-intl, adonisjs and fluent-react currently exercise only their base engine.
+- Add cases for i18next namespaces/`fallbackNS`/`keyPrefix`; next-intl strict namespace; next-international flat scope, `#zero` and scoped `#other` bug; nuxt-i18n-micro route/index chunks; react-intl flat separator; gravity-ui keysets, zero priority and fallback; lingui; vue-i18n locale fallback order, mixed blocks, duplicate same-locale blocks, legacy mode and compile-time `src`; fluent-vue root bundle locale dependency and `src`; and updated `divergences.ts` entries.
+- Record source-level fixture expectations for non-Node runtimes (Angular compiler, Ruby, Python, Rust) without claiming runtime conformance.
+- Keep the current core API unchanged until D51 to D58 are agreed.
