@@ -76,9 +76,9 @@ Two rules fall out of the table:
 Two words carry the model.
 
 - **Layer**: where a message lives, `global` or `file`. Every message has one.
-- **File layer resource**: a resource whose messages belong to one source file. Its `file` is the host that owns it. A resource on disk has no `file`.
+- **File layer resource**: a resource whose messages belong to one or more source host files. A single-host resource sets `file`; a multi-host shared `src` resource sets `file: undefined` and `hosts: readonly string[]`; a resource on disk has no host.
 
-A message is identified by `(layer, file?, namespace, path)`. The key string stays `ns:a.b.c`, because neither the layer nor the file enters it. Code keeps writing `t('buy')`.
+A message is identified by `(layer, host set, namespace, path)`. A `Resource.id` is stable over `(path, optional block index, locale, namespace)`. The key string stays `ns:a.b.c`, because neither the layer nor the host enters it. Code keeps writing `t('buy')`.
 
 The layer is a property of the **resource**, not of the usage:
 
@@ -130,10 +130,10 @@ One table becomes two. A file layer message lives in the table of its host file,
 
 ```text
   global:  messages[KeyString][locale]        = Message[]
-  file:    messages[file][KeyString][locale]  = Message[]
+  file:    messages[hosts][KeyString][locale] = Message[]   (hosts is one or more owner files)
 ```
 
-The two tables share the same `Message` objects, so this is one extra index level, not a copy. Only components with blocks get a file row. Lookup is two map reads, never a scan over resources.
+The two tables share the same `Message` objects, so this is one extra index level, not a copy. A multi-host resource has an owner set; lookup for a usage in any owner file finds the same resource. Only components with blocks get a file row. Lookup is two map reads, never a scan over resources.
 
 ## Writes
 
