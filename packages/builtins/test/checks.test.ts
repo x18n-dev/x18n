@@ -1,7 +1,36 @@
 import type { CheckSetting, JsonValue, UserConfig } from '@x18n/core'
 import { describe, expect, it } from 'vitest'
+import { allChecks } from '../src/checks'
 import { doubleBraces, nesting, placeholders } from '../src/placeholders'
 import { createTestProject, json } from './_utils'
+
+describe('built-in check ids', () => {
+  // Bare ids that shipped before the `x18n:` prefix convention. Do not add new ids here.
+  const legacyIds = [
+    'dynamic-key',
+    'empty-translation',
+    'glossary',
+    'hard-string',
+    'identical-to-source',
+    'invalid-syntax',
+    'key-conflict',
+    'key-style',
+    'locale-code-conflict',
+    'missing-key',
+    'missing-translation',
+    'param-mismatch',
+    'placeholder-mismatch',
+    'redundant-translation',
+    'review-changes-requested',
+    'stale-translation',
+    'unused-key',
+  ]
+
+  it('prefixes every built-in check except the legacy ids', () => {
+    const bare = allChecks.map(check => check.id).filter(id => !id.startsWith('x18n:')).sort()
+    expect(bare).toEqual(legacyIds)
+  })
+})
 
 describe('x18n:required-locales', () => {
   function requireLocales(locales: JsonValue): CheckSetting {
