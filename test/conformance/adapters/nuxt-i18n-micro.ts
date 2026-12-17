@@ -1,5 +1,5 @@
 import type { Fixture, RenderQuery, RenderResult, RuntimeAdapter, RuntimeInstance } from './types'
-import { hasTranslationValue, interpolate, resolveTranslation, tokenize } from '@i18n-micro/core'
+import { interpolate, tokenize, TranslationHelper } from '@i18n-micro/core'
 import { packageVersion } from './version'
 
 function microPlaceholders(message: string): string[] {
@@ -20,7 +20,7 @@ export const nuxtI18nMicroAdapter: RuntimeAdapter = {
   preset: 'nuxt-i18n-micro',
   version: packageVersion('@i18n-micro/core'),
   placeholderSyntaxIds: ['braces'],
-  supportsLocaleFallback: false,
+  supportsLocaleFallback: true,
   supportsSyntaxValidation: false,
   supportsPluralCategories: false,
   parseMessage(message) {
@@ -29,19 +29,44 @@ export const nuxtI18nMicroAdapter: RuntimeAdapter = {
     }
   },
   create(fixture: Fixture): RuntimeInstance {
-    const trees = new Map<string, Record<string, unknown>>()
+    const helper = new TranslationHelper()
+    const fallback = fixture.fallbackLocale || undefined
     for (const locale of fixture.locales) {
-      trees.set(locale, {
-        ...(fixture.messages[locale] ?? {}),
-      })
+      const routes = fixture.routes?.[locale]
+      const root = routes?.index ?? fixture.messages[locale] ?? {}
+      helper.setTranslations(locale, root as never, 'index')
+      for (const [route, tree] of Object.entries(routes ?? {})) {
+        if (route !== 'index')
+          helper.setTranslations(locale, tree as never, route)
+      }
     }
+
+    function lookupLocal(locale: string, route: string, key: string): unknown | null {
+      const routes = route === 'index' || route === ''
+        ? ['index']
+        : [route, 'index']
+      for (const name of routes) {
+        const value = helper.getTranslation(locale, name, key)
+        if (value !== null)
+          return value
+      }
+      return null
+    }
+
+    function lookup(locale: string, route: string, key: string): unknown | null {
+      const local = lookupLocal(locale, route, key)
+      if (local !== null || !fallback || fallback === locale)
+        return local
+      return lookupLocal(fallback, route, key)
+    }
+
     return {
-      has(key, locale) {
-        return hasTranslationValue(trees.get(locale), key)
+      has(key, locale, options) {
+        return lookupLocal(locale, options?.route ?? 'index', key) !== null
       },
       render(query: RenderQuery): RenderResult {
-        const tree = trees.get(query.locale)
-        const value = resolveTranslation(tree, query.key)
+        const route = query.route || 'index'
+        const value = lookup(query.locale, route, query.key)
         if (typeof value !== 'string') {
           return {
             text: query.key,

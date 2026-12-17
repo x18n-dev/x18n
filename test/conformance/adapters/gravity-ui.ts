@@ -1,4 +1,4 @@
-import type { Fixture, RenderQuery, RenderResult, RuntimeAdapter, RuntimeInstance } from './types'
+import type { Fixture, LookupOptions, RenderQuery, RenderResult, RuntimeAdapter, RuntimeInstance } from './types'
 import { I18N } from '@gravity-ui/i18n'
 import { flattenMessages } from './shared'
 import { packageVersion } from './version'
@@ -28,6 +28,18 @@ function gravityPlaceholders(message: string): string[] {
   return [...names].sort()
 }
 
+function keysetsOf(fixture: Fixture, locale: string): Record<string, Record<string, string>> {
+  const groups = fixture.keysets?.[locale]
+  const keysets: Record<string, Record<string, string>> = {
+    default: flattenMessages(fixture.messages[locale] ?? {}),
+  }
+  if (groups) {
+    for (const [name, tree] of Object.entries(groups))
+      keysets[name] = flattenMessages(tree)
+  }
+  return keysets
+}
+
 export const gravityUiAdapter: RuntimeAdapter = {
   id: 'gravity-ui-i18n',
   family: 'gravity',
@@ -50,21 +62,19 @@ export const gravityUiAdapter: RuntimeAdapter = {
         ? { fallbackLang: fallback }
         : {}),
     })
-    for (const locale of fixture.locales) {
-      i18n.registerKeysets(locale, {
-        default: flattenMessages(fixture.messages[locale] ?? {}),
-      })
-    }
+    for (const locale of fixture.locales)
+      i18n.registerKeysets(locale, keysetsOf(fixture, locale))
     return {
-      has(key, locale) {
-        return i18n.has('default', key, locale)
+      has(key: string, locale: string, lookup: LookupOptions = {}) {
+        return i18n.has(lookup.keyset ?? 'default', key, locale)
       },
       render(query: RenderQuery): RenderResult {
+        const keyset = query.keyset ?? 'default'
         try {
-          const direct = i18n.has('default', query.key, query.locale)
-          const inherited = fallback !== undefined && fallback !== query.locale && i18n.has('default', query.key, fallback)
+          const direct = i18n.has(keyset, query.key, query.locale)
+          const inherited = fallback !== undefined && fallback !== query.locale && i18n.has(keyset, query.key, fallback)
           i18n.setLang(query.locale)
-          const text = String(i18n.i18n('default', query.key, { ...query.params }))
+          const text = String(i18n.i18n(keyset, query.key, { ...query.params }))
           return {
             text,
             missing: !direct && !inherited,

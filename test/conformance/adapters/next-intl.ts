@@ -1,8 +1,22 @@
-import type { Fixture, RenderQuery, RenderResult, RuntimeAdapter, RuntimeInstance } from './types'
+import type { Fixture, LookupOptions, RenderQuery, RenderResult, RuntimeAdapter, RuntimeInstance } from './types'
 import { parse } from '@formatjs/icu-messageformat-parser'
 import { createTranslator } from 'use-intl/core'
 import { icuPlaceholders } from './icu'
 import { packageVersion } from './version'
+
+function translatorFor(fixture: Fixture, locale: string, namespace: string | undefined): ReturnType<typeof createTranslator> | undefined {
+  const messages = fixture.messages[locale]
+  if (messages === undefined)
+    return undefined
+  return createTranslator({
+    locale,
+    messages,
+    ...(namespace
+      ? { namespace }
+      : {}),
+    onError: () => {},
+  })
+}
 
 export const nextIntlAdapter: RuntimeAdapter = {
   id: 'next-intl',
@@ -30,29 +44,32 @@ export const nextIntlAdapter: RuntimeAdapter = {
   },
   create(fixture: Fixture): RuntimeInstance {
     const translators = new Map<string, ReturnType<typeof createTranslator>>()
-    for (const locale of fixture.locales) {
-      translators.set(locale, createTranslator({
-        locale,
-        messages: fixture.messages[locale] ?? {},
-        onError: () => {},
-      }))
+    function translator(locale: string, namespace: string | undefined): ReturnType<typeof createTranslator> | undefined {
+      const key = `${locale}\u0000${namespace ?? ''}`
+      let found = translators.get(key)
+      if (!found) {
+        found = translatorFor(fixture, locale, namespace)
+        if (found)
+          translators.set(key, found)
+      }
+      return found
     }
     return {
-      has(key, locale) {
-        return translators.get(locale)?.has(key) ?? false
+      has(key: string, locale: string, lookup: LookupOptions = {}) {
+        return translator(locale, lookup.namespace)?.has(key) ?? false
       },
       render(query: RenderQuery): RenderResult {
-        const translator = translators.get(query.locale)
-        if (!translator) {
+        const translatorInstance = translator(query.locale, query.namespace)
+        if (!translatorInstance) {
           return {
             text: '',
             missing: true,
             error: `Unknown locale ${query.locale}`,
           }
         }
-        const missing = !translator.has(query.key)
+        const missing = !translatorInstance.has(query.key)
         try {
-          const text = String(translator(query.key, query.params
+          const text = String(translatorInstance(query.key, query.params
             ? { ...query.params }
             : undefined))
           return {
