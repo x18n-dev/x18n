@@ -3,9 +3,9 @@ import type { Setup } from '../resolve'
 import type { FileLayer } from '../resource-hosts'
 import type { KeySeparator } from '../types/config'
 import type { FileEvent, Host } from '../types/host'
-import type { Diagnostic, KeyString, LocaleCode, LocaleInfo, Message, MessageLayer, MessageLeaf, MessageNode, MessageTree, Resource, ResourceId, TextRange, Usage } from '../types/model'
+import type { CallBinding, Diagnostic, KeyString, LocaleCode, LocaleInfo, Message, MessageLayer, MessageLeaf, MessageNode, MessageTree, Resource, ResourceId, TextRange, Usage } from '../types/model'
 import type { FinderCache, FinderContext, HardString, HistoryContext, KeyFile, ParseResult, ResolutionQuery, ResolutionStep, ScanResult, SourceFile } from '../types/plugin'
-import type { Analysis, KeyInfo, KeyTarget, Project, ProjectChange, ProjectExplanation, ResourceNode, SearchMatch, SearchOptions, UsageMatch } from '../types/project'
+import type { Analysis, KeyInfo, KeyTarget, Project, ProjectChange, ProjectExplanation, ResourceNode, SearchMatch, SearchOptions, SourceKeyBinding, UsageMatch } from '../types/project'
 import type { MachineRecord, ReviewData, ReviewFilter, ReviewThread } from '../types/review'
 import type { ResourceState } from './analysis'
 import type { ReviewSource } from './planner'
@@ -1296,6 +1296,53 @@ export function createProject(options: CreateProjectOptions): Project {
     })
   }
 
+  function callBindingOf(usage: Usage): CallBinding {
+    const host = usage.layer === 'file'
+      ? usage.file
+      : undefined
+    const namespace = namespaced
+      ? usage.key === undefined
+        ? usage.scopeNamespace
+        : splitNamespace(usage.key, true).namespace
+      : undefined
+    let resource: Resource | undefined
+    let hosts: readonly string[] | undefined
+    if (host !== undefined) {
+      const owned = [
+        ...resourceStates.values(),
+      ].map(state => state.resource).filter(item => item.layer === 'file' && resourceHosts(item).includes(host))
+      hosts = [
+        ...new Set(owned.flatMap(resourceHosts)),
+      ].sort()
+      const inLocale = owned.filter(item => item.locale === sourceLocale)
+      if (inLocale.length === 1)
+        resource = inLocale[0]
+    }
+    return {
+      layer: usage.layer,
+      ...host === undefined
+        ? {}
+        : {
+            file: host,
+            hosts,
+          },
+      ...namespace === undefined
+        ? {}
+        : { namespace },
+      ...usage.scopePrefix === undefined
+        ? {}
+        : { keyPrefix: usage.scopePrefix },
+      ...resource === undefined
+        ? {}
+        : {
+            resource: resource.id,
+            ...resource.block === undefined
+              ? {}
+              : { block: resource.block.index },
+          },
+    }
+  }
+
   function resolveFileUsages(path: string, state: FileState): Usage[] {
     let list = resolved.get(state)
     if (!list) {
@@ -1306,13 +1353,17 @@ export function createProject(options: CreateProjectOptions): Project {
         const usage = resolver.resolve(candidate, scopes, path, 'scanner', key => hasIndexedKey(key, candidate.layer === 'file'
           ? path
           : undefined))
-        return usage.layer === 'file' && !ownsLayer
+        const resolvedUsage = usage.layer === 'file' && !ownsLayer
           ? {
               ...usage,
-              layer: 'global',
+              layer: 'global' as const,
               file: undefined,
             }
           : usage
+        return {
+          ...resolvedUsage,
+          binding: callBindingOf(resolvedUsage),
+        }
       })
       resolved.set(state, list)
     }
@@ -2262,27 +2313,34 @@ export function createProject(options: CreateProjectOptions): Project {
   // Created on first use: most runs never translate.
   let translations: Translation | undefined
 
-  function sourceKeyAt(path: string, range: TextRange, key: KeyString, pending?: () => ReadonlySet<KeyString>): ReturnType<Project['sourceKeyAt']> {
+  function sourceKeyAt(path: string, range: TextRange, key: KeyString, binding?: SourceKeyBinding): ReturnType<Project['sourceKeyAt']> {
     const scopes = files.get(path)?.result.scopes ?? []
     const scope = resolver.scopeAt(scopes, path, range)
-    if (!namespaced && !scope.keyPrefix && !normalizers.length)
+    const bindingNamespace = namespaced
+      ? binding?.namespace
+      : undefined
+    const bindingPrefix = binding?.keyPrefix
+    if (!namespaced && !scope.keyPrefix && !bindingPrefix && !normalizers.length)
       return { raw: key, scope }
     const { namespace, rest } = splitNamespace(key, namespaced)
     const { separator } = config.namespace
     const explicit = namespace !== undefined && separator !== false
       ? `${namespace}${separator}${rest}`
       : undefined
-    const spellings = namespace === config.namespace.default
-      ? [rest, explicit]
-      : [explicit, rest]
+    const namespaceMatches = namespace === config.namespace.default || (bindingNamespace !== undefined && bindingNamespace === namespace)
+    const stripped: string[] = []
     for (const prefix of [
+      bindingPrefix,
       scope.keyPrefix,
       ...scope.otherPrefixes ?? [],
     ]) {
       const start = prefix && prefix + keyJoiner(config.keySeparator)
       if (start && rest.startsWith(start))
-        spellings.push(rest.slice(start.length))
+        stripped.push(rest.slice(start.length))
     }
+    const spellings = namespaceMatches
+      ? [rest, ...stripped, explicit]
+      : [explicit, rest, ...stripped]
     // Resolve as if extraction has already stored the selected message. Do not rely on namespace fallback.
     const raw = spellings.find((spelling) => {
       if (spelling === undefined)
@@ -2292,9 +2350,15 @@ export function createProject(options: CreateProjectOptions): Project {
         range,
         kind: 'call',
         dynamic: false,
+        ...bindingNamespace === undefined
+          ? {}
+          : { namespace: bindingNamespace },
+        ...bindingPrefix === undefined
+          ? {}
+          : { keyPrefix: bindingPrefix },
       } as const
-      const usage = resolver.resolve(candidate, scopes, path, 'scanner', k => k === key || hasIndexedKey(k) || pending?.().has(k) === true)
-      return usage.key === key && (!namespaced || spelling === explicit || namespace === scope.namespace)
+      const usage = resolver.resolve(candidate, scopes, path, 'scanner', k => k === key || hasIndexedKey(k) || binding?.pending?.()?.has(k) === true)
+      return usage.key === key && (!namespaced || spelling === explicit || namespace === scope.namespace || namespace === bindingNamespace)
     })
     return { raw, scope }
   }
@@ -2444,7 +2508,10 @@ export function createProject(options: CreateProjectOptions): Project {
         }
         return pending
       }
-      return selections.map(({ path, range, key }) => sourceKeyAt(path, range, key, pendingKeys).raw)
+      return selections.map(({ path, range, key, binding }) => sourceKeyAt(path, range, key, {
+        ...binding,
+        pending: pendingKeys,
+      }).raw)
     },
     keySlots: path => files.get(path)?.result.keySlots ?? [],
     hardStrings(path) {

@@ -2468,6 +2468,15 @@ describe('vue-i18n <i18n src> blocks', () => {
     expect(project.keys({ file: 'src/C.vue' })).not.toContain('shared')
     expect(project.analyze().undefinedUsages.map(usage => usage.path)).toEqual(['src/C.vue'])
     expect(project.get('shared', 'src/A.vue')?.usages.map(({ usage }) => usage.path).sort()).toEqual(['src/A.vue', 'src/B.vue'])
+    const fileUsage = project.usages().find(match => match.usage.path === 'src/A.vue' && match.usage.key === 'shared')!.usage
+    expect(fileUsage.binding).toMatchObject({
+      layer: 'file',
+      file: 'src/A.vue',
+      hosts: ['src/A.vue', 'src/B.vue'],
+    })
+    const globalUsage = project.usages().find(match => match.usage.path === 'src/C.vue' && match.usage.key === 'shared')!.usage
+    expect(globalUsage.binding).toMatchObject({ layer: 'global' })
+    expect(globalUsage.binding?.hosts).toBeUndefined()
     expect(project.get('shared', 'src/B.vue')?.usages.map(({ usage }) => usage.path).sort()).toEqual(['src/A.vue', 'src/B.vue'])
     await write(project, [
       {

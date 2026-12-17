@@ -4,6 +4,8 @@ import type { ExpressionSpan, ScanScope } from '../shared/js'
 import { createScanScope, isTextAttribute, loadParser, scanExpressions, scanSource } from '../shared/js'
 import { loadVueParser, parseSfc } from '../shared/vue-compiler'
 
+type ParseSync = typeof import('oxc-parser').parseSync
+
 // Raw template AST node types of @vue/compiler-core.
 const ELEMENT = 1
 const TEXT = 2
@@ -60,7 +62,9 @@ class TemplateScan {
         usages: result.usages.map(({ expression: _, ...usage }) => usage),
       })
     }
-    catch {}
+    catch {
+      // Not a key expression; leave the node to the other template scanners.
+    }
   }
 
   /** `v-t="'key'"` and `v-t="{ path: 'key' }"`. */
@@ -161,6 +165,41 @@ class TemplateScan {
   }
 }
 
+export interface VueScanOptions {
+  readonly calls: readonly CallSpec[]
+  readonly ignoreCallees?: readonly string[] | undefined
+  readonly textAttributes?: readonly string[] | undefined
+}
+
+/** Scans a Vue SFC with already loaded parsers, so extraction can resolve a generated call synchronously. */
+export function scanVueText(parseJs: ParseSync, baseParse: ReturnType<typeof loadVueParser> extends Promise<infer T> ? T : never, text: string, options: VueScanOptions): ScanResult {
+  const sfc = parseSfc(baseParse, text)
+  // Scripts first, so template expressions see the composer a script declares.
+  const scope = createScanScope()
+  const template = new TemplateScan(parseJs, options.calls, options.textAttributes, scope)
+  for (const script of sfc.scripts) {
+    const lang = script.lang ?? 'js'
+    merge(template.out, scanSource(parseJs, script.content, {
+      calls: options.calls,
+      ignoreCallees: options.ignoreCallees,
+      textAttributes: options.textAttributes,
+      offset: script.offset,
+      scope,
+      filename: `script.${lang === 'tsx' || lang === 'jsx'
+        ? lang
+        : lang === 'ts'
+          ? 'ts'
+          : 'js'}`,
+    }))
+  }
+  if (sfc.templateChildren) {
+    for (const child of sfc.templateChildren)
+      template.node(child)
+    template.flush()
+  }
+  return template.out
+}
+
 /** Vue SFCs: `<script>` through the `js` scanner, template expressions, `v-t`, `<i18n-t keypath>`. */
 export function vue(): Plugin {
   const scanner: Scanner = {
@@ -171,31 +210,11 @@ export function vue(): Plugin {
         loadVueParser(),
         loadParser(),
       ])
-      const sfc = parseSfc(baseParse, file.text)
-      // Scripts first, so template expressions see the composer a script declares.
-      const scope = createScanScope()
-      const template = new TemplateScan(parseJs, ctx.calls, ctx.config.extract.attributes, scope)
-      for (const script of sfc.scripts) {
-        const lang = script.lang ?? 'js'
-        merge(template.out, scanSource(parseJs, script.content, {
-          calls: ctx.calls,
-          ignoreCallees: ctx.config.extract.ignoreCallees,
-          textAttributes: ctx.config.extract.attributes,
-          offset: script.offset,
-          scope,
-          filename: `script.${lang === 'tsx' || lang === 'jsx'
-            ? lang
-            : lang === 'ts'
-              ? 'ts'
-              : 'js'}`,
-        }))
-      }
-      if (sfc.templateChildren) {
-        for (const child of sfc.templateChildren)
-          template.node(child)
-        template.flush()
-      }
-      return template.out
+      return scanVueText(parseJs, baseParse, file.text, {
+        calls: ctx.calls,
+        ignoreCallees: ctx.config.extract.ignoreCallees,
+        textAttributes: ctx.config.extract.attributes,
+      })
     },
   }
   return {

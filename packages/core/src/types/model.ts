@@ -129,6 +129,17 @@ export interface Message {
 
 export type UsageKind = 'call' | 'selector' | 'accessor' | 'constant' | 'marker'
 
+/** The resolved binding of one translate call: the layer, host files, namespace, key prefix and resource location it reads. */
+export interface CallBinding {
+  readonly layer: MessageLayer
+  readonly file?: string | undefined
+  readonly hosts?: readonly string[] | undefined
+  readonly namespace?: string | undefined
+  readonly keyPrefix?: string | undefined
+  readonly resource?: ResourceId | undefined
+  readonly block?: number | undefined
+}
+
 export interface Usage {
   /** Undefined when the key is fully dynamic. */
   readonly key: KeyString | undefined
@@ -164,6 +175,8 @@ export interface Usage {
   readonly scopeNamespace: string | undefined
   /** Key prefix that came from a scope or factory (`keyPrefix`), not from the raw text. */
   readonly scopePrefix: string | undefined
+  /** The full resolved binding of the call, including host files and resource/block location when known. */
+  readonly binding?: CallBinding | undefined
 }
 
 export type Severity = 'error' | 'warning' | 'info' | 'hint'
@@ -233,6 +246,8 @@ export interface ExtractItem {
   readonly replacement: string
   /** Lines to add once per file when missing, for example an import. */
   readonly imports?: readonly string[]
+  /** The binding of the call the replacement writes: its layer, host files, namespace, key prefix and resource/block. */
+  readonly binding?: CallBinding | undefined
 }
 
 /**

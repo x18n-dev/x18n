@@ -704,6 +704,167 @@ describe('extraction per preset', () => {
     expect(block.files.get('src/locales/en.json')).not.toContain('helloThere')
     expect(block.project.analyze().undefinedUsages).toEqual([])
   })
+
+  it('uses a literal useScope binding of the replaced call for the layer target', async () => {
+    const local = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': json({ shared: 'x' }),
+      'src/App.vue': '<script setup lang="ts">\nconst { t } = useI18n({ useScope: \'local\' })\nconst label = \'Hello there\'\n</script>\n<i18n locale="en">\n{ "title": "T" }\n</i18n>\n',
+    }, {
+      presets: [
+        vueI18n(),
+      ],
+    })
+    await extractAll(local.project)
+    expect(local.project.message('helloThere', 'en', 'src/App.vue')?.value).toBe('Hello there')
+    expect(local.project.message('helloThere', 'en')).toBeUndefined()
+
+    const global = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': json({ shared: 'x' }),
+      'src/App.vue': '<script setup lang="ts">\nconst { t } = useI18n({ useScope: \'global\' })\nconst label = \'Hello there\'\n</script>\n<i18n locale="en">\n{ "title": "T" }\n</i18n>\n',
+    }, {
+      presets: [
+        vueI18n(),
+      ],
+    })
+    await extractAll(global.project)
+    expect(global.project.message('helloThere', 'en')?.value).toBe('Hello there')
+    expect(global.project.message('helloThere', 'en', 'src/App.vue')).toBeUndefined()
+
+    // A useScope that cannot be read statically stays conservative and targets the shared layer.
+    const dynamic = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': json({ shared: 'x' }),
+      'src/App.vue': '<script setup lang="ts">\nconst scope = getScope()\nconst { t } = useI18n({ useScope: scope })\nconst label = \'Hello there\'\n</script>\n<i18n locale="en">\n{ "title": "T" }\n</i18n>\n',
+    }, {
+      presets: [
+        vueI18n(),
+      ],
+    })
+    await extractAll(dynamic.project)
+    expect(dynamic.project.message('helloThere', 'en')?.value).toBe('Hello there')
+    expect(dynamic.project.message('helloThere', 'en', 'src/App.vue')).toBeUndefined()
+  })
+
+  it('carries a factory namespace and key prefix into the extracted key and replacement', async () => {
+    const { project, files } = await createTestProject({
+      'package.json': json({
+        dependencies: { 'i18next': '*', 'react-i18next': '*' },
+      }),
+      'locales/en/translation.json': json({}),
+      'locales/en/ns.json': json({}),
+      'src/App.tsx': 'export const App = () => {\n  const { t } = useTranslation(\'ns\', { keyPrefix: \'account\' })\n  return <h1>Welcome aboard</h1>\n}\n',
+    }, {
+      presets: [
+        reactI18next(),
+      ],
+      resources: [
+        { pattern: 'locales/{locale}/{namespace}.json' },
+      ],
+      extract: {
+        templates: [
+          {
+            template: '{t(\'{key}\')}',
+            kinds: ['jsx-text'],
+          },
+        ],
+      },
+    })
+    const [candidate] = findCandidates(project)
+    expect(candidate!.key).toBe('ns:account.welcomeAboard')
+    expect(candidate!.replacement).toBe('{t(\'welcomeAboard\')}')
+    await extractAll(project)
+    expect(files.get('locales/en/ns.json')).toContain('welcomeAboard')
+    expect(project.message('ns:account.welcomeAboard', 'en')?.value).toBe('Welcome aboard')
+    expect(project.analyze().undefinedUsages).toEqual([])
+  })
+
+  it('reads an explicit namespace from a replacement template and joins prefixes with the key separator', async () => {
+    const explicit = await createTestProject({
+      'locales/en/translation.json': json({}),
+      'locales/en/common.json': json({}),
+      'src/a.ts': 'const label = \'Hello there\'',
+    }, {
+      presets: ['i18next'],
+      resources: [
+        { pattern: 'locales/{locale}/{namespace}.json' },
+      ],
+      namespace: {
+        separator: ':',
+        default: 'translation',
+      },
+      extract: {
+        templates: [
+          {
+            template: 't(\'common:{key}\')',
+            kinds: ['js-string'],
+          },
+        ],
+      },
+    })
+    const [candidate] = findCandidates(explicit.project)
+    expect(candidate!.key).toBe('common:helloThere')
+    expect(candidate!.replacement).toBe('t(\'common:helloThere\')')
+    await extractAll(explicit.project)
+    expect(explicit.files.get('locales/en/common.json')).toContain('helloThere')
+    expect(explicit.project.message('common:helloThere', 'en')?.value).toBe('Hello there')
+    expect(explicit.project.analyze().undefinedUsages).toEqual([])
+
+    const separated = await createTestProject({
+      'package.json': json({
+        dependencies: { 'i18next': '*', 'react-i18next': '*' },
+      }),
+      'locales/en/ns.json': json({}),
+      'src/App.tsx': 'export const App = () => {\n  const { t } = useTranslation(\'ns\', { keyPrefix: \'account\' })\n  return <h1>Welcome aboard</h1>\n}\n',
+    }, {
+      presets: [
+        reactI18next(),
+      ],
+      resources: [
+        { pattern: 'locales/{locale}/{namespace}.json' },
+      ],
+      keySeparator: '_',
+      extract: {
+        templates: [
+          {
+            template: '{t(\'{key}\')}',
+            kinds: ['jsx-text'],
+          },
+        ],
+      },
+    })
+    const [prefixed] = findCandidates(separated.project)
+    expect(prefixed!.key).toBe('ns:account_welcomeAboard')
+    expect(prefixed!.replacement).toBe('{t(\'welcomeAboard\')}')
+    await extractAll(separated.project)
+    expect(separated.project.message('ns:account_welcomeAboard', 'en')?.value).toBe('Welcome aboard')
+    expect(separated.project.analyze().undefinedUsages).toEqual([])
+  })
+
+  it('does not guess a block when same-locale blocks are ambiguous', async () => {
+    const { project, files } = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': json({ shared: 'x' }),
+      'src/App.vue': '<script setup lang="ts">\nconst { t } = useI18n({ useScope: \'local\' })\nconst label = \'Hello there\'\n</script>\n<i18n locale="en">\n{ "a": "A" }\n</i18n>\n<i18n locale="en">\n{ "b": "B" }\n</i18n>\n',
+    }, {
+      presets: [
+        vueI18n(),
+      ],
+    })
+    await extractAll(project)
+    expect(project.message('helloThere', 'en')?.value).toBe('Hello there')
+    const output = files.get('src/App.vue')!
+    expect(output.slice(output.indexOf('<i18n'))).not.toContain('helloThere')
+  })
 })
 
 /* eslint-disable no-template-curly-in-string */

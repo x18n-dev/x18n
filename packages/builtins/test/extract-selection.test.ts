@@ -150,7 +150,14 @@ describe('generated extraction selections', () => {
       },
     })
     const candidate = findSelections(project)[0]!
-    expect(candidate.key).toBe('translation:welcomeAboard')
+    const boundNamespace = ('fileNamespace' in scenario && scenario.fileNamespace === 'other')
+      || ('scope' in scenario && scenario.scope.includes('withTranslation(\'other\')'))
+      ? 'other'
+      : 'translation'
+    const boundPrefix = 'scope' in scenario && scenario.scope.includes('keyPrefix')
+      ? 'account.'
+      : ''
+    expect(candidate.key).toBe(`${boundNamespace}:${boundPrefix}welcomeAboard`)
     const render = () => renderSelections(project, [
       { ...candidate, key },
     ])
@@ -310,6 +317,42 @@ describe('generated extraction selections', () => {
       ],
     })
     expect(() => renderSelections(after.project, selected)).toThrow(expect.objectContaining({ code: 'X18N4004' }))
+  })
+
+  it('rejects a selected key in another namespace instead of writing the wrong block', async () => {
+    const { project } = await createTestProject({
+      'locales/en/translation.json': json({}),
+      'locales/en/other.json': json({}),
+      'src/App.vue': '<script setup lang="ts">\nconst { t } = useI18n({ useScope: \'local\' })\n</script>\n<template><h1>Welcome aboard</h1></template>\n<i18n locale="en">\n{ "title": "T" }\n</i18n>\n',
+    }, {
+      presets: ['vue-i18n'],
+      resources: [
+        { pattern: 'locales/{locale}/{namespace}.json' },
+      ],
+      namespace: {
+        separator: ':',
+        default: 'translation',
+      },
+      extract: {
+        templates: [
+          {
+            template: '{{ t(\'{key}\') }}',
+            kinds: ['vue-template-text'],
+          },
+        ],
+      },
+    })
+    const [selection] = findSelections(project)
+    expect(selection).toBeDefined()
+    const items = renderSelections(project, [
+      { ...selection!, key: 'other:welcomeAboard' },
+    ])
+    expect(() => project.plan([
+      {
+        type: 'extract',
+        items,
+      },
+    ])).toThrow(expect.objectContaining({ code: 'X18N4008' }))
   })
 
   it.each(['pages.cart.save', 'pages.cart.save.label'])('rejects a batch that shadows a global key with %s', async (local) => {
