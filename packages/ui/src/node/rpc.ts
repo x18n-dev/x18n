@@ -1,7 +1,7 @@
 import type { DevframeNodeContext } from 'devframe'
 import type { ApplyQuery, DiagnosticQuery, ExtractApplyQuery, ExtractQuery, ExtractSelectionQuery, KeyQuery, OpenQuery, PlanQuery, ProjectList, ProjectQuery, PromptQuery, ReviewQuery, UiLocation, UiProject, UnusedDeletionQuery, UsageQuery } from './types'
 import { extractItems, findCandidates, findSelections, renderSelections } from '@x18n/builtins/extractors'
-import { renderPrompt } from '@x18n/core'
+import { renderPrompt, resourceHosts } from '@x18n/core'
 import { defineRpcFunction } from 'devframe'
 import * as v from 'valibot'
 import { ApplyQuerySchema, DiagnosticQuerySchema, ExtractApplySchema, ExtractQuerySchema, ExtractSelectionSchema, KeyQuerySchema, OpenQuerySchema, PlanQuerySchema, ProjectQuerySchema, PromptQuerySchema, ReviewQuerySchema, UnusedDeletionSchema, UsageQuerySchema } from './schemas'
@@ -51,8 +51,8 @@ export function registerRpc(ctx: DevframeNodeContext, projects: readonly UiProje
           { project: p.name, key },
         ]),
         ...[
-          ...new Set(p.project.resources.flatMap(r => r.layer === 'file' && r.file !== undefined
-            ? [r.file]
+          ...new Set(p.project.resources.flatMap(r => r.layer === 'file'
+            ? resourceHosts(r)
             : [])),
         ].flatMap(file => p.project.keys({ file }).map((key): [KeyQuery] => [
           {

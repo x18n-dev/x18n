@@ -10,6 +10,7 @@ import type { ResourceState } from './analysis'
 import { errors, isX18nError } from '../errors'
 import { isKeyUnder, joinKey, keyJoiner, keySeparatorOf, replaceKeyPrefix, splitKey, splitKeyPath, splitNamespace } from '../keys'
 import { applyMessageOpsInPlace, childOf, cloneTree, indexName, isEmptyNode, isMessageLeaf, pathId, sortTree, walkLeaves } from '../message-tree'
+import { resourceHosts } from '../resource-hosts'
 import { displayResourceId, displayResourcePath, resourceIdOf } from '../resource-id'
 import { applyTextEdits, diffText, hashText } from '../text'
 import { findReview, noReviews, ReviewDraft, reviewId, reviewLayer, sortReviews, sourceHash, valueHash, valueText } from './reviews'
@@ -522,10 +523,10 @@ class PlanBuilder {
 
   /** The block of one file for a locale, or a block the plan inserts when the component has none for that locale yet. */
   fileTarget(key: KeyString, locale: LocaleCode, file: string): Target {
-    const own = this.state.resources.find(s => s.resource.layer === 'file' && s.resource.file === file && s.resource.locale === locale)
+    const own = this.state.resources.find(s => s.resource.layer === 'file' && resourceHosts(s.resource).includes(file) && s.resource.locale === locale)
     if (own)
       return this.targetOf(own)
-    const lang = this.state.resources.find(s => s.resource.file === file && s.resource.block !== undefined)?.resource.block?.lang ?? 'json'
+    const lang = this.state.resources.find(s => resourceHosts(s.resource).includes(file) && s.resource.block !== undefined)?.resource.block?.lang ?? 'json'
     const format = this.options.registry.formatById(lang) ?? this.options.registry.formatById('json')
     if (!format)
       throw errors.X18N2001({ path: file })
@@ -1401,10 +1402,10 @@ class PlanBuilder {
       this.removeReviews(key, op.locales ?? 'all', op.file, !onlyGlobal)
       for (const [locale, list] of this.options.messages(key, op.file) ?? []) {
         if (op.locales === undefined || op.locales === 'all' || op.locales.includes(locale)) {
-          const messages = onlyGlobal
-            ? list.filter(m => this.stateById.get(m.resource)?.resource.layer !== 'file')
-            : list
-          messages.forEach(m => this.deleteMessage(m))
+          for (const message of list) {
+            if (deleteMatches(this.stateById, message, op, onlyGlobal))
+              this.deleteMessage(message)
+          }
         }
       }
       const used = this.options.usageMatches({ key }).filter(match => !match.possible).length
@@ -1434,7 +1435,7 @@ class PlanBuilder {
    * writes reads them. A `$t` of a Composition API project reads the shared messages, so its key stays there.
    */
   extractFile(item: ExtractItem): string | undefined {
-    if (!this.state.resources.some(state => state.resource.layer === 'file' && state.resource.file === item.path))
+    if (!this.state.resources.some(state => state.resource.layer === 'file' && resourceHosts(state.resource).includes(item.path)))
       return undefined
     const call = this.options.config.usage.calls.find(spec => !spec.factory && [spec.callee].flat().some(name => calleeUsed(item.replacement, name)))
     return call?.layer?.default === 'file'
@@ -1864,6 +1865,24 @@ export interface Planner {
   readonly newKeyPaths: (keys: readonly KeyString[]) => { key: KeyString, target: Target, relative: string[] }[]
   readonly plan: (ops: readonly EditOp[], answers?: Answers) => Plan
   readonly apply: (plan: Plan, answers: Answers) => Promise<ApplyResult>
+}
+
+function deleteMatches(
+  stateById: ReadonlyMap<string, ResourceState>,
+  message: Message,
+  op: Extract<EditOp, { type: 'delete' }>,
+  onlyGlobal: boolean,
+): boolean {
+  const resource = stateById.get(message.resource)?.resource
+  if (onlyGlobal)
+    return resource?.layer !== 'file'
+  if (op.resource !== undefined && message.resource !== op.resource)
+    return false
+  if (op.hosts !== undefined && (resource === undefined || resourceHosts(resource).join('\u0000') !== op.hosts.join('\u0000')))
+    return false
+  if (op.resourcePath !== undefined && resource?.path !== op.resourcePath)
+    return false
+  return true
 }
 
 export function createPlanner(options: PlannerOptions): Planner {

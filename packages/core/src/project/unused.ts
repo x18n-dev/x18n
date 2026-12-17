@@ -1,5 +1,5 @@
 import type { KeyPattern } from '../types/config'
-import type { EditOp, KeyString, MessageRef, Usage } from '../types/model'
+import type { EditOp, KeyString, MessageRef, ResourceId, Usage } from '../types/model'
 import type { KeptUnusedKey, Plan, UnusedDeletion, UnusedKeyDeletion, UnusedQuery } from '../types/project'
 import { keyMatcher, splitKey } from '../keys'
 
@@ -10,7 +10,7 @@ export interface UnusedDeletionOptions {
   readonly namespaced: boolean
   readonly ignoreKeys: readonly KeyPattern[]
   /** The messages of one layer, in locale order. */
-  readonly messages: (key: KeyString, file: string | undefined) => readonly { readonly locale: string, readonly path: string }[]
+  readonly messages: (key: KeyString, file: string | undefined, resource?: ResourceId | undefined, resourcePath?: string | undefined) => readonly { readonly locale: string, readonly path: string }[]
   readonly plan: (ops: readonly EditOp[]) => Plan
 }
 
@@ -91,31 +91,47 @@ export function planUnusedDeletion(options: UnusedDeletionOptions, query: Unused
   const kept: KeptUnusedKey[] = []
   for (const ref of candidates) {
     const usages = reach.reaching(ref.key)
+    const extra = {
+      ...ref.file === undefined
+        ? {}
+        : { file: ref.file },
+      ...ref.hosts === undefined
+        ? {}
+        : { hosts: ref.hosts },
+      ...ref.resource === undefined
+        ? {}
+        : { resource: ref.resource },
+      ...ref.resourcePath === undefined
+        ? {}
+        : { resourcePath: ref.resourcePath },
+    }
     if (usages.length > 0) {
       kept.push({
         key: ref.key,
-        ...ref.file === undefined
-          ? {}
-          : { file: ref.file },
+        ...extra,
         usages,
       })
       continue
     }
     keys.push({
       key: ref.key,
-      ...ref.file === undefined
-        ? {}
-        : { file: ref.file },
-      messages: options.messages(ref.key, ref.file),
+      ...extra,
+      messages: options.messages(ref.key, ref.file, ref.resource, ref.resourcePath),
     })
   }
 
-  const plan = options.plan(keys.map(({ key, file }) => ({
+  const plan = options.plan(keys.map(({ key, file, hosts, resourcePath }) => ({
     type: 'delete',
     key,
     ...file === undefined
       ? { layer: 'global' as const }
       : { file },
+    ...hosts === undefined
+      ? {}
+      : { hosts },
+    ...resourcePath === undefined
+      ? {}
+      : { resourcePath },
     locales: 'all',
   })))
   if (reach.unscoped.length === 0 || keys.length === 0)

@@ -2377,12 +2377,218 @@ describe('vue-i18n <i18n src> blocks', () => {
       'src/A.vue': '<i18n src="./shared.json" locale="en"></i18n>\n',
       'src/B.vue': '<i18n src="./shared.json" locale="de"></i18n>\n',
     })
-    expect(project.resources.filter(r => r.path === 'src/shared.json').map(r => [r.id, r.locale])).toEqual([
-      ['src/shared.json@en', 'en'],
-      ['src/shared.json@de', 'de'],
+    expect(project.resources.filter(r => r.path === 'src/shared.json').map(r => [
+      r.id,
+      r.locale,
+      r.layer,
+      r.file,
+      r.hosts,
+    ])).toEqual([
+      [
+        'src/shared.json@en',
+        'en',
+        'file',
+        'src/A.vue',
+        undefined,
+      ],
+      [
+        'src/shared.json@de',
+        'de',
+        'file',
+        'src/B.vue',
+        undefined,
+      ],
     ])
-    expect(project.message('hello', 'en')?.value).toBe('Hello')
-    expect(project.message('hello', 'de')?.value).toBe('Hello')
+    expect(project.message('hello', 'en', 'src/A.vue')?.value).toBe('Hello')
+    expect(project.message('hello', 'de', 'src/B.vue')?.value).toBe('Hello')
+    expect(project.message('hello', 'en')).toBeUndefined()
+    expect(project.message('hello', 'en', 'src/B.vue')).toBeUndefined()
+  })
+
+  it('attaches a shared src file to every referencing host as file layer', async () => {
+    const { project, files } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales.json': json({
+        en: { shared: 'Shared' },
+        de: { shared: 'Geteilt' },
+      }),
+      'src/A.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('shared') }}</p></template>\n<i18n src="./locales.json"></i18n>\n`,
+      'src/B.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('shared') }}</p></template>\n<i18n src="./locales.json"></i18n>\n`,
+      'src/C.vue': '<template><p>{{ $t(\'shared\') }}</p></template>\n',
+    })
+    expect(project.resources.filter(r => r.path === 'src/locales.json').map(r => [
+      r.id,
+      r.locale,
+      r.layer,
+      r.file,
+      r.hosts,
+    ])).toEqual([
+      [
+        'src/locales.json#0@en',
+        'en',
+        'file',
+        undefined,
+        ['src/A.vue', 'src/B.vue'],
+      ],
+      [
+        'src/locales.json#1@de',
+        'de',
+        'file',
+        undefined,
+        ['src/A.vue', 'src/B.vue'],
+      ],
+    ])
+    expect(project.message('shared', 'en', 'src/A.vue')?.value).toBe('Shared')
+    expect(project.message('shared', 'de', 'src/B.vue')?.value).toBe('Geteilt')
+    expect(project.message('shared', 'en', 'src/C.vue')).toBeUndefined()
+    expect(project.message('shared', 'en')).toBeUndefined()
+    expect(project.keys({ file: 'src/A.vue' })).toContain('shared')
+    expect(project.keys({ file: 'src/B.vue' })).toContain('shared')
+    expect(project.keys({ file: 'src/C.vue' })).not.toContain('shared')
+    expect(project.analyze().undefinedUsages.map(usage => usage.path)).toEqual(['src/C.vue'])
+    expect(project.get('shared', 'src/A.vue')?.usages.map(({ usage }) => usage.path).sort()).toEqual(['src/A.vue', 'src/B.vue'])
+    expect(project.get('shared', 'src/B.vue')?.usages.map(({ usage }) => usage.path).sort()).toEqual(['src/A.vue', 'src/B.vue'])
+    await write(project, [
+      {
+        type: 'set',
+        key: 'shared',
+        locale: 'en',
+        value: 'Common',
+        file: 'src/B.vue',
+      },
+    ])
+    expect(JSON.parse(files.get('src/locales.json')!)).toEqual({
+      en: { shared: 'Common' },
+      de: { shared: 'Geteilt' },
+    })
+  })
+
+  it('keeps a shared src layer one resource for unused checks and diagnostics', async () => {
+    const { project, files } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales.json': json({
+        en: { used: 'Used', dead: '' },
+      }),
+      'src/A.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('used') }}</p></template>\n<i18n src="./locales.json"></i18n>\n`,
+      'src/B.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>Static</p></template>\n<i18n src="./locales.json"></i18n>\n`,
+      'src/C.vue': '<template><p>{{ $t(\'dead\') }}</p></template>\n',
+    })
+    const unused = project.analyze().unusedMessages
+    expect(unused).toHaveLength(1)
+    expect(unused[0]).toMatchObject({
+      key: 'dead',
+      file: 'src/A.vue',
+      hosts: ['src/A.vue', 'src/B.vue'],
+    })
+    expect(unused[0]?.resource).toBeDefined()
+    const empty = project.analyze().diagnostics.filter(d => d.code === 'empty-translation' && d.key === 'dead')
+    expect(empty.map(d => d.file)).toEqual(['src/A.vue'])
+    expect(project.get('dead', 'src/A.vue')?.diagnostics.filter(d => d.code === 'empty-translation')).toHaveLength(1)
+    expect(project.get('dead', 'src/B.vue')?.diagnostics.filter(d => d.code === 'empty-translation')).toHaveLength(1)
+    const deletion = project.planUnused()
+    expect(deletion.keys.map(({ key, file }) => [key, file])).toEqual([
+      ['dead', 'src/A.vue'],
+    ])
+    await project.apply(deletion.plan)
+    expect(JSON.parse(files.get('src/locales.json')!)).toEqual({
+      en: { used: 'Used' },
+    })
+  })
+
+  it('deletes only the unused shared src resource when two resources share a host and key', async () => {
+    const { project, files } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/first.json': json({
+        en: { k: 'First' },
+      }),
+      'src/second.json': json({
+        en: { k: 'Second' },
+      }),
+      'src/A.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>A</p></template>\n<i18n src="./first.json"></i18n>\n<i18n src="./second.json"></i18n>\n`,
+      'src/B.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>B</p></template>\n<i18n src="./first.json"></i18n>\n`,
+      'src/C.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('k') }}</p></template>\n<i18n src="./second.json"></i18n>\n`,
+    })
+    const unused = project.analyze().unusedMessages
+    expect(unused).toHaveLength(1)
+    expect(unused[0]).toMatchObject({
+      key: 'k',
+      file: 'src/A.vue',
+      hosts: ['src/A.vue', 'src/B.vue'],
+    })
+    const deletion = project.planUnused()
+    expect(deletion.keys.map(({ key, file, hosts }) => [key, file, hosts])).toEqual([
+      [
+        'k',
+        'src/A.vue',
+        ['src/A.vue', 'src/B.vue'],
+      ],
+    ])
+    await project.apply(deletion.plan)
+    expect(JSON.parse(files.get('src/first.json')!)).toEqual({ en: {} })
+    expect(JSON.parse(files.get('src/second.json')!)).toEqual({
+      en: { k: 'Second' },
+    })
+  })
+
+  it('groups every locale of a shared src block in one unused layer', async () => {
+    const { project, files } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales.json': json({
+        en: { dead: 'Dead' },
+        de: { dead: 'Tot' },
+      }),
+      'src/A.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>A</p></template>\n<i18n src="./locales.json"></i18n>\n`,
+      'src/B.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>B</p></template>\n<i18n src="./locales.json"></i18n>\n`,
+    })
+    const unused = project.analyze().unusedMessages
+    expect(unused).toHaveLength(1)
+    expect(unused[0]).toMatchObject({
+      key: 'dead',
+      file: 'src/A.vue',
+      hosts: ['src/A.vue', 'src/B.vue'],
+    })
+    const deletion = project.planUnused()
+    expect(deletion.keys).toHaveLength(1)
+    expect(deletion.keys[0]?.messages.map(m => m.locale)).toEqual(['en', 'de'])
+    await project.apply(deletion.plan)
+    expect(JSON.parse(files.get('src/locales.json')!)).toEqual({ en: {}, de: {} })
+  })
+
+  it('deletes only an unused inline key when a shared src key shares its host', async () => {
+    const { project, files } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/shared.json': json({
+        en: { x: 'Shared' },
+      }),
+      'src/A.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>A</p></template>\n<i18n locale="en">{ "x": "Inline" }</i18n>\n<i18n src="./shared.json"></i18n>\n`,
+      'src/B.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('x') }}</p></template>\n<i18n src="./shared.json"></i18n>\n`,
+    })
+    const unused = project.analyze().unusedMessages
+    expect(unused).toHaveLength(1)
+    expect(unused[0]).toMatchObject({ key: 'x', file: 'src/A.vue', resourcePath: 'src/A.vue' })
+    const deletion = project.planUnused()
+    expect(deletion.keys.map(k => [k.key, k.file, k.resourcePath])).toEqual([
+      ['x', 'src/A.vue', 'src/A.vue'],
+    ])
+    await project.apply(deletion.plan)
+    expect(JSON.parse(files.get('src/shared.json')!)).toEqual({
+      en: { x: 'Shared' },
+    })
+    expect(files.get('src/A.vue')).not.toContain('Inline')
+  })
+
+  it('keeps an inline diagnostic off a shared src host with the same key', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/shared.json': json({
+        en: { x: 'Shared' },
+      }),
+      'src/A.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('x') }}</p></template>\n<i18n locale="en">{ "x": "" }</i18n>\n<i18n src="./shared.json"></i18n>\n`,
+      'src/B.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('x') }}</p></template>\n<i18n src="./shared.json"></i18n>\n`,
+    })
+    expect(project.analyze().diagnostics.filter(d => d.code === 'empty-translation' && d.key === 'x').map(d => d.file)).toEqual(['src/A.vue'])
+    expect(project.get('x', 'src/A.vue')?.diagnostics.filter(d => d.code === 'empty-translation')).toHaveLength(1)
+    expect(project.get('x', 'src/B.vue')?.diagnostics.filter(d => d.code === 'empty-translation')).toEqual([])
   })
 
   it('keeps reading every block after an edit moves them', async () => {

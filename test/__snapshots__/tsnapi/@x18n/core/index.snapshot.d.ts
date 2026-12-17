@@ -174,6 +174,7 @@ export interface Diagnostic {
   readonly message: string;
   readonly key: KeyString | undefined;
   readonly file?: string | undefined;
+  readonly resource?: ResourceId | undefined;
   readonly locale: LocaleCode | undefined;
   readonly location: Location | undefined;
   readonly fixes: readonly Fix[];
@@ -182,6 +183,7 @@ export interface DiagnosticInput {
   readonly message: string;
   readonly key?: KeyString | undefined;
   readonly file?: string | undefined;
+  readonly resource?: ResourceId | undefined;
   readonly locale?: LocaleCode | undefined;
   readonly location?: Location | undefined;
   readonly severity?: Severity | undefined;
@@ -362,6 +364,9 @@ export interface JsonObject {
 export interface KeptUnusedKey {
   readonly key: KeyString;
   readonly file?: string | undefined;
+  readonly hosts?: readonly string[] | undefined;
+  readonly resource?: ResourceId | undefined;
+  readonly resourcePath?: string | undefined;
   readonly usages: readonly Usage[];
 }
 export interface KeyContext {
@@ -552,6 +557,9 @@ export interface MessageLiteral {
 export interface MessageRef {
   readonly key: KeyString;
   readonly file: string | undefined;
+  readonly hosts?: readonly string[] | undefined;
+  readonly resource?: ResourceId | undefined;
+  readonly resourcePath?: string | undefined;
 }
 export interface MessageSyntax {
   readonly literals?: readonly LiteralSyntax[] | undefined;
@@ -1032,6 +1040,7 @@ export interface Resource {
   readonly namespace: string | undefined;
   readonly layer: MessageLayer;
   readonly file: string | undefined;
+  readonly hosts: readonly string[] | undefined;
   readonly format: string;
   readonly block: ResourceBlock | undefined;
   readonly readonly: boolean;
@@ -1049,6 +1058,7 @@ export interface ResourceCandidate {
   readonly namespace: string | undefined;
   readonly layer?: MessageLayer | undefined;
   readonly file?: string | undefined;
+  readonly hosts?: readonly string[] | undefined;
   readonly format?: string | undefined;
   readonly block?: ResourceBlock | undefined;
   readonly readonly?: boolean | undefined;
@@ -1499,6 +1509,9 @@ export interface UnusedDeletion {
 export interface UnusedKeyDeletion {
   readonly key: KeyString;
   readonly file?: string | undefined;
+  readonly hosts?: readonly string[] | undefined;
+  readonly resource?: ResourceId | undefined;
+  readonly resourcePath?: string | undefined;
   readonly messages: readonly {
     readonly locale: LocaleCode;
     readonly path: string;
@@ -1650,6 +1663,9 @@ export type EditOp = {
   readonly key: KeyString;
   readonly locales?: "all" | readonly LocaleCode[];
   readonly file?: string | undefined;
+  readonly hosts?: readonly string[] | undefined;
+  readonly resource?: ResourceId | undefined;
+  readonly resourcePath?: string | undefined;
   readonly layer?: "global" | undefined;
 } | {
   readonly type: "extract";
@@ -1827,6 +1843,7 @@ export declare function renderTranslatorPrompt(_: PromptInput): TranslatorPrompt
 export declare function replaceKeyPrefix(_: KeyString, _: KeyString, _: KeyString): KeyString;
 export declare function resolveConfig(_: ResolveConfigOptions): Promise<Setup>;
 export declare function resolveStaticText(_: StaticTextContext): StaticText | undefined;
+export declare function resourceHosts(_: Pick<Resource, "file" | "hosts">): readonly string[];
 export declare function sortTree(_: MessageTree, _: (_: string, _: string) => number): MessageTree;
 export declare function splitKey(_: KeyString, _?: boolean, _?: KeySeparator): KeyId;
 export declare function toErrorInfo(_: unknown): ErrorInfo;

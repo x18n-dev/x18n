@@ -3,7 +3,7 @@ import type { FSWatcher } from 'chokidar'
 import { Buffer } from 'node:buffer'
 import { execFile, spawn } from 'node:child_process'
 import { join } from 'node:path'
-import { hashText } from '@x18n/core'
+import { hashText, resourceHosts } from '@x18n/core'
 import { watch as chokidar } from 'chokidar'
 import { version } from '../package.json' with { type: 'json' }
 
@@ -242,6 +242,14 @@ function recordChanges(changes: Changes, files: readonly FileChange[], commit: C
   }
 }
 
+/** The history layers of a resource: its host files for the file layer, or the shared layer. */
+function historyLayersOf(resource: Resource): readonly string[] {
+  const hosts = resourceHosts(resource)
+  return hosts.length === 0
+    ? ['']
+    : hosts
+}
+
 /** Message changes per layer, key and locale: in each commit, the messages of a locale's changed files before and after. */
 async function walk(input: WalkInput): Promise<Layers> {
   const commits = await collectCommits(input)
@@ -252,7 +260,17 @@ async function walk(input: WalkInput): Promise<Layers> {
   const messagesOf = parsedMessagesOf(input.ctx, blobs)
   const layers: Layers = new Map()
   for (const [sha, commit] of commits) {
-    for (const [layer, files] of Map.groupBy(commit.files, file => file.resource.file ?? '')) {
+    const byLayer = new Map<string, FileChange[]>()
+    for (const file of commit.files) {
+      for (const layer of historyLayersOf(file.resource)) {
+        const list = byLayer.get(layer)
+        if (list)
+          list.push(file)
+        else
+          byLayer.set(layer, [file])
+      }
+    }
+    for (const [layer, files] of byLayer) {
       let changes = layers.get(layer)
       if (!changes) {
         changes = new Map()
@@ -287,13 +305,17 @@ async function headValues(ctx: HistoryContext, top: string, resources: ReadonlyM
   const blobs = await readBlobs(top, files.map(file => file.sha))
   const values = new Map<string, Map<LocaleCode, Map<KeyString, MessageLeaf>>>()
   for (const { resource, sha } of files) {
-    const layer = values.get(resource.file ?? '') ?? new Map<LocaleCode, Map<KeyString, MessageLeaf>>()
-    values.set(resource.file ?? '', layer)
-    const byKey = layer.get(resource.locale) ?? new Map<KeyString, MessageLeaf>()
-    layer.set(resource.locale, byKey)
     const text = blobs.get(sha)
-    if (text !== undefined)
-      ctx.messagesIn(resource, text)?.forEach((value, key) => byKey.has(key) || byKey.set(key, value))
+    const messages = text === undefined
+      ? undefined
+      : ctx.messagesIn(resource, text)
+    for (const owner of historyLayersOf(resource)) {
+      const layer = values.get(owner) ?? new Map<LocaleCode, Map<KeyString, MessageLeaf>>()
+      values.set(owner, layer)
+      const byKey = layer.get(resource.locale) ?? new Map<KeyString, MessageLeaf>()
+      layer.set(resource.locale, byKey)
+      messages?.forEach((value, key) => byKey.has(key) || byKey.set(key, value))
+    }
   }
   return values
 }
@@ -377,6 +399,15 @@ function mergeChanges(fresh: Layers, older: Layers): Layers {
   return fresh
 }
 
+function parseCachedWalked(text: string): Walked | undefined {
+  try {
+    return JSON.parse(text) as Walked
+  }
+  catch {
+    return undefined
+  }
+}
+
 function isNotInstalled(error: unknown): boolean {
   return error instanceof Error && 'code' in error && error.code === 'ENOENT'
 }
@@ -447,7 +478,7 @@ export function gitHistory(): Plugin {
       ? ctx.host.cache
       : undefined
     const signature = [
-      3,
+      4,
       version,
       [...resources].flatMap(([path, list]) => list.map(r => [
         path,
@@ -455,6 +486,7 @@ export function gitHistory(): Plugin {
         r.locale,
         r.namespace,
         r.file ?? '',
+        r.hosts?.join('\u0000') ?? '',
         r.format,
         r.keySeparator,
       ])).sort(),
@@ -466,7 +498,7 @@ export function gitHistory(): Plugin {
     const cachedText = await cache?.get(cacheKey)
     const cached = cachedText === undefined
       ? undefined
-      : JSON.parse(cachedText) as Walked // written below
+      : parseCachedWalked(cachedText) // written below
     let changes: Layers
     if (cached?.head === head) {
       changes = fromWalked(cached)

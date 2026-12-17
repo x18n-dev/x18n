@@ -1,15 +1,24 @@
 import type { X18nError } from '../errors'
 import type { PluginRegistry } from '../plugins'
+import type { FileLayer } from '../resource-hosts'
 import type { CheckSetting, ResolvedConfig } from '../types/config'
-import type { Diagnostic, JsonObject, KeyString, LocaleCode, LocaleInfo, Message, MessageRef, MessageState, MessageTree, NodeRange, Placeholder, Resource, Severity, Usage } from '../types/model'
+import type { Diagnostic, JsonObject, KeyString, LocaleCode, LocaleInfo, Message, MessageRef, MessageState, MessageTree, NodeRange, Placeholder, Resource, ResourceId, Severity, Usage } from '../types/model'
 import type { Check, CheckContext, DiagnosticInput, LocaleCoverage, MessageChange, PluralForm, ScanResult } from '../types/plugin'
 import type { Analysis } from '../types/project'
 import { keyJoiner, keyMatcher } from '../keys'
 import { fallbackChain } from '../locale'
+import { resourceHosts } from '../resource-hosts'
 import { displayResourceId } from '../resource-id'
 import { isOutdated } from './history'
 import { dynamicReach } from './unused'
 import { categoriesOf } from './usages'
+
+interface UnusedLayer {
+  readonly file: string | undefined
+  readonly hosts: readonly string[]
+  readonly resource?: ResourceId | undefined
+  readonly resourcePath?: string | undefined
+}
 
 export interface ResourceState {
   readonly resource: Resource
@@ -61,8 +70,8 @@ interface AnalyzerState {
   readonly fileMessages: ReadonlyMap<string, ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, readonly Message[]>>>
   /** The same messages by key and locale, for a lookup that does not name a file. */
   readonly fileMessageByKey: ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, readonly Message[]>>
-  /** The source files that own a key: a usage of it reads its own file before the global layer. */
-  readonly filesByKey: ReadonlyMap<KeyString, readonly string[]>
+  /** The host sets of the file-layer resources that own a key, one group per resource. */
+  readonly filesByKey: ReadonlyMap<KeyString, readonly FileLayer[]>
   readonly parents: ReadonlySet<KeyString>
   /** The keys of the nodes that are arrays. */
   readonly arrays: ReadonlySet<KeyString>
@@ -170,7 +179,7 @@ function computeCoverage(state: AnalyzerState, options: AnalyzerOptions, sourceK
       if (checkOutdated && !state.fresh(key, locale)) {
         // A key can be stale in one layer and fresh in the other, so both are asked; coverage still lists it once.
         const staleAt = (file?: string): boolean => isOutdated(state.history(key, sourceLocale, file), state.history(key, locale, file))
-        if (staleAt() || (state.filesByKey.get(key) ?? []).some(file => staleAt(file)))
+        if (staleAt() || (state.filesByKey.get(key) ?? []).some(layer => layer.hosts.some(file => staleAt(file))))
           outdated.push(key)
       }
       if (message?.state === 'needs-review')
@@ -309,6 +318,7 @@ function collectDiagnostics(
   ignored: (key: KeyString) => boolean,
 ): Diagnostic[] {
   const out: Diagnostic[] = []
+  const seen = new Set<string>()
   for (const item of inputs) {
     if (item.key !== undefined && ignored(item.key))
       continue
@@ -333,7 +343,7 @@ function collectDiagnostics(
         }
       }
     }
-    out.push({
+    const diagnostic: Diagnostic = {
       code: check.id,
       severity,
       message: item.message,
@@ -341,10 +351,27 @@ function collectDiagnostics(
       ...item.file === undefined
         ? {}
         : { file: item.file },
+      ...item.resource === undefined
+        ? {}
+        : { resource: item.resource },
       locale: item.locale,
       location,
       fixes: item.fixes ?? [],
-    })
+    }
+    const id = JSON.stringify([
+      diagnostic.code,
+      diagnostic.key,
+      diagnostic.resource ?? diagnostic.file,
+      diagnostic.locale,
+      diagnostic.message,
+      diagnostic.location?.path,
+      diagnostic.location?.range.start,
+      diagnostic.location?.range.end,
+    ])
+    if (seen.has(id))
+      continue
+    seen.add(id)
+    out.push(diagnostic)
   }
   return out
 }
@@ -532,32 +559,62 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
     }
   }
 
-  /** One id per message: the layer and the file that owns it, or the global one. */
-  function unusedId(key: KeyString, file: string | undefined): string {
-    return file === undefined
+  /** One id per message: its file-layer resource group, or the shared layer. */
+  function unusedLayerId(key: KeyString, layer: UnusedLayer): string {
+    return layer.file === undefined
       ? key
-      : `${file}\u0000${key}`
+      : `${layer.resourcePath ?? layer.file}\u0000${layer.hosts.join(',')}\u0000${key}`
   }
 
-  /** The layers of a key that exist: the global one, then every file that holds it. */
-  function unusedLayersOf(state: AnalyzerState, key: KeyString): (string | undefined)[] {
-    const owners = state.filesByKey.get(key)
-    return [
-      ...state.messages.has(key)
-        ? [undefined]
-        : [],
-      ...owners ?? [],
-    ]
+  function unusedRef(key: KeyString, layer: UnusedLayer): MessageRef {
+    if (layer.file === undefined)
+      return { key, file: undefined }
+    return {
+      key,
+      file: layer.file,
+      ...layer.resource === undefined
+        ? {}
+        : { resource: layer.resource },
+      ...layer.resourcePath === undefined
+        ? {}
+        : { resourcePath: layer.resourcePath },
+      ...layer.hosts.length > 1
+        ? { hosts: layer.hosts }
+        : {},
+    }
+  }
+
+  /** The layers of a key that exist: the global one, then one entry per file-layer resource group. */
+  function unusedLayersOf(state: AnalyzerState, key: KeyString): UnusedLayer[] {
+    const layers: UnusedLayer[] = []
+    if (state.messages.has(key))
+      layers.push({ file: undefined, hosts: [] })
+    const groups = state.filesByKey.get(key) ?? []
+    for (const [index, layer] of groups.entries()) {
+      const file = layer.hosts[0]
+      if (file === undefined)
+        continue
+      const overlap = groups.some((other, i) => i !== index && other.hosts.some(host => layer.hosts.includes(host)))
+      const exact = layer.hosts.length > 1 || overlap
+      layers.push({
+        file,
+        hosts: layer.hosts,
+        ...exact
+          ? { resource: layer.resource, resourcePath: layer.path }
+          : {},
+      })
+    }
+    return layers
   }
 
   /** The unused layers of one key. Nothing is unused when a dynamic or derived spelling reaches it. */
-  function unusedLayersOfKey(state: AnalyzerState, key: KeyString, reached: (key: KeyString) => boolean, isUnusedAt: (key: KeyString, file: string | undefined) => boolean): { readonly layers: (string | undefined)[], readonly unused: (string | undefined)[] } {
+  function unusedLayersOfKey(state: AnalyzerState, key: KeyString, reached: (key: KeyString) => boolean, isUnusedAt: (key: KeyString, layer: UnusedLayer) => boolean): { readonly layers: UnusedLayer[], readonly unused: UnusedLayer[] } {
     const layers = unusedLayersOf(state, key)
     if (removedSet.has(key) || reached(key))
       return { layers, unused: [] }
     return {
       layers,
-      unused: layers.filter(file => isUnusedAt(key, file)),
+      unused: layers.filter(layer => isUnusedAt(key, layer)),
     }
   }
 
@@ -565,16 +622,17 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
    * Recomputes the unused state of one key, and says whether anything a caller can see changed. A key no layer reads is
    * added to `unusedKeys`; the same spelling read by one layer keeps its entry on the other.
    */
-  function refreshKeyUnused(state: AnalyzerState, key: KeyString, reached: (key: KeyString) => boolean, isUnusedAt: (key: KeyString, file: string | undefined) => boolean): boolean {
+  function refreshKeyUnused(state: AnalyzerState, key: KeyString, reached: (key: KeyString) => boolean, isUnusedAt: (key: KeyString, layer: UnusedLayer) => boolean): boolean {
     const { layers, unused } = unusedLayersOfKey(state, key, reached, isUnusedAt)
+    const unusedIds = new Set(unused.map(layer => unusedLayerId(key, layer)))
     let changed = false
-    for (const file of layers) {
-      const id = unusedId(key, file)
-      const want = unused.includes(file)
+    for (const layer of layers) {
+      const id = unusedLayerId(key, layer)
+      const want = unusedIds.has(id)
       if (want === unusedById.has(id))
         continue
       if (want)
-        unusedById.set(id, { key, file })
+        unusedById.set(id, unusedRef(key, layer))
       else
         unusedById.delete(id)
       changed = true
@@ -621,14 +679,14 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
    * Every key, from scratch: a resource or removed change can move any of them, and a key that went away has to leave the
    * lists even when it was the only one.
    */
-  function rebuildUnused(state: AnalyzerState, allKeys: readonly KeyString[], reached: (key: KeyString) => boolean, isUnusedAt: (key: KeyString, file: string | undefined) => boolean): boolean {
+  function rebuildUnused(state: AnalyzerState, allKeys: readonly KeyString[], reached: (key: KeyString) => boolean, isUnusedAt: (key: KeyString, layer: UnusedLayer) => boolean): boolean {
     const nextRefs = new Map<string, MessageRef>()
     const nextKeys = new Set<KeyString>()
     if (state.hasScanners) {
       for (const key of allKeys) {
         const { layers, unused } = unusedLayersOfKey(state, key, reached, isUnusedAt)
-        for (const file of unused)
-          nextRefs.set(unusedId(key, file), { key, file })
+        for (const layer of unused)
+          nextRefs.set(unusedLayerId(key, layer), unusedRef(key, layer))
         if (layers.length > 0 && unused.length === layers.length)
           nextKeys.add(key)
       }
@@ -644,7 +702,7 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
   }
 
   /** The keys a usage change touched, and the derived keys that read them. */
-  function refreshDirtyKeys(state: AnalyzerState, reached: (key: KeyString) => boolean, isUnusedAt: (key: KeyString, file: string | undefined) => boolean): boolean {
+  function refreshDirtyKeys(state: AnalyzerState, reached: (key: KeyString) => boolean, isUnusedAt: (key: KeyString, layer: UnusedLayer) => boolean): boolean {
     let changed = false
     for (const key of state.dirtyUsageKeys) {
       if (refreshKeyUnused(state, key, reached, isUnusedAt))
@@ -663,7 +721,7 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
    * Records the unused messages, by identity and by key. A resource change rebuilds every key, a usage change refreshes
    * the keys that usage touched, so an edit does not walk the project.
    */
-  function updateUnused(state: AnalyzerState, allKeys: readonly KeyString[], reached: (key: KeyString) => boolean, isUnusedAt: (key: KeyString, file: string | undefined) => boolean): void {
+  function updateUnused(state: AnalyzerState, allKeys: readonly KeyString[], reached: (key: KeyString) => boolean, isUnusedAt: (key: KeyString, layer: UnusedLayer) => boolean): void {
     const stale = unusedStale(state)
     if (!stale && state.dirtyUsageKeys.size === 0)
       return
@@ -716,7 +774,14 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
     }
     const { messages, fileMessages, fileMessageByKey, sourceLocale, locales, hasScanners, undefinedUsages } = state
     const layerPaths = [
-      ...fileMessages.keys(),
+      ...new Set(state.resources.flatMap(({ resource }) => {
+        if (resource.layer !== 'file')
+          return []
+        const host = resourceHosts(resource)[0]
+        return host === undefined
+          ? []
+          : [host]
+      })),
     ].sort()
     const messagesIn = (key: KeyString, locale: LocaleCode, file?: string): readonly Message[] =>
       (file === undefined
@@ -746,6 +811,14 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
           ],
       layers: () => layerPaths,
       * messages(locale) {
+        const seen = new Set<string>()
+        const once = function* (message: Message): Generator<Message> {
+          const id = `${message.resource}\u0000${message.key}\u0000${message.locale}`
+          if (seen.has(id))
+            return
+          seen.add(id)
+          yield message
+        }
         for (const table of [
           messages,
           ...fileMessages.values(),
@@ -754,11 +827,11 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
             if (locale !== undefined) {
               const list = byLocale.get(locale)
               if (list)
-                yield list[0]!
+                yield* once(list[0]!)
             }
             else {
               for (const list of byLocale.values())
-                yield list[0]!
+                yield* once(list[0]!)
             }
           }
         }
@@ -880,21 +953,21 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
     }
 
     /** Whether a usage reads the global layer: it is a shared call, or a block of its own file does not hold the key. */
-    const readsGlobal = (usage: Usage, owners: readonly string[] | undefined): boolean =>
-      usage.layer === 'global' || (usage.file !== undefined && owners?.includes(usage.file) !== true)
+    const readsGlobal = (usage: Usage, layers: ReadonlyArray<{ readonly hosts: readonly string[] }> | undefined): boolean =>
+      usage.layer === 'global' || (usage.file !== undefined && layers?.some(layer => layer.hosts.includes(usage.file!)) !== true)
 
     /**
      * A message is unused when no call reads its layer. A call on the file layer reads its own file first, then the global
      * layer, so a usage marks the message it resolves to rather than the same spelling in another layer. What a dynamic,
      * subtree, derived or referenced spelling reaches is asked once per key, not once per layer.
      */
-    const isUnusedAt = (key: KeyString, file: string | undefined): boolean => {
+    const isUnusedAt = (key: KeyString, layer: UnusedLayer): boolean => {
       const usages = state.usagesByKey.get(key)
       if (usages === undefined)
         return true
-      if (file === undefined)
+      if (layer.file === undefined)
         return !usages.some(usage => readsGlobal(usage, state.filesByKey.get(key)))
-      return !usages.some(usage => usage.layer === 'file' && usage.file === file)
+      return !usages.some(usage => usage.layer === 'file' && usage.file !== undefined && layer.hosts.includes(usage.file))
     }
 
     /** True when any layer of the key is read, which is what keeps an emptied array item rather than dropping it. */
@@ -902,7 +975,7 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
       if (reachedBySpelling(key))
         return true
       const usages = state.usagesByKey.get(key)
-      return usages !== undefined && (usages.some(usage => readsGlobal(usage, state.filesByKey.get(key))) || state.filesByKey.get(key)?.some(file => usages.some(usage => usage.layer === 'file' && usage.file === file)) === true)
+      return usages !== undefined && (usages.some(usage => readsGlobal(usage, state.filesByKey.get(key))) || state.filesByKey.get(key)?.some(layer => usages.some(usage => usage.layer === 'file' && usage.file !== undefined && layer.hosts.includes(usage.file))) === true)
     }
 
     updateRemoved(tombstones, anyUsed)
