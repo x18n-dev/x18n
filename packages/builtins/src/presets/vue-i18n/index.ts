@@ -1,23 +1,36 @@
-import type { CallSpec, ConfigContext, ConfigDraft, KeyContext, MessageLayer, Preset } from '@x18n/core'
-import { createLibraryPlugin } from '@x18n/core'
+import type { CallSpec, ConfigContext, ConfigDraft, FinderContext, KeyContext, Preset } from '@x18n/core'
 // Detection and syntax adapted from i18n-ally (MIT), src/frameworks/*
+import type { SfcBlock, SfcBlocksOptions } from '../../finders/sfc-blocks'
+import { createLibraryPlugin } from '@x18n/core'
 import { sfcBlocks } from '../../finders/sfc-blocks'
 import { braces, linked, messageLiteral } from '../../placeholders'
 
+export interface VueI18nOptions {
+  /** vue-i18n compiler option: every `<i18n>` block is global instead of component-local. Default false. */
+  readonly globalSFCScope?: boolean | undefined
+}
+
+const globalAttribute = /^(?:true)?$/i
+
 /**
- * The layer of a component's `<i18n>` blocks, read from its script.
+ * The layer of one `<i18n>` block.
  *
- * vue-i18n attaches a component's blocks only to a composer the component creates itself: `local` creates one with the
- * blocks, `global` merges only `<i18n global>` blocks and otherwise uses the global composer, `isolated` creates an
- * independent composer without the block, and `parent` returns the nearest ancestor's composer (or the global one when
- * no ancestor has one) before registering the component's own block. A block therefore always stays the component's own
- * message set here, even when its calls read the shared messages; it is then reported unused, which is the truth.
- *
- * A `parent` call reads as the shared layer: which ancestor composer it resolves to is the component tree, which this
- * project does not track.
+ * A normal block is component-local; `<i18n global>` and every block under `globalSFCScope` target the shared layer.
+ * vue-i18n's runtime activation of a global block beside local blocks can depend on the composer setup, which is a
+ * documented divergence; the resource layer still records where the block writes.
  */
-function blockLayer(): MessageLayer {
-  return 'file'
+function blockLayer(
+  options: { readonly globalSFCScope?: boolean | undefined },
+  scopeOf?: (context: FinderContext) => boolean | undefined,
+): NonNullable<SfcBlocksOptions['layerOf']> {
+  return (_scripts, block: SfcBlock, context) => {
+    const attr = block.attrs.global
+    if (attr !== undefined && (attr === true || globalAttribute.test(attr)))
+      return 'global'
+    return options.globalSFCScope === true || scopeOf?.(context) === true
+      ? 'global'
+      : 'file'
+  }
 }
 
 /** A `createI18n()` call takes its messages from anywhere, so the entry file is where its options are written. */
@@ -214,7 +227,7 @@ const vueI18nCalls: CallSpec[] = [
   },
 ]
 
-export function vueI18n(): Preset {
+export function vueI18n(options: VueI18nOptions = {}, scopeOf?: (context: FinderContext) => boolean | undefined): Preset {
   return {
     name: 'vue-i18n',
     plugins: [
@@ -276,7 +289,9 @@ export function vueI18n(): Preset {
         },
       },
       // vue-i18n passes `n` and `count` to plural messages.
-      sfcBlocks({ layerOf: blockLayer }),
+      sfcBlocks({
+        layerOf: blockLayer(options, scopeOf),
+      }),
     ],
   }
 }

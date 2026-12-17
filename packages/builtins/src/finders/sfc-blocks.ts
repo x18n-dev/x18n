@@ -151,13 +151,25 @@ function blockResources(bases: readonly Format[], i18n: I18nBlock, sourceLocale:
   }
 }
 
+/** One custom block passed to a preset's block layer judgement. */
+export interface SfcBlock {
+  /** Block tag, such as `i18n` or `fluent`. */
+  readonly tag: string
+  /** Block attributes as parsed from the SFC. */
+  readonly attrs: Readonly<Record<string, string | true>>
+  readonly index: number
+  readonly locale: string | undefined
+  readonly lang: string | undefined
+  readonly src: string | undefined
+}
+
 /** Options of the Vue SFC block finder. */
 export interface SfcBlocksOptions {
   /**
-   * The layer a component's blocks belong to, from the preset's reading of its composer scope. Undefined, and a scope
-   * that cannot be read statically, mean `global`.
+   * The layer one block belongs to, from the preset's reading of its composer scope and block attributes. Undefined, and
+   * a scope that cannot be read statically, mean `global`.
    */
-  readonly layerOf?: ((scripts: readonly string[]) => MessageLayer) | undefined
+  readonly layerOf?: ((scripts: readonly string[], block: SfcBlock, context: FinderContext) => MessageLayer) | undefined
 }
 
 /**
@@ -186,7 +198,10 @@ export function sfcBlocks(options: SfcBlocksOptions = {}): Plugin {
           // Kept by the project, which owns the discovery: a change answers for the files it names.
           const known = ctx.cache.get('sfc-blocks:components', () => new Map<string, ParsedComponent>())
           const srcTexts = ctx.cache.get('sfc-blocks:sources', () => new Map<string, string | undefined>())
-          await refreshComponents(baseParse, ctx, known, srcTexts, options.layerOf)
+          const layerOf = options.layerOf === undefined
+            ? undefined
+            : (scripts: readonly string[], block: SfcBlock): MessageLayer => options.layerOf!(scripts, block, ctx)
+          await refreshComponents(baseParse, ctx, known, srcTexts, layerOf)
           const components = [
             ...known.values(),
           ].sort(compareByPath)
@@ -213,11 +228,11 @@ interface ParsedBlock {
   readonly locale: string | undefined
   readonly content: string
   readonly src: string | undefined
+  readonly layer: MessageLayer
 }
 
 interface ParsedComponent {
   readonly path: string
-  readonly layer: MessageLayer
   readonly blocks: readonly ParsedBlock[]
 }
 
@@ -225,30 +240,41 @@ interface ParsedComponent {
 function parseComponent(
   baseParse: Awaited<ReturnType<typeof loadVueParser>>,
   { path, text }: { readonly path: string, readonly text: string },
-  layerOf: SfcBlocksOptions['layerOf'],
+  layerOf: ((scripts: readonly string[], block: SfcBlock) => MessageLayer) | undefined,
 ): ParsedComponent {
   const { customBlocks, scripts } = parseSfc(baseParse, text)
-  const layer = layerOf?.(scripts.map(script => script.content)) ?? 'global'
+  const contents = scripts.map(script => script.content)
   const blocks: ParsedBlock[] = []
   for (const [index, { type, attrs, content, range }] of customBlocks.entries()) {
     if (type !== 'i18n')
       continue
+    const lang = typeof attrs.lang === 'string'
+      ? attrs.lang
+      : undefined
+    const locale = typeof attrs.locale === 'string'
+      ? attrs.locale
+      : undefined
+    const src = typeof attrs.src === 'string'
+      ? attrs.src
+      : undefined
     blocks.push({
       index,
       range,
-      lang: typeof attrs.lang === 'string'
-        ? attrs.lang
-        : undefined,
-      locale: typeof attrs.locale === 'string'
-        ? attrs.locale
-        : undefined,
+      lang,
+      locale,
       content,
-      src: typeof attrs.src === 'string'
-        ? attrs.src
-        : undefined,
+      src,
+      layer: layerOf?.(contents, {
+        tag: type,
+        attrs,
+        index,
+        locale,
+        lang,
+        src,
+      }) ?? 'global',
     })
   }
-  return { path, layer, blocks }
+  return { path, blocks }
 }
 
 /**
@@ -260,7 +286,7 @@ async function refreshComponents(
   ctx: FinderContext,
   known: Map<string, ParsedComponent>,
   srcTexts: Map<string, string | undefined>,
-  layerOf: SfcBlocksOptions['layerOf'],
+  layerOf: ((scripts: readonly string[], block: SfcBlock) => MessageLayer) | undefined,
 ): Promise<void> {
   const paths = ctx.changed === undefined
     ? await ctx.host.glob(['**/*.vue'], { ignore: ctx.config.usage.exclude, gitignore: true })
@@ -299,7 +325,7 @@ interface SrcReference {
 /** The blocks that reference each `src` file: one host may own it, several hosts share it. */
 function collectReferences(components: readonly ParsedComponent[]): Map<string, SrcReference[]> {
   const references = new Map<string, SrcReference[]>()
-  for (const { path, layer, blocks } of components) {
+  for (const { path, blocks } of components) {
     for (const block of blocks) {
       const src = block.src === undefined
         ? undefined
@@ -307,7 +333,7 @@ function collectReferences(components: readonly ParsedComponent[]): Map<string, 
       if (!src)
         continue
       const list = references.get(src.path) ?? []
-      list.push({ host: path, layer, locale: block.locale })
+      list.push({ host: path, layer: block.layer, locale: block.locale })
       references.set(src.path, list)
     }
   }
@@ -421,11 +447,11 @@ async function blockCandidates(
 ): Promise<ResourceCandidate[]> {
   const out: ResourceCandidate[] = []
   const emitted = new Set<string>()
-  for (const { path, layer, blocks } of components) {
+  for (const { path, blocks } of components) {
     for (const block of blocks) {
       out.push(...block.src === undefined
-        ? inlineCandidates(bases, path, layer, block, sourceLocale)
-        : await srcCandidates(bases, references, readSrc, emitted, path, layer, block, sourceLocale))
+        ? inlineCandidates(bases, path, block.layer, block, sourceLocale)
+        : await srcCandidates(bases, references, readSrc, emitted, path, block.layer, block, sourceLocale))
     }
   }
   return out
@@ -438,7 +464,7 @@ export interface SfcFluentBlocksOptions {
    * The layer a component's `<fluent>` blocks belong to. Default `file`: the block is the component's own bundle, which no
    * other component reads.
    */
-  readonly layerOf?: ((scripts: readonly string[]) => MessageLayer) | undefined
+  readonly layerOf?: ((scripts: readonly string[], block: SfcBlock, context: FinderContext) => MessageLayer) | undefined
 }
 
 /** fluent-vue `<fluent locale="en">` blocks in Vue SFCs, read with the `ftl` format. */
@@ -464,21 +490,34 @@ export function sfcFluentBlocks(options: SfcFluentBlocksOptions = {}): Plugin {
           const out: ResourceCandidate[] = []
           for (const { path, text } of matched) {
             const sfc = parseSfc(baseParse, text)
-            const layer = options.layerOf?.(sfc.scripts.map(script => script.content)) ?? 'file'
+            const scripts = sfc.scripts.map(script => script.content)
             sfc.customBlocks.forEach((block, index) => {
-              if (block.type === 'fluent' && typeof block.attrs.locale === 'string') {
-                out.push({
-                  path,
-                  locale: block.attrs.locale,
-                  namespace: undefined,
-                  layer,
-                  file: layer === 'file'
-                    ? path
-                    : undefined,
-                  format: 'ftl',
-                  block: { index, range: block.range, lang: 'ftl' },
-                })
-              }
+              if (block.type !== 'fluent' || typeof block.attrs.locale !== 'string')
+                return
+              const locale = block.attrs.locale
+              const layer = options.layerOf?.(scripts, {
+                tag: block.type,
+                attrs: block.attrs,
+                index,
+                locale,
+                lang: typeof block.attrs.lang === 'string'
+                  ? block.attrs.lang
+                  : undefined,
+                src: typeof block.attrs.src === 'string'
+                  ? block.attrs.src
+                  : undefined,
+              }, ctx) ?? 'file'
+              out.push({
+                path,
+                locale,
+                namespace: undefined,
+                layer,
+                file: layer === 'file'
+                  ? path
+                  : undefined,
+                format: 'ftl',
+                block: { index, range: block.range, lang: 'ftl' },
+              })
             })
           }
           return out
