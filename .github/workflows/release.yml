@@ -72,7 +72,8 @@ jobs:
             }
 
   # Writes the GitHub release before `release`, which only publishes.
-  # changelogithub lists the feat, fix and perf commits. The thanks
+  # Uses `.github/release-notes/<tag>.md` when committed. Otherwise
+  # changeloggithub lists feat, fix and perf commits. The thanks
   # sections cover every author of the range.
   notes:
     needs: gate
@@ -95,8 +96,13 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           prev=$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^")
-          pnpm dlx changelogithub --contributors \
-            --from "$prev" --to "$GITHUB_REF_NAME" --output notes.md
+          custom=".github/release-notes/${GITHUB_REF_NAME}.md"
+          if [ -f "$custom" ]; then
+            cp "$custom" notes.md
+          else
+            pnpm dlx changelogithub --contributors \
+              --from "$prev" --to "$GITHUB_REF_NAME" --output notes.md
+          fi
           node scripts/release-thanks.mjs notes.md "$prev" "$GITHUB_REF_NAME"
           gh release create "$GITHUB_REF_NAME" \
             --title "$GITHUB_REF_NAME" --notes-file notes.md

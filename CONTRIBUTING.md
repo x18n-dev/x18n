@@ -49,6 +49,8 @@ The Zed registry builds the WASM module from `packages/zed`. Do not commit `exte
 
 `pnpm release` pushes a `v*` tag that starts `.github/workflows/release.yml`. Before the release jobs run, the `gate` job checks every open issue labeled `release-gate`. Any unchecked `- [ ]` task in an issue body fails the workflow and lists the remaining items in the log. Add tasks that must land before the next release to an open `release-gate` issue, link the issue or PR for each item, and check or close it when done. No open issue with the label means the gate passes.
 
+Release notes are generated from the commits since the previous tag. To edit them before tagging, run `pnpm release:notes <version>`. The script opens the generated notes in your editor and saves them to `.github/release-notes/v<version>.md`. Commit that file before `pnpm release`. The release workflow uses the committed file for that tag and falls back to generation when it is missing.
+
 ## Before you open a PR
 
 All gates MUST pass:
