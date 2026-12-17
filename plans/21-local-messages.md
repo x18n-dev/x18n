@@ -94,10 +94,11 @@ The layer is a property of the **resource**, not of the usage:
 - `global` and `isolated` never register the component's own block either, so its messages stay the component's own and
   a call on those scopes reads another composer instead, which leaves the block unused. That is the truth.
 - A locale file on disk is always a global layer resource.
-- A block that reads its messages through `src` is a file layer resource when exactly one component references it, and that
-  component keeps the block with itself. Otherwise it is a global layer resource.
+- A block that reads its messages through `src` is a file layer resource owned by every component that references it. A
+  shared `src` file with several hosts stays file layer with an owner set; it never becomes global. Only an explicit
+  global block (`<i18n global>`) or compiler `globalSFCScope` produces a global resource.
 
-The last rule also settles today's unstable behaviour, where the first referencing component wins and the winner depends on directory order.
+The rule also settles today's unstable behaviour, where the first referencing component wins and the winner depends on directory order.
 
 The layer has to be decided at discovery, before scanning, because the two sides must agree and the index is built before usages exist. That does not need a second pass: the preset owns one judgement function, the SFC finder calls it on the text it already parsed, and the scanner calls the same function when it reads the composer call. Core carries the result and never reads library syntax.
 
@@ -224,7 +225,7 @@ One implementation rule: lookup is two map reads. A loop over the resources of a
 | D2 | One preset-owned judgement function, used by finder and scanner | Keeps the two sides consistent without a second pass, and keeps library syntax out of core |
 | D3 | No prefix, no synthetic namespace | Keeps `t()` calls and key strings unchanged, and avoids stripping prefixes on every surface |
 | D4 | Optional `file` on the four `Project` queries, `file` on `KeyQuery` | Additive. A query without a file sees the global layer, which is today's meaning |
-| D5 | A `src` block is file layer only when exactly one component references it and that component uses a local composer | Predictable, and it covers the paired file layout. Also settles the current first-referencer-wins behaviour |
+| D5 | A `src` block belongs to every referencing component as a file layer resource; multiple hosts never become global (updated by D54) | Matches vue-i18n and fluent-vue compiling `src` per host. Also settles the current first-referencer-wins behaviour |
 | D6 | Stage 0 (`byFile` naming a block) is rejected | It only works with a documented precondition the tool cannot check, and S1 replaces it |
 | D7 | `namespace.byFile` keeps its meaning and does not become a layer source | One file can have both a layer and a namespace, and i18next projects use the second without the first |
 
@@ -304,7 +305,7 @@ Known limits, each a follow-up:
 - No tracking of which component renders which child, which is why `useScope: 'parent'` reads as the shared layer. Only the
   calling file matters.
 - No custom named scope that another file can address by name. Every library that offers that shape does it with a namespace, which already exists.
-- No change to the `src` rule beyond D5.
+- No change to the `src` rule beyond D5 and the multi-host update in D54.
 
 ## Open questions
 
