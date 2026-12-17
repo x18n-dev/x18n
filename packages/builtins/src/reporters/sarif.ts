@@ -1,5 +1,6 @@
 import type { Reporter } from '@x18n/core'
 import { toWireDiagnostic } from '@x18n/core'
+import { checkDocSlug } from '../shared/check-ids'
 
 /** SARIF 2.1.0 for code scanning. */
 export const sarifReporter: Reporter = {
@@ -47,7 +48,12 @@ export const sarifReporter: Reporter = {
             driver: {
               name: 'x18n',
               informationUri: 'https://x18n.dev',
-              rules: rules.map(id => ({ id, helpUri: `https://x18n.dev/checks/${id}` })),
+              rules: rules.map((id) => {
+                const slug = checkDocSlug(id)
+                return slug === undefined
+                  ? { id }
+                  : { id, helpUri: `https://x18n.dev/checks/${slug}` }
+              }),
             },
           },
           results,

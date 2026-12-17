@@ -1,4 +1,5 @@
 import type { ErrorCode } from '../../packages/core/src/index'
+import { prefixedCheckIds } from '../../packages/builtins/src/shared/check-ids'
 
 /** The title and the "What to do" section of each error page. `generate.ts` fails when a code has no entry. */
 export const errorNotes: { readonly [C in ErrorCode]: { readonly title: string, readonly notes: string } } = {
@@ -255,7 +256,7 @@ It needs a preset that tells where the params of a call are; the i18next presets
 
 The check skips a call whose params it cannot read, such as a variable or a spread (\`t('greet', opts)\`), and a key whose source message is not a string, such as a plural key that only has \`greet_one\` and \`greet_other\`.`,
   'missing-translation': 'The check reports one diagnostic per key, at the entry in the source locale, and lists the locales that lack the key. An empty string is not missing: the `empty-translation` check reports it.',
-  'required-locales': `If the last French resource disappears, French can disappear from coverage too. List \`fr\` here to report that loss. One French resource in any namespace of the project is enough. Extra locales are allowed. The check leaves the locale list and coverage unchanged.
+  [prefixedCheckIds.requiredLocales]: `If the last French resource disappears, French can disappear from coverage too. List \`fr\` here to report that loss. One French resource in any namespace of the project is enough. Extra locales are allowed. The check leaves the locale list and coverage unchanged.
 
 List each required code exactly as it appears in the project. Include the source locale if you require it. A fallback to \`fr\` cannot satisfy \`fr-CA\`. Empty resources and resources with parse errors count as present. See [missing-translation](/checks/missing-translation) for missing messages and [invalid-resource](/checks/invalid-resource) for parse errors.
 

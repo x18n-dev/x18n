@@ -40,7 +40,7 @@ A severity is `error`, `warning`, `info`, `hint` or `off`. `strict: true` (or `x
 | [redundant-translation](/checks/redundant-translation) | `warning` | A message in a locale with a fallback that equals the message it falls back to, so it can be removed. |
 | [unused-key](/checks/unused-key) | `warning` | A key with no usage, after keysInUse, derived keys and dynamic prefixes. |
 | [locale-code-conflict](/checks/locale-code-conflict) | `warning` | Locale codes that differ only in spelling, such as zh_CN and zh-CN. |
-| [required-locales](/checks/required-locales) | `off` | A required locale has no resource in the project or a filter excludes it. |
+| [x18n:required-locales](/checks/required-locales) | `off` | A required locale has no resource in the project or a filter excludes it. |
 | [dynamic-key](/checks/dynamic-key) | `off` | A fully dynamic key that no check can follow. |
 | [identical-to-source](/checks/identical-to-source) | `info` | A target value that equals the source value, except values that stay the same in every language. |
 | [key-style](/checks/key-style) | `off` | A key that does not match a naming rule (options: case, pattern). |
