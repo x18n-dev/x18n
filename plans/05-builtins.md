@@ -118,9 +118,9 @@ The conformance suite in `test/conformance/` checks a preset's message and looku
 | --- | --- | --- | --- |
 | `vue-i18n` | `vue-i18n` (parser from `@intlify/message-compiler`) | 11 | Real vue-i18n runtime, including component scope cases |
 | `nuxt-i18n` | `vue-i18n` | 11 | Alias: vue-i18n engine only; Nuxt config, routing and SFC blocks are not executed |
-| `i18next` | `i18next` | 27 | Real i18next engine; namespace, fallbackNS and keyPrefix fixture inputs are supported, cases follow up |
+| `i18next` | `i18next` | 27 | Real i18next engine; namespace, fallbackNS and keyPrefix cases |
 | `react-i18next`, `svelte-i18next`, `angular-i18next` | `i18next` | 27 | Alias: base i18next engine only; React, Svelte and Angular bindings, providers and templates are not covered |
-| `next-intl` | `use-intl` | 4 | Real use-intl core; namespace fixture input is supported, strictness cases follow up |
+| `next-intl` | `use-intl` | 4 | Real use-intl core; namespace strictness cases |
 | `react-intl` | `@formatjs/intl` (parser from `@formatjs/icu-messageformat-parser`) | 6 | Real ICU engine; React provider scope is not covered |
 | `ember-intl`, `adonisjs` | `@formatjs/intl` | 6 | Alias: shared ICU engine only; Ember/AdonisJS bindings and providers are not covered |
 | `svelte-i18n` | `svelte-i18n` (parser from `intl-messageformat` 10) | 4 | Real runtime, fallback and fresh-module isolation |
@@ -128,13 +128,17 @@ The conformance suite in `test/conformance/` checks a preset's message and looku
 | `fluent-vue` | `@fluent/bundle` | 0 | Base Fluent engine only; Vue root-bundle matching, file layer and `src` behavior are not covered |
 | `fluent-react` | `@fluent/bundle` | 0 | Alias: base Fluent engine only; `@fluent/react` 0.15.2 `LocalizationProvider`/`l10n` context is not covered |
 | `polyglot` | `node-polyglot` | 2 | Real runtime engine |
-| `gravity-ui-i18n` | `@gravity-ui/i18n` | 1 | Real engine message syntax; keyset/fallback fixture inputs are supported, cases follow up |
+| `gravity-ui-i18n` | `@gravity-ui/i18n` | 1 | Real engine message syntax; keyset and fallback cases |
 | `vscode-extension` | `@vscode/l10n` | 0 | Real bundle formatting; configured-bundle/process scope only |
 | `nuxt-i18n-micro` | `@i18n-micro/core` | 2 | Real storage engine with locale fallback and route/index chunks |
+| `next-international` | `next-international` | 1 | Real flat locale runtime; scope, plural and fallback cases; React provider and request locale are not covered |
+| `typesafe-i18n` | `typesafe-i18n` | 5 | Real runtime; namespace paths, typed placeholders and missing locale fallback; generated app adapters and async loading are not covered |
+| `laravel-vue-i18n` | `laravel-vue-i18n` | 2 | Real runtime engine; slash/dot keys, colon placeholders and fallback maps; Vite/Mix PHP compilation and reactive loading are not covered |
+| `angular-localize` | `@angular/localize` | 22 | Real `$localize` message table and computed ids; Angular template compiler, XLIFF extraction and custom-id metadata are not covered |
 
 Alias rows share their base engine's adapter. They cover message syntax, lookup, fallback and plural rules only, not the framework binding (provider, context, template, routing or file layer) that the preset detects. Real-binding coverage requires dedicated cases and is listed in the Coverage column.
 
-Presets without an adapter rely on hand-written fixture tests. Node-loadable adapters that still need to be added or extended include `next-international`, `typesafe-i18n`, `laravel-vue-i18n` and `@angular/localize` (the `$localize` runtime message API; the Angular template compiler is not Node-loadable). The remaining presets need a runtime this Node package cannot load (Angular template compiler, browser or extension host, PHP, Ruby, Python, Flutter/Dart, .NET/Android, Rust) or compile messages ahead of time (`paraglide`, `lit-localize`). They stay source-level or fixture evidence until a suitable runtime adapter exists and MUST NOT be described as runtime conformance. A difference from the runtime is either an x18n bug or an intentional approximation listed with a reason in `test/conformance/support/divergences.ts`, which the suite asserts still differs. See [`plans/22-runtime-scopes.md`](./22-runtime-scopes.md) for the survey coverage gaps and [15-quality.md](./15-quality.md#tests) and issue #201.
+Presets without an adapter rely on hand-written fixture tests. The remaining presets need a runtime this Node package cannot load (Angular template compiler, browser or extension host, PHP, Ruby, Python, Flutter/Dart, .NET/Android, Rust) or compile messages ahead of time (`paraglide`, `lit-localize`). They stay source-level or fixture evidence until a suitable runtime adapter exists and MUST NOT be described as runtime conformance. The `angular-localize` adapter covers the `$localize` message table only; template compilation and XLIFF extraction stay fixture tests. A difference from the runtime is either an x18n bug or an intentional approximation listed with a reason in `test/conformance/support/divergences.ts`, which the suite asserts still differs. See [`plans/22-runtime-scopes.md`](./22-runtime-scopes.md) for the survey coverage gaps and [15-quality.md](./15-quality.md#tests) and issue #201.
 
 ## Checks
 

@@ -223,6 +223,18 @@ export const messageCases: readonly MessageCase[] = [
     family: 'gravity',
     message: 'Hi {{name}}, you have {{count}}',
   },
+  {
+    id: 'placeholders-laravel-name',
+    capability: 'placeholders',
+    family: 'colon',
+    message: 'Hello :name',
+  },
+  {
+    id: 'placeholders-angular-name',
+    capability: 'placeholders',
+    family: 'angular',
+    message: 'Hello {$NAME}',
+  },
 
   // Syntax validity. Only ICU adapters have an x18n validator to compare against.
   {

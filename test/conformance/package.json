@@ -4,6 +4,7 @@
   "private": true,
   "description": "Behavior conformance tests against real i18n runtimes",
   "devDependencies": {
+    "@angular/localize": "catalog:runtime",
     "@fluent/bundle": "catalog:runtime",
     "@formatjs/icu-messageformat-parser": "catalog:runtime",
     "@formatjs/intl": "catalog:runtime",
@@ -18,9 +19,14 @@
     "@x18n/core": "workspace:*",
     "i18next": "catalog:runtime",
     "intl-messageformat": "catalog:runtime",
+    "laravel-vue-i18n": "catalog:runtime",
+    "next": "catalog:runtime",
+    "next-international": "catalog:runtime",
     "node-polyglot": "catalog:runtime",
+    "react": "catalog:runtime",
     "svelte": "catalog:deps",
     "svelte-i18n": "catalog:runtime",
+    "typesafe-i18n": "catalog:runtime",
     "use-intl": "catalog:runtime",
     "vue": "catalog:frontend",
     "vue-i18n": "catalog:runtime"

@@ -1,14 +1,18 @@
 import type { RuntimeAdapter } from './types'
+import { angularLocalizeAdapter } from './angular-localize'
 import { fluentAdapter } from './fluent'
 import { gravityUiAdapter } from './gravity-ui'
 import { i18nextAdapter } from './i18next'
+import { laravelVueI18nAdapter } from './laravel-vue-i18n'
 import { linguiAdapter } from './lingui'
+import { nextInternationalAdapter } from './next-international'
 import { nextIntlAdapter } from './next-intl'
 import { nuxtI18nMicroAdapter } from './nuxt-i18n-micro'
 import { polyglotAdapter } from './polyglot'
 import { reactIntlAdapter } from './react-intl'
 import { aliasPreset } from './shared'
 import { svelteI18nAdapter } from './svelte-i18n'
+import { typesafeI18nAdapter } from './typesafe-i18n'
 import { vscodeL10nAdapter } from './vscode-l10n'
 import { vueI18nAdapter } from './vue-i18n'
 
@@ -20,6 +24,7 @@ export const adapters: readonly RuntimeAdapter[] = [
   aliasPreset(i18nextAdapter, 'react-i18next'),
   aliasPreset(i18nextAdapter, 'svelte-i18next'),
   aliasPreset(i18nextAdapter, 'angular-i18next'),
+  nextInternationalAdapter,
   nextIntlAdapter,
   reactIntlAdapter,
   aliasPreset(reactIntlAdapter, 'ember-intl'),
@@ -30,5 +35,8 @@ export const adapters: readonly RuntimeAdapter[] = [
   aliasPreset(fluentAdapter, 'fluent-react'),
   polyglotAdapter,
   gravityUiAdapter,
+  typesafeI18nAdapter,
+  laravelVueI18nAdapter,
+  angularLocalizeAdapter,
   vscodeL10nAdapter,
 ]
