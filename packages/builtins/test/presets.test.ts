@@ -2660,6 +2660,82 @@ describe('vue-i18n <i18n src> blocks', () => {
     expect(conflicts).toHaveLength(1)
   })
 
+  it('reports duplicate global resources and requires a resource choice for edits', async () => {
+    const { project, files } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'locales/en.json': json({ dup: 'File', move: 'File move' }),
+      'src/A.vue': '<i18n global locale="en">{ "dup": "Block", "move": "Block move" }</i18n>\n',
+    })
+    expect(project.analyze().diagnostics.filter(d => d.code === 'key-conflict').map(d => d.key)).toContain('dup')
+    const blockResource = project.resources.find(r => r.path === 'src/A.vue' && r.layer === 'global')!
+    const fileResource = project.resources.find(r => r.path === 'locales/en.json' && r.layer === 'global')!
+    expect(project.message('dup', 'en', undefined, blockResource.id)?.value).toBe('Block')
+    expect(project.message('dup', 'en', undefined, fileResource.id)?.value).toBe('File')
+
+    const setPlan = project.plan([
+      {
+        type: 'set',
+        key: 'dup',
+        locale: 'en',
+        value: 'New',
+      },
+    ])
+    expect(setPlan.decisions).toHaveLength(1)
+    const decision = setPlan.decisions[0]!
+    expect(decision.options.map(o => o.label).sort()).toEqual(['locales/en.json', 'src/A.vue#0'])
+    const blockOption = decision.options.find(o => o.label === 'src/A.vue#0')!
+    const setAnswered = project.plan([
+      {
+        type: 'set',
+        key: 'dup',
+        locale: 'en',
+        value: 'New',
+      },
+    ], {
+      answers: { [decision.id]: blockOption.id },
+    })
+    expect(setAnswered.decisions).toEqual([])
+    await project.apply(setAnswered)
+    expect(JSON.parse(files.get('locales/en.json')!).dup).toBe('File')
+    expect(files.get('src/A.vue')).toContain('"dup": "New"')
+
+    const deletePlan = project.plan([
+      {
+        type: 'delete',
+        key: 'move',
+        locales: ['en'],
+      },
+    ])
+    expect(deletePlan.decisions).toHaveLength(1)
+    const deleteDecision = deletePlan.decisions[0]!
+    const fileOption = deleteDecision.options.find(o => o.label === 'locales/en.json')!
+    await project.apply(project.plan([
+      {
+        type: 'delete',
+        key: 'move',
+        locales: ['en'],
+      },
+    ], {
+      answers: { [deleteDecision.id]: fileOption.id },
+    }))
+    expect(files.get('src/A.vue')).toContain('Block move')
+    expect(JSON.parse(files.get('locales/en.json')!).move).toBeUndefined()
+
+    const explicit = project.plan([
+      {
+        type: 'delete',
+        key: 'dup',
+        layer: 'global',
+        resource: blockResource.id,
+      },
+    ])
+    expect(explicit.decisions).toEqual([])
+    await project.apply(explicit)
+    expect(files.get('src/A.vue')).not.toContain('"dup"')
+    expect(JSON.parse(files.get('locales/en.json')!).dup).toBe('File')
+    expect(project.get('dup', undefined, 'missing-resource' as never)).toBeUndefined()
+  })
+
   it('keeps reading every block after an edit moves them', async () => {
     const { project, files } = await createTestProject({
       'package.json': pkg('vue-i18n'),
