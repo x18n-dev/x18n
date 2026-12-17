@@ -3095,6 +3095,190 @@ h2 { color: red; }
     expect(project.message('title', 'de', 'src/components/Banner.vue')?.value).toBe('Ausverkauf')
   })
 
+  it('inserts blocks for several missing locales into one component', async () => {
+    const { project, files } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ title: 'My App' }),
+      'src/components/Banner.vue': `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <h2>{{ t('title') }}</h2>
+</template>
+
+<i18n locale="en">
+{ "title": "Sale" }
+</i18n>
+
+<style scoped>
+h2 { color: red; }
+</style>
+`,
+    })
+    await write(project, [
+      {
+        type: 'set',
+        key: 'title',
+        locale: 'fr',
+        value: 'Soldes',
+        file: 'src/components/Banner.vue',
+      },
+      {
+        type: 'set',
+        key: 'title',
+        locale: 'de',
+        value: 'Ausverkauf',
+        file: 'src/components/Banner.vue',
+      },
+    ])
+    const text = files.get('src/components/Banner.vue')!
+    expect(text.match(/<i18n locale="fr">/g)).toHaveLength(1)
+    expect(text.match(/<i18n locale="de">/g)).toHaveLength(1)
+    expect(text.indexOf('<i18n locale="fr">')).toBeLessThan(text.indexOf('<style'))
+    expect(text.indexOf('<i18n locale="de">')).toBeLessThan(text.indexOf('<style'))
+    expect(project.message('title', 'fr', 'src/components/Banner.vue')?.value).toBe('Soldes')
+    expect(project.message('title', 'de', 'src/components/Banner.vue')?.value).toBe('Ausverkauf')
+  })
+
+  it('inserts the first block into a component that has none', async () => {
+    const { project, files } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ title: 'My App' }),
+      'src/locales/de.json': json({ title: 'Meine App' }),
+      'src/components/Banner.vue': `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <h2>{{ t('title') }}</h2>
+</template>
+`,
+    })
+    await write(project, [
+      {
+        type: 'set',
+        key: 'title',
+        locale: 'de',
+        value: 'Ausverkauf',
+        file: 'src/components/Banner.vue',
+      },
+    ])
+    const text = files.get('src/components/Banner.vue')!
+    expect(text).toContain('<i18n locale="de">')
+    expect(project.message('title', 'de', 'src/components/Banner.vue')?.value).toBe('Ausverkauf')
+  })
+
+  it('inserts after an empty <i18n> block without splitting later tags', async () => {
+    const { project, files } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ title: 'My App' }),
+      'src/components/Banner.vue': `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <h2>{{ t('title') }}</h2>
+</template>
+
+<i18n locale="en"></i18n>
+
+<style scoped>
+h2 { color: red; }
+</style>
+`,
+    })
+    await write(project, [
+      {
+        type: 'set',
+        key: 'title',
+        locale: 'de',
+        value: 'Ausverkauf',
+        file: 'src/components/Banner.vue',
+      },
+    ])
+    const text = files.get('src/components/Banner.vue')!
+    expect(text).toContain('<i18n locale="de">')
+    expect(text.indexOf('<i18n locale="de">')).toBeLessThan(text.indexOf('<style'))
+    expect(text.slice(text.indexOf('<style'))).toBe('<style scoped>\nh2 { color: red; }\n</style>\n')
+    expect(project.message('title', 'de', 'src/components/Banner.vue')?.value).toBe('Ausverkauf')
+  })
+
+  it('keeps a src block format when inserting another locale block', async () => {
+    const { project, files } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/components/Banner.vue': `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <h2>{{ t('title') }}</h2>
+</template>
+
+<i18n src="./messages.i18n.yaml"></i18n>
+
+<style scoped>
+h2 { color: red; }
+</style>
+`,
+      'src/components/messages.i18n.yaml': 'en:\n  title: Sale\nde:\n  title: Ausverkauf\n',
+    })
+    await write(project, [
+      {
+        type: 'set',
+        key: 'title',
+        locale: 'fr',
+        value: 'Soldes',
+        file: 'src/components/Banner.vue',
+      },
+    ])
+    const text = files.get('src/components/Banner.vue')!
+    expect(text).toContain('<i18n locale="fr" lang="yaml">')
+    expect(text.indexOf('<i18n locale="fr" lang="yaml">')).toBeLessThan(text.indexOf('<style'))
+    expect(project.message('title', 'fr', 'src/components/Banner.vue')?.value).toBe('Soldes')
+  })
+
+  it('falls back to JSON when an existing block has an unknown lang', async () => {
+    const { project, files } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ title: 'My App' }),
+      'src/components/Banner.vue': `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <h2>{{ t('title') }}</h2>
+</template>
+
+<i18n locale="en" lang="bogus">
+{ "title": "Sale" }
+</i18n>
+`,
+    })
+    await write(project, [
+      {
+        type: 'set',
+        key: 'title',
+        locale: 'de',
+        value: 'Ausverkauf',
+        file: 'src/components/Banner.vue',
+      },
+    ])
+    const text = files.get('src/components/Banner.vue')!
+    expect(text).toContain('<i18n locale="de">')
+    expect(project.message('title', 'de', 'src/components/Banner.vue')?.value).toBe('Ausverkauf')
+  })
+
   it('writes a key with a file only to the block layer', async () => {
     const { project, files } = await createTestProject({
       'package.json': pkg('vue-i18n'),

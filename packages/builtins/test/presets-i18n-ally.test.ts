@@ -1,6 +1,8 @@
 import type { Project } from '@x18n/core'
 import { describe, expect, it } from 'vitest'
+import { fluentVue } from '../src/presets/fluent-vue'
 import { phpGettext } from '../src/presets/php-gettext'
+import { vueI18n } from '../src/presets/vue-i18n'
 import { createTestProject, json } from './_utils'
 
 function pkg(...deps: string[]): string {
@@ -159,6 +161,52 @@ describe('every i18n-ally framework is detected and understood', () => {
     expect(project.analyze().diagnostics.filter(d => d.code === 'key-conflict')).toEqual([])
     expect(project.message('hello', 'en')?.value).toBe('Hello')
     expect(project.message('hello', 'en', 'src/App.vue')?.value).toBe('Local hello')
+  })
+
+  it('inserts a <fluent> block through the finder hook', async () => {
+    const { project, files } = await createTestProject({
+      'package.json': pkg('fluent-vue'),
+      'locales/en.ftl': 'hello = Hello\n',
+      'src/App.vue': '<template><p>{{ $t(\'hello\') }}</p></template>\n<fluent locale="en">\nlocal = Local\n</fluent>\n',
+    })
+    await project.apply(project.plan([
+      {
+        type: 'set',
+        key: 'new',
+        locale: 'de',
+        value: 'Neu',
+        file: 'src/App.vue',
+      },
+    ]))
+    expect(files.get('src/App.vue')).toContain('<fluent locale="de">')
+    expect(files.get('src/App.vue')).not.toContain('<i18n')
+  })
+
+  it('inserts a <fluent> block next to an existing <fluent> block when vue-i18n is also active', async () => {
+    const { project, files } = await createTestProject({
+      'package.json': pkg('fluent-vue'),
+      'locales/en.ftl': 'hello = Hello\n',
+      'src/App.vue': '<template><p>{{ $t(\'hello\') }}</p></template>\n<fluent locale="en">\nlocal = Local\n</fluent>\n<style scoped>\np { color: red; }\n</style>\n',
+    }, {
+      presets: [
+        vueI18n(),
+        fluentVue(),
+      ],
+    })
+    await project.apply(project.plan([
+      {
+        type: 'set',
+        key: 'new',
+        locale: 'de',
+        value: 'Neu',
+        file: 'src/App.vue',
+      },
+    ]))
+    const text = files.get('src/App.vue')!
+    expect(text).toContain('<fluent locale="de">')
+    expect(text).not.toContain('<i18n')
+    expect(text.indexOf('<fluent locale="de">')).toBeLessThan(text.indexOf('<style'))
+    expect(project.message('new', 'de', 'src/App.vue')?.value).toBe('Neu')
   })
 
   it('polyglot, globalize, i18n-js and ember-intl', async () => {

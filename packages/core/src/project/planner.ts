@@ -3,7 +3,7 @@ import type { PluginRegistry } from '../plugins'
 import type { KeySeparator, ResolvedConfig } from '../types/config'
 import type { FileEvent, Host } from '../types/host'
 import type { EditOp, ExtractItem, KeyId, KeyString, LocaleCode, Message, MessageLeaf, MessageNode, MessageTree, Resource, ResourceId, TextEdit, Usage } from '../types/model'
-import type { Format, KeyFile, MessageOp, ReviewEdit } from '../types/plugin'
+import type { BlockInsertion, Format, KeyFile, MessageOp, ReviewEdit } from '../types/plugin'
 import type { Answers, ApplyResult, Decision, FileChange, Plan, ProjectChange, UsageMatch } from '../types/project'
 import type { ReviewData, ReviewStore } from '../types/review'
 import type { ResourceState } from './analysis'
@@ -41,6 +41,7 @@ export interface PlannerOptions {
   readonly config: ResolvedConfig
   readonly registry: PluginRegistry
   readonly state: () => PlannerState
+  readonly resolveBlock: (input: { readonly path: string, readonly locale: LocaleCode, readonly namespace: string | undefined, readonly text: string | undefined, readonly resources: readonly Resource[] }) => BlockInsertion | undefined
   readonly message: (key: KeyString, locale: LocaleCode, file?: string, resource?: ResourceId) => Message | undefined
   readonly messages: (key: KeyString, file?: string) => ReadonlyMap<LocaleCode, readonly Message[]> | undefined
   /** Messages of one key and locale in the named layer, without merging layers. */
@@ -73,7 +74,7 @@ interface Target {
   /** Set for resources that already exist. */
   readonly state: ResourceState | undefined
   /** Set for a block the plan inserts into an existing file: the component has no block for that locale yet. */
-  readonly createBlock?: { readonly locale: LocaleCode, readonly lang: string } | undefined
+  readonly createBlock?: { readonly locale: LocaleCode, readonly insertion: BlockInsertion } | undefined
 }
 
 interface Work {
@@ -523,25 +524,34 @@ class PlanBuilder {
     return target
   }
 
-  /** The block of one file for a locale, or a block the plan inserts when the component has none for that locale yet. */
+  /** The block of one file for a locale, or a block the finder lets the plan insert when the file has none yet. */
   fileTarget(key: KeyString, locale: LocaleCode, file: string): Target {
     const own = this.state.resources.find(s => s.resource.layer === 'file' && resourceHosts(s.resource).includes(file) && s.resource.locale === locale)
     if (own)
       return this.targetOf(own)
-    const lang = this.state.resources.find(s => resourceHosts(s.resource).includes(file) && s.resource.block !== undefined)?.resource.block?.lang ?? 'json'
-    const format = this.options.registry.formatById(lang) ?? this.options.registry.formatById('json')
-    if (!format)
-      throw errors.X18N2001({ path: file })
+    const namespace = this.keyId(key).namespace
+    const insertion = this.options.resolveBlock({
+      path: file,
+      locale,
+      namespace,
+      text: this.options.text(file),
+      resources: this.state.resources.map(state => state.resource),
+    })
+    if (!insertion)
+      throw errors.X18N4005({ key, locale })
+    const format = insertion.format
+    if (!format.serialize)
+      throw errors.X18N4005({ key, locale })
     return {
       id: `${file}#block:${locale}`,
       path: file,
       locale,
-      namespace: this.keyId(key).namespace,
+      namespace,
       format,
       state: undefined,
       createBlock: {
         locale,
-        lang,
+        insertion,
       },
     }
   }
@@ -1732,7 +1742,7 @@ class PlanBuilder {
   }
 
   /** A resource that is not on disk yet: a new file, or a block appended to the file that owns it. */
-  writeNew(entry: Work, changes: FileChange[], texts: Map<string, string | undefined>, blockInserts: Map<string, { at: number | undefined, blocks: string[] }>): void {
+  writeNew(entry: Work, changes: FileChange[], texts: Map<string, string | undefined>, blockInserts: Map<string, { insertion: BlockInsertion, blocks: { locale: LocaleCode, content: string }[] }>): void {
     const { target } = entry
     const ctx = {
       path: target.path,
@@ -1748,12 +1758,12 @@ class PlanBuilder {
       let insert = blockInserts.get(target.path)
       if (!insert) {
         insert = {
-          at: blockInsertAt(this.state.resources, target.path),
+          insertion: target.createBlock.insertion,
           blocks: [],
         }
         blockInserts.set(target.path, insert)
       }
-      insert.blocks.push(blockText(target.createBlock, content))
+      insert.blocks.push({ locale: target.createBlock.locale, content })
       texts.set(target.path, this.state.fileTexts.get(target.path))
       return
     }
@@ -1768,18 +1778,11 @@ class PlanBuilder {
   /**
    * New blocks per host file, as one insertion each, so two locales of a component do not overlap.
    */
-  appendBlockInserts(blockInserts: ReadonlyMap<string, { readonly at: number | undefined, readonly blocks: readonly string[] }>, resourceEdits: Map<string, TextEdit[]>): void {
+  appendBlockInserts(blockInserts: ReadonlyMap<string, { readonly insertion: BlockInsertion, readonly blocks: readonly { readonly locale: LocaleCode, readonly content: string }[] }>, resourceEdits: Map<string, TextEdit[]>): void {
     for (const [path, insert] of blockInserts) {
-      const text = this.state.fileTexts.get(path) ?? ''
-      const at = insert.at ?? text.length
       const list = resourceEdits.get(path) ?? []
       resourceEdits.set(path, list)
-      list.push({
-        range: { start: at, end: at },
-        text: `${at === text.length && text.length > 0 && !text.endsWith('\n')
-          ? '\n'
-          : ''}${insert.blocks.join('')}`,
-      })
+      list.push(...insert.insertion.insert(insert.blocks))
     }
   }
 
@@ -1788,7 +1791,7 @@ class PlanBuilder {
     const texts = new Map<string, string | undefined>()
     const resourceEdits = new Map<string, TextEdit[]>()
     // New blocks per host file, written in one edit so two locales do not overlap.
-    const blockInserts = new Map<string, { at: number | undefined, blocks: string[] }>()
+    const blockInserts = new Map<string, { insertion: BlockInsertion, blocks: { locale: LocaleCode, content: string }[] }>()
     for (const entry of this.work.values()) {
       if (!entry.ops.length && !entry.formatOnly)
         continue
@@ -2101,23 +2104,4 @@ export function createPlanner(options: PlannerOptions): Planner {
       return { revision: result?.revision ?? options.state().revision, changes: fresh.plan.changes }
     },
   }
-}
-
-/** The `<i18n>` block a plan appends to a component that has none for that locale. */
-function blockText(block: { readonly locale: LocaleCode, readonly lang: string }, content: string): string {
-  const lang = block.lang === 'json'
-    ? ''
-    : ` lang="${block.lang}"`
-  return `\n<i18n locale="${block.locale}"${lang}>\n${content.trim()}\n</i18n>\n`
-}
-
-/** Right after the component's last block, so a new one sits with the others instead of past its styles. */
-function blockInsertAt(resources: readonly ResourceState[], host: string): number | undefined {
-  const blocks = resources.filter(s => s.resource.path === host && s.resource.block !== undefined)
-  if (blocks.length === 0)
-    return undefined
-  const last = blocks.reduce((a, b) => (a.offset > b.offset
-    ? a
-    : b))
-  return last.offset + last.content.length + '</i18n>'.length
 }

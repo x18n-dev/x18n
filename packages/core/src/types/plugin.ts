@@ -117,6 +117,23 @@ export interface LocaleFinder {
    * file of the new key; a delete that leaves the file empty deletes it.
    */
   readonly resolveKey?: ((target: { readonly key: KeyString, readonly locale: LocaleCode }, ctx: FinderContext) => KeyFile | undefined) | undefined
+  /** Inserts one or more new blocks into a host file whose finder owns the block syntax. */
+  readonly insertBlock?: ((input: BlockInsertInput, ctx: FinderContext) => BlockInsertion | undefined) | undefined
+}
+
+export interface BlockInsertInput {
+  readonly path: string
+  readonly locale: LocaleCode
+  readonly namespace: string | undefined
+  readonly text: string | undefined
+  readonly resources: readonly Resource[]
+}
+
+export interface BlockInsertion {
+  /** Format of the block content. */
+  readonly format: Format
+  /** Text edits inserting the blocks, generated from the original file text. */
+  readonly insert: (blocks: readonly { readonly locale: LocaleCode, readonly content: string }[]) => readonly TextEdit[]
 }
 
 /** The file of one key, from a locale finder's `resolveKey`. */

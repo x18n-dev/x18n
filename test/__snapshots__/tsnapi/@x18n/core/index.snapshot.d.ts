@@ -58,6 +58,20 @@ export interface BaselineSummary {
   readonly suppressed: number;
   readonly fixed: number;
 }
+export interface BlockInsertInput {
+  readonly path: string;
+  readonly locale: LocaleCode;
+  readonly namespace: string | undefined;
+  readonly text: string | undefined;
+  readonly resources: readonly Resource[];
+}
+export interface BlockInsertion {
+  readonly format: Format;
+  readonly insert: (_: readonly {
+    readonly locale: LocaleCode;
+    readonly content: string;
+  }[]) => readonly TextEdit[];
+}
 export interface Builtins {
   readonly plugins: readonly Plugin[];
   readonly presets: {
@@ -465,6 +479,7 @@ export interface LocaleFinder {
     readonly key: KeyString;
     readonly locale: LocaleCode;
   }, _: FinderContext) => KeyFile | undefined) | undefined;
+  readonly insertBlock?: ((_: BlockInsertInput, _: FinderContext) => BlockInsertion | undefined) | undefined;
 }
 export interface LocaleInfo {
   readonly code: LocaleCode;

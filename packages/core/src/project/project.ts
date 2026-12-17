@@ -2132,6 +2132,22 @@ export function createProject(options: CreateProjectOptions): Project {
       reviews: reviewSource(),
       reviewProblem: reviewProblem(),
     }),
+    resolveBlock: (input) => {
+      const ctx = finderContext()
+      const inserting = registry.finders.filter(finder => finder.insertBlock !== undefined)
+      const holding = input.text === undefined
+        ? []
+        : inserting.filter(finder => finder.holdsBlock?.(input.text!) === true)
+      for (const finder of holding.length > 0
+        ? holding
+        : inserting) {
+        const resources = input.resources.filter(resource => resource.finder === finder.id)
+        const insertion = finder.insertBlock?.({ ...input, resources }, ctx)
+        if (insertion)
+          return insertion
+      }
+      return undefined
+    },
     message: (key, locale, file, resource) => message(key, locale, file, resource),
     messagesInLayer: (key, locale, file) => messageList(key, locale, file),
     messages: (key, file) => messagesOf(key, file),

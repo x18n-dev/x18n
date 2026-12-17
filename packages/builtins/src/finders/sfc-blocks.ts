@@ -1,5 +1,6 @@
 import type { FinderContext, Format, MessageLayer, MessageTree, NodeRange, Plugin, ResourceBlock, ResourceCandidate, TextRange } from '@x18n/core'
-import { isMessageObject, pathId } from '@x18n/core'
+import { isMessageObject, pathId, resourceHosts } from '@x18n/core'
+import { ftl } from '../formats/ftl'
 import { json } from '../formats/json'
 import { json5 } from '../formats/json5'
 import { yaml } from '../formats/yaml'
@@ -163,6 +164,34 @@ export interface SfcBlock {
   readonly src: string | undefined
 }
 
+function insertBlockHook(tag: string, close: string, defaultFormat: Format, formatOf: (lang: string) => Format) {
+  return (input: Parameters<NonNullable<import('@x18n/core').LocaleFinder['insertBlock']>>[0]) => {
+    if (!input.path.endsWith('.vue'))
+      return undefined
+    const owned = input.resources.filter(resource => resourceHosts(resource).includes(input.path) && resource.block !== undefined)
+    const lang = owned.find(resource => resource.block?.lang !== undefined)?.block?.lang ?? defaultFormat.id
+    const format = formatOf(lang)
+    const text = input.text ?? ''
+    const lastClose = text.lastIndexOf(close)
+    const at = lastClose < 0
+      ? text.length
+      : lastClose + close.length
+    return {
+      format,
+      insert: (list: readonly { readonly locale: string, readonly content: string }[]) => [
+        {
+          range: { start: at, end: at },
+          text: `${at === text.length && text.length > 0 && !text.endsWith('\n')
+            ? '\n'
+            : ''}${list.map(({ locale, content }) => `\n<${tag} locale="${locale}"${format.id === 'json' || tag === 'fluent'
+            ? ''
+            : ` lang="${format.id}"`}>\n${content.trim()}\n</${tag}>\n`).join('')}`,
+        },
+      ],
+    }
+  }
+}
+
 /** Options of the Vue SFC block finder. */
 export interface SfcBlocksOptions {
   /**
@@ -186,6 +215,8 @@ export function sfcBlocks(options: SfcBlocksOptions = {}): Plugin {
     yaml(),
   ].flatMap(plugin => plugin.formats ?? [])
   const blockFormats = bases.map(localeRoot)
+  const blockFormat = (id: string): Format => bases.find(format => format.id === id)!
+  const insertBlock = insertBlockHook('i18n', '</i18n>', blockFormat('json'), lang => blockFormat(formatOfLang[lang] ?? 'json'))
   return {
     name: 'x18n:finder-sfc-blocks',
     formats: blockFormats,
@@ -193,6 +224,7 @@ export function sfcBlocks(options: SfcBlocksOptions = {}): Plugin {
       {
         id: 'sfc-blocks',
         holdsBlock: text => text.includes('<i18n'),
+        insertBlock,
         async find(ctx) {
           const baseParse = await loadVueParser()
           // Kept by the project, which owns the discovery: a change answers for the files it names.
@@ -469,12 +501,15 @@ export interface SfcFluentBlocksOptions {
 
 /** fluent-vue `<fluent locale="en">` blocks in Vue SFCs, read with the `ftl` format. */
 export function sfcFluentBlocks(options: SfcFluentBlocksOptions = {}): Plugin {
+  const ftlFormat = ftl().formats!.find(format => format.id === 'ftl')!
+  const insertBlock = insertBlockHook('fluent', '</fluent>', ftlFormat, () => ftlFormat)
   return {
     name: 'x18n:finder-sfc-fluent-blocks',
     localeFinders: [
       {
         id: 'sfc-fluent-blocks',
         holdsBlock: text => text.includes('<fluent'),
+        insertBlock,
         async find(ctx) {
           const files = await ctx.host.glob(['**/*.vue'], { ignore: ctx.config.usage.exclude, gitignore: true })
           const matched: { readonly path: string, readonly text: string }[] = []
