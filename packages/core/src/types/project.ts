@@ -259,13 +259,13 @@ export interface Project {
   /** Keys whose value in some locale matches the query, best first. */
   readonly search: (query: string, options?: SearchOptions) => SearchMatch[]
   /** One message: the global layer, or the one the given file owns. */
-  readonly get: (key: KeyString, file?: string) => KeyInfo | undefined
+  readonly get: (key: KeyString, file?: string, resource?: ResourceId) => KeyInfo | undefined
   /** The message of a key in a locale: the global layer, or the one the given file owns. */
-  readonly message: (key: KeyString, locale: LocaleCode, file?: string) => Message | undefined
+  readonly message: (key: KeyString, locale: LocaleCode, file?: string, resource?: ResourceId) => Message | undefined
   /** The text `message` renders with no runtime input, or undefined when it needs a param, a plural form or syntax this layer cannot decode. */
   readonly staticText: (key: KeyString, locale: LocaleCode) => StaticText | undefined
   /** The message a usage of `key` shows: the key's own, or one of its derived keys (`item` → `item_other`). */
-  readonly lookup: (key: KeyString, locale: LocaleCode, file?: string) => Message | undefined
+  readonly lookup: (key: KeyString, locale: LocaleCode, file?: string, resource?: ResourceId) => Message | undefined
   /** Parses user input such as `common:save` or `save` into a key string. */
   readonly parseKey: (input: string) => KeyString
   readonly usages: (query?: UsageQuery) => UsageMatch[]
