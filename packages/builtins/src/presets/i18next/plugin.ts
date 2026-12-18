@@ -1,4 +1,4 @@
-import type { CallSpec, ConfigContext, KeySeparator, Plugin } from '@x18n/core'
+import type { CallSpec, ConfigContext, KeySeparator, MessageResolver, Plugin } from '@x18n/core'
 import { createLibraryPlugin } from '@x18n/core'
 import { doubleBraces, nesting } from '../../placeholders'
 
@@ -83,7 +83,40 @@ export const i18nextArgs: Pick<CallSpec, 'params' | 'defaultValue' | 'subtree'> 
   ],
 }
 
-export const i18nextPlugin: Plugin = createLibraryPlugin({
+const resolveI18nextMessage: MessageResolver = (query, ctx) => {
+  const locales = ctx.localeChain(query.locale)
+  if (!ctx.namespaced) {
+    return locales.map(locale => ({
+      layer: 'global' as const,
+      locale,
+    }))
+  }
+  // Canonical keys always join namespace and rest with `:`.
+  const at = query.key.indexOf(':')
+  const namespace = at > 0
+    ? query.key.slice(0, at)
+    : ctx.namespace.default
+  const rest = at > 0
+    ? query.key.slice(at + 1)
+    : query.key
+  const namespaces = [
+    ...new Set([
+      namespace,
+      ...ctx.namespace.fallback,
+    ].filter((name): name is string => name !== undefined)),
+  ]
+  const keys = namespaces.length > 0
+    ? namespaces.map(name => `${name}:${rest}`)
+    : [query.key]
+  // Requested namespaces and fallbackNS are outer, the language fallback hierarchy inner.
+  return keys.flatMap(key => locales.map(locale => ({
+    layer: 'global' as const,
+    locale,
+    key,
+  })))
+}
+
+const i18nextLibraryPlugin: Plugin = createLibraryPlugin({
   name: 'x18n:i18next',
   // i18next names a namespace in a folder by its path: `useTranslation('pages/home')`.
   namespace: { separator: ':', default: 'translation', fromPath: 'slash' },
@@ -135,3 +168,8 @@ export const i18nextPlugin: Plugin = createLibraryPlugin({
     },
   ],
 })
+
+export const i18nextPlugin: Plugin = {
+  ...i18nextLibraryPlugin,
+  resolveMessage: resolveI18nextMessage,
+}

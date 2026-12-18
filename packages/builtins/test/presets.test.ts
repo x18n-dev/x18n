@@ -1100,7 +1100,7 @@ describe('namespaces', () => {
 
   it('i18next: keeps fallbackNS resolution when nsSeparator is false', async () => {
     const { project } = await createTestProject({
-      'package.json': pkg('react-i18next', 'i18next'),
+      'package.json': pkg('react-i18next'),
       'src/i18n.ts': `i18next.init({ defaultNS: 'app', fallbackNS: ['common'], nsSeparator: false })`,
       'locales/en/app.json': json({ title: 'Title EN' }),
       'locales/fr/common.json': json({ title: 'Titre FR' }),
@@ -3675,6 +3675,7 @@ h1 { color: red; }
       },
     ])
     expect(analysis.undefinedUsages).toEqual([])
+    expect(analysis.diagnostics.filter(d => d.code === 'identical-to-source')).toEqual([])
   })
 
   it('counts a shared message used by a file-layer call in the locale its block lacks', async () => {

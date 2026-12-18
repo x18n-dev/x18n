@@ -122,10 +122,6 @@ function levelOf(setting: CheckSetting | undefined): { level: Severity | 'off', 
   return { level: setting[0], options: setting[1] }
 }
 
-/**
- * The keys a locale needs: the reference keys, with plural forms swapped for the categories of the locale's
- * language. Forms the language lacks or may leave out (`item_zero` in English, `item_many` in French) count only where they exist.
- */
 function messageAtStep(state: AnalyzerState, query: ResolutionQuery, step: ResolutionStep): Message | undefined {
   const key = step.key ?? query.key
   if (step.layer === 'global')
@@ -190,6 +186,10 @@ function hasOwnMessage(state: AnalyzerState, options: AnalyzerOptions, key: KeyS
   return false
 }
 
+/**
+ * The keys a locale needs: the reference keys, with plural forms swapped for the categories of the locale's
+ * language. Forms the language lacks or may leave out (`item_zero` in English, `item_many` in French) count only where they exist.
+ */
 function expectedKeys(state: AnalyzerState, options: AnalyzerOptions, reference: readonly KeyString[], locale: LocaleCode, hasDerived: boolean): readonly KeyString[] {
   if (!hasDerived)
     return reference
@@ -722,12 +722,16 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
   }
 
   /** The unused-layer id a resolved message belongs to, or undefined when its resource is not indexed under the key. */
-  function messageLayerId(state: AnalyzerState, key: KeyString, message: Message): string | undefined {
-    const resource = state.resources.find(state => state.resource.id === message.resource)?.resource
+  function messageLayerId(state: AnalyzerState, resourceById: ReadonlyMap<ResourceId, Resource>, key: KeyString, message: Message): string | undefined {
+    const resource = resourceById.get(message.resource)
     if (!resource || resource.layer === 'global')
       return key
     const groups = state.filesByKey.get(key) ?? []
-    const index = groups.findIndex(group => group.resource === resource.id)
+    const hosts = resourceHosts(resource)
+    const index = groups.findIndex(group =>
+      group.resource === resource.id
+      || (group.path === resource.path && group.hosts.length === hosts.length && group.hosts.every((host, i) => host === hosts[i])),
+    )
     if (index < 0)
       return undefined
     return unusedLayerId(key, unusedLayerOfGroup(groups, index))
@@ -1093,6 +1097,7 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
         return reachedCache.ids
       }
       const ids = new Set<string>()
+      const resourceById = new Map(state.resources.map(item => [item.resource.id, item.resource]))
       for (const usage of state.usages()) {
         if (usage.dynamic !== false || usage.key === undefined)
           continue
@@ -1109,7 +1114,7 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
             const message = messageAtStep(state, query, step)
             if (!message)
               continue
-            const id = messageLayerId(state, step.key ?? query.key, message)
+            const id = messageLayerId(state, resourceById, step.key ?? query.key, message)
             if (id !== undefined)
               ids.add(id)
             break
