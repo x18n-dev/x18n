@@ -60,13 +60,6 @@ const knownDivergences: readonly KnownDivergence[] = [
   {
     capability: 'scope',
     runtime: 'vue-i18n',
-    caseId: 'scope-global-block-visible-globally',
-    reason: 'x18n treats an `<i18n global>` block as a file layer block, while vue-i18n merges it into the global composer.',
-    issue: '#203',
-  },
-  {
-    capability: 'scope',
-    runtime: 'vue-i18n',
     caseId: 'scope-parent-reads-ancestor',
     reason: 'x18n reads `useScope: parent` as the global layer, while vue-i18n resolves it through the component tree.',
     issue: '#203',
