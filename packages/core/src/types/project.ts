@@ -102,7 +102,6 @@ export interface ResourceNode {
 export interface SourceKeyBinding {
   readonly namespace?: string | undefined
   readonly keyPrefix?: string | undefined
-  readonly pending?: () => ReadonlySet<KeyString> | undefined
 }
 
 export interface Analysis {

@@ -2313,7 +2313,7 @@ export function createProject(options: CreateProjectOptions): Project {
   // Created on first use: most runs never translate.
   let translations: Translation | undefined
 
-  function sourceKeyAt(path: string, range: TextRange, key: KeyString, binding?: SourceKeyBinding): ReturnType<Project['sourceKeyAt']> {
+  function sourceKeyAt(path: string, range: TextRange, key: KeyString, binding?: SourceKeyBinding, pending?: () => ReadonlySet<KeyString>): ReturnType<Project['sourceKeyAt']> {
     const scopes = files.get(path)?.result.scopes ?? []
     const scope = resolver.scopeAt(scopes, path, range)
     const bindingNamespace = namespaced
@@ -2357,7 +2357,7 @@ export function createProject(options: CreateProjectOptions): Project {
           ? {}
           : { keyPrefix: bindingPrefix },
       } as const
-      const usage = resolver.resolve(candidate, scopes, path, 'scanner', k => k === key || hasIndexedKey(k) || binding?.pending?.()?.has(k) === true)
+      const usage = resolver.resolve(candidate, scopes, path, 'scanner', k => k === key || hasIndexedKey(k) || pending?.().has(k) === true)
       return usage.key === key && (!namespaced || spelling === explicit || namespace === scope.namespace || namespace === bindingNamespace)
     })
     return { raw, scope }
@@ -2490,7 +2490,7 @@ export function createProject(options: CreateProjectOptions): Project {
       }
       return undefined
     },
-    sourceKeyAt,
+    sourceKeyAt: (path, range, key, binding) => sourceKeyAt(path, range, key, binding),
     sourceKeysAt(selections) {
       // Only optional prefixes and fallback namespaces need to query the prospective index.
       let pending: Set<KeyString> | undefined
@@ -2508,10 +2508,7 @@ export function createProject(options: CreateProjectOptions): Project {
         }
         return pending
       }
-      return selections.map(({ path, range, key, binding }) => sourceKeyAt(path, range, key, {
-        ...binding,
-        pending: pendingKeys,
-      }).raw)
+      return selections.map(({ path, range, key, binding }) => sourceKeyAt(path, range, key, binding, pendingKeys).raw)
     },
     keySlots: path => files.get(path)?.result.keySlots ?? [],
     hardStrings(path) {
