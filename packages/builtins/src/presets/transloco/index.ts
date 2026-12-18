@@ -39,7 +39,7 @@ export function transloco(): Preset {
               // Not `bind-transloco`, whose `-` before `transloco` is excluded.
               '[^*\\w\\d-]transloco[\\s\\n]*=[\\s\\n]*[\'"`]({key})[\'"`]',
               // A literal string expression on `[transloco]` or its `bind-` spelling. Dynamic expressions are not read.
-              '(?:\\[transloco\\]|bind-transloco)[\\s\\n]*=[\\s\\n]*["\'][\\s\\n]*[\'"`]({key})[\'"`][\\s\\n]*["\']',
+              '(?<![*\\w\\d-])(?:\\[transloco\\]|bind-transloco)[\\s\\n]*=[\\s\\n]*["\'][\\s\\n]*[\'"`]({key})[\'"`][\\s\\n]*["\']',
             ],
           },
         ],

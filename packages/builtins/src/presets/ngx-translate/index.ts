@@ -47,7 +47,7 @@ export function ngxTranslate(): Preset {
               '\\?[\\s\\n]*[`\'"]({key})[`\'"][\\s\\n]*:[^`\'"]*?\\?[\\s\\n]*[`\'"][\\w\\d\\. \\-\\[\\]\\/:]+?[`\'"][\\s\\n]*:[\\s\\n]*[`\'"][\\w\\d\\. \\-\\[\\]\\/:]+?[`\'"][\\s\\n]*\\)[\\s\\n]*\\|[\\s\\n]*translate\\b',
               '[\\s\\n]translate>[\\s\\n]*({key})[\\s\\n]*</',
               // A literal string expression on `[translate]` or its `bind-` spelling. Dynamic expressions are not read.
-              '(?:\\[translate\\]|bind-translate)[\\s\\n]*=[\\s\\n]*["\'][\\s\\n]*[\'"`]({key})[\'"`][\\s\\n]*["\']',
+              '(?<![*\\w\\d-])(?:\\[translate\\]|bind-translate)[\\s\\n]*=[\\s\\n]*["\'][\\s\\n]*[\'"`]({key})[\'"`][\\s\\n]*["\']',
               // Not the HTML `translate` attribute, whose values are `yes` and `no`, and not `bind-translate`.
               '\\stranslate[\\s\\n]*=[\\s\\n]*["\'](?!(?:yes|no)["\'])({key})["\']',
             ],

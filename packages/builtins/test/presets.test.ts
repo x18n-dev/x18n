@@ -1596,6 +1596,8 @@ describe('namespaces', () => {
         `<p bind-translate = "'bind.space'"></p>`,
         `<p [translate]="someKey"></p>`,
         `<p bind-translate="someKey"></p>`,
+        '<p [translate]="`bound.${id}`"></p>', // eslint-disable-line no-template-curly-in-string
+        `<p data-bind-translate="'bind.data'"></p>`,
         `<p translate="yes"></p>`,
       ].join('\n'),
     })
@@ -2080,6 +2082,8 @@ describe('namespaces', () => {
         `<p bind-transloco = "'directive.bindSpace'"></p>`,
         `<p [transloco]="someKey"></p>`,
         `<p bind-transloco="someKey"></p>`,
+        '<p [transloco]="`directive.${id}`"></p>', // eslint-disable-line no-template-curly-in-string
+        `<p data-bind-transloco="'directive.data'"></p>`,
         `<p [transloco]="'directive.' + id"></p>`,
       ].join('\n'),
     })
