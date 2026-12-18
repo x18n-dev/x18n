@@ -69,16 +69,24 @@ describe('config loading', () => {
     return file
   }
 
+  const normalizePath = (path: string): string => path.replaceAll('\\', '/')
+
   it('falls back to jiti for __dirname in a config module', async () => {
     const dir = makeTempDir()
     const file = writeConfig(dir, 'dirname.config.ts', 'export default { sourceLocale: "en", name: __dirname }\n')
-    expect(await loadConfigFileInNode(file)).toEqual({ sourceLocale: 'en', name: dir })
+    expect(await loadConfigFileInNode(file)).toEqual({
+      sourceLocale: 'en',
+      name: normalizePath(dir),
+    })
   })
 
   it('falls back to jiti for __filename in a config module', async () => {
     const dir = makeTempDir()
     const file = writeConfig(dir, 'filename.config.ts', 'export default { sourceLocale: "en", name: __filename }\n')
-    expect(await loadConfigFileInNode(file)).toEqual({ sourceLocale: 'en', name: file })
+    expect(await loadConfigFileInNode(file)).toEqual({
+      sourceLocale: 'en',
+      name: normalizePath(file),
+    })
   })
 
   it('falls back to jiti for require() in a config module', async () => {
@@ -90,7 +98,10 @@ describe('config loading', () => {
   it('falls back to jiti for CJS globals in a config factory', async () => {
     const dir = makeTempDir()
     const file = writeConfig(dir, 'factory.config.ts', 'export default () => ({ sourceLocale: "en", name: __dirname })\n')
-    expect(await loadConfigFileInNode(file)).toEqual({ sourceLocale: 'en', name: dir })
+    expect(await loadConfigFileInNode(file)).toEqual({
+      sourceLocale: 'en',
+      name: normalizePath(dir),
+    })
   })
 
   it('falls back to jiti for a directory import in a config', async () => {
