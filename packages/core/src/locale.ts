@@ -69,6 +69,65 @@ const pluralOrder: readonly Intl.LDMLPluralRule[] = [
   'other',
 ]
 
+// Representative integers below 1,000,000 covering CLDR cardinal and ordinal integer rules
+// (exact small values, tens, and n % 10, % 100, % 1000 boundaries).
+const cldrPluralSamples: readonly number[] = [
+  0,
+  1,
+  2,
+  3,
+  4,
+  5,
+  6,
+  7,
+  8,
+  9,
+  10,
+  11,
+  12,
+  13,
+  14,
+  15,
+  16,
+  17,
+  18,
+  19,
+  20,
+  21,
+  22,
+  23,
+  24,
+  40,
+  60,
+  80,
+  100,
+  101,
+  102,
+  103,
+  111,
+  112,
+  113,
+  120,
+  200,
+  800,
+  1000,
+  1001,
+  1002,
+  1003,
+  1100,
+]
+
+let englishDisplayNames: Intl.DisplayNames | null | undefined
+
+/** Shared lazy English language display names, reused across `parseLocaleInfo` and translator prompts. */
+export function languageDisplayName(tag: string): string | undefined {
+  if (englishDisplayNames === undefined)
+    englishDisplayNames = safe(() => new Intl.DisplayNames(['en'], { type: 'language' })) ?? null
+  return englishDisplayNames
+    ? safe(() => englishDisplayNames!.of(tag))
+    : undefined
+}
+
 function flagOf(region: string): string | undefined {
   if (!/^[A-Z]{2}$/.test(region))
     return undefined
@@ -99,46 +158,97 @@ export function parseLocaleInfo(code: LocaleCode): LocaleInfo {
       region = part.toUpperCase()
   }
   const tag = [language, script, region].filter(Boolean).join('-')
-  const displayName = language
-    ? safe(() => new Intl.DisplayNames(['en'], { type: 'language' }).of(tag))
-    : undefined
-  // CLDR order; Node versions disagree on the order `resolvedOptions` returns.
-  const categories = (type: Intl.PluralRuleType): Intl.LDMLPluralRule[] => {
-    const found = language
-      ? safe(() => new Intl.PluralRules(tag, { type }).resolvedOptions().pluralCategories)
-      : undefined
-    return found
-      ? pluralOrder.filter(category => found.includes(category))
-      : ['other']
-  }
-  // Required vs allowed categories, after i18next-cli (MIT), src/utils/plural-rules.ts.
-  // Required: `other` and what a whole number below 1,000,000 selects. CLDR integer rules read small
-  // values and n % 10, % 100 and % 1000, so 0..1999 meets the same categories.
-  const required = (type: Intl.PluralRuleType): Intl.LDMLPluralRule[] => {
-    const found = new Set<Intl.LDMLPluralRule>(['other'])
-    if (language && safe(() => Intl.PluralRules.supportedLocalesOf([tag]).length > 0)) {
-      const rules = new Intl.PluralRules(tag, { type })
-      for (let n = 0; n < 2000; n++)
-        found.add(rules.select(n))
-    }
-    return pluralOrder.filter(category => found.has(category))
-  }
   // Traditional Chinese is written mostly in Taiwan, Hong Kong and Macau; a bare `zh-Hant` is not China's.
   const flagRegion = region ?? (language === 'zh' && script === 'Hant'
     ? 'TW'
     : language ? defaultRegions[language] : undefined)
+  const flag = flagRegion
+    ? flagOf(flagRegion)
+    : undefined
+
+  let hasDisplayName = false
+  let cachedDisplayName: string | undefined
+  let cardinalRules: Intl.PluralRules | null | undefined
+  let ordinalRules: Intl.PluralRules | null | undefined
+  let supported: boolean | undefined
+  let cachedPluralCategories: Intl.LDMLPluralRule[] | undefined
+  let cachedOrdinalCategories: Intl.LDMLPluralRule[] | undefined
+  let cachedRequiredPluralCategories: Intl.LDMLPluralRule[] | undefined
+  let cachedRequiredOrdinalCategories: Intl.LDMLPluralRule[] | undefined
+
+  const getRules = (type: Intl.PluralRuleType): Intl.PluralRules | null => {
+    if (!language)
+      return null
+    if (type === 'cardinal') {
+      if (cardinalRules === undefined)
+        cardinalRules = safe(() => new Intl.PluralRules(tag, { type })) ?? null
+      return cardinalRules
+    }
+    if (ordinalRules === undefined)
+      ordinalRules = safe(() => new Intl.PluralRules(tag, { type })) ?? null
+    return ordinalRules
+  }
+
+  const isSupported = (): boolean => {
+    if (supported === undefined)
+      supported = Boolean(language && safe(() => Intl.PluralRules.supportedLocalesOf([tag]).length > 0))
+    return supported
+  }
+
+  // CLDR order; Node versions disagree on the order `resolvedOptions` returns.
+  const categories = (type: Intl.PluralRuleType): Intl.LDMLPluralRule[] => {
+    const found = getRules(type)?.resolvedOptions().pluralCategories
+    return found
+      ? pluralOrder.filter(category => found.includes(category))
+      : ['other']
+  }
+
+  // Required vs allowed categories, after i18next-cli (MIT), src/utils/plural-rules.ts.
+  // Required: `other` and what a whole number below 1,000,000 selects.
+  const required = (type: Intl.PluralRuleType): Intl.LDMLPluralRule[] => {
+    if (!isSupported())
+      return ['other']
+    const rules = getRules(type)
+    if (!rules)
+      return ['other']
+    const allowed = rules.resolvedOptions().pluralCategories
+    if (allowed.length <= 1)
+      return ['other']
+    const found = new Set<Intl.LDMLPluralRule>(['other'])
+    for (const n of cldrPluralSamples) {
+      found.add(rules.select(n))
+      if (found.size >= allowed.length)
+        break
+    }
+    return pluralOrder.filter(category => found.has(category))
+  }
+
   return {
     code,
     language,
     region,
-    displayName,
-    flag: flagRegion
-      ? flagOf(flagRegion)
-      : undefined,
-    pluralCategories: categories('cardinal'),
-    ordinalCategories: categories('ordinal'),
-    requiredPluralCategories: required('cardinal'),
-    requiredOrdinalCategories: required('ordinal'),
+    get displayName(): string | undefined {
+      if (!hasDisplayName) {
+        hasDisplayName = true
+        cachedDisplayName = language
+          ? languageDisplayName(tag)
+          : undefined
+      }
+      return cachedDisplayName
+    },
+    flag,
+    get pluralCategories(): readonly Intl.LDMLPluralRule[] {
+      return cachedPluralCategories ??= categories('cardinal')
+    },
+    get ordinalCategories(): readonly Intl.LDMLPluralRule[] {
+      return cachedOrdinalCategories ??= categories('ordinal')
+    },
+    get requiredPluralCategories(): readonly Intl.LDMLPluralRule[] {
+      return cachedRequiredPluralCategories ??= required('cardinal')
+    },
+    get requiredOrdinalCategories(): readonly Intl.LDMLPluralRule[] {
+      return cachedRequiredOrdinalCategories ??= required('ordinal')
+    },
   }
 }
 
