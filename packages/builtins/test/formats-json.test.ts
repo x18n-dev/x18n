@@ -463,6 +463,13 @@ describe('json format fast parser edge cases', () => {
     expect(text.slice(nested.value.start, nested.value.end)).toBe('"ok"')
   })
 
+  it('rejects comment-only JSONC instead of treating it as an empty resource', () => {
+    const jsoncFormat = jsonc().formats![0]!
+    for (const text of ['// only a comment\n', '/* only a block comment */', '\n/* a */\n// b\n'])
+      expect(() => jsoncFormat.parse(text, ctx)).toThrow(expect.objectContaining({ code: 'X18N2002' }))
+    expect(jsoncFormat.parse('\n  \n', ctx).tree).toEqual({})
+  })
+
   it('rejects invalid JSON with X18N2002 and non-object roots with X18N2003', () => {
     for (const invalid of [
       '{ "a": 01 }',

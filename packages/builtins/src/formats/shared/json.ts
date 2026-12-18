@@ -393,8 +393,11 @@ class JsonParser {
   parse(): { tree: MessageTree, ranges: Map<string, NodeRange> } | undefined {
     if (!this.skipTrivia())
       return undefined
-    if (this.pos === this.len)
-      return { tree: {}, ranges: this.ranges }
+    if (this.pos === this.len) {
+      return this.text.trim() === ''
+        ? { tree: {}, ranges: this.ranges }
+        : undefined
+    }
     if (this.text.charCodeAt(this.pos) !== 123)
       return undefined
     const tree = this.readObject(undefined)
