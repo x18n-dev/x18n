@@ -231,12 +231,10 @@ export function sfcBlocks(options: SfcBlocksOptions = {}): Plugin {
           const known = ctx.cache.get('sfc-blocks:components', () => new Map<string, ParsedComponent>())
           const srcTexts = ctx.cache.get('sfc-blocks:sources', () => new Map<string, string | undefined>())
           const inlineCache = ctx.cache.get('sfc-blocks:inline', () => new Map<string, { readonly component: ParsedComponent, readonly candidates: readonly (readonly ResourceCandidate[])[] }>())
-          if (ctx.changed === undefined)
-            inlineCache.clear()
           const layerOf = options.layerOf === undefined
             ? undefined
             : (scripts: readonly string[], block: SfcBlock): MessageLayer => options.layerOf!(scripts, block, ctx)
-          await refreshComponents(baseParse, ctx, known, srcTexts, layerOf)
+          await refreshComponents(baseParse, ctx, known, srcTexts, inlineCache, layerOf)
           const components = [
             ...known.values(),
           ].sort(compareByPath)
@@ -321,6 +319,7 @@ async function refreshComponents(
   ctx: FinderContext,
   known: Map<string, ParsedComponent>,
   srcTexts: Map<string, string | undefined>,
+  inlineCache: Map<string, { readonly component: ParsedComponent, readonly candidates: readonly (readonly ResourceCandidate[])[] }>,
   layerOf: ((scripts: readonly string[], block: SfcBlock) => MessageLayer) | undefined,
 ): Promise<void> {
   const paths = ctx.changed === undefined
@@ -329,6 +328,7 @@ async function refreshComponents(
   if (ctx.changed === undefined) {
     known.clear()
     srcTexts.clear()
+    inlineCache.clear()
   }
   else {
     // A `src` file is read again on its own change: its block spans the whole file.
@@ -340,13 +340,17 @@ async function refreshComponents(
     const text = await ctx.host.readFile(path)
     if (text === undefined || !text.includes('<i18n')) {
       known.delete(path)
+      inlineCache.delete(path)
       return
     }
     const component = parseComponent(baseParse, { path, text }, layerOf)
-    if (component.blocks.length === 0)
+    if (component.blocks.length === 0) {
       known.delete(path)
-    else
+      inlineCache.delete(path)
+    }
+    else {
       known.set(path, component)
+    }
   })
 }
 

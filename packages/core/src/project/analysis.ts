@@ -453,10 +453,12 @@ interface CachedCheck {
   readonly diagnostics: readonly Diagnostic[]
   readonly deps: CheckDeps
   readonly versions: DepVersions
+  readonly failed?: boolean
 }
 
 function onlyResourceChanged(cached: CachedCheck | undefined, current: DepVersions): boolean {
   return cached !== undefined
+    && !cached.failed
     && cached.versions.resource !== current.resource
     && (!cached.deps.usages || cached.versions.usages === current.usages)
     && (!cached.deps.unused || cached.versions.unused === current.unused)
@@ -1012,6 +1014,29 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
       (file === undefined
         ? messages.get(key)
         : fileMessages.get(file)?.get(key))?.get(locale) ?? []
+    const filterKeys = (table: ReadonlyMap<KeyString, unknown> | undefined): KeyString[] => {
+      if (!table)
+        return []
+      if (!onlyKeys) {
+        return [
+          ...table.keys(),
+        ]
+      }
+      const out: KeyString[] = []
+      if (onlyKeys.size <= table.size) {
+        for (const key of onlyKeys) {
+          if (table.has(key))
+            out.push(key)
+        }
+      }
+      else {
+        for (const key of table.keys()) {
+          if (onlyKeys.has(key))
+            out.push(key)
+        }
+      }
+      return out
+    }
     const ctx: CheckContext = {
       config,
       options: checkOptions,
@@ -1024,16 +1049,10 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
         return hasScanners
       },
       // The shared layer only: file layer keys are read through `keysOf(file)`.
-      keys: () => [
-        ...messages.keys(),
-      ].filter(key => !onlyKeys || onlyKeys.has(key)),
-      keysOf: file => (file === undefined
-        ? [
-            ...messages.keys(),
-          ]
-        : [
-            ...fileMessages.get(file)?.keys() ?? [],
-          ]).filter(key => !onlyKeys || onlyKeys.has(key)),
+      keys: () => filterKeys(messages),
+      keysOf: file => filterKeys(file === undefined
+        ? messages
+        : fileMessages.get(file)),
       layers: () => layerPaths,
       * messages(locale) {
         const seen = new Set<string>()
@@ -1044,23 +1063,38 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
           seen.add(id)
           yield message
         }
+        const emitByLocale = function* (byLocale: ReadonlyMap<LocaleCode, readonly Message[]>): Generator<Message> {
+          if (locale !== undefined) {
+            const list = byLocale.get(locale)
+            if (list)
+              yield* once(list[0]!)
+          }
+          else {
+            for (const list of byLocale.values())
+              yield* once(list[0]!)
+          }
+        }
+        if (onlyKeys) {
+          for (const key of onlyKeys) {
+            const globalByLocale = messages.get(key)
+            if (globalByLocale)
+              yield* emitByLocale(globalByLocale)
+            for (const layer of state.filesByKey.get(key) ?? []) {
+              for (const host of layer.hosts) {
+                const fileByLocale = fileMessages.get(host)?.get(key)
+                if (fileByLocale)
+                  yield* emitByLocale(fileByLocale)
+              }
+            }
+          }
+          return
+        }
         for (const table of [
           messages,
           ...fileMessages.values(),
         ]) {
-          for (const byLocale of table.values()) {
-            if (locale !== undefined) {
-              const list = byLocale.get(locale)
-              if (list && (!onlyKeys || onlyKeys.has(list[0]!.key)))
-                yield* once(list[0]!)
-            }
-            else {
-              for (const list of byLocale.values()) {
-                if (!onlyKeys || onlyKeys.has(list[0]!.key))
-                  yield* once(list[0]!)
-              }
-            }
-          }
+          for (const byLocale of table.values())
+            yield* emitByLocale(byLocale)
         }
       },
       message: (key, locale, file) => file === undefined
@@ -1136,6 +1170,7 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
       },
     }
     let checkDiags: Diagnostic[]
+    let failed = false
     try {
       const next = collectDiagnostics(check, level, check.run(ctx), config, state, snap.resourcePaths, options.formOf, ignored)
       checkDiags = onlyKeys && cached
@@ -1146,6 +1181,7 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
         : next
     }
     catch (error) {
+      failed = true
       checkDiags = [
         {
           code: check.id,
@@ -1171,6 +1207,9 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
       diagnostics: checkDiags,
       deps: mergedDeps,
       versions: currentVersions,
+      ...failed
+        ? { failed: true }
+        : {},
     })
     return true
   }

@@ -81,5 +81,15 @@ describe('finder state', () => {
     expect(project.message('a1', 'en', 'src/One.vue')?.value).toBe('a one again')
     expect(project.message('a2', 'en', 'src/Two.vue')?.value).toBe('a two')
     expect(project.analyze().undefinedUsages).toEqual([])
+
+    files.delete('src/One.vue')
+    await project.update([
+      {
+        type: 'delete',
+        path: 'src/One.vue',
+      },
+    ])
+    expect(project.message('a1', 'en', 'src/One.vue')).toBeUndefined()
+    expect(project.message('a2', 'en', 'src/Two.vue')?.value).toBe('a two')
   })
 })

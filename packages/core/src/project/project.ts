@@ -871,18 +871,10 @@ export function createProject(options: CreateProjectOptions): Project {
     return kept
   }
 
-  function patchBlockLayers(previous: ReadonlyMap<KeyString, readonly FileLayer[]>, oldKeys: ReadonlyMap<ResourceId, KeyString[]>, newKeys: ReadonlyMap<ResourceId, KeyString[]>, newStates: readonly ResourceState[], changedIds: ReadonlySet<ResourceId>, next: ReadonlyMap<string, ResourceState>, keysOf: (state: ResourceState) => KeyString[]): Map<KeyString, FileLayer[]> {
+  function patchBlockLayers(previous: ReadonlyMap<KeyString, readonly FileLayer[]>, touchedKeys: ReadonlySet<KeyString>, newKeys: ReadonlyMap<ResourceId, KeyString[]>, newStates: readonly ResourceState[], changedIds: ReadonlySet<ResourceId>, next: ReadonlyMap<string, ResourceState>, keysOf: (state: ResourceState) => KeyString[]): Map<KeyString, FileLayer[]> {
     const fileLayersByKey = new Map<KeyString, FileLayer[]>()
     for (const [key, layers] of previous)
       fileLayersByKey.set(key, [...layers])
-    const touchedKeys = new Set([
-      ...[
-        ...oldKeys.values(),
-      ].flat(),
-      ...[
-        ...newKeys.values(),
-      ].flat(),
-    ])
     for (const key of touchedKeys) {
       const layers = patchLayerFor(key, fileLayersByKey.get(key) ?? [], changedIds, newStates, newKeys, () => rebuildLayersForKey(next, key, keysOf))
       if (layers.length > 0)
@@ -894,7 +886,7 @@ export function createProject(options: CreateProjectOptions): Project {
   }
 
   /** Rebuilds only the file tables, nodes and layer entries a local block change touched, keeping the rest of the index. */
-  function patchBlockResourceIndex(previous: ResourceIndex, oldStates: readonly ResourceState[], newStates: readonly ResourceState[], next: ReadonlyMap<string, ResourceState>, hosts: ReadonlySet<string>): ResourceIndex {
+  function patchBlockResourceIndex(previous: ResourceIndex, oldStates: readonly ResourceState[], newStates: readonly ResourceState[], next: ReadonlyMap<string, ResourceState>, hosts: ReadonlySet<string>): { readonly index: ResourceIndex, readonly dirtyKeys: ReadonlySet<KeyString> } {
     const joiner = keyJoiner(config.keySeparator)
     const hasTransforms = transforms.length > 0
     const oldKeys = new Map<ResourceId, KeyString[]>(oldStates.map(state => [
@@ -908,6 +900,14 @@ export function createProject(options: CreateProjectOptions): Project {
     const changedIds = new Set([
       ...oldKeys.keys(),
       ...newKeys.keys(),
+    ])
+    const dirtyKeys = new Set([
+      ...[
+        ...oldKeys.values(),
+      ].flat(),
+      ...[
+        ...newKeys.values(),
+      ].flat(),
     ])
     const files = new Map(previous.files)
     const nodes = new Map(previous.nodes)
@@ -924,10 +924,13 @@ export function createProject(options: CreateProjectOptions): Project {
         nodes.delete(host)
     }
     return {
-      global: previous.global,
-      files,
-      nodes,
-      fileLayersByKey: patchBlockLayers(previous.fileLayersByKey, oldKeys, newKeys, newStates, changedIds, next, state => keysOfResource(state, joiner, hasTransforms)),
+      index: {
+        global: previous.global,
+        files,
+        nodes,
+        fileLayersByKey: patchBlockLayers(previous.fileLayersByKey, dirtyKeys, newKeys, newStates, changedIds, next, state => keysOfResource(state, joiner, hasTransforms)),
+      },
+      dirtyKeys,
     }
   }
 
@@ -996,6 +999,7 @@ export function createProject(options: CreateProjectOptions): Project {
           fileTexts.set(path, text)
       }
     })
+    const previousNamespaced = namespaced
     namespaced = config.namespace.separator !== '.' && candidates.some(c => c.namespace !== undefined)
     await Promise.all(candidates.map(candidate => registry.loadFormatFor(candidate.path, candidate.format)))
     // Kept in candidate order, which callers see; a pending entry is parsed once executed files have run.
@@ -1039,9 +1043,6 @@ export function createProject(options: CreateProjectOptions): Project {
     let incremental = change.incremental
     const { changedOld, changedNew } = change
     const priorIndex = resourceIndex
-    const priorStates = incremental
-      ? new Map(resourceStates)
-      : undefined
     resourceStates.clear()
     resourcePathsSet.clear()
     blockPathsSet.clear()
@@ -1051,7 +1052,7 @@ export function createProject(options: CreateProjectOptions): Project {
       if (state.resource.block)
         blockPathsSet.add(state.resource.path)
     }
-    if (incremental && changedOld.length === 0 && changedNew.length === 0) {
+    if (incremental && previousNamespaced === namespaced && changedOld.length === 0 && changedNew.length === 0) {
       textRevision++
       return true
     }
@@ -1060,7 +1061,8 @@ export function createProject(options: CreateProjectOptions): Project {
     const previousLocales = [...locales]
     const previousFallbacks = fallbacks
     resolveResourceLocales()
-    if (previousLocale !== sourceLocale
+    if (previousNamespaced !== namespaced
+      || previousLocale !== sourceLocale
       || previousLocales.length !== locales.length
       || previousLocales.some((locale, i) => locale !== locales[i])
       || Object.keys(previousFallbacks).length !== Object.keys(fallbacks).length
@@ -1069,19 +1071,15 @@ export function createProject(options: CreateProjectOptions): Project {
     }
     resolver = createUsageResolver(config, namespaced, normalizers)
     resolved = new WeakMap()
-    if (incremental && priorIndex !== undefined && priorStates !== undefined) {
+    if (incremental && priorIndex !== undefined) {
       const hosts = new Set([
         ...changedOld.map(state => state.resource.path),
         ...changedNew.map(state => state.resource.path),
       ])
-      resourceIndex = patchBlockResourceIndex(priorIndex, changedOld, changedNew, next, hosts)
+      const patched = patchBlockResourceIndex(priorIndex, changedOld, changedNew, next, hosts)
+      resourceIndex = patched.index
       invalidateReach(hosts)
-      const joiner = keyJoiner(config.keySeparator)
-      const hasTransforms = transforms.length > 0
-      markDirtyResourceKeys([
-        ...changedOld.flatMap(state => keysOfResource(state, joiner, hasTransforms)),
-        ...changedNew.flatMap(state => keysOfResource(state, joiner, hasTransforms)),
-      ])
+      markDirtyResourceKeys(patched.dirtyKeys)
     }
     else {
       resourceIndex = undefined
