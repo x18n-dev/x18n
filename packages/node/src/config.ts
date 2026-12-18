@@ -4,11 +4,9 @@ import { existsSync, readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import process from 'node:process'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { presets } from '@x18n/builtins/presets'
 import { errors, isX18nError, PluginFileSchema, validate } from '@x18n/core'
-import { glob } from 'tinyglobby'
-import { compileYamlPlugin } from './yaml-plugin'
 
 export const configFileNames: readonly string[] = [
   'x18n.config.ts',
@@ -46,6 +44,7 @@ export function findConfigUpward(cwd: string): string | undefined {
 
 /** One config file per directory below `dir`, shallowest first. */
 export async function findConfigsBelow(dir: string): Promise<string[]> {
+  const { glob } = await import('tinyglobby')
   const files = await glob(configFileNames.map(name => `**/${name}`), {
     cwd: dir,
     absolute: true,
@@ -71,7 +70,10 @@ let jitiPromise: Promise<Jiti> | undefined
 
 /** Lazily loads `jiti` and resolves x18n aliases only when a JS/TS config, plugin or executed resource is imported. */
 function getJiti(): Promise<Jiti> {
-  jitiPromise ??= import('jiti').then(({ createJiti }) => {
+  jitiPromise ??= Promise.all([
+    import('jiti'),
+    import('@x18n/builtins/presets'),
+  ]).then(([{ createJiti }, { presets }]) => {
     // Configs and plugins import x18n's own packages; resolve them to the copies x18n runs from,
     // so a project needs no install of its own (`npx @x18n/cli`, a config written by `x18n init`).
     // jiti matches aliases by prefix, so each preset subpath gets its own exact alias.
@@ -99,10 +101,64 @@ async function parseYaml(text: string): Promise<unknown> {
   return parse(text)
 }
 
-/** Imports a JS or TS module (config, plugin). */
+const nativeFallbackCodes = new Set([
+  'ERR_MODULE_NOT_FOUND',
+  'ERR_UNKNOWN_FILE_EXTENSION',
+  'ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX',
+  'ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING',
+  'ERR_INVALID_TYPESCRIPT_SYNTAX',
+  'ERR_IMPORT_ATTRIBUTE_MISSING',
+])
+
+const loadedNativeUrls = new Set<string>()
+let nativeImportNonce = 0
+
+function canNativeImport(file: string): boolean {
+  if (/\.[cm]?js$/i.test(file))
+    return true
+  if (/\.[cm]?ts$/i.test(file))
+    return Boolean(process.features.typescript)
+  return false
+}
+
+function shouldFallbackToJiti(error: unknown): boolean {
+  if (!(error instanceof Error))
+    return false
+  if (error instanceof SyntaxError)
+    return true
+  const code = 'code' in error && typeof error.code === 'string'
+    ? error.code
+    : undefined
+  return code !== undefined && nativeFallbackCodes.has(code)
+}
+
+function unwrapDefault(mod: unknown): unknown {
+  if (!isObject(mod) || !('default' in mod))
+    return mod
+  const def = mod.default
+  if (isObject(def) && '__esModule' in def && 'default' in def)
+    return def.default
+  return def
+}
+
+/** Imports a JS or TS module (config, plugin). Tries native Node ESM/TS first to avoid loading `jiti` on the common path. */
 export async function importModule(file: string): Promise<unknown> {
+  const href = pathToFileURL(file).href
+  if (canNativeImport(file) && existsSync(file)) {
+    const url = loadedNativeUrls.has(href)
+      ? `${href}?t=${++nativeImportNonce}`
+      : href
+    loadedNativeUrls.add(href)
+    try {
+      return unwrapDefault(await import(url))
+    }
+    catch (error) {
+      if (!shouldFallbackToJiti(error))
+        throw error
+    }
+  }
   const jiti = await getJiti()
-  return jiti.import(pathToFileURL(file).href, { default: true })
+  return jiti.import(href, { default: true })
 }
 
 /**
@@ -167,6 +223,7 @@ export async function loadYamlPlugin(file: string): Promise<Plugin | Preset> {
       issues: result.issues.map(i => `${i.path || '(root)'}: ${i.message}`).join('; '),
     })
   }
+  const { compileYamlPlugin } = await import('./yaml-plugin')
   return compileYamlPlugin(result.output)
 }
 
@@ -230,6 +287,7 @@ async function workspacePackages(root: string): Promise<string[]> {
       : [])
   if (patterns.length === 0)
     return []
+  const { glob } = await import('tinyglobby')
   const manifests = await glob(patterns.filter(p => !p.startsWith('!')).map(p => `${p.replace(/\/$/, '')}/package.json`), {
     cwd: root,
     ignore: [

@@ -4,7 +4,6 @@ import { Buffer } from 'node:buffer'
 import { execFile, spawn } from 'node:child_process'
 import { join } from 'node:path'
 import { hashText, resourceHosts } from '@x18n/core'
-import { watch as chokidar } from 'chokidar'
 import { version } from '../package.json' with { type: 'json' }
 
 export interface GitHistoryOptions {
@@ -536,7 +535,8 @@ export function gitHistory(): Plugin {
     void Promise.all([
       run(['rev-parse', '--absolute-git-dir']),
       run(['rev-parse', '--path-format=absolute', '--git-common-dir']),
-    ]).then(([dir, common]) => {
+      import('chokidar'),
+    ]).then(([dir, common, { watch: chokidar }]) => {
       if (disposed)
         return
       watcher = chokidar([
