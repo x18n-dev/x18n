@@ -2645,6 +2645,42 @@ describe('vue-i18n <i18n src> blocks', () => {
     ])
   })
 
+  it('lets explicit globalSFCScope: false override nuxt config', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('@nuxtjs/i18n'),
+      'nuxt.config.ts': 'export default defineNuxtConfig({ i18n: { globalSFCScope: true } })\n',
+      'src/A.vue': `<script setup>\nconst { t } = useI18n()\n</script>\n<template><p>{{ t('x') }}</p></template>\n<i18n locale="en">{ "x": "X" }</i18n>\n`,
+    }, {
+      presets: [
+        [
+          'nuxt-i18n',
+          { globalSFCScope: false },
+        ],
+      ],
+    })
+    expect(project.resources.filter(r => r.path === 'src/A.vue').map(r => [r.layer, r.file, r.hosts])).toEqual([
+      ['file', 'src/A.vue', undefined],
+    ])
+    expect(project.message('x', 'en', 'src/A.vue')?.value).toBe('X')
+    expect(project.message('x', 'en')).toBeUndefined()
+  })
+
+  it('promotes a shared src block to global when any referencing block is global', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/shared.json': json({
+        en: { x: 'Shared' },
+      }),
+      'src/A.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'global' })\n</script>\n<template><p>{{ t('x') }}</p></template>\n<i18n global src="./shared.json"></i18n>\n`,
+      'src/B.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('x') }}</p></template>\n<i18n src="./shared.json"></i18n>\n`,
+    })
+    expect(project.resources.filter(r => r.path === 'src/shared.json').map(r => [r.layer, r.file, r.hosts])).toEqual([
+      ['global', undefined, undefined],
+    ])
+    expect(project.message('x', 'en')?.value).toBe('Shared')
+    expect(project.message('x', 'en', 'src/B.vue')).toBeUndefined()
+  })
+
   it('keeps same-locale blocks separate and reports overlapping keys', async () => {
     const { project } = await createTestProject({
       'package.json': pkg('vue-i18n'),

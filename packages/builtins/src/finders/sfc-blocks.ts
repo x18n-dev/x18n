@@ -152,7 +152,7 @@ function blockResources(bases: readonly Format[], i18n: I18nBlock, sourceLocale:
 }
 
 /** One custom block passed to a preset's block layer judgement. */
-export interface SfcBlock {
+interface SfcBlock {
   /** Block tag, such as `i18n` or `fluent`. */
   readonly tag: string
   /** Block attributes as parsed from the SFC. */

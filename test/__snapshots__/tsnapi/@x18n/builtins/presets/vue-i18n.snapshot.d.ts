@@ -8,10 +8,10 @@ export interface VueI18nOptions {
 // #endregion
 
 // #region Functions
-export declare function vueI18n(_?: VueI18nOptions, _?: (_: FinderContext) => boolean | undefined): Preset;
+export declare function vueI18n(_?: VueI18nOptions): Preset;
 // #endregion
 
 // #region Default Export
-declare function _default(_?: VueI18nOptions, _?: (_: FinderContext) => boolean | undefined): Preset;
+declare function _default(_?: VueI18nOptions): Preset;
 export default _default
 // #endregion
