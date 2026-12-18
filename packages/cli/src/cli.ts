@@ -13,6 +13,7 @@ import { exitCodeOf, printJson, stdinArg, useColor } from './context'
 // Load command modules on demand so each invocation parses only the command it runs.
 const changeCommands = (): Promise<typeof import('./commands/change')> => import('./commands/change')
 const checkCommands = (): Promise<typeof import('./commands/check')> => import('./commands/check')
+const daemonCommands = (): Promise<typeof import('./daemon/command')> => import('./daemon/command')
 const extractCommands = (): Promise<typeof import('./commands/extract')> => import('./commands/extract')
 const lookCommands = (): Promise<typeof import('./commands/look')> => import('./commands/look')
 const migrateCommands = (): Promise<typeof import('./commands/migrate')> => import('./commands/migrate')
@@ -72,6 +73,7 @@ export function createCli(): CAC {
     .option('--json', 'Print the JSON contract instead of human output')
     .option('--no-cache', 'Ignore the persistent cache')
     .option('--yes', 'Accept default answers for decisions')
+    .option('--daemon', 'Use the background daemon for read-only commands')
 
   cli.command('', 'Show the status and the main commands').action(run('status', async (options: GlobalOptions) => {
     await (await lookCommands()).status(options)
@@ -232,6 +234,8 @@ export function createCli(): CAC {
         throw new Error(`unknown plugin action "${action}"`)
       await (await setupCommands()).eject(file, options)
     }))
+  cli.command('daemon <action>', 'Manage the background daemon: `start`, `stop` or `status`')
+    .action(run('daemon', async (action: string, options: GlobalOptions) => (await daemonCommands()).daemon(action, options, executeCli)))
 
   cli.help()
   cli.version(version)
@@ -250,6 +254,35 @@ function recoverParserContext(cli: CAC, argv: string[]): void {
   cli.parse(safeArgv, { run: false })
 }
 
+async function executeCli(rawArgv: readonly string[]): Promise<number> {
+  // mri drops a lone `-`; keep it as a sentinel that `readInput` maps to stdin.
+  const argv = rawArgv.map(arg => arg === '-'
+    ? stdinArg
+    : arg)
+  const cli = createCli()
+  process.exitCode = 0
+  try {
+    cli.parse(argv, { run: false })
+    await cli.runMatchedCommand()
+    return Number(process.exitCode ?? 0)
+  }
+  catch (error) {
+    if (!cli.matchedCommand)
+      recoverParserContext(cli, argv)
+    if (cli.options.json) {
+      printJson(cli.matchedCommandName || 'status', null, [], [
+        toErrorInfo(error),
+      ])
+    }
+    else {
+      process.stderr.write(`error: ${error instanceof Error
+        ? error.message
+        : String(error)}\n`)
+    }
+    return 2
+  }
+}
+
 // `x18n doctor | head` closes stdout early; that is not an error.
 process.stdout.on('error', (error: NodeJS.ErrnoException) => {
   if (error.code === 'EPIPE')
@@ -257,26 +290,6 @@ process.stdout.on('error', (error: NodeJS.ErrnoException) => {
   throw error
 })
 
-// mri drops a lone `-`; keep it as a sentinel that `readInput` maps to stdin.
-const argv = process.argv.map(arg => arg === '-'
-  ? stdinArg
-  : arg)
-const cli = createCli()
-try {
-  cli.parse(argv)
-}
-catch (error) {
-  if (!cli.matchedCommand)
-    recoverParserContext(cli, argv)
-  if (cli.options.json) {
-    printJson(cli.matchedCommandName || 'status', null, [], [
-      toErrorInfo(error),
-    ])
-  }
-  else {
-    process.stderr.write(`error: ${error instanceof Error
-      ? error.message
-      : String(error)}\n`)
-  }
-  process.exitCode = 2
-}
+void executeCli(process.argv).then((code) => {
+  process.exitCode = code
+})

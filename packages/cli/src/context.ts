@@ -15,6 +15,14 @@ export interface GlobalOptions {
   readonly json?: boolean | undefined
   readonly cache?: boolean | undefined
   readonly yes?: boolean | undefined
+  readonly daemon?: boolean | undefined
+}
+
+type WorkspaceProvider = (options: GlobalOptions) => Workspace | undefined
+let workspaceProvider: WorkspaceProvider | undefined
+
+export function setWorkspaceProvider(provider: WorkspaceProvider | undefined): void {
+  workspaceProvider = provider
 }
 
 export const cwd = (): string => process.cwd()
@@ -28,6 +36,9 @@ export function useColor(options: GlobalOptions): boolean {
 }
 
 export async function openWorkspace(options: GlobalOptions): Promise<Workspace> {
+  const provided = workspaceProvider?.(options)
+  if (provided)
+    return provided
   return loadWorkspace({
     cwd: options.root ?? cwd(),
     configFile: options.config,
