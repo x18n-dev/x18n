@@ -230,6 +230,9 @@ export function sfcBlocks(options: SfcBlocksOptions = {}): Plugin {
           // Kept by the project, which owns the discovery: a change answers for the files it names.
           const known = ctx.cache.get('sfc-blocks:components', () => new Map<string, ParsedComponent>())
           const srcTexts = ctx.cache.get('sfc-blocks:sources', () => new Map<string, string | undefined>())
+          const inlineCache = ctx.cache.get('sfc-blocks:inline', () => new Map<string, { readonly component: ParsedComponent, readonly candidates: readonly (readonly ResourceCandidate[])[] }>())
+          if (ctx.changed === undefined)
+            inlineCache.clear()
           const layerOf = options.layerOf === undefined
             ? undefined
             : (scripts: readonly string[], block: SfcBlock): MessageLayer => options.layerOf!(scripts, block, ctx)
@@ -245,7 +248,7 @@ export function sfcBlocks(options: SfcBlocksOptions = {}): Plugin {
               srcTexts.set(path, await ctx.host.readFile(path))
             return srcTexts.get(path)
           }
-          return blockCandidates(bases, components, references, readSrc, ctx.config.sourceLocale)
+          return blockCandidates(bases, components, references, readSrc, ctx.config.sourceLocale, inlineCache)
         },
       },
     ],
@@ -476,14 +479,26 @@ async function blockCandidates(
   references: ReadonlyMap<string, readonly SrcReference[]>,
   readSrc: (path: string) => Promise<string | undefined>,
   sourceLocale: string,
+  inlineCache: Map<string, { readonly component: ParsedComponent, readonly candidates: readonly (readonly ResourceCandidate[])[] }>,
 ): Promise<ResourceCandidate[]> {
   const out: ResourceCandidate[] = []
   const emitted = new Set<string>()
-  for (const { path, blocks } of components) {
-    for (const block of blocks) {
-      out.push(...block.src === undefined
+  for (const component of components) {
+    const { path, blocks } = component
+    const cached = inlineCache.get(path)
+    let inline = cached?.component === component
+      ? cached.candidates
+      : undefined
+    if (!inline) {
+      inline = blocks.map(block => block.src === undefined
         ? inlineCandidates(bases, path, block.layer, block, sourceLocale)
-        : await srcCandidates(bases, references, readSrc, emitted, path, block.layer, block, sourceLocale))
+        : [])
+      inlineCache.set(path, { component, candidates: inline })
+    }
+    for (const [index, block] of blocks.entries()) {
+      out.push(...(block.src === undefined
+        ? inline[index]!
+        : await srcCandidates(bases, references, readSrc, emitted, path, block.layer, block, sourceLocale)))
     }
   }
   return out

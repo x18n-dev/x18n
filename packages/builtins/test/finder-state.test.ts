@@ -51,4 +51,35 @@ describe('finder state', () => {
     expect(a.project.message('a2', 'en', 'src/Two.vue')?.value).toBe('a two, edited')
     expect(a.project.message('a1', 'en', 'src/One.vue')?.value).toBe('a one')
   })
+
+  it('keeps another component intact when a block is removed or added', async () => {
+    const builtins = await createBuiltins()
+    const { project, files } = await load(builtins, {
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ shared: 'x' }),
+      'src/One.vue': component('a1', 'a one'),
+      'src/Two.vue': component('a2', 'a two'),
+    })
+    files.set('src/One.vue', `<script setup lang="ts">\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template>\n  <p>{{ t('a1') }}</p>\n</template>\n`)
+    await project.update([
+      {
+        type: 'change',
+        path: 'src/One.vue',
+      },
+    ])
+    expect(project.message('a1', 'en', 'src/One.vue')).toBeUndefined()
+    expect(project.message('a2', 'en', 'src/Two.vue')?.value).toBe('a two')
+    expect(project.analyze().undefinedUsages.map(match => `${match.path}:${match.key}`)).toEqual(['src/One.vue:a1'])
+
+    files.set('src/One.vue', component('a1', 'a one again'))
+    await project.update([
+      {
+        type: 'change',
+        path: 'src/One.vue',
+      },
+    ])
+    expect(project.message('a1', 'en', 'src/One.vue')?.value).toBe('a one again')
+    expect(project.message('a2', 'en', 'src/Two.vue')?.value).toBe('a two')
+    expect(project.analyze().undefinedUsages).toEqual([])
+  })
 })

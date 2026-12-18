@@ -24,6 +24,7 @@ const budgets = {
   checkCold: 10_000,
   checkWarm: 2_000,
   rescan: 50,
+  blockRescan: 100,
   memory: 300,
 } as const
 
@@ -32,7 +33,7 @@ const budgets = {
  * only speaks when both sides ran this one. CI takes the baseline from the base branch, which is why a fixture change
  * has to be a version of its own rather than a difference measured against the old shape.
  */
-const fixture = 3
+const fixture = 4
 
 async function generate(): Promise<void> {
   await rm(root, { recursive: true, force: true })
@@ -59,6 +60,14 @@ async function generate(): Promise<void> {
     })
     await writeFile(join(root, `src/locales/${locale}.json`), `${JSON.stringify(tree, null, 2)}\n`)
   }
+  // Shared `src` block with two hosts, a duplicate same-locale block, and a global block, so the benchmark covers multi-host,
+  // duplicate and global block resources next to the local ones.
+  const sharedTree = Object.fromEntries(locales.map(locale => [
+    locale,
+    { sharedLabel: `${locale} shared label` },
+  ]))
+  await mkdir(join(root, 'src/features/f0'), { recursive: true })
+  await writeFile(join(root, 'src/features/f0/shared.json'), `${JSON.stringify(sharedTree, null, 2)}\n`)
   for (let i = 0; i < fileCount; i++) {
     const dir = join(root, `src/features/f${i % 100}`)
     await mkdir(dir, { recursive: true })
@@ -80,6 +89,25 @@ async function generate(): Promise<void> {
       await writeFile(join(dir, `module${i}.ts`), `import { useI18n } from 'vue-i18n'\n\nexport function use${i}() {\n  const { t } = useI18n()\n  return [${used.map(k => `t('${k}')`).join(', ')}, t(\`section${i % 60}.\${'x'}\`)]\n}\n`)
     }
   }
+  // Two components share one `src` block: one file-layer resource with both hosts.
+  for (const i of [0, 100]) {
+    const path = join(root, `src/features/f0/Component${i}.vue`)
+    const text = await readFile(path, 'utf8')
+    await writeFile(path, `${text.replace('  <div>\n', '  <div>\n    <p>{{ t(\'sharedLabel\') }}</p>\n')}\n<i18n src="./shared.json"></i18n>\n`)
+  }
+  // A second same-locale block overriding one key of its component.
+  {
+    const path = join(root, 'src/features/f20/Component20.vue')
+    const text = await readFile(path, 'utf8')
+    await writeFile(path, `${text}\n<i18n locale="en">\n{\n  "local20k0": "en local duplicate"\n}\n</i18n>\n`)
+  }
+  // A global block read by a shared `$t` call.
+  {
+    const path = join(root, 'src/features/f30/Component30.vue')
+    const text = await readFile(path, 'utf8')
+    const globals = locales.map(locale => `<i18n global locale="${locale}">\n{\n  "global30": "${locale} global 30"\n}\n</i18n>`).join('\n')
+    await writeFile(path, `${text.replace('</template>', '  <h2>{{ $t(\'global30\') }}</h2>\n</template>')}\n${globals}\n`)
+  }
 }
 
 function time(args: string[]): number {
@@ -93,7 +121,7 @@ function time(args: string[]): number {
   return performance.now() - start
 }
 
-async function measureLsp(): Promise<{ rescan: number, memory: number }> {
+async function measureLsp(): Promise<{ rescan: number, blockRescan: number, memory: number }> {
   const before = process.memoryUsage().rss
   const { projects } = await loadWorkspace({ cwd: root, cache: false })
   const project = projects[0]!.project
@@ -114,15 +142,39 @@ async function measureLsp(): Promise<{ rescan: number, memory: number }> {
       samples.push(performance.now() - start)
   }
   samples.sort((a, b) => a - b)
-  return { rescan: samples[Math.floor(samples.length / 2)]!, memory }
+  const blockSamples: number[] = []
+  const blockPath = 'src/features/f0/Component0.vue'
+  const blockText = await readFile(join(root, blockPath), 'utf8')
+  for (let i = 0; i < warmup + 40; i++) {
+    await writeFile(join(root, blockPath), blockText.replace('"en local 0"', `"en local ${i}"`))
+    const start = performance.now()
+    await project.update([
+      { type: 'change', path: blockPath },
+    ])
+    project.analyze()
+    if (i >= warmup)
+      blockSamples.push(performance.now() - start)
+  }
+  blockSamples.sort((a, b) => a - b)
+  return {
+    rescan: samples[Math.floor(samples.length / 2)]!,
+    blockRescan: blockSamples[Math.floor(blockSamples.length / 2)]!,
+    memory,
+  }
 }
 
 await generate()
 await rm(join(root, 'node_modules/.cache'), { recursive: true, force: true })
 const checkCold = time(['check', '--reporter', 'json'])
 const checkWarm = time(['check', '--reporter', 'json'])
-const { rescan, memory } = await measureLsp()
-const results = { checkCold, checkWarm, rescan, memory }
+const { rescan, blockRescan, memory } = await measureLsp()
+const results = {
+  checkCold,
+  checkWarm,
+  rescan,
+  blockRescan,
+  memory,
+}
 
 const lines = Object.entries(results).map(([name, value]) => {
   const budget = budgets[name as keyof typeof budgets] // keys of `results` mirror `budgets`

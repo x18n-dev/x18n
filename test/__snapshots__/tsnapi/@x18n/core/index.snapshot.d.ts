@@ -128,6 +128,7 @@ export interface Check {
   readonly docs?: string | undefined;
   readonly override?: boolean | undefined;
   readonly run: (_: CheckContext) => Iterable<DiagnosticInput>;
+  readonly incremental?: boolean | undefined;
   readonly message?: ((_: MessageCheckInput) => Iterable<MessageDiagnostic>) | undefined;
 }
 export interface CheckContext {
