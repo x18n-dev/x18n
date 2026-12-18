@@ -1,8 +1,25 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { execFile } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import process from 'node:process'
+import { promisify } from 'node:util'
 import { afterEach, describe, expect, it } from 'vitest'
 import { importModule, loadConfigFile } from '../src/config'
+
+const execFileAsync = promisify(execFile)
+const nodeEntry = new URL('../dist/index.mjs', import.meta.url).href
+
+/** Loads a config through the built Node host, because Vitest handles dynamic imports itself. */
+async function loadConfigFileInNode(file: string): Promise<unknown> {
+  const script = `import { loadConfigFile } from ${JSON.stringify(nodeEntry)}; console.log(JSON.stringify(await loadConfigFile(${JSON.stringify(file)})))`
+  const { stdout } = await execFileAsync(process.execPath, [
+    '--input-type=module',
+    '-e',
+    script,
+  ])
+  return JSON.parse(stdout) as unknown
+}
 
 const dirs: string[] = []
 
@@ -44,6 +61,44 @@ describe('config loading', () => {
     const enumFile = join(dir, 'enum.config.ts')
     writeFileSync(enumFile, 'enum Lang { En = "en" }\nexport default { sourceLocale: Lang.En }\n')
     expect(await loadConfigFile(enumFile)).toEqual({ sourceLocale: 'en' })
+  })
+
+  function writeConfig(dir: string, name: string, source: string): string {
+    const file = join(dir, name)
+    writeFileSync(file, source)
+    return file
+  }
+
+  it('falls back to jiti for __dirname in a config module', async () => {
+    const dir = makeTempDir()
+    const file = writeConfig(dir, 'dirname.config.ts', 'export default { sourceLocale: "en", name: __dirname }\n')
+    expect(await loadConfigFileInNode(file)).toEqual({ sourceLocale: 'en', name: dir })
+  })
+
+  it('falls back to jiti for __filename in a config module', async () => {
+    const dir = makeTempDir()
+    const file = writeConfig(dir, 'filename.config.ts', 'export default { sourceLocale: "en", name: __filename }\n')
+    expect(await loadConfigFileInNode(file)).toEqual({ sourceLocale: 'en', name: file })
+  })
+
+  it('falls back to jiti for require() in a config module', async () => {
+    const dir = makeTempDir()
+    const file = writeConfig(dir, 'require.config.ts', 'const path = require("node:path")\nexport default { sourceLocale: "en", name: path.basename("/a/b") }\n')
+    expect(await loadConfigFileInNode(file)).toEqual({ sourceLocale: 'en', name: 'b' })
+  })
+
+  it('falls back to jiti for CJS globals in a config factory', async () => {
+    const dir = makeTempDir()
+    const file = writeConfig(dir, 'factory.config.ts', 'export default () => ({ sourceLocale: "en", name: __dirname })\n')
+    expect(await loadConfigFileInNode(file)).toEqual({ sourceLocale: 'en', name: dir })
+  })
+
+  it('falls back to jiti for a directory import in a config', async () => {
+    const dir = makeTempDir()
+    mkdirSync(join(dir, 'directory'))
+    writeFileSync(join(dir, 'directory/index.mjs'), 'export default { sourceLocale: "fr" }\n')
+    const file = writeConfig(dir, 'directory.config.ts', 'import config from "./directory"\nexport default config\n')
+    expect(await loadConfigFileInNode(file)).toEqual({ sourceLocale: 'fr' })
   })
 
   it('does not swallow runtime errors from a natively loaded module', async () => {
