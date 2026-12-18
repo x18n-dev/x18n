@@ -1,4 +1,4 @@
-import type { Builtins, Plugin } from '@x18n/core'
+import type { Builtins, Plugin, Reporter } from '@x18n/core'
 // The maps are imported through the package entries, not bundled, so each entry keeps its own module.
 import { formats } from '@x18n/builtins/formats'
 import { presets } from '@x18n/builtins/presets'
@@ -10,7 +10,7 @@ import { pattern } from './finders/pattern'
 import { manifests } from './manifests'
 import { reviews } from './reviews'
 
-/** Plugins that are always on, and the presets that `'auto'` detects. Formats, scanners and presets load on demand; `regex` and the reporters are always loaded. */
+/** Plugins that are always on, and the presets that `'auto'` detects. Formats, scanners, presets and reporters load on demand; `regex` is always loaded. */
 export async function createBuiltins(): Promise<Builtins> {
   const formatPlugins: Plugin[] = Object.entries(formats).map(([id, entry]) => ({
     name: `x18n:format-${id}`,
@@ -24,7 +24,12 @@ export async function createBuiltins(): Promise<Builtins> {
       { id, ...entry },
     ],
   }))
-  const reporterList = await Promise.all(Object.values(reporters).map(async load => (await load()).default))
+  const reporterList: Reporter[] = Object.entries(reporters).map(([id, load]) => ({
+    id,
+    async report(inputs, ctx) {
+      return (await load()).default.report(inputs, ctx)
+    },
+  }))
   const reporterPlugin: Plugin = { name: 'x18n:reporters', reporters: reporterList }
   return {
     plugins: [
