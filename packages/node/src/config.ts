@@ -63,7 +63,9 @@ function resolveOwn(specifier: string): string | undefined {
   try {
     return fileURLToPath(import.meta.resolve(specifier))
   }
-  catch {}
+  catch {
+    // Unresolvable specifiers stay unaliased and resolve from the project.
+  }
 }
 
 let jitiPromise: Promise<Jiti> | undefined
@@ -104,6 +106,7 @@ async function parseYaml(text: string): Promise<unknown> {
 const nativeFallbackCodes = new Set([
   'ERR_MODULE_NOT_FOUND',
   'ERR_UNKNOWN_FILE_EXTENSION',
+  'ERR_UNSUPPORTED_DIR_IMPORT',
   'ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX',
   'ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING',
   'ERR_INVALID_TYPESCRIPT_SYNTAX',
@@ -121,10 +124,16 @@ function canNativeImport(file: string): boolean {
   return false
 }
 
+const missingCjsGlobal = /^(?:__dirname|__filename|require) is not defined\b/
+
+function isMissingCjsGlobal(error: unknown): boolean {
+  return error instanceof ReferenceError && missingCjsGlobal.test(error.message)
+}
+
 function shouldFallbackToJiti(error: unknown): boolean {
   if (!(error instanceof Error))
     return false
-  if (error instanceof SyntaxError)
+  if (error instanceof SyntaxError || isMissingCjsGlobal(error))
     return true
   const code = 'code' in error && typeof error.code === 'string'
     ? error.code
@@ -141,8 +150,17 @@ function unwrapDefault(mod: unknown): unknown {
   return def
 }
 
-/** Imports a JS or TS module (config, plugin). Tries native Node ESM/TS first to avoid loading `jiti` on the common path. */
-export async function importModule(file: string): Promise<unknown> {
+async function importWithJiti(file: string): Promise<unknown> {
+  const jiti = await getJiti()
+  return jiti.import(pathToFileURL(file).href, { default: true })
+}
+
+interface ImportedModule {
+  readonly value: unknown
+  readonly native: boolean
+}
+
+async function importModuleResult(file: string): Promise<ImportedModule> {
   const href = pathToFileURL(file).href
   if (canNativeImport(file) && existsSync(file)) {
     const url = loadedNativeUrls.has(href)
@@ -150,15 +168,25 @@ export async function importModule(file: string): Promise<unknown> {
       : href
     loadedNativeUrls.add(href)
     try {
-      return unwrapDefault(await import(url))
+      return {
+        value: unwrapDefault(await import(url)),
+        native: true,
+      }
     }
     catch (error) {
       if (!shouldFallbackToJiti(error))
         throw error
     }
   }
-  const jiti = await getJiti()
-  return jiti.import(href, { default: true })
+  return {
+    value: await importWithJiti(file),
+    native: false,
+  }
+}
+
+/** Imports a JS or TS module (config, plugin). Tries native Node ESM/TS first to avoid loading `jiti` on the common path. */
+export async function importModule(file: string): Promise<unknown> {
+  return (await importModuleResult(file)).value
 }
 
 /**
@@ -184,6 +212,15 @@ function isObject(value: unknown): value is object {
   return typeof value === 'object' && value !== null
 }
 
+async function readConfigExport(loaded: unknown, file: string): Promise<UserConfig> {
+  const config = typeof loaded === 'function'
+    ? await (loaded as () => unknown)()
+    : loaded
+  if (!isObject(config))
+    throw errors.X18N0002({ file, reason: 'it does not export a config object' })
+  return config as UserConfig // TS configs are typed by `defineConfig`; `resolveConfig` validates the serializable part
+}
+
 export async function loadConfigFile(file: string): Promise<UserConfig> {
   try {
     if (/\.ya?ml$/.test(file)) {
@@ -192,13 +229,15 @@ export async function loadConfigFile(file: string): Promise<UserConfig> {
     }
     if (file.endsWith('.json'))
       return JSON.parse(readFileSync(file, 'utf8')) as UserConfig // validated by `resolveConfig`
-    const loaded = await importModule(file)
-    const config = typeof loaded === 'function'
-      ? await (loaded as () => unknown)()
-      : loaded
-    if (!isObject(config))
-      throw errors.X18N0002({ file, reason: 'it does not export a config object' })
-    return config as UserConfig // TS configs are typed by `defineConfig`; `resolveConfig` validates the serializable part
+    const imported = await importModuleResult(file)
+    try {
+      return await readConfigExport(imported.value, file)
+    }
+    catch (error) {
+      if (!imported.native || !isMissingCjsGlobal(error))
+        throw error
+      return await readConfigExport(await importWithJiti(file), file)
+    }
   }
   catch (error) {
     if (isX18nError(error))
