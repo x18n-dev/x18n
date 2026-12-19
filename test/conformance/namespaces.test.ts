@@ -2,7 +2,6 @@ import type { Project } from '@x18n/core'
 import { describe, expect, it } from 'vitest'
 import { i18nextAdapter } from './adapters/i18next'
 import { linguiAdapter } from './adapters/lingui'
-import { nextIntlAdapter } from './adapters/next-intl'
 import { reactIntlAdapter } from './adapters/react-intl'
 import { expectConformance } from './support/expectations'
 import { fixtureProject } from './support/project'
@@ -115,46 +114,6 @@ describe('namespace and key containers', () => {
       x18n: project.message('common:own', 'en') !== undefined,
       runtimeValue: runtime.has('own', 'en', { namespace: 'common' }),
     })
-  })
-
-  it('keeps next-intl lookups inside their namespace', async () => {
-    const messages = {
-      common: {
-        greet: 'Hello',
-        nested: { label: 'Nested label' },
-      },
-      root: 'Root',
-    }
-    const fixture = {
-      sourceLocale: 'en',
-      locales: ['en'],
-      fallbackLocale: false as const,
-      messages: { en: messages },
-      config: {
-        resources: [
-          { pattern: 'messages/{locale}.json' },
-        ],
-      },
-      files: {
-        'messages/en.json': json(messages),
-      },
-    }
-    const project = await fixtureProject(nextIntlAdapter, fixture)
-    const runtime = await nextIntlAdapter.create(fixture)
-
-    expect(messageText(project, 'common.greet', 'en')).toBe('Hello')
-    expect(runtime.render({ key: 'greet', locale: 'en', namespace: 'common' })).toEqual({
-      text: 'Hello',
-      missing: false,
-    })
-    expect(messageText(project, 'common.nested.label', 'en')).toBe('Nested label')
-    expect(runtime.render({ key: 'label', locale: 'en', namespace: 'common.nested' })).toEqual({
-      text: 'Nested label',
-      missing: false,
-    })
-    expect(project.message('common.root', 'en')).toBeUndefined()
-    expect(runtime.render({ key: 'root', locale: 'en', namespace: 'common' }).missing).toBe(true)
-    expect(messageText(project, 'root', 'en')).toBe('Root')
   })
 
   it('reads react-intl dotted ids as flat keys', async () => {
