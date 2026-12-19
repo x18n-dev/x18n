@@ -243,6 +243,51 @@ describe('js scanner', () => {
     const hard = (await scan(code)).hardStrings!.map(h => `${h.kind}:${h.text}`)
     expect(hard).toEqual(['jsx-attribute:Hover me', 'jsx-text:Hello world', 'js-string:Some text'])
   })
+
+  it('skips oxc-parser on non-i18n barrel and pure-type files without losing hard strings or aliased calls', async () => {
+    const realParse = await loadParser()
+    let parseCount = 0
+    const spyParse: typeof realParse = (...args) => {
+      parseCount++
+      return realParse(...args)
+    }
+
+    // Pure barrel and type files containing the letter `t` inside identifiers (`export`, `import`, `interface`, `count`)
+    for (const code of [
+      `export * from './types'\nexport { count, title } from './constants'\n`,
+      `import type { Item } from './item'\nexport interface State {\n  count: number\n  total: number\n}\n`,
+      `export function add(left: number, right: number): number {\n  return left + right\n}\n`,
+    ]) {
+      const res = scanSource(spyParse, code, {
+        calls,
+        filename: 'a.ts',
+        hardStrings: true,
+        onParse: () => {},
+      })
+      expect(res.usages).toEqual([])
+      expect(res.hardStrings).toEqual([])
+    }
+    expect(parseCount).toBe(0)
+
+    // File without i18n calls but WITH a hard string still parses and finds the hard string.
+    const hardRes = scanSource(spyParse, `import { ref } from 'vue'\nexport const title = 'Hello world'\n`, {
+      calls,
+      filename: 'a.ts',
+      hardStrings: true,
+    })
+    expect(parseCount).toBe(1)
+    expect(hardRes.usages).toEqual([])
+    expect(hardRes.hardStrings?.map(h => h.text)).toEqual(['Hello world'])
+
+    // File with a single-letter `t` call still parses and finds the usage.
+    const callRes = scanSource(spyParse, `export const label = t('nav.home')\n`, {
+      calls,
+      filename: 'a.ts',
+      hardStrings: false,
+    })
+    expect(parseCount).toBe(2)
+    expect(callRes.usages.map(u => u.raw)).toEqual(['nav.home'])
+  })
 })
 
 describe('project usages', () => {

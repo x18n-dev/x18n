@@ -62,8 +62,14 @@ function jsCommentRanges(text: string, program: Program, comments: readonly Comm
   return ranges.sort((a, b) => a.start - b.start)
 }
 
+const emptyRanges: readonly TextRange[] = []
+
 /** Called by the `js` scanner with its parse of `file`. */
 export function rememberComments(file: SourceFile, program: Program, comments: readonly Comment[]): void {
+  if (comments.length === 0 && !file.text.includes('<!--')) {
+    remembered.set(file, emptyRanges)
+    return
+  }
   remembered.set(file, jsCommentRanges(file.text, program, comments))
 }
 

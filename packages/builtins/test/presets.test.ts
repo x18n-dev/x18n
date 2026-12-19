@@ -1600,6 +1600,39 @@ describe('namespaces', () => {
     expect(project.analyze().unused).toEqual([])
   })
 
+  it('ngx-translate: literal bound directives and whitespace', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('@angular/core', '@ngx-translate/core'),
+      'src/assets/i18n/en.json': json({
+        attr: { spaced: 'S' },
+        bound: { key: 'B', double: 'D', template: 'T' },
+        bind: { key: 'K', space: 'S' },
+      }),
+      'src/app/app.component.html': [
+        `<p translate = "attr.spaced"></p>`,
+        `<p [translate] = "'bound.key'"></p>`,
+        `<p [translate]='"bound.double"'></p>`,
+        '<p [translate]="`bound.template`"></p>',
+        `<p bind-translate="'bind.key'"></p>`,
+        `<p bind-translate = "'bind.space'"></p>`,
+        `<p [translate]="someKey"></p>`,
+        `<p bind-translate="someKey"></p>`,
+        '<p [translate]="`bound.${id}`"></p>', // eslint-disable-line no-template-curly-in-string
+        `<p data-bind-translate="'bind.data'"></p>`,
+        `<p translate="yes"></p>`,
+      ].join('\n'),
+    })
+    expect(project.usages().map(m => m.usage.key).sort()).toEqual([
+      'attr.spaced',
+      'bind.key',
+      'bind.space',
+      'bound.double',
+      'bound.key',
+      'bound.template',
+    ])
+    expect(project.analyze().unused).toEqual([])
+  })
+
   it('angular-i18next: pipes, array keys, ternaries and service calls', async () => {
     const { project } = await createTestProject({
       'package.json': pkg('@angular/core', 'i18next', 'angular-i18next'),
@@ -2042,6 +2075,47 @@ describe('namespaces', () => {
       'page.b',
       'page.d',
       'page.f',
+    ])
+    expect(project.analyze().unused).toEqual([])
+  })
+
+  it('transloco: literal bound directives and whitespace', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('@jsverse/transloco'),
+      'src/assets/i18n/en.json': json({
+        directive: {
+          plain: 'P',
+          space: 'S',
+          bound: 'B',
+          double: 'D',
+          template: 'T',
+          bind: 'B',
+          bindSpace: 'S',
+        },
+      }),
+      'src/app/a.html': [
+        `<p transloco="directive.plain"></p>`,
+        `<p transloco = "directive.space"></p>`,
+        `<p [transloco] = "'directive.bound'"></p>`,
+        `<p [transloco]='"directive.double"'></p>`,
+        '<p [transloco]="`directive.template`"></p>',
+        `<p bind-transloco="'directive.bind'"></p>`,
+        `<p bind-transloco = "'directive.bindSpace'"></p>`,
+        `<p [transloco]="someKey"></p>`,
+        `<p bind-transloco="someKey"></p>`,
+        '<p [transloco]="`directive.${id}`"></p>', // eslint-disable-line no-template-curly-in-string
+        `<p data-bind-transloco="'directive.data'"></p>`,
+        `<p [transloco]="'directive.' + id"></p>`,
+      ].join('\n'),
+    })
+    expect(project.usages().map(m => m.usage.key).sort()).toEqual([
+      'directive.bind',
+      'directive.bindSpace',
+      'directive.bound',
+      'directive.double',
+      'directive.plain',
+      'directive.space',
+      'directive.template',
     ])
     expect(project.analyze().unused).toEqual([])
   })
@@ -2664,6 +2738,42 @@ describe('vue-i18n <i18n src> blocks', () => {
     expect(project.resources.filter(r => r.path === 'src/A.vue').map(r => [r.layer, r.file, r.hosts])).toEqual([
       ['global', undefined, undefined],
     ])
+  })
+
+  it('lets explicit globalSFCScope: false override nuxt config', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('@nuxtjs/i18n'),
+      'nuxt.config.ts': 'export default defineNuxtConfig({ i18n: { globalSFCScope: true } })\n',
+      'src/A.vue': `<script setup>\nconst { t } = useI18n()\n</script>\n<template><p>{{ t('x') }}</p></template>\n<i18n locale="en">{ "x": "X" }</i18n>\n`,
+    }, {
+      presets: [
+        [
+          'nuxt-i18n',
+          { globalSFCScope: false },
+        ],
+      ],
+    })
+    expect(project.resources.filter(r => r.path === 'src/A.vue').map(r => [r.layer, r.file, r.hosts])).toEqual([
+      ['file', 'src/A.vue', undefined],
+    ])
+    expect(project.message('x', 'en', 'src/A.vue')?.value).toBe('X')
+    expect(project.message('x', 'en')).toBeUndefined()
+  })
+
+  it('promotes a shared src block to global when any referencing block is global', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/shared.json': json({
+        en: { x: 'Shared' },
+      }),
+      'src/A.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'global' })\n</script>\n<template><p>{{ t('x') }}</p></template>\n<i18n global src="./shared.json"></i18n>\n`,
+      'src/B.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('x') }}</p></template>\n<i18n src="./shared.json"></i18n>\n`,
+    })
+    expect(project.resources.filter(r => r.path === 'src/shared.json').map(r => [r.layer, r.file, r.hosts])).toEqual([
+      ['global', undefined, undefined],
+    ])
+    expect(project.message('x', 'en')?.value).toBe('Shared')
+    expect(project.message('x', 'en', 'src/B.vue')).toBeUndefined()
   })
 
   it('keeps same-locale blocks separate and reports overlapping keys', async () => {
