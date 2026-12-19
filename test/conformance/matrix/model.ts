@@ -1,6 +1,6 @@
 import { describe, it } from 'vitest'
 
-export type MatrixExclusionKind = 'invalid' | 'unsupported' | 'unknown' | 'divergence'
+type MatrixExclusionKind = 'invalid' | 'unsupported' | 'unknown' | 'divergence'
 
 export interface MatrixAxis {
   readonly id: string
@@ -14,7 +14,7 @@ export interface MatrixCase {
   readonly run: () => void | Promise<void>
 }
 
-export interface MatrixExclusion {
+interface MatrixExclusion {
   /** A partial axis assignment. Every combination it matches is accounted for without a case. */
   readonly when: Readonly<Record<string, string>>
   readonly kind: MatrixExclusionKind
