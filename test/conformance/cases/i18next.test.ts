@@ -1,8 +1,7 @@
-import type { MatrixAxis, MatrixCase } from './model'
+import { describe, it } from 'vitest'
 import { i18nextAdapter } from '../adapters/i18next'
 import { expectConformance } from '../support/expectations'
 import { fixtureProject } from '../support/project'
-import { defineMatrixSuite } from './model'
 
 type NamespaceKind = 'default' | 'common'
 type FallbackKind = 'off' | 'common'
@@ -101,48 +100,39 @@ function textOfValue(value: unknown): string | undefined {
     : String(value)
 }
 
-const axes: readonly MatrixAxis[] = [
-  { id: 'namespace', values: namespaceValues },
-  { id: 'fallbackNS', values: fallbackValues },
-  { id: 'keyPrefix', values: prefixValues },
-]
-
-const cases: readonly MatrixCase[] = namespaceValues.flatMap(namespace => fallbackValues.flatMap(fallbackNS => prefixValues.map(keyPrefix => ({
-  id: `i18next/${namespace}/${fallbackNS}/${keyPrefix}`,
-  at: { namespace, fallbackNS, keyPrefix },
-  run: async () => {
-    const fixture = fixtureFor(fallbackNS)
-    const project = await fixtureProject(i18nextAdapter, fixture)
-    const runtime = await i18nextAdapter.create(fixture)
-    for (const key of probeKeys) {
-      const canonical = canonicalKeyFor(namespace, keyPrefix, key)
-      const observed = runtime.render({
-        key,
-        locale: 'en',
-        ...(namespace === 'common'
-          ? { namespace: 'common' }
-          : {}),
-        ...(keyPrefix === 'nested'
-          ? { keyPrefix: 'nested' }
-          : {}),
-      })
-      expectConformance({
-        capability: 'namespaces',
-        runtime: i18nextAdapter.id,
-        version: i18nextAdapter.version,
-        caseId: `i18next-namespaces-${namespace}-${fallbackNS}-${keyPrefix}-${key}`,
-        detail: `i18next matrix namespace=${namespace} fallbackNS=${fallbackNS} keyPrefix=${keyPrefix} key=${key} -> ${canonical}`,
-        expected: expectedFor(namespace, fallbackNS, keyPrefix, key),
-        x18n: textOfValue(project.lookup(canonical, 'en')?.value),
-        runtimeValue: observed.missing ? undefined : observed.text,
-      })
+describe('i18next namespace and fallback cases', () => {
+  for (const namespace of namespaceValues) {
+    for (const fallbackNS of fallbackValues) {
+      for (const keyPrefix of prefixValues) {
+        it(`${namespace} namespace with fallbackNS ${fallbackNS} and keyPrefix ${keyPrefix}`, async () => {
+          const fixture = fixtureFor(fallbackNS)
+          const project = await fixtureProject(i18nextAdapter, fixture)
+          const runtime = await i18nextAdapter.create(fixture)
+          for (const key of probeKeys) {
+            const canonical = canonicalKeyFor(namespace, keyPrefix, key)
+            const observed = runtime.render({
+              key,
+              locale: 'en',
+              ...(namespace === 'common'
+                ? { namespace: 'common' }
+                : {}),
+              ...(keyPrefix === 'nested'
+                ? { keyPrefix: 'nested' }
+                : {}),
+            })
+            expectConformance({
+              capability: 'namespaces',
+              runtime: i18nextAdapter.id,
+              version: i18nextAdapter.version,
+              caseId: `i18next-namespaces-${namespace}-${fallbackNS}-${keyPrefix}-${key}`,
+              detail: `i18next namespace=${namespace} fallbackNS=${fallbackNS} keyPrefix=${keyPrefix} key=${key} -> ${canonical}`,
+              expected: expectedFor(namespace, fallbackNS, keyPrefix, key),
+              x18n: textOfValue(project.lookup(canonical, 'en')?.value),
+              runtimeValue: observed.missing ? undefined : observed.text,
+            })
+          }
+        })
+      }
     }
-  },
-}))))
-
-defineMatrixSuite({
-  id: 'i18next namespace matrix',
-  axes,
-  cases,
-  coverage: 'complete',
+  }
 })

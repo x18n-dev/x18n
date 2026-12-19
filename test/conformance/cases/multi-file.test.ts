@@ -42,7 +42,7 @@ function componentSource(keys: readonly string[], block?: string): string {
   ].join('\n')
 }
 
-async function matrixProject(): Promise<Project> {
+async function projectFor(): Promise<Project> {
   const block = '<i18n locale="en" src="../shared/en.json"></i18n>'
   const host = createMemoryHost({
     'package.json': JSON.stringify({
@@ -119,7 +119,7 @@ function x18nText(project: Project, path: string, key: string, locale: string): 
 
 describe('vue-i18n shared src block across components', () => {
   it('attaches the block as a file layer for each referencing component and not for others', async () => {
-    const project = await matrixProject()
+    const project = await projectFor()
     const block: VueBlock = {
       locale: 'en',
       resource: sharedResource,

@@ -1,14 +1,13 @@
 import type { Project } from '@x18n/core'
-import type { MatrixAxis, MatrixCase } from './model'
 import { createBuiltins } from '@x18n/builtins'
 import { createMemoryHost, createProject, resolveConfig } from '@x18n/core'
+import { describe, it } from 'vitest'
 import { createSSRApp, defineComponent, h } from 'vue'
 import { createI18n, useI18n } from 'vue-i18n'
 import { renderToString } from 'vue/server-renderer'
 import { MISSING_VALUE } from '../adapters/shared'
 import { vueI18nAdapter } from '../adapters/vue-i18n'
 import { expectConformance } from '../support/expectations'
-import { defineMatrixSuite } from './model'
 
 interface VueBlock {
   readonly locale: string
@@ -19,8 +18,7 @@ type Messages = Readonly<Record<string, Readonly<Record<string, string>>>>
 type Translate = (key: string, params?: Record<string, unknown>, options?: { readonly default: string }) => unknown
 
 type BlockKind = 'none' | 'local' | 'global' | 'mixed'
-type ComposerKind = 'default' | 'local' | 'global' | 'isolated' | 'parent'
-type CaseComposer = Exclude<ComposerKind, 'parent'>
+type ComposerKind = 'default' | 'local' | 'global' | 'isolated'
 
 const blockValues = ['none', 'local', 'global', 'mixed'] as const
 const composerValues = [
@@ -82,7 +80,7 @@ function blockMarkup(blocks: readonly VueBlock[], global = false): string {
 
 function vueApp(options: {
   readonly keys: readonly string[]
-  readonly composer: CaseComposer
+  readonly composer: ComposerKind
   readonly blocks?: readonly VueBlock[] | undefined
   readonly globalBlocks?: readonly VueBlock[] | undefined
 }): string {
@@ -103,7 +101,7 @@ function vueApp(options: {
   return `${lines.join('\n')}\n`
 }
 
-async function matrixProject(block: BlockKind, composer: CaseComposer): Promise<Project> {
+async function projectFor(block: BlockKind, composer: ComposerKind): Promise<Project> {
   const { local, global } = blocksFor(block)
   const host = createMemoryHost({
     'package.json': JSON.stringify({
@@ -134,7 +132,7 @@ async function matrixProject(block: BlockKind, composer: CaseComposer): Promise<
   return project
 }
 
-async function renderVueApp(block: BlockKind, composer: CaseComposer): Promise<Readonly<Record<ProbeKey, string | undefined>>> {
+async function renderVueApp(block: BlockKind, composer: ComposerKind): Promise<Readonly<Record<ProbeKey, string | undefined>>> {
   const observed: Record<ProbeKey, string | undefined> = {
     globalOnly: undefined,
     localOnly: undefined,
@@ -194,7 +192,7 @@ function x18nText(project: Project, path: string, key: string, locale: string): 
     : String(value)
 }
 
-function expectedFor(block: BlockKind, composer: CaseComposer, key: ProbeKey): string | undefined {
+function expectedFor(block: BlockKind, composer: ComposerKind, key: ProbeKey): string | undefined {
   const hasLocal = block === 'local' || block === 'mixed'
   const hasGlobalBlock = block === 'global' || block === 'mixed'
   const globalLayer: Readonly<Record<ProbeKey, string | undefined>> = {
@@ -214,46 +212,25 @@ function expectedFor(block: BlockKind, composer: CaseComposer, key: ProbeKey): s
   return localLayer[key] ?? globalLayer[key]
 }
 
-const axes: readonly MatrixAxis[] = [
-  { id: 'block', values: blockValues },
-  {
-    id: 'composer',
-    values: [...composerValues, 'parent'],
-  },
-]
-
-const cases: readonly MatrixCase[] = blockValues.flatMap(block => composerValues.map(composer => ({
-  id: `vue-i18n/${block}/${composer}`,
-  at: { block, composer },
-  run: async () => {
-    const project = await matrixProject(block, composer)
-    const runtime = await renderVueApp(block, composer)
-    for (const key of probeKeys) {
-      expectConformance({
-        capability: 'scope',
-        runtime: vueI18nAdapter.id,
-        version: vueI18nAdapter.version,
-        caseId: `vue-i18n-scope-${block}-${composer}-${key}`,
-        detail: `vue-i18n scope matrix block=${block} composer=${composer} key=${key}`,
-        expected: expectedFor(block, composer, key),
-        x18n: x18nText(project, 'src/App.vue', key, 'en'),
-        runtimeValue: runtime[key],
+describe('vue-i18n component block and composer cases', () => {
+  for (const block of blockValues) {
+    for (const composer of composerValues) {
+      it(`${block} block with ${composer} composer`, async () => {
+        const project = await projectFor(block, composer)
+        const runtime = await renderVueApp(block, composer)
+        for (const key of probeKeys) {
+          expectConformance({
+            capability: 'scope',
+            runtime: vueI18nAdapter.id,
+            version: vueI18nAdapter.version,
+            caseId: `vue-i18n-scope-${block}-${composer}-${key}`,
+            detail: `vue-i18n block=${block} composer=${composer} key=${key}`,
+            expected: expectedFor(block, composer, key),
+            x18n: x18nText(project, 'src/App.vue', key, 'en'),
+            runtimeValue: runtime[key],
+          })
+        }
       })
     }
-  },
-})))
-
-defineMatrixSuite({
-  id: 'vue-i18n scope matrix',
-  axes,
-  cases,
-  exclusions: [
-    {
-      when: { composer: 'parent' },
-      kind: 'divergence',
-      reason: 'useScope parent resolves through the parent component composer and the component tree; tracked as scope-parent-reads-ancestor.',
-      evidence: 'test/conformance/support/divergences.ts; issue #203',
-    },
-  ],
-  coverage: 'complete',
+  }
 })

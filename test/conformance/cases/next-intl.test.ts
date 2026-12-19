@@ -1,8 +1,7 @@
-import type { MatrixAxis, MatrixCase } from './model'
+import { describe, it } from 'vitest'
 import { nextIntlAdapter } from '../adapters/next-intl'
 import { expectConformance } from '../support/expectations'
 import { fixtureProject } from '../support/project'
-import { defineMatrixSuite } from './model'
 
 type NamespaceKind = 'none' | 'common' | 'common.nested'
 type ProbeKey = 'root' | 'greet' | 'label' | 'missing'
@@ -63,42 +62,32 @@ function textOfValue(value: unknown): string | undefined {
     : String(value)
 }
 
-const axes: readonly MatrixAxis[] = [
-  { id: 'namespace', values: namespaceValues },
-  { id: 'key', values: probeKeys },
-]
-
-const cases: readonly MatrixCase[] = namespaceValues.flatMap(namespace => probeKeys.map(key => ({
-  id: `next-intl/${namespace}/${key}`,
-  at: { namespace, key },
-  run: async () => {
-    const source = fixture()
-    const project = await fixtureProject(nextIntlAdapter, source)
-    const runtime = await nextIntlAdapter.create(source)
-    const path = pathFor(namespace, key)
-    const observed = runtime.render({
-      key,
-      locale: 'en',
-      ...(namespace === 'none'
-        ? {}
-        : { namespace }),
-    })
-    expectConformance({
-      capability: 'namespaces',
-      runtime: nextIntlAdapter.id,
-      version: nextIntlAdapter.version,
-      caseId: `next-intl-namespaces-${namespace}-${key}`,
-      detail: `next-intl matrix namespace=${namespace} key=${key} -> ${path}`,
-      expected: expectedFor(namespace, key),
-      x18n: textOfValue(project.lookup(path, 'en')?.value),
-      runtimeValue: observed.missing ? undefined : observed.text,
-    })
-  },
-})))
-
-defineMatrixSuite({
-  id: 'next-intl namespace matrix',
-  axes,
-  cases,
-  coverage: 'complete',
+describe('next-intl namespace cases', () => {
+  for (const namespace of namespaceValues) {
+    for (const key of probeKeys) {
+      it(`${namespace} namespace reads ${key}`, async () => {
+        const source = fixture()
+        const project = await fixtureProject(nextIntlAdapter, source)
+        const runtime = await nextIntlAdapter.create(source)
+        const path = pathFor(namespace, key)
+        const observed = runtime.render({
+          key,
+          locale: 'en',
+          ...(namespace === 'none'
+            ? {}
+            : { namespace }),
+        })
+        expectConformance({
+          capability: 'namespaces',
+          runtime: nextIntlAdapter.id,
+          version: nextIntlAdapter.version,
+          caseId: `next-intl-namespaces-${namespace}-${key}`,
+          detail: `next-intl namespace=${namespace} key=${key} -> ${path}`,
+          expected: expectedFor(namespace, key),
+          x18n: textOfValue(project.lookup(path, 'en')?.value),
+          runtimeValue: observed.missing ? undefined : observed.text,
+        })
+      })
+    }
+  }
 })
