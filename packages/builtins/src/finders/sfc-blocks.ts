@@ -545,10 +545,17 @@ export function sfcFluentBlocks(options: SfcFluentBlocksOptions = {}): Plugin {
           for (const { path, text } of matched) {
             const sfc = parseSfc(baseParse, text)
             const scripts = sfc.scripts.map(script => script.content)
+            const lastLocaleBlock = new Map<string, number>()
+            sfc.customBlocks.forEach((block, index) => {
+              if (block.type === 'fluent' && typeof block.attrs.locale === 'string')
+                lastLocaleBlock.set(block.attrs.locale, index)
+            })
             sfc.customBlocks.forEach((block, index) => {
               if (block.type !== 'fluent' || typeof block.attrs.locale !== 'string')
                 return
               const locale = block.attrs.locale
+              if (lastLocaleBlock.get(locale) !== index)
+                return
               const layer = options.layerOf?.(scripts, {
                 tag: block.type,
                 attrs: block.attrs,
