@@ -15,6 +15,12 @@ function messageText(project: Project, key: string, locale: string): string | un
     : String(value)
 }
 
+function textOfLookup(value: unknown): string | undefined {
+  return value === undefined || value === null
+    ? undefined
+    : String(value)
+}
+
 describe('nuxt-i18n-micro route chunks', () => {
   it('reads page messages before root messages and keeps root fallback', async () => {
     const fixture = {
@@ -97,5 +103,91 @@ describe('nuxt-i18n-micro route chunks', () => {
       x18n: messageText(project, usages.get('components/SiteHeader.vue:title')!, 'en'),
       runtimeValue: rootTitle.text,
     })
+  })
+
+  it('walks active route, active root, fallback route and fallback root chunks in order', async () => {
+    const fixture = {
+      sourceLocale: 'en',
+      locales: ['en', 'de'],
+      fallbackLocale: 'en' as const,
+      messages: {
+        en: {
+          rootFallback: 'Root fallback EN',
+        },
+        de: {
+          rootOnly: 'Root DE',
+        },
+      },
+      routes: {
+        en: {
+          about: {
+            pageOnly: 'Page EN',
+            shared: 'Shared EN',
+          },
+        },
+        de: {
+          about: {
+            shared: 'Shared DE',
+          },
+        },
+      },
+      config: {
+        resources: [
+          { pattern: 'locales/{locale}.json' },
+          { pattern: 'locales/{namespaces}/{locale}.json' },
+        ],
+      },
+      files: {
+        'locales/en.json': json({
+          rootFallback: 'Root fallback EN',
+        }),
+        'locales/de.json': json({
+          rootOnly: 'Root DE',
+        }),
+        'locales/pages/about/en.json': json({
+          pageOnly: 'Page EN',
+          shared: 'Shared EN',
+        }),
+        'locales/pages/about/de.json': json({
+          shared: 'Shared DE',
+        }),
+        'pages/about.vue': `<template><p>{{ $t('pageOnly') }}</p><p>{{ $t('shared') }}</p><p>{{ $t('rootOnly') }}</p><p>{{ $t('rootFallback') }}</p></template>`,
+      },
+    }
+    const project = await fixtureProject(nuxtI18nMicroAdapter, fixture)
+    const runtime = await nuxtI18nMicroAdapter.create(fixture)
+    const usages = new Map(project.usages().map(match => [
+      `${match.usage.path}:${match.usage.raw}`,
+      match.usage.key,
+    ]))
+
+    const observed = {
+      pageOnly: runtime.render({ key: 'pageOnly', locale: 'de', route: 'about' }),
+      shared: runtime.render({ key: 'shared', locale: 'de', route: 'about' }),
+      rootOnly: runtime.render({ key: 'rootOnly', locale: 'de', route: 'about' }),
+      rootFallback: runtime.render({ key: 'rootFallback', locale: 'de', route: 'about' }),
+    } as const
+    const expected = {
+      pageOnly: 'Page EN',
+      shared: 'Shared DE',
+      rootOnly: 'Root DE',
+      rootFallback: 'Root fallback EN',
+    } as const
+    for (const key of [
+      'pageOnly',
+      'shared',
+      'rootOnly',
+      'rootFallback',
+    ] as const) {
+      expectConformance({
+        capability: 'routes',
+        runtime: nuxtI18nMicroAdapter.id,
+        version: nuxtI18nMicroAdapter.version,
+        detail: `pages/about.vue:${key}@de/about`,
+        expected: expected[key],
+        x18n: textOfLookup(project.lookup(usages.get(`pages/about.vue:${key}`)!, 'de')?.value),
+        runtimeValue: observed[key].text,
+      })
+    }
   })
 })

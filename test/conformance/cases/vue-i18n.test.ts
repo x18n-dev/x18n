@@ -234,3 +234,191 @@ describe('vue-i18n component block and composer cases', () => {
     }
   }
 })
+
+describe('vue-i18n legacy Options API', () => {
+  it('reads a component block through $t in a legacy project', async () => {
+    const host = createMemoryHost({
+      'package.json': JSON.stringify({
+        dependencies: { 'vue': '*', 'vue-i18n': '*' },
+      }),
+      'locales/en.json': `${JSON.stringify({ greet: 'Hello global' }, null, 2)}\n`,
+      'src/main.ts': 'import { createI18n } from \'vue-i18n\'\ncreateI18n({ locale: \'en\' })\n',
+      'src/App.vue': [
+        '<template><p>{{ $t(\'greet\') }}</p></template>',
+        '<i18n locale="en">',
+        JSON.stringify({ greet: 'Hello from block' }, null, 2),
+        '</i18n>',
+        '',
+      ].join('\n'),
+    })
+    const setup = await resolveConfig({
+      host,
+      config: {
+        sourceLocale: 'en',
+        locales: ['en'],
+        resources: [
+          { pattern: 'locales/{locale}.json' },
+        ],
+        presets: ['vue-i18n'],
+      },
+      builtins: await createBuiltins(),
+    })
+    const project = createProject({ host, setup })
+    await project.ready
+
+    let observed: string | undefined
+    const component = defineComponent({
+      render() {
+        const translate: unknown = Reflect.get(this, '$t')
+        if (typeof translate !== 'function')
+          throw new Error('legacy $t is not available')
+        const text = String(Reflect.apply(translate, this, [
+          'greet',
+          {},
+          { default: MISSING_VALUE },
+        ]))
+        observed = text === MISSING_VALUE
+          ? undefined
+          : text
+        return () => h('div')
+      },
+    }) as ReturnType<typeof defineComponent> & {
+      __i18n?: readonly VueBlock[]
+    }
+    component.__i18n = [
+      {
+        locale: 'en',
+        resource: { greet: 'Hello from block' },
+      },
+    ]
+    const i18n = createI18n({
+      locale: 'en',
+      fallbackLocale: false,
+      messages: {
+        en: { greet: 'Hello global' },
+      },
+      missingWarn: false,
+      fallbackWarn: false,
+    })
+    const app = createSSRApp({
+      render: () => h(component),
+    })
+    app.use(i18n)
+    await renderToString(app)
+
+    expectConformance({
+      capability: 'scope',
+      runtime: vueI18nAdapter.id,
+      version: vueI18nAdapter.version,
+      caseId: 'scope-vue-i18n-legacy-options-block',
+      detail: 'legacy $t reads the component i18n block',
+      expected: 'Hello from block',
+      x18n: x18nText(project, 'src/App.vue', 'greet', 'en'),
+      runtimeValue: observed,
+    })
+  })
+})
+
+describe('vue-i18n mixed component blocks', () => {
+  async function mixedProject(): Promise<Project> {
+    const host = createMemoryHost({
+      'package.json': JSON.stringify({
+        dependencies: { 'vue': '*', 'vue-i18n': '*' },
+      }),
+      'locales/en.json': '{}\n',
+      'src/App.vue': `${vueApp({
+        keys: ['localOnly'],
+        composer: 'default',
+        blocks: localBlocks,
+        globalBlocks,
+      })}\n`,
+      'src/Reader.vue': `${vueApp({
+        keys: ['globalBlockOnly'],
+        composer: 'default',
+      })}\n`,
+    })
+    const setup = await resolveConfig({
+      host,
+      config: {
+        sourceLocale: 'en',
+        locales: ['en'],
+        resources: [
+          { pattern: 'locales/{locale}.json' },
+        ],
+        presets: ['vue-i18n'],
+      },
+      builtins: await createBuiltins(),
+    })
+    const project = createProject({ host, setup })
+    await project.ready
+    return project
+  }
+
+  async function renderMixed(composer: 'default' | 'global'): Promise<string | undefined> {
+    let observed: string | undefined
+    const Reader = defineComponent({
+      setup() {
+        const { t } = useI18n()
+        const translate = t as Translate
+        const text = String(translate('globalBlockOnly', {}, { default: MISSING_VALUE }))
+        observed = text === MISSING_VALUE
+          ? undefined
+          : text
+        return () => h('span')
+      },
+    })
+    const App = defineComponent({
+      setup() {
+        if (composer === 'global')
+          useI18n({ useScope: 'global' })
+        else
+          useI18n()
+        return () => h('div', h(Reader))
+      },
+    }) as ReturnType<typeof defineComponent> & {
+      __i18n?: readonly VueBlock[]
+      __i18nGlobal?: readonly VueBlock[]
+    }
+    App.__i18n = localBlocks
+    App.__i18nGlobal = globalBlocks
+    const i18n = createI18n({
+      legacy: false,
+      locale: 'en',
+      fallbackLocale: false,
+      messages: { en: {} },
+      missingWarn: false,
+      fallbackWarn: false,
+    })
+    const app = createSSRApp({
+      render: () => h(App),
+    })
+    app.use(i18n)
+    await renderToString(app)
+    return observed
+  }
+
+  it('merges a global block only for an explicit global composer', async () => {
+    const project = await mixedProject()
+    const x18n = x18nText(project, 'src/Reader.vue', 'globalBlockOnly', 'en')
+    expectConformance({
+      capability: 'scope',
+      runtime: vueI18nAdapter.id,
+      version: vueI18nAdapter.version,
+      caseId: 'scope-vue-i18n-mixed-global-block-default',
+      detail: 'mixed local and global blocks with default local useI18n',
+      expected: undefined,
+      x18n,
+      runtimeValue: await renderMixed('default'),
+    })
+    expectConformance({
+      capability: 'scope',
+      runtime: vueI18nAdapter.id,
+      version: vueI18nAdapter.version,
+      caseId: 'scope-vue-i18n-mixed-global-block-global',
+      detail: 'mixed local and global blocks with explicit global useI18n',
+      expected: 'Global block only EN',
+      x18n,
+      runtimeValue: await renderMixed('global'),
+    })
+  })
+})

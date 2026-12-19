@@ -65,6 +65,14 @@ const knownDivergences: readonly KnownDivergence[] = [
   {
     capability: 'scope',
     runtime: 'vue-i18n',
+    caseId: 'scope-vue-i18n-mixed-global-block-default',
+    reason: 'x18n reads an `<i18n global>` block as a global resource regardless of composer setup, while vue-i18n merges the global block only when an explicit global composer or the legacy mixin runs; a component with both local and global blocks using the default local composer does not activate it.',
+    expectedMatches: 'runtime',
+    issue: '#203',
+  },
+  {
+    capability: 'scope',
+    runtime: 'vue-i18n',
     caseId: 'scope-same-locale-block-merge',
     reason: 'x18n keeps same-locale component blocks as separate resources and reports overlapping keys, while vue-i18n deep-copies them in order and a later block overrides the earlier value.',
     expectedMatches: 'runtime',

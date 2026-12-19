@@ -136,3 +136,54 @@ describe('i18next namespace and fallback cases', () => {
     }
   }
 })
+
+describe('i18next custom separators', () => {
+  it('reads namespace and nested keys with configured separators', async () => {
+    const translation = { own: 'Own EN' }
+    const common = {
+      nested: { greet: 'Nested EN' },
+    }
+    const fixture = {
+      sourceLocale: 'en',
+      locales: ['en'],
+      fallbackLocale: false as const,
+      messages: { en: translation },
+      namespaces: {
+        en: { common },
+      },
+      config: {
+        namespace: {
+          separator: '|',
+          default: 'translation',
+          fallback: ['common'],
+        },
+        keySeparator: '::',
+        resources: [
+          { pattern: 'locales/{locale}/{namespace}.json' },
+        ],
+      },
+      files: {
+        'locales/en/translation.json': json(translation),
+        'locales/en/common.json': json(common),
+      },
+    }
+    const project = await fixtureProject(i18nextAdapter, fixture)
+    const runtime = await i18nextAdapter.create(fixture)
+    const observed = runtime.render({
+      key: 'greet',
+      locale: 'en',
+      namespace: 'common',
+      keyPrefix: 'nested',
+    })
+    expectConformance({
+      capability: 'namespaces',
+      runtime: i18nextAdapter.id,
+      version: i18nextAdapter.version,
+      caseId: 'i18next-namespaces-custom-separators',
+      detail: 'namespace separator | and key separator ::; canonical key common:nested::greet',
+      expected: 'Nested EN',
+      x18n: textOfValue(project.lookup('common:nested::greet', 'en')?.value),
+      runtimeValue: observed.missing ? undefined : observed.text,
+    })
+  })
+})
