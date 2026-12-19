@@ -1,3 +1,4 @@
+import type { ErrorCode } from '@x18n/core'
 import type { GlobalOptions } from './runtime'
 import process from 'node:process'
 import { styleText } from 'node:util'
@@ -16,17 +17,22 @@ const formatColored = ansiFormatter({
   dim: paint('dim'),
 })
 
-/** Exit code for an error: 2 usage or config (or non-x18n), 3 decision needed, 4 stale plan, 1 otherwise. */
-function exitCodeOf(error: unknown): number {
-  if (!isX18nError(error))
-    return 2
-  if (error.code === 'X18N4003')
+/** Exit code for an error code: 2 usage or config, 3 decision needed, 4 stale plan, 1 otherwise. */
+export function exitCodeFor(code: ErrorCode): number {
+  if (code === 'X18N4003')
     return 3
-  if (error.code === 'X18N4004')
+  if (code === 'X18N4004')
     return 4
-  return /^X18N[01]/.test(error.code)
+  return /^X18N[01]/.test(code)
     ? 2
     : 1
+}
+
+/** Errors without an x18n code exit with 2. */
+function exitCodeOf(error: unknown): number {
+  return isX18nError(error)
+    ? exitCodeFor(error.code)
+    : 2
 }
 
 /** Prints an error as the JSON error envelope. */
