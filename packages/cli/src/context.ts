@@ -1,31 +1,17 @@
-import type { Answers, Diagnostic, Envelope, ErrorCode, ErrorInfo, Plan, Project, WireDiagnostic } from '@x18n/core'
+import type { Answers, Diagnostic, Envelope, ErrorInfo, Plan, Project, WireDiagnostic } from '@x18n/core'
 import type { LoadedProject, Workspace } from '@x18n/node'
+import type { GlobalOptions } from './runtime'
 import { Buffer } from 'node:buffer'
 import { readFile } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 import process from 'node:process'
 import { createInterface } from 'node:readline/promises'
-import { applyTextEdits, envelope, errors, isX18nError, toWireDiagnostic, toWireRange } from '@x18n/core'
+import { applyTextEdits, envelope, errors, toWireDiagnostic, toWireRange } from '@x18n/core'
 import { loadWorkspace, stderrLogger } from '@x18n/node'
+import { cwd, out, stdinArg } from './runtime'
 
-export interface GlobalOptions {
-  readonly root?: string | undefined
-  readonly config?: string | undefined
-  readonly project?: string | undefined
-  readonly json?: boolean | undefined
-  readonly cache?: boolean | undefined
-  readonly yes?: boolean | undefined
-}
-
-export const cwd = (): string => process.cwd()
-
-export function useColor(options: GlobalOptions): boolean {
-  if (options.json || process.env.NO_COLOR)
-    return false
-  if (process.env.FORCE_COLOR && process.env.FORCE_COLOR !== '0')
-    return true
-  return process.stdout.isTTY === true
-}
+export { cwd, out, stdinArg, useColor } from './runtime'
+export type { GlobalOptions } from './runtime'
 
 export async function openWorkspace(options: GlobalOptions): Promise<Workspace> {
   return loadWorkspace({
@@ -53,12 +39,6 @@ export function displayPath(root: string, path: string): string {
   return relative(cwd(), join(root, path)).replace(/\\/g, '/') || '.'
 }
 
-export function out(text: string): void {
-  process.stdout.write(text.endsWith('\n')
-    ? text
-    : `${text}\n`)
-}
-
 export function printJson<T>(command: string, data: T, diagnostics: readonly WireDiagnostic[] = [], errors: readonly ErrorInfo[] = []): void {
   const value: Envelope<T> = envelope(command, data, diagnostics, errors)
   out(JSON.stringify(value, null, 2))
@@ -68,7 +48,6 @@ export function wireDiagnostics(loaded: LoadedProject, diagnostics: readonly Dia
   return diagnostics.map(d => toWireDiagnostic(loaded.name, d, path => loaded.project.text(path)))
 }
 
-/** Exit code for an error code: 2 usage or config, 3 decision needed, 4 stale plan, 1 otherwise. */
 /** File, line and column (1-based) of an offset range. */
 export function locate(loaded: LoadedProject, path: string, start: number, end: number): { file: string, line: number, column: number } {
   const range = toWireRange(loaded.project.text(path), start, end)
@@ -78,26 +57,6 @@ export function locate(loaded: LoadedProject, path: string, start: number, end: 
     column: range.column,
   }
 }
-
-export function exitCodeFor(code: ErrorCode): number {
-  if (code === 'X18N4003')
-    return 3
-  if (code === 'X18N4004')
-    return 4
-  return /^X18N[01]/.test(code)
-    ? 2
-    : 1
-}
-
-/** Errors without an x18n code exit with 2. */
-export function exitCodeOf(error: unknown): number {
-  return isX18nError(error)
-    ? exitCodeFor(error.code)
-    : 2
-}
-
-/** Stands for a lone `-` argument (stdin). */
-export const stdinArg = '\u0000stdin'
 
 export async function readInput(source: string): Promise<string> {
   if (source !== '-' && source !== stdinArg)

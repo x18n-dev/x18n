@@ -1,10 +1,9 @@
 // Rules and key generation adapted from i18n-ally (MIT), src/extraction/* and src/core/Extract.ts
 import type { CallBinding, ExtractItem, ExtractOptions, ExtractTemplate, HardString, KeyString, Project, ScanResult, TextRange } from '@x18n/core'
-import { baseParse } from '@vue/compiler-core'
 import { createLineIndex, errors, pathMatcher, resourceHosts } from '@x18n/core'
-import { parseSync } from 'oxc-parser'
-import { scanSource } from '../scanners/shared/js'
-import { scanVueText } from '../scanners/vue'
+import { loadedParser, scanSource } from '../scanners/shared/js'
+import { scanVueText } from '../scanners/shared/vue'
+import { loadedVueParser } from '../scanners/shared/vue-compiler'
 
 export type Score = 'must-include' | 'should-include' | 'none' | 'should-exclude' | 'must-exclude'
 
@@ -288,7 +287,7 @@ class KeyAllocator {
     }
   }
 
-  allocate(value: string, path: string, slugText: string, binding?: { readonly namespace?: string | undefined, readonly keyPrefix?: string | undefined }): Planned {
+  allocate(value: string, path: string, slugText: string, binding?: CallBinding): Planned {
     const options = this.project.config.extract
     const reused = this.byValue.get(value)
     if (reused) {
@@ -485,18 +484,25 @@ const jsExtensions = new Set([
 ])
 
 function scanSynthetic(project: Project, path: string, text: string): ScanResult | undefined {
+  const parseJs = loadedParser()
+  if (!parseJs)
+    return undefined
   const { config } = project
   const calls = config.usage.calls.filter(spec => ![spec.callee].flat().some(name => config.usage.ignoreCallees.includes(name)))
   const ext = path.slice(path.lastIndexOf('.') + 1).toLowerCase()
   if (ext === 'vue') {
-    return scanVueText(parseSync, baseParse, text, {
-      calls,
-      ignoreCallees: config.extract.ignoreCallees,
-      textAttributes: config.extract.attributes,
-    })
+    const baseParse = loadedVueParser()
+    return baseParse
+      ? scanVueText(parseJs, baseParse, text, {
+          calls,
+          hardStrings: false,
+          ignoreCallees: config.extract.ignoreCallees,
+          textAttributes: config.extract.attributes,
+        })
+      : undefined
   }
   return jsExtensions.has(ext)
-    ? scanSource(parseSync, text, {
+    ? scanSource(parseJs, text, {
         calls,
         filename: path,
         hardStrings: false,
@@ -537,25 +543,24 @@ function replacementBinding(project: Project, path: string, range: TextRange, re
       : scope.keyPrefix)
   let layer = usage.layer ?? 'global'
   let file: string | undefined
-  if (layer === 'file') {
-    const owned = project.resources.filter(resource => resource.layer === 'file' && resourceHosts(resource).includes(path))
-    if (owned.length > 0)
-      file = path
-    else
-      layer = 'global'
-  }
   let resource: string | undefined
   let block: number | undefined
   let hosts: readonly string[] | undefined
-  if (file !== undefined) {
-    const owned = project.resources.filter(resource => resource.layer === 'file' && resourceHosts(resource).includes(file!))
-    hosts = [
-      ...new Set(owned.flatMap(resourceHosts)),
-    ].sort()
-    const inLocale = owned.filter(resource => resource.locale === project.sourceLocale)
-    if (inLocale.length === 1) {
-      resource = inLocale[0]!.id
-      block = inLocale[0]!.block?.index
+  if (layer === 'file') {
+    const owned = project.resources.filter(r => r.layer === 'file' && resourceHosts(r).includes(path))
+    if (owned.length > 0) {
+      file = path
+      hosts = [
+        ...new Set(owned.flatMap(resourceHosts)),
+      ].sort()
+      const inLocale = owned.filter(r => r.locale === project.sourceLocale)
+      if (inLocale.length === 1) {
+        resource = inLocale[0]!.id
+        block = inLocale[0]!.block?.index
+      }
+    }
+    else {
+      layer = 'global'
     }
   }
   return {
@@ -720,12 +725,7 @@ function prepareCandidates(project: Project, options: FindOptions, paths?: Reado
     }, hard.kind)
     const binding = replacementBinding(project, hard.path, hard.range, provisional, template?.imports)
     const { key, reused } = keys.allocate(value, hard.path, slugText(hard.text), binding)
-    const spelling = project.sourceKeyAt(hard.path, hard.range, key, binding === undefined
-      ? undefined
-      : {
-          namespace: binding.namespace,
-          keyPrefix: binding.keyPrefix,
-        })
+    const spelling = project.sourceKeyAt(hard.path, hard.range, key, binding)
     const candidate: ExtractCandidate = {
       path: hard.path,
       line: createLineIndex(text).position(hard.range.start).line + 1,

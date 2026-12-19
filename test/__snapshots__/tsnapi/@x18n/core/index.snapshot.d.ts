@@ -1333,7 +1333,6 @@ export interface SourceFile {
 export interface SourceKeyBinding {
   readonly namespace?: string | undefined;
   readonly keyPrefix?: string | undefined;
-  readonly pending?: () => ReadonlySet<KeyString> | undefined;
 }
 export interface StaticText {
   readonly value: string;

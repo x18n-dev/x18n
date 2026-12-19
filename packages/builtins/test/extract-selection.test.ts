@@ -355,6 +355,40 @@ describe('generated extraction selections', () => {
     ])).toThrow(expect.objectContaining({ code: 'X18N4008' }))
   })
 
+  it('preserves an existing file-local message when a selection targets its key', async () => {
+    const { project } = await createTestProject({
+      'locales/en.json': json({ shared: 'Shared' }),
+      'src/App.vue': '<script setup lang="ts">\nconst { t } = useI18n({ useScope: \'local\' })\n</script>\n<template><h1>Welcome aboard</h1></template>\n<i18n locale="en">\n{ "title": "Existing local title" }\n</i18n>\n',
+    }, {
+      presets: ['vue-i18n'],
+      resources: [
+        { pattern: 'locales/{locale}.json' },
+      ],
+      extract: {
+        templates: [
+          {
+            template: '{{ t(\'{key}\') }}',
+            kinds: ['vue-template-text'],
+          },
+        ],
+      },
+    })
+    const [selection] = findSelections(project)
+    expect(selection).toBeDefined()
+    const items = renderSelections(project, [
+      { ...selection!, key: 'title' },
+    ])
+    const plan = project.plan([
+      {
+        type: 'extract',
+        items,
+      },
+    ])
+    await project.apply(plan)
+    expect(project.message('title', 'en', 'src/App.vue')?.value).toBe('Existing local title')
+    expect(project.message('title', 'en')).toBeUndefined()
+  })
+
   it.each(['pages.cart.save', 'pages.cart.save.label'])('rejects a batch that shadows a global key with %s', async (local) => {
     const { project, files } = await createTestProject({
       'locales/en.json': json({}),

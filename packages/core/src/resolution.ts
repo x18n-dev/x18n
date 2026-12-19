@@ -39,9 +39,14 @@ function defaultResolution(query: ResolutionQuery, ctx: ResolutionContext): read
 }
 
 export function createResolution(options: ResolutionOptions): (query: ResolutionQuery) => readonly ResolutionStep[] {
+  let cachedFallbacks: Readonly<Record<LocaleCode, LocaleCode>> | undefined
+  const chains = new Map<LocaleCode, readonly LocaleCode[]>()
   return (query) => {
     const state = options.state()
-    const chains = new Map<LocaleCode, readonly LocaleCode[]>()
+    if (state.fallbacks !== cachedFallbacks) {
+      cachedFallbacks = state.fallbacks
+      chains.clear()
+    }
     const localeChain = (locale: LocaleCode): readonly LocaleCode[] => {
       let chain = chains.get(locale)
       if (!chain) {

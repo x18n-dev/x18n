@@ -2,14 +2,10 @@ import type { Builtins, ConfigDraft, Host, Plugin, Project, SerializableConfig, 
 import type { NodeHost } from './host'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
-import { createBuiltins } from '@x18n/builtins'
 import { createProject, errors, resolveConfig } from '@x18n/core'
-import { glob } from 'tinyglobby'
 import { createPluginLoader, findConfigFile, findConfigsBelow, findConfigUpward, loadConfigFile, manifestRootsOf } from './config'
 import { gitHistory } from './git-history'
 import { beginWorkspaceLoad, createNodeHost, endWorkspaceLoad, findGitRoot } from './host'
-import { readI18nAllyConfig } from './migrate'
-import { compileYamlPlugin } from './yaml-plugin'
 
 export interface LoadOptions {
   /** Where to look for a config file (upward). Default: the process cwd. */
@@ -70,6 +66,7 @@ function findI18nAllyRoot(cwd: string, upward: boolean): string | undefined {
  * works as it did in the editor. A plugin applies them, so detection and the locale guess still fill gaps.
  */
 async function i18nAllyFallback(root: string): Promise<UserConfig | undefined> {
+  const { readI18nAllyConfig } = await import('./migrate')
   const found = await readI18nAllyConfig(root)
   if (!found)
     return undefined
@@ -78,17 +75,18 @@ async function i18nAllyFallback(root: string): Promise<UserConfig | undefined> {
     name: 'x18n:i18n-ally-settings',
     config: draft => applyDefaults(draft, defaults),
   }
+  const yamlPlugins = found.plugin
+    ? [
+        (await import('./yaml-plugin')).compileYamlPlugin(found.plugin),
+      ]
+    : []
   return {
     ...presets
       ? { presets }
       : {},
     plugins: [
       settingsPlugin,
-      ...found.plugin
-        ? [
-            compileYamlPlugin(found.plugin),
-          ]
-        : [],
+      ...yamlPlugins,
     ],
   }
 }
@@ -213,6 +211,7 @@ async function projectSpecs(rootConfigFile: string | undefined, cwd: string, upw
     }
   }
   const { projects, ...parent } = rootConfig
+  const { glob } = await import('tinyglobby')
   const dirs = await glob([...projects], {
     cwd: root,
     onlyDirectories: true,
@@ -245,7 +244,7 @@ export async function loadWorkspace(options: LoadOptions): Promise<Workspace> {
       : findConfigUpward(options.cwd)
   const { root, specs } = await projectSpecs(configFile, options.cwd, options.upward !== false)
   const gitRoot = findGitRoot(root)
-  const defaults = options.builtins ?? await createBuiltins()
+  const defaults = options.builtins ?? await (await import('@x18n/builtins')).createBuiltins()
   const builtins = gitRoot
     ? {
         ...defaults,

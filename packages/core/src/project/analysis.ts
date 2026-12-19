@@ -1059,7 +1059,11 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
     if (!resource || resource.layer === 'global')
       return key
     const groups = state.filesByKey.get(key) ?? []
-    const index = groups.findIndex(group => group.resource === resource.id)
+    const hosts = resourceHosts(resource)
+    const index = groups.findIndex(group =>
+      group.resource === resource.id
+      || (group.path === resource.path && group.hosts.length === hosts.length && group.hosts.every((host, i) => host === hosts[i])),
+    )
     if (index < 0)
       return undefined
     return unusedLayerId(key, unusedLayerOfGroup(groups, index))

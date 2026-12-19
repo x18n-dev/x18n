@@ -1,4 +1,4 @@
-import type { Check, CheckContext, DiagnosticInput, GlossaryEntry, KeyString, LocaleCode, Message, MessageChange, Placeholder, Plugin, ResolvedConfig, Resource } from '@x18n/core'
+import type { Check, CheckContext, DiagnosticInput, GlossaryEntry, KeyString, LocaleCode, Message, MessageChange, Placeholder, Plugin, ResolvedConfig, Resource, Usage } from '@x18n/core'
 import { createPlaceholderComparer, ignoreLocaleOrigin, localeSpellingKey, resourceHosts } from '@x18n/core'
 import { extractableHardStrings } from '../extractors'
 import { prefixedCheckIds } from '../shared/check-ids'
@@ -60,15 +60,19 @@ function* keysByLayer(ctx: CheckContext): Generator<readonly [KeyString, string 
   }
 }
 
+function usageFile(usage: Pick<Usage, 'layer' | 'file'>): string | undefined {
+  return usage.layer === 'file'
+    ? usage.file
+    : undefined
+}
+
 export const missingKey: Check = {
   id: 'missing-key',
   defaultSeverity: 'error',
   description: 'A usage whose key is not defined in the source locale.',
   * run(ctx) {
     for (const usage of ctx.undefinedUsages()) {
-      const file = usage.layer === 'file'
-        ? usage.file
-        : undefined
+      const file = usageFile(usage)
       yield {
         key: usage.key,
         ...file === undefined
@@ -319,7 +323,7 @@ export const redundantTranslation: Check = {
 function redundantMessage(ctx: CheckContext, message: Message, layer: CheckLayer | undefined, code: LocaleCode): DiagnosticInput | undefined {
   const file = layer?.file
   const inherited = readMessage(ctx, message.key, code, file)
-  if (!inherited || inherited.value === '')
+  if (!inherited || inherited.locale === message.locale || inherited.value === '')
     return undefined
   const same = typeof inherited.value === typeof message.value && typeof message.value !== 'object'
     ? inherited.value === message.value
@@ -330,7 +334,7 @@ function redundantMessage(ctx: CheckContext, message: Message, layer: CheckLayer
     key: message.key,
     ...(layer ?? emptyLayer),
     locale: message.locale,
-    message: `"${message.key}" in ${message.locale} is the same as in ${code}, which it falls back to.`,
+    message: `"${message.key}" in ${message.locale} is the same as in ${inherited.locale}, which it falls back to.`,
     fixes: [
       {
         title: `Remove "${message.key}" from ${message.locale}`,
@@ -564,14 +568,14 @@ export const unusedKey: Check = {
 /** The placeholder differences of one message against the source of its layer. */
 function* placeholderConflicts(ctx: CheckContext, key: KeyString, file: string | undefined, compare: ReturnType<typeof createPlaceholderComparer>, getFiles: () => ReadonlyMap<string, CheckLayer>): Generator<DiagnosticInput> {
   const source = readMessage(ctx, key, ctx.sourceLocale, file)
-  if (typeof source?.value !== 'string')
+  if (source?.locale !== ctx.sourceLocale || typeof source.value !== 'string')
     return
   let fields: CheckLayer | undefined
   for (const locale of ctx.locales) {
     if (locale === ctx.sourceLocale)
       continue
     const target = readMessage(ctx, key, locale, file)
-    if (typeof target?.value !== 'string' || target.value === '')
+    if (target?.locale !== locale || typeof target.value !== 'string' || target.value === '')
       continue
     const { missing, extra } = compare(source.value, target.value)
     if (!missing.length && !extra.length)
@@ -624,7 +628,7 @@ export const paramMismatch: Check = {
       const sourceId = `${usage.layer}\u0000${usage.file ?? ''}\u0000${usage.key}`
       let source = sources.get(sourceId)
       if (source === undefined) {
-        const message = readMessage(ctx, usage.key, ctx.sourceLocale, usage.file)
+        const message = readMessage(ctx, usage.key, ctx.sourceLocale, usageFile(usage))
         if (typeof message?.value !== 'string') {
           sources.set(sourceId, null)
           continue
@@ -813,7 +817,8 @@ export const identicalToSource: Check = {
         continue
       const layer = files.get(message.resource)
       const file = layer?.file
-      if (readMessage(ctx, message.key, ctx.sourceLocale, file)?.value === message.value && !staysTheSame(message.value, ctx.placeholders(message.value), terms)) {
+      const source = readMessage(ctx, message.key, ctx.sourceLocale, file)
+      if (source?.locale === ctx.sourceLocale && source.value === message.value && !staysTheSame(message.value, ctx.placeholders(message.value), terms)) {
         yield {
           key: message.key,
           ...(layer ?? emptyLayer),
@@ -1046,7 +1051,10 @@ function readLoweredTarget(
 ): LoweredValue | null {
   let cached = cache.get(locale)
   if (cached === undefined) {
-    const value = readMessage(ctx, key, locale, file)?.value
+    const target = readMessage(ctx, key, locale, file)
+    const value = target?.locale === locale
+      ? target.value
+      : undefined
     cached = typeof value === 'string' && value !== ''
       ? {
           value,
@@ -1074,7 +1082,9 @@ export const glossary: Check = {
     const targetCache = new Map<LocaleCode, LoweredValue | null>()
     for (const [key, file] of keysByLayer(ctx)) {
       const sourceMessage = readMessage(ctx, key, ctx.sourceLocale, file)
-      const source = sourceMessage?.value
+      const source = sourceMessage?.locale === ctx.sourceLocale
+        ? sourceMessage.value
+        : undefined
       if (typeof source !== 'string')
         continue
       const sourceLower = source.toLowerCase()

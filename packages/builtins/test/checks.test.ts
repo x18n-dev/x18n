@@ -779,6 +779,52 @@ const { t } = useI18n({ useScope: 'local' })
         expect(Object.hasOwn(op, 'file')).toBe(false)
     }
   })
+
+  it('does not misreport fallback-locale messages in checks', async () => {
+    const { project } = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'locales/en.json': json({
+        greet: 'Hello {name}',
+        brand: 'Acme App',
+        onlyEn: 'Only EN',
+      }),
+      'locales/fr.json': json({
+        greet: 'Bonjour {wrong}',
+        brand: 'Acme App FR',
+      }),
+      'locales/fr-CA.json': '{}',
+      'locales/de.json': '{}',
+    }, {
+      sourceLocale: 'en',
+      resources: [
+        { pattern: 'locales/{locale}.json' },
+      ],
+      localeFallbacks: {
+        'fr-CA': 'fr',
+        'en': 'de',
+        'de': 'en',
+      },
+      glossary: [
+        {
+          term: 'Acme',
+          translations: { 'fr-CA': 'Acme CA' },
+        },
+      ],
+      checks: {
+        'identical-to-source': 'warning',
+        'redundant-translation': 'warning',
+      },
+    })
+    const { diagnostics } = project.analyze()
+    expect(diagnostics.filter(d => d.code === 'placeholder-mismatch').map(d => [d.key, d.locale])).toEqual([
+      ['greet', 'fr'],
+    ])
+    expect(diagnostics.filter(d => d.code === 'glossary')).toEqual([])
+    expect(diagnostics.filter(d => d.code === 'redundant-translation')).toEqual([])
+    expect(diagnostics.filter(d => d.code === 'identical-to-source')).toEqual([])
+  })
 })
 
 describe('glossary Unicode boundary and case-folding edge cases', () => {

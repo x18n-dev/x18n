@@ -1492,7 +1492,11 @@ class PlanBuilder {
   extract(items: readonly ExtractItem[]): void {
     for (const item of items) {
       const target = this.extractTarget(item)
-      if (!this.options.message(item.key, this.state.sourceLocale))
+      const exists = this.options.message(item.key, this.state.sourceLocale, target.file, target.resource)
+        ?? (target.file === undefined
+          ? undefined
+          : this.options.message(item.key, this.state.sourceLocale))
+      if (!exists)
         this.setValue(item.key, this.state.sourceLocale, item.value, true, target.file, undefined, target.resource)
       this.editSource(item.path, { range: item.range, text: item.replacement })
       if (item.imports?.length) {

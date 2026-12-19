@@ -1,10 +1,12 @@
 import type { CacheStore, Disposable, FileEvent, Host, Logger, ReviewAuthor } from '@x18n/core'
 import type { Ignore } from 'ignore'
+import type { Buffer } from 'node:buffer'
 import { execFile } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import process from 'node:process'
+import { deserialize, serialize } from 'node:v8'
 import { globToRegExp, hashText, pathMatcher } from '@x18n/core'
 import { glob } from 'tinyglobby'
 import { executeFile } from './config'
@@ -207,91 +209,173 @@ async function gitIdentity(cwd: string): Promise<ReviewAuthor | undefined> {
       }
 }
 
-function parseCacheFile(text: string): Map<string, string> {
-  const map = new Map<string, string>()
-  let i = 0
-  const len = text.length
-  while (i < len) {
-    const colon1 = text.indexOf(':', i)
-    if (colon1 === -1)
-      break
-    const kLen = Number.parseInt(text.slice(i, colon1), 10)
-    const kStart = colon1 + 1
-    const kEnd = kStart + kLen
-    if (Number.isNaN(kLen) || kLen < 0 || kEnd > len)
-      break
-    const key = text.slice(kStart, kEnd)
-    const colon2 = text.indexOf(':', kEnd)
-    if (colon2 === -1)
-      break
-    const vLen = Number.parseInt(text.slice(kEnd, colon2), 10)
-    const vStart = colon2 + 1
-    const vEnd = vStart + vLen
-    if (Number.isNaN(vLen) || vLen < 0 || vEnd > len)
-      break
-    map.set(key, text.slice(vStart, vEnd))
-    i = vEnd
-  }
-  return map
+const CACHE_VERSION = 3
+const CACHE_FILE_NAME = `cache.v${CACHE_VERSION}`
+/** Coarse-timestamp / git-checkout guard: fall back to reading if modified within the last second. */
+const STAT_SAFETY_WINDOW_MS = 1000
+
+interface FileStatMeta {
+  readonly mtimeMs: number
+  readonly size: number
 }
 
-function serializeCacheFile(entries: ReadonlyMap<string, string>): string {
-  const parts: string[] = []
-  for (const [key, value] of entries)
-    parts.push(`${key.length}:${key}${value.length}:${value}`)
-  return parts.join('')
+function readStatSync(file: string): FileStatMeta | undefined {
+  try {
+    const info = statSync(file)
+    return info.isFile()
+      ? { mtimeMs: info.mtimeMs, size: info.size }
+      : undefined
+  }
+  catch (error) {
+    if (isNotFound(error))
+      return undefined
+    throw error
+  }
+}
+
+function statMatches(current: FileStatMeta | undefined, cached: FileStatMeta | undefined): boolean {
+  if (!current || !cached)
+    return false
+  if (current.mtimeMs !== cached.mtimeMs || current.size !== cached.size)
+    return false
+  return Math.abs(Date.now() - current.mtimeMs) >= STAT_SAFETY_WINDOW_MS
+}
+
+function parseCacheBuffer(buf: Buffer): Map<string, string> {
+  try {
+    const data: unknown = deserialize(buf)
+    if (Array.isArray(data) && data[0] === CACHE_VERSION && data[1] instanceof Map)
+      return data[1] as Map<string, string>
+  }
+  catch {
+    // Corrupt or incompatible cache file: ignore and rebuild on next flush.
+  }
+  return new Map<string, string>()
+}
+
+function serializeCacheBuffer(entries: ReadonlyMap<string, string>): Buffer {
+  return serialize([CACHE_VERSION, entries])
 }
 
 /**
- * A persistent cache in one length-prefixed file (no double JSON escaping). A flush merges into the file as it is on
- * disk, so a run that never reads an entry keeps it, and `prune` drops a namespace the run rebuilt from scratch.
+ * A persistent cache stored as a versioned `node:v8` binary file. A flush skips disk I/O when nothing changed,
+ * merges into the file as it is on disk when another process may have written since load, and `prune` drops
+ * stale entries in a rebuilt namespace only when at least one actually exists.
  */
 function createFileCache(dir: string): CacheStore & { flush: () => Promise<void> } {
-  const file = join(dir, 'cache.v2')
+  const file = join(dir, CACHE_FILE_NAME)
   let stored: Map<string, string> | undefined
-  const used = new Map<string, string>()
+  let storedStat: FileStatMeta | undefined
+  const used = new Set<string>()
+  const written = new Map<string, string>()
   const pruned = new Set<string>()
   let dirty = false
-  const read = (): Map<string, string> => {
-    const text = readTextSync(file)
-    return text !== undefined
-      ? parseCacheFile(text)
-      : new Map<string, string>()
+  const readDisk = (): { entries: Map<string, string>, stat: FileStatMeta | undefined } => {
+    try {
+      const stat = readStatSync(file)
+      if (!stat) {
+        return {
+          entries: new Map<string, string>(),
+          stat: undefined,
+        }
+      }
+      const buf = readFileSync(file)
+      return {
+        entries: parseCacheBuffer(buf),
+        stat,
+      }
+    }
+    catch (error) {
+      if (isNotFound(error)) {
+        return {
+          entries: new Map<string, string>(),
+          stat: undefined,
+        }
+      }
+      throw error
+    }
   }
   // One read for every `get`.
   const load = (): Map<string, string> => {
-    stored ??= read()
+    if (!stored) {
+      const disk = readDisk()
+      stored = disk.entries
+      storedStat = disk.stat
+    }
     return stored
   }
   return {
     async get(key) {
-      const value = used.get(key) ?? load().get(key)
+      if (written.has(key)) {
+        used.add(key)
+        return written.get(key)
+      }
+      const value = load().get(key)
       if (value !== undefined)
-        used.set(key, value)
+        used.add(key)
       return value
     },
     async set(key, value) {
-      used.set(key, value)
+      used.add(key)
+      if (written.get(key) === value)
+        return
+      if (!written.has(key) && load().get(key) === value)
+        return
+      written.set(key, value)
       dirty = true
     },
     async prune(prefix) {
+      const current = load()
+      let hasStale = false
+      for (const key of current.keys()) {
+        if (key.startsWith(prefix) && !used.has(key)) {
+          hasStale = true
+          break
+        }
+      }
+      if (!hasStale)
+        return
       pruned.add(prefix)
       dirty = true
     },
     async flush() {
       if (!dirty)
         return
-      // Merged into a fresh read: another command can have written since this one started.
-      const merged = read()
-      for (const key of merged.keys()) {
-        if (!used.has(key) && [...pruned].some(prefix => key.startsWith(prefix)))
-          merged.delete(key)
+      const diskStat = readStatSync(file)
+      let merged: Map<string, string>
+      if (stored && diskStat && statMatches(diskStat, storedStat)) {
+        merged = stored
       }
-      for (const [key, value] of used)
-        merged.set(key, value)
-      await mkdir(dir, { recursive: true })
-      await writeFile(file, serializeCacheFile(merged))
+      else if (!diskStat) {
+        merged = new Map<string, string>()
+      }
+      else {
+        // Merged into a fresh read: another command can have written since this one started.
+        merged = readDisk().entries
+      }
+      let changed = false
+      if (pruned.size > 0) {
+        const prefixes = [...pruned]
+        for (const key of merged.keys()) {
+          if (!used.has(key) && prefixes.some(prefix => key.startsWith(prefix))) {
+            merged.delete(key)
+            changed = true
+          }
+        }
+      }
+      for (const [key, value] of written) {
+        if (merged.get(key) !== value) {
+          merged.set(key, value)
+          changed = true
+        }
+      }
+      if (changed) {
+        await mkdir(dir, { recursive: true })
+        await writeFile(file, serializeCacheBuffer(merged))
+        storedStat = readStatSync(file)
+      }
       stored = merged
+      written.clear()
       // A prune is spent by the flush that applied it, so a later flush keeps what another process wrote meanwhile.
       pruned.clear()
       dirty = false
@@ -304,6 +388,7 @@ export function createNodeHost(root: string, options: NodeHostOptions = {}): Nod
   let gitignore: Promise<((path: string) => boolean) | undefined> | undefined
   let loading = false
   let treeCache: TreeSnapshot | undefined
+  let fileReadCache: Map<string, string | undefined> | undefined
   const cacheDir = options.cacheDir === false
     ? undefined
     : options.cacheDir ?? join(absoluteRoot, 'node_modules/.cache/x18n')
@@ -326,16 +411,25 @@ export function createNodeHost(root: string, options: NodeHostOptions = {}): Nod
     logger: options.logger,
     cache,
     async readFile(path) {
+      if (fileReadCache) {
+        if (fileReadCache.has(path))
+          return fileReadCache.get(path)
+        const text = readTextSync(full(path))
+        fileReadCache.set(path, text)
+        return text
+      }
       return readTextSync(full(path))
     },
     async writeFile(path, content) {
       treeCache = undefined
+      fileReadCache?.delete(path)
       const file = full(path)
       await mkdir(dirname(file), { recursive: true })
       await writeFile(file, content, 'utf8')
     },
     async deleteFile(path) {
       treeCache = undefined
+      fileReadCache?.delete(path)
       await rm(full(path), { force: true })
     },
     executeModule: path => executeFile(full(path)),
@@ -427,10 +521,12 @@ export function createNodeHost(root: string, options: NodeHostOptions = {}): Nod
     begin() {
       loading = true
       treeCache = undefined
+      fileReadCache = new Map()
     },
     end() {
       loading = false
       treeCache = undefined
+      fileReadCache = undefined
     },
   })
 
