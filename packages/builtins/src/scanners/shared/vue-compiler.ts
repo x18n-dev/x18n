@@ -81,13 +81,29 @@ function readTemplateChildren(node: ElementNode, attrs: Readonly<Record<string, 
   return node.children
 }
 
-function readCustomBlock(node: ElementNode, attrs: Readonly<Record<string, string | true>>): SfcCustomBlock {
+function readCustomBlock(node: ElementNode, attrs: Readonly<Record<string, string | true>>, source: string): SfcCustomBlock {
   const body = textContent(node)
+  if (body) {
+    return {
+      type: node.tag,
+      attrs,
+      content: body.content,
+      range: body.range,
+    }
+  }
+  const closing = `</${node.tag}>`
+  const closeStart = source.slice(node.loc.end.offset - closing.length, node.loc.end.offset) === closing
+    ? node.loc.end.offset - closing.length
+    : node.loc.end.offset
+  const openEnd = source.indexOf('>', node.loc.start.offset)
+  const start = openEnd >= 0 && openEnd + 1 <= closeStart
+    ? openEnd + 1
+    : closeStart
   return {
     type: node.tag,
     attrs,
-    content: body?.content ?? '',
-    range: body?.range ?? { start: node.loc.start.offset, end: node.loc.end.offset },
+    content: '',
+    range: { start, end: closeStart },
   }
 }
 
@@ -116,7 +132,7 @@ export function parseSfc(baseParse: BaseParse, source: string): ParsedSfc {
       templateChildren ??= readTemplateChildren(child, attrs)
     }
     else {
-      customBlocks.push(readCustomBlock(child, attrs))
+      customBlocks.push(readCustomBlock(child, attrs, source))
     }
   }
   return {

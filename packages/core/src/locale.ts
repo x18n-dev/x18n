@@ -33,10 +33,10 @@ const defaultRegions: Readonly<Record<string, string>> = {
   zh: 'CN',
 }
 
-/** The fallback of each locale: from the config map, or for `'auto'` the nearest parent language among `locales`. The source locale has none. */
+/** The fallback of each locale: from the config map, or for `'auto'` the nearest parent language among `locales`. The source locale has none unless the map names one. */
 export function resolveFallbacks(setting: 'auto' | { readonly [locale: string]: string }, locales: readonly LocaleCode[], sourceLocale: LocaleCode): Readonly<Record<LocaleCode, LocaleCode>> {
   if (setting !== 'auto')
-    return Object.fromEntries(Object.entries(setting).filter(([locale]) => locale !== sourceLocale))
+    return { ...setting }
   const fallbacks: Record<LocaleCode, LocaleCode> = {}
   for (const locale of locales) {
     if (locale === sourceLocale)

@@ -3,7 +3,7 @@ import type { PluginRegistry } from '../plugins'
 import type { FileLayer } from '../resource-hosts'
 import type { CheckSetting, ResolvedConfig } from '../types/config'
 import type { Diagnostic, JsonObject, KeyString, LocaleCode, LocaleInfo, Message, MessageRef, MessageState, MessageTree, NodeRange, Placeholder, Resource, ResourceId, Severity, Usage } from '../types/model'
-import type { Check, CheckContext, DiagnosticInput, LocaleCoverage, MessageChange, PluralForm, ScanResult } from '../types/plugin'
+import type { Check, CheckContext, DiagnosticInput, LocaleCoverage, MessageChange, PluralForm, ResolutionQuery, ResolutionStep, ScanResult } from '../types/plugin'
 import type { Analysis } from '../types/project'
 import { keyJoiner, keyMatcher } from '../keys'
 import { fallbackChain } from '../locale'
@@ -105,6 +105,8 @@ export interface AnalyzerOptions {
   readonly text: (path: string) => string | undefined
   /** Whether keys carry a namespace; a scoped dynamic usage reaches only keys of its namespace. */
   readonly namespaced: () => boolean
+  /** The ordered steps a message lookup walks for a query. */
+  readonly resolve: (query: ResolutionQuery) => readonly ResolutionStep[]
 }
 
 /** The level and options of a check in a config: the config setting, else the check's default. */
@@ -120,6 +122,70 @@ function levelOf(setting: CheckSetting | undefined): { level: Severity | 'off', 
   return { level: setting[0], options: setting[1] }
 }
 
+function messageAtStep(state: AnalyzerState, query: ResolutionQuery, step: ResolutionStep): Message | undefined {
+  const key = step.key ?? query.key
+  if (step.layer === 'global')
+    return state.messages.get(key)?.get(step.locale)?.[0]
+  const host = step.file ?? query.file
+  return host === undefined
+    ? undefined
+    : state.fileMessages.get(host)?.get(key)?.get(step.locale)?.[0]
+}
+
+function firstMessage(state: AnalyzerState, resolve: AnalyzerOptions['resolve'], query: ResolutionQuery): Message | undefined {
+  for (const step of resolve(query)) {
+    const message = messageAtStep(state, query, step)
+    if (message)
+      return message
+  }
+  return undefined
+}
+
+/** The queries that can supply a key: the shared layer when it holds the key, and each host that owns a file layer of it. */
+function coverageQueries(state: AnalyzerState, key: KeyString, locale: LocaleCode): ResolutionQuery[] {
+  const queries: ResolutionQuery[] = []
+  if (state.messages.has(key)) {
+    queries.push({
+      key,
+      locale,
+      layer: 'global',
+      file: undefined,
+    })
+  }
+  const hosts = new Set<string>()
+  for (const layer of state.filesByKey.get(key) ?? []) {
+    for (const host of layer.hosts)
+      hosts.add(host)
+  }
+  for (const host of [...hosts].sort()) {
+    queries.push({
+      key,
+      locale,
+      layer: 'file',
+      file: host,
+    })
+  }
+  if (queries.length === 0) {
+    queries.push({
+      key,
+      locale,
+      layer: 'global',
+      file: undefined,
+    })
+  }
+  return queries
+}
+
+function hasOwnMessage(state: AnalyzerState, options: AnalyzerOptions, key: KeyString, locale: LocaleCode): boolean {
+  for (const query of coverageQueries(state, key, locale)) {
+    for (const step of options.resolve(query)) {
+      if (step.locale === locale && messageAtStep(state, query, step) !== undefined)
+        return true
+    }
+  }
+  return false
+}
+
 /**
  * The keys a locale needs: the reference keys, with plural forms swapped for the categories of the locale's
  * language. Forms the language lacks or may leave out (`item_zero` in English, `item_many` in French) count only where they exist.
@@ -131,16 +197,62 @@ function expectedKeys(state: AnalyzerState, options: AnalyzerOptions, reference:
   const keys = new Set<KeyString>()
   for (const key of reference) {
     const form = options.formOf(key)
-    if (!form || messageIn(state, key, locale) !== undefined)
+    if (!form || hasOwnMessage(state, options, key, locale))
       keys.add(key)
     form && categoriesOf(info, form.type, true).forEach(category => keys.add(form.keyOf(category)))
   }
   return [...keys].sort()
 }
 
-/** The message of a key in a locale: the global layer, then a component's own block, which is the lookup order of a call. */
-function messageIn(state: AnalyzerState, key: KeyString, locale: LocaleCode): Message | undefined {
-  return state.messages.get(key)?.get(locale)?.[0] ?? state.fileMessageByKey.get(key)?.get(locale)?.[0]
+interface CoverageMessage {
+  readonly message?: Message | undefined
+  readonly present: boolean
+  readonly empty?: boolean | undefined
+  /** The message comes from a fallback step, so it counts as translated without being a message of this locale. */
+  readonly inherited?: boolean | undefined
+}
+
+function coverageMessage(state: AnalyzerState, options: AnalyzerOptions, key: KeyString, locale: LocaleCode): CoverageMessage {
+  let own: Message | undefined
+  let inherited = false
+  for (const query of coverageQueries(state, key, locale)) {
+    for (const step of options.resolve(query)) {
+      const message = messageAtStep(state, query, step)
+      if (!message)
+        continue
+      const empty = message.value === undefined || message.value === ''
+      if (step.locale === locale) {
+        if (!empty) {
+          return {
+            message,
+            present: true,
+          }
+        }
+        own ??= message
+      }
+      else if (!empty) {
+        inherited = true
+      }
+    }
+  }
+  if (own !== undefined) {
+    return inherited
+      ? {
+          present: true,
+          inherited: true,
+        }
+      : {
+          message: own,
+          present: true,
+          empty: true,
+        }
+  }
+  return inherited
+    ? {
+        present: true,
+        inherited: true,
+      }
+    : { present: false }
 }
 
 function computeCoverage(state: AnalyzerState, options: AnalyzerOptions, sourceKeys: readonly KeyString[], removed: ReadonlySet<KeyString>, hasDerived: boolean): LocaleCoverage[] {
@@ -152,13 +264,6 @@ function computeCoverage(state: AnalyzerState, options: AnalyzerOptions, sourceK
     const reference = hasRemoved
       ? expected.filter(key => !removed.has(key))
       : expected
-    const chain = fallbackChain(state.fallbacks, locale)
-    const hasFallbacks = chain.length > 0
-    // A variant holds overrides only: what its fallbacks have is inherited, not missing.
-    const inherited = (key: KeyString): boolean => hasFallbacks && chain.some((code) => {
-      const value = messageIn(state, key, code)?.value
-      return value !== undefined && value !== ''
-    })
     const missing: KeyString[] = []
     const empty: KeyString[] = []
     const outdated: KeyString[] = []
@@ -166,25 +271,27 @@ function computeCoverage(state: AnalyzerState, options: AnalyzerOptions, sourceK
     const reviewed: KeyString[] = []
     const checkOutdated = locale !== sourceLocale
     for (const key of reference) {
-      const message = messageIn(state, key, locale)
-      const value = message?.value
-      if (value === undefined || value === '') {
-        if (inherited(key))
-          continue
-        (value === undefined
-          ? missing
-          : empty).push(key)
+      const found = coverageMessage(state, options, key, locale)
+      if (!found.present) {
+        missing.push(key)
         continue
       }
+      if (found.empty) {
+        empty.push(key)
+        continue
+      }
+      if (found.inherited || found.message === undefined)
+        continue
+      const message = found.message
       if (checkOutdated && !state.fresh(key, locale)) {
         // A key can be stale in one layer and fresh in the other, so both are asked; coverage still lists it once.
         const staleAt = (file?: string): boolean => isOutdated(state.history(key, sourceLocale, file), state.history(key, locale, file))
         if (staleAt() || (state.filesByKey.get(key) ?? []).some(layer => layer.hosts.some(file => staleAt(file))))
           outdated.push(key)
       }
-      if (message?.state === 'needs-review')
+      if (message.state === 'needs-review')
         needsReview.push(key)
-      else if (message?.state === 'reviewed')
+      else if (message.state === 'reviewed')
         reviewed.push(key)
     }
     return {
@@ -449,6 +556,8 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
     readonly value: ReturnType<typeof dynamicReach>
   } | undefined
 
+  /** The layers static usages reach across project locales, rebuilt when resources or usages change. */
+  let reachedCache: { readonly resourceRevision: number, readonly usageRevision: number, readonly ids: ReadonlySet<string> } | undefined
   /** The unused messages by identity, and the keys of which every layer is unused, kept between analyzes. */
   let unusedById = new Map<string, MessageRef>()
   let unusedKeys = new Set<KeyString>()
@@ -584,27 +693,48 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
     }
   }
 
+  function unusedLayerOfGroup(groups: readonly FileLayer[], index: number): UnusedLayer {
+    const layer = groups[index]!
+    const file = layer.hosts[0]
+    const overlap = groups.some((other, i) => i !== index && other.hosts.some(host => layer.hosts.includes(host)))
+    const exact = layer.hosts.length > 1 || overlap
+    return {
+      file,
+      hosts: layer.hosts,
+      ...exact
+        ? { resource: layer.resource, resourcePath: layer.path }
+        : {},
+    }
+  }
+
   /** The layers of a key that exist: the global one, then one entry per file-layer resource group. */
   function unusedLayersOf(state: AnalyzerState, key: KeyString): UnusedLayer[] {
     const layers: UnusedLayer[] = []
     if (state.messages.has(key))
       layers.push({ file: undefined, hosts: [] })
     const groups = state.filesByKey.get(key) ?? []
-    for (const [index, layer] of groups.entries()) {
-      const file = layer.hosts[0]
-      if (file === undefined)
+    for (const index of groups.keys()) {
+      if (groups[index]!.hosts[0] === undefined)
         continue
-      const overlap = groups.some((other, i) => i !== index && other.hosts.some(host => layer.hosts.includes(host)))
-      const exact = layer.hosts.length > 1 || overlap
-      layers.push({
-        file,
-        hosts: layer.hosts,
-        ...exact
-          ? { resource: layer.resource, resourcePath: layer.path }
-          : {},
-      })
+      layers.push(unusedLayerOfGroup(groups, index))
     }
     return layers
+  }
+
+  /** The unused-layer id a resolved message belongs to, or undefined when its resource is not indexed under the key. */
+  function messageLayerId(state: AnalyzerState, resourceById: ReadonlyMap<ResourceId, Resource>, key: KeyString, message: Message): string | undefined {
+    const resource = resourceById.get(message.resource)
+    if (!resource || resource.layer === 'global')
+      return key
+    const groups = state.filesByKey.get(key) ?? []
+    const hosts = resourceHosts(resource)
+    const index = groups.findIndex(group =>
+      group.resource === resource.id
+      || (group.path === resource.path && group.hosts.length === hosts.length && group.hosts.every((host, i) => host === hosts[i])),
+    )
+    if (index < 0)
+      return undefined
+    return unusedLayerId(key, unusedLayerOfGroup(groups, index))
   }
 
   /** The unused layers of one key. Nothing is unused when a dynamic or derived spelling reaches it. */
@@ -839,6 +969,14 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
       message: (key, locale, file) => file === undefined
         ? messages.get(key)?.get(locale)?.[0] ?? fileMessageByKey.get(key)?.get(locale)?.[0]
         : fileMessages.get(file)?.get(key)?.get(locale)?.[0],
+      lookup: (key, locale, file) => firstMessage(state, options.resolve, {
+        key,
+        locale,
+        layer: file === undefined
+          ? 'global'
+          : 'file',
+        file,
+      }),
       duplicates: (key, locale, file) => messagesIn(key, locale, file),
       formOf: options.formOf,
       usages: () => {
@@ -952,30 +1090,57 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
       return state.prefixKeys.size > 0 && getPrefixes().some(prefix => key.startsWith(prefix))
     }
 
-    /** Whether a usage reads the global layer: it is a shared call, or a block of its own file does not hold the key. */
-    const readsGlobal = (usage: Usage, layers: ReadonlyArray<{ readonly hosts: readonly string[] }> | undefined): boolean =>
-      usage.layer === 'global' || (usage.file !== undefined && layers?.some(layer => layer.hosts.includes(usage.file!)) !== true)
+    const reachedLayerIds = (): ReadonlySet<string> => {
+      if (reachedCache
+        && reachedCache.resourceRevision === state.resourceRevision
+        && reachedCache.usageRevision === state.usageRevision) {
+        return reachedCache.ids
+      }
+      const ids = new Set<string>()
+      const resourceById = new Map(state.resources.map(item => [item.resource.id, item.resource]))
+      for (const usage of state.usages()) {
+        if (usage.dynamic !== false || usage.key === undefined)
+          continue
+        for (const locale of state.locales) {
+          const query: ResolutionQuery = {
+            key: usage.key,
+            locale,
+            layer: usage.layer,
+            file: usage.layer === 'file'
+              ? usage.file
+              : undefined,
+          }
+          for (const step of options.resolve(query)) {
+            const message = messageAtStep(state, query, step)
+            if (!message)
+              continue
+            const id = messageLayerId(state, resourceById, step.key ?? query.key, message)
+            if (id !== undefined)
+              ids.add(id)
+            break
+          }
+        }
+      }
+      reachedCache = {
+        resourceRevision: state.resourceRevision,
+        usageRevision: state.usageRevision,
+        ids,
+      }
+      return ids
+    }
 
     /**
-     * A message is unused when no call reads its layer. A call on the file layer reads its own file first, then the global
-     * layer, so a usage marks the message it resolves to rather than the same spelling in another layer. What a dynamic,
-     * subtree, derived or referenced spelling reaches is asked once per key, not once per layer.
+     * A message is unused when no call resolves to its layer in any project locale. What a dynamic, subtree, derived or
+     * referenced spelling reaches is asked once per key, not once per layer.
      */
-    const isUnusedAt = (key: KeyString, layer: UnusedLayer): boolean => {
-      const usages = state.usagesByKey.get(key)
-      if (usages === undefined)
-        return true
-      if (layer.file === undefined)
-        return !usages.some(usage => readsGlobal(usage, state.filesByKey.get(key)))
-      return !usages.some(usage => usage.layer === 'file' && usage.file !== undefined && layer.hosts.includes(usage.file))
-    }
+    const isUnusedAt = (key: KeyString, layer: UnusedLayer): boolean => !reachedLayerIds().has(unusedLayerId(key, layer))
 
     /** True when any layer of the key is read, which is what keeps an emptied array item rather than dropping it. */
     const anyUsed = (key: KeyString): boolean => {
       if (reachedBySpelling(key))
         return true
-      const usages = state.usagesByKey.get(key)
-      return usages !== undefined && (usages.some(usage => readsGlobal(usage, state.filesByKey.get(key))) || state.filesByKey.get(key)?.some(layer => usages.some(usage => usage.layer === 'file' && usage.file !== undefined && layer.hosts.includes(usage.file))) === true)
+      const ids = reachedLayerIds()
+      return unusedLayersOf(state, key).some(layer => ids.has(unusedLayerId(key, layer)))
     }
 
     updateRemoved(tombstones, anyUsed)

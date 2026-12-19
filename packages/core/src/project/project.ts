@@ -4,7 +4,7 @@ import type { FileLayer } from '../resource-hosts'
 import type { KeySeparator } from '../types/config'
 import type { FileEvent, Host } from '../types/host'
 import type { Diagnostic, KeyString, LocaleCode, LocaleInfo, Message, MessageLayer, MessageLeaf, MessageNode, MessageTree, Resource, ResourceId, TextRange, Usage } from '../types/model'
-import type { FinderCache, FinderContext, HardString, HistoryContext, KeyFile, ParseResult, ScanResult, SourceFile } from '../types/plugin'
+import type { FinderCache, FinderContext, HardString, HistoryContext, KeyFile, ParseResult, ResolutionQuery, ResolutionStep, ScanResult, SourceFile } from '../types/plugin'
 import type { Analysis, KeyInfo, KeyTarget, Project, ProjectChange, ProjectExplanation, ResourceNode, SearchMatch, SearchOptions, UsageMatch } from '../types/project'
 import type { MachineRecord, ReviewData, ReviewFilter, ReviewThread } from '../types/review'
 import type { ResourceState } from './analysis'
@@ -18,6 +18,7 @@ import { isKeyUnder, joinKey, keyJoiner, keyMatcher, keySeparatorOf, pathMatcher
 import { parseLocaleInfo, resolveFallbacks } from '../locale'
 import { cloneTree, isMessageLeaf, isMessageTree, pathId, walkLeaves } from '../message-tree'
 import { extensionOf } from '../plugins'
+import { createResolution } from '../resolution'
 import { resourceHosts } from '../resource-hosts'
 import { displayResourcePath, resourceIdOf } from '../resource-id'
 import { createTemplateScorer, resolveStaticText } from '../static-text'
@@ -345,6 +346,16 @@ export function createProject(options: CreateProjectOptions): Project {
     ? [plugin.localeInfo]
     : [])
   const { basesOf, formOf } = derivedKeys(config.usage.derivedKeys)
+  const resolveMessage = createResolution({
+    config,
+    resolvers: registry.messageResolvers,
+    state: () => ({
+      sourceLocale,
+      locales,
+      fallbacks,
+      namespaced,
+    }),
+  })
   const scanSignature = hashText(JSON.stringify({
     usage: config.usage,
     extract: config.extract,
@@ -1252,18 +1263,37 @@ export function createProject(options: CreateProjectOptions): Project {
       && (table.messages.has(key) || table.parents.has(key) || table.derived.has(key))
   }
 
-  function definedIn(table: MessageTable, key: KeyString): boolean {
-    return table.messages.get(key)?.has(sourceLocale) === true
+  function definedIn(table: MessageTable, key: KeyString, locale: LocaleCode): boolean {
+    return table.messages.get(key)?.has(locale) === true
       || table.parents.has(key)
       || (table.derived.get(key)?.length ?? 0) > 0
       || (!table.hasSourceKeys && table.messages.has(key))
   }
 
-  function isKeyDefined(r: ResourceIndex, key: KeyString, file?: string): boolean {
-    const own = file === undefined
+  function tableAtStep(r: ResourceIndex, step: ResolutionStep, fallbackFile: string | undefined): MessageTable | undefined {
+    if (step.layer === 'global')
+      return r.global
+    const host = step.file ?? fallbackFile
+    return host === undefined
       ? undefined
-      : r.files.get(file)
-    return (own !== undefined && definedIn(own, key)) || definedIn(r.global, key)
+      : r.files.get(host)
+  }
+
+  function isKeyDefined(r: ResourceIndex, usage: Usage): boolean {
+    if (usage.key === undefined)
+      return false
+    const query: ResolutionQuery = {
+      key: usage.key,
+      locale: sourceLocale,
+      layer: usage.layer,
+      file: usage.layer === 'file'
+        ? usage.file
+        : undefined,
+    }
+    return resolveMessage(query).some((step) => {
+      const table = tableAtStep(r, step, query.file)
+      return table !== undefined && definedIn(table, step.key ?? query.key, step.locale)
+    })
   }
 
   function resolveFileUsages(path: string, state: FileState): Usage[] {
@@ -1289,19 +1319,42 @@ export function createProject(options: CreateProjectOptions): Project {
     return list
   }
 
+  /** Marks a usage key and every key its resolution can reach as dirty, so an incremental edit refreshes all of them. */
+  function markUsageDirty(ui: UsageIndex, usage: Usage): void {
+    if (usage.key === undefined)
+      return
+    const keys = new Set<KeyString>([
+      usage.key,
+    ])
+    for (const locale of locales) {
+      const query: ResolutionQuery = {
+        key: usage.key,
+        locale,
+        layer: usage.layer,
+        file: usage.layer === 'file'
+          ? usage.file
+          : undefined,
+      }
+      for (const step of resolveMessage(query)) {
+        if (step.key !== undefined)
+          keys.add(step.key)
+      }
+    }
+    for (const key of keys)
+      ui.dirtyUsageKeys.add(key)
+  }
+
   function removeStaticUsage(ui: UsageIndex, r: ResourceIndex, usage: Usage, path: string): void {
     const key = usage.key!
     const keyList = ui.usagesByKey.get(key)
     if (keyList) {
       const filtered = keyList.filter(u => u.path !== path)
-      if (filtered.length === 0) {
+      if (filtered.length === 0)
         ui.usagesByKey.delete(key)
-        ui.dirtyUsageKeys.add(key)
-      }
-      else if (filtered.length !== keyList.length) {
+      else if (filtered.length !== keyList.length)
         ui.usagesByKey.set(key, filtered)
-      }
     }
+    markUsageDirty(ui, usage)
     if ((usage.subtree || r.global.arrays.has(key)) && decrementCount(ui.subtreeCount, key)) {
       ui.structuralUsageChange = true
       ui.subtreeVersion++
@@ -1343,17 +1396,14 @@ export function createProject(options: CreateProjectOptions): Project {
   function indexStaticUsage(ui: UsageIndex, r: ResourceIndex, usage: Usage, incremental: boolean): void {
     const key = usage.key!
     const keyList = ui.usagesByKey.get(key)
-    if (!keyList) {
+    if (!keyList)
       ui.usagesByKey.set(key, [usage])
-      if (incremental)
-        ui.dirtyUsageKeys.add(key)
-    }
-    else if (incremental) {
+    else if (incremental)
       insertSortedUsage(keyList, usage)
-    }
-    else {
+    else
       keyList.push(usage)
-    }
+    if (incremental)
+      markUsageDirty(ui, usage)
     if ((usage.subtree || r.global.arrays.has(key)) && incrementCount(ui.subtreeCount, key) && incremental) {
       ui.structuralUsageChange = true
       ui.subtreeVersion++
@@ -1387,9 +1437,7 @@ export function createProject(options: CreateProjectOptions): Project {
         continue
       }
       indexStaticUsage(ui, r, usage, incremental)
-      if (!isKeyDefined(r, usage.key, usage.layer === 'file'
-        ? usage.file
-        : undefined)) {
+      if (!isKeyDefined(r, usage)) {
         fileUndefined ??= []
         fileUndefined.push(usage)
       }
@@ -1601,6 +1649,7 @@ export function createProject(options: CreateProjectOptions): Project {
   const analyzer = createAnalyzer({
     config,
     registry,
+    resolve: resolveMessage,
     state: () => {
       const r = resIdx()
       const ui = ensureUsageIndex()
@@ -2132,6 +2181,22 @@ export function createProject(options: CreateProjectOptions): Project {
       reviews: reviewSource(),
       reviewProblem: reviewProblem(),
     }),
+    resolveBlock: (input) => {
+      const ctx = finderContext()
+      const inserting = registry.finders.filter(finder => finder.insertBlock !== undefined)
+      const holding = input.text === undefined
+        ? []
+        : inserting.filter(finder => finder.holdsBlock?.(input.text!) === true)
+      for (const finder of holding.length > 0
+        ? holding
+        : inserting) {
+        const resources = input.resources.filter(resource => resource.finder === finder.id)
+        const insertion = finder.insertBlock?.({ ...input, resources }, ctx)
+        if (insertion)
+          return insertion
+      }
+      return undefined
+    },
     message: (key, locale, file, resource) => message(key, locale, file, resource),
     messagesInLayer: (key, locale, file) => messageList(key, locale, file),
     messages: (key, file) => messagesOf(key, file),
@@ -2317,30 +2382,44 @@ export function createProject(options: CreateProjectOptions): Project {
       return found.sort((a, b) => (order.get(a.locale) ?? 0) - (order.get(b.locale) ?? 0))
     },
     lookup(key, locale, file, resource) {
-      // A usage reads its own file first, then the shared messages, so a file lookup falls back to the global layer.
-      const read = (k: KeyString): Message | undefined => message(k, locale, file, resource) ?? (file === undefined
-        ? undefined
-        : message(k, locale, undefined, resource))
-      const exact = read(key)
-      if (exact)
-        return exact
-      // The nearest derived key the locale has wins: `item_other` over `item_male_other`, and the file's own over the shared one.
+      const query: ResolutionQuery = {
+        key,
+        locale,
+        layer: file === undefined
+          ? 'global'
+          : 'file',
+        file,
+      }
+      const steps = resolveMessage(query)
+      const read = (step: ResolutionStep, k: KeyString): Message | undefined => {
+        if (step.layer === 'file') {
+          const host = step.file ?? file
+          return host === undefined
+            ? undefined
+            : message(k, step.locale, host, resource)
+        }
+        return message(k, step.locale, undefined, resource)
+      }
+      for (const step of steps) {
+        const exact = read(step, step.key ?? key)
+        if (exact)
+          return exact
+      }
+      // Derived forms follow the same chain: the nearest step and then the shortest derived key it has.
       const index = resIdx()
-      const tables = file === undefined
-        ? [index.global]
-        : [
-            index.files.get(file),
-            index.global,
-          ]
-      const derived = [
-        ...new Set(tables.flatMap(table => table?.derived.get(key) ?? [])),
-      ]
-        .filter(k => read(k) !== undefined)
-        .sort((a, b) => a.length - b.length || a.localeCompare(b))
-      const other = derived.find(k => /[._-]other$/.test(k)) ?? derived[0]
-      return other === undefined
-        ? undefined
-        : read(other)
+      for (const step of steps) {
+        const base = step.key ?? key
+        const table = tableAtStep(index, step, file)
+        const derived = [
+          ...new Set(table?.derived.get(base) ?? []),
+        ]
+          .filter(k => read(step, k) !== undefined)
+          .sort((a, b) => a.length - b.length || a.localeCompare(b))
+        const other = derived.find(k => /[._-]other$/.test(k)) ?? derived[0]
+        if (other !== undefined)
+          return read(step, other)
+      }
+      return undefined
     },
     sourceKeyAt,
     sourceKeysAt(selections) {

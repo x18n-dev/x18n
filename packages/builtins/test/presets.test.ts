@@ -1098,6 +1098,27 @@ describe('namespaces', () => {
     expect(project.analyze().undefinedUsages.map(u => u.key)).toEqual(['event:nope'])
   })
 
+  it('i18next: keeps fallbackNS resolution when nsSeparator is false', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('react-i18next'),
+      'src/i18n.ts': `i18next.init({ defaultNS: 'app', fallbackNS: ['common'], nsSeparator: false })`,
+      'locales/en/app.json': json({ title: 'Title EN' }),
+      'locales/fr/common.json': json({ title: 'Titre FR' }),
+      'src/App.tsx': `const { t } = useTranslation(); t('title')`,
+    }, {
+      resources: [
+        { pattern: 'locales/{locale}/{namespace}.json' },
+      ],
+    })
+    expect(project.config.namespace).toMatchObject({
+      separator: false,
+      default: 'app',
+      fallback: ['common'],
+    })
+    expect(project.lookup('app:title', 'fr')?.value).toBe('Titre FR')
+    expect(project.analyze().coverage.find(c => c.locale === 'fr')?.missing).not.toContain('app:title')
+  })
+
   const i18nextCliConfig = [
     `import { defineConfig } from 'i18next-cli'`,
     `export default defineConfig({`,
@@ -3205,6 +3226,190 @@ h2 { color: red; }
     expect(project.message('title', 'de', 'src/components/Banner.vue')?.value).toBe('Ausverkauf')
   })
 
+  it('inserts blocks for several missing locales into one component', async () => {
+    const { project, files } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ title: 'My App' }),
+      'src/components/Banner.vue': `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <h2>{{ t('title') }}</h2>
+</template>
+
+<i18n locale="en">
+{ "title": "Sale" }
+</i18n>
+
+<style scoped>
+h2 { color: red; }
+</style>
+`,
+    })
+    await write(project, [
+      {
+        type: 'set',
+        key: 'title',
+        locale: 'fr',
+        value: 'Soldes',
+        file: 'src/components/Banner.vue',
+      },
+      {
+        type: 'set',
+        key: 'title',
+        locale: 'de',
+        value: 'Ausverkauf',
+        file: 'src/components/Banner.vue',
+      },
+    ])
+    const text = files.get('src/components/Banner.vue')!
+    expect(text.match(/<i18n locale="fr">/g)).toHaveLength(1)
+    expect(text.match(/<i18n locale="de">/g)).toHaveLength(1)
+    expect(text.indexOf('<i18n locale="fr">')).toBeLessThan(text.indexOf('<style'))
+    expect(text.indexOf('<i18n locale="de">')).toBeLessThan(text.indexOf('<style'))
+    expect(project.message('title', 'fr', 'src/components/Banner.vue')?.value).toBe('Soldes')
+    expect(project.message('title', 'de', 'src/components/Banner.vue')?.value).toBe('Ausverkauf')
+  })
+
+  it('inserts the first block into a component that has none', async () => {
+    const { project, files } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ title: 'My App' }),
+      'src/locales/de.json': json({ title: 'Meine App' }),
+      'src/components/Banner.vue': `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <h2>{{ t('title') }}</h2>
+</template>
+`,
+    })
+    await write(project, [
+      {
+        type: 'set',
+        key: 'title',
+        locale: 'de',
+        value: 'Ausverkauf',
+        file: 'src/components/Banner.vue',
+      },
+    ])
+    const text = files.get('src/components/Banner.vue')!
+    expect(text).toContain('<i18n locale="de">')
+    expect(project.message('title', 'de', 'src/components/Banner.vue')?.value).toBe('Ausverkauf')
+  })
+
+  it('inserts after an empty <i18n> block without splitting later tags', async () => {
+    const { project, files } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ title: 'My App' }),
+      'src/components/Banner.vue': `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <h2>{{ t('title') }}</h2>
+</template>
+
+<i18n locale="en"></i18n>
+
+<style scoped>
+h2 { color: red; }
+</style>
+`,
+    })
+    await write(project, [
+      {
+        type: 'set',
+        key: 'title',
+        locale: 'de',
+        value: 'Ausverkauf',
+        file: 'src/components/Banner.vue',
+      },
+    ])
+    const text = files.get('src/components/Banner.vue')!
+    expect(text).toContain('<i18n locale="de">')
+    expect(text.indexOf('<i18n locale="de">')).toBeLessThan(text.indexOf('<style'))
+    expect(text.slice(text.indexOf('<style'))).toBe('<style scoped>\nh2 { color: red; }\n</style>\n')
+    expect(project.message('title', 'de', 'src/components/Banner.vue')?.value).toBe('Ausverkauf')
+  })
+
+  it('keeps a src block format when inserting another locale block', async () => {
+    const { project, files } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/components/Banner.vue': `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <h2>{{ t('title') }}</h2>
+</template>
+
+<i18n src="./messages.i18n.yaml"></i18n>
+
+<style scoped>
+h2 { color: red; }
+</style>
+`,
+      'src/components/messages.i18n.yaml': 'en:\n  title: Sale\nde:\n  title: Ausverkauf\n',
+    })
+    await write(project, [
+      {
+        type: 'set',
+        key: 'title',
+        locale: 'fr',
+        value: 'Soldes',
+        file: 'src/components/Banner.vue',
+      },
+    ])
+    const text = files.get('src/components/Banner.vue')!
+    expect(text).toContain('<i18n locale="fr" lang="yaml">')
+    expect(text.indexOf('<i18n locale="fr" lang="yaml">')).toBeLessThan(text.indexOf('<style'))
+    expect(project.message('title', 'fr', 'src/components/Banner.vue')?.value).toBe('Soldes')
+  })
+
+  it('falls back to JSON when an existing block has an unknown lang', async () => {
+    const { project, files } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ title: 'My App' }),
+      'src/components/Banner.vue': `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+
+const { t } = useI18n({ useScope: 'local' })
+</script>
+
+<template>
+  <h2>{{ t('title') }}</h2>
+</template>
+
+<i18n locale="en" lang="bogus">
+{ "title": "Sale" }
+</i18n>
+`,
+    })
+    await write(project, [
+      {
+        type: 'set',
+        key: 'title',
+        locale: 'de',
+        value: 'Ausverkauf',
+        file: 'src/components/Banner.vue',
+      },
+    ])
+    const text = files.get('src/components/Banner.vue')!
+    expect(text).toContain('<i18n locale="de">')
+    expect(project.message('title', 'de', 'src/components/Banner.vue')?.value).toBe('Ausverkauf')
+  })
+
   it('writes a key with a file only to the block layer', async () => {
     const { project, files } = await createTestProject({
       'package.json': pkg('vue-i18n'),
@@ -3549,6 +3754,52 @@ h1 { color: red; }
     expect(project.lookup('title', 'en', 'src/Hello.vue')?.value).toBe('Hello')
     // The block's `title` is its own message, not the shared one.
     expect(project.lookup('title', 'en')).toBeUndefined()
+  })
+
+  it('walks the locale fallback chain in the file layer before the shared layer', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ both: 'Global both EN' }),
+      'src/locales/de.json': json({ both: 'Global both DE' }),
+      'src/App.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('both') }}</p></template>\n<i18n locale="de">{ "both": "Local both DE" }</i18n>\n`,
+    }, {
+      localeFallbacks: { en: 'de' },
+    })
+    expect(project.lookup('both', 'en', 'src/App.vue')?.value).toBe('Local both DE')
+    expect(project.lookup('both', 'de', 'src/App.vue')?.value).toBe('Local both DE')
+    const analysis = project.analyze()
+    expect(analysis.coverage.map(c => [
+      c.locale,
+      c.translated,
+      c.missing,
+      c.empty,
+    ])).toEqual([
+      ['en', 1, [], []],
+      ['de', 1, [], []],
+    ])
+    // The block supplies both locales through the fallback chain, so the shared message is never read.
+    expect(analysis.unusedMessages).toEqual([
+      {
+        key: 'both',
+        file: undefined,
+      },
+    ])
+    expect(analysis.undefinedUsages).toEqual([])
+    expect(analysis.diagnostics.filter(d => d.code === 'identical-to-source')).toEqual([])
+  })
+
+  it('counts a shared message used by a file-layer call in the locale its block lacks', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ both: 'Global both EN' }),
+      'src/locales/de.json': json({ both: 'Global both DE' }),
+      'src/App.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('both') }}</p></template>\n<i18n locale="de">{ "both": "Local both DE" }</i18n>\n`,
+    })
+    expect(project.lookup('both', 'en', 'src/App.vue')?.value).toBe('Global both EN')
+    expect(project.lookup('both', 'de', 'src/App.vue')?.value).toBe('Local both DE')
+    const analysis = project.analyze()
+    expect(analysis.unusedMessages).toEqual([])
+    expect(analysis.undefinedUsages).toEqual([])
   })
 
   it('finds a message of a component block in search', async () => {
