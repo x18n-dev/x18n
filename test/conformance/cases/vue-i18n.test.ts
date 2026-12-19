@@ -14,6 +14,10 @@ interface VueBlock {
   readonly resource: Readonly<Record<string, string>>
 }
 
+function json(value: unknown): string {
+  return `${JSON.stringify(value, null, 2)}\n`
+}
+
 type Messages = Readonly<Record<string, Readonly<Record<string, string>>>>
 type Translate = (key: string, params?: Record<string, unknown>, options?: { readonly default: string }) => unknown
 
@@ -620,5 +624,77 @@ describe('vue-i18n locale map SFC block', () => {
         runtimeValue: await renderLocale(locale),
       })
     }
+  })
+})
+
+describe('vue-i18n parent composer fallback', () => {
+  it('reads the global composer when useScope parent has no ancestor composer', async () => {
+    const host = createMemoryHost({
+      'package.json': JSON.stringify({
+        dependencies: { 'vue': '*', 'vue-i18n': '*' },
+      }),
+      'locales/en.json': json({ globalOnly: 'Global only EN' }),
+      'src/App.vue': [
+        '<script setup lang="ts">',
+        'import { useI18n } from \'vue-i18n\'',
+        'const { t } = useI18n({ useScope: \'parent\' })',
+        't(\'globalOnly\')',
+        '</script>',
+        '',
+      ].join('\n'),
+    })
+    const setup = await resolveConfig({
+      host,
+      config: {
+        sourceLocale: 'en',
+        locales: ['en'],
+        resources: [
+          { pattern: 'locales/{locale}.json' },
+        ],
+        presets: ['vue-i18n'],
+      },
+      builtins: await createBuiltins(),
+    })
+    const project = createProject({ host, setup })
+    await project.ready
+
+    let observed: string | undefined
+    const component = defineComponent({
+      setup() {
+        const { t } = useI18n({ useScope: 'parent' })
+        const translate = t as Translate
+        const text = String(translate('globalOnly', {}, { default: MISSING_VALUE }))
+        observed = text === MISSING_VALUE
+          ? undefined
+          : text
+        return () => h('div')
+      },
+    })
+    const i18n = createI18n({
+      legacy: false,
+      locale: 'en',
+      fallbackLocale: false,
+      messages: {
+        en: { globalOnly: 'Global only EN' },
+      },
+      missingWarn: false,
+      fallbackWarn: false,
+    })
+    const app = createSSRApp({
+      render: () => h(component),
+    })
+    app.use(i18n)
+    await renderToString(app)
+
+    expectConformance({
+      capability: 'scope',
+      runtime: vueI18nAdapter.id,
+      version: vueI18nAdapter.version,
+      caseId: 'scope-vue-i18n-parent-no-ancestor-global',
+      detail: 'useScope parent without an ancestor composer reads the global layer',
+      expected: 'Global only EN',
+      x18n: x18nText(project, 'src/App.vue', 'globalOnly', 'en'),
+      runtimeValue: observed,
+    })
   })
 })
