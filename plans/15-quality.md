@@ -53,6 +53,7 @@ These are the 1.0 bar. They are measured in CI on a generated fixture (5,000 sou
 | `x18n check` cold | < 10 s |
 | `x18n check` warm cache | < 2 s |
 | LSP: re-scan of one changed file and diagnostics publish | < 50 ms |
+| LSP: re-scan of one changed block and diagnostics publish | < 100 ms |
 | LSP: memory for the fixture | < 300 MB |
 | UI: first render of `/keys` with 3,000 keys | < 500 ms after data arrives |
 

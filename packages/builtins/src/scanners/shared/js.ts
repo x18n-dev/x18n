@@ -1555,17 +1555,24 @@ class FileScan {
   }
 }
 
-type ParseSync = typeof import('oxc-parser').parseSync
+export type ParseSync = typeof import('oxc-parser').parseSync
 let parser: Promise<ParseSync> | undefined
+let cachedParser: ParseSync | undefined
 const emptyScanResult: ScanResult = { usages: [], keySlots: [], hardStrings: [] }
 
 /** Loads oxc lazily: native in Node, WASM through the package's browser export. */
 export function loadParser(): Promise<ParseSync> {
   parser ??= import('oxc-parser').then((mod) => {
     astVisitorKeys = mod.visitorKeys
+    cachedParser = mod.parseSync
     return mod.parseSync
   })
   return parser
+}
+
+/** Returns oxc synchronously once `loadParser()` has resolved, without eagerly importing `oxc-parser`. */
+export function loadedParser(): ParseSync | undefined {
+  return cachedParser
 }
 
 export interface ScanSourceOptions {

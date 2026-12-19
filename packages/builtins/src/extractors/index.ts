@@ -1,6 +1,9 @@
 // Rules and key generation adapted from i18n-ally (MIT), src/extraction/* and src/core/Extract.ts
-import type { ExtractItem, ExtractOptions, ExtractTemplate, HardString, KeyString, Project, TextRange } from '@x18n/core'
-import { createLineIndex, errors, pathMatcher } from '@x18n/core'
+import type { CallBinding, ExtractItem, ExtractOptions, ExtractTemplate, HardString, KeyString, Project, ScanResult, TextRange } from '@x18n/core'
+import { createLineIndex, errors, pathMatcher, resourceHosts } from '@x18n/core'
+import { loadedParser, scanSource } from '../scanners/shared/js'
+import { scanVueText } from '../scanners/shared/vue'
+import { loadedVueParser } from '../scanners/shared/vue-compiler'
 
 export type Score = 'must-include' | 'should-include' | 'none' | 'should-exclude' | 'must-exclude'
 
@@ -104,7 +107,7 @@ export const rules: readonly ExtractionRule[] = [
   },
   {
     id: 'text-node',
-    test: (text, kind) => textKinds.has(kind) || kind.endsWith('attribute')
+    test: (_text, kind) => textKinds.has(kind) || kind.endsWith('attribute')
       ? 'should-include'
       : 'none',
   },
@@ -284,7 +287,7 @@ class KeyAllocator {
     }
   }
 
-  allocate(value: string, path: string, slugText: string): Planned {
+  allocate(value: string, path: string, slugText: string, binding?: CallBinding): Planned {
     const options = this.project.config.extract
     const reused = this.byValue.get(value)
     if (reused) {
@@ -304,12 +307,25 @@ class KeyAllocator {
       base = ''
     else
       base = slugify(slugText, options.keyCase ?? 'camel', options.keyMaxLength ?? 40)
-    const raw = prefix
-      ? `${prefix}.${base}`
-      : base
-    let key = this.project.parseKey(raw)
+    const joiner = this.project.config.keySeparator === false
+      ? '.'
+      : this.project.config.keySeparator
+    const raw = [
+      binding?.keyPrefix,
+      prefix,
+      base,
+    ].filter(Boolean).join(joiner)
+    const keyOf = (text: string): KeyString => {
+      if (!binding || !this.project.namespaced)
+        return this.project.parseKey(text)
+      const namespace = binding.namespace ?? this.project.config.namespace.default
+      return namespace
+        ? `${namespace}:${text}`
+        : text
+    }
+    let key = keyOf(raw)
     for (let i = 2; this.taken.has(key) && this.taken.get(key) !== value; i++)
-      key = this.project.parseKey(`${raw}${i}`)
+      key = keyOf(`${raw}${i}`)
     this.taken.set(key, value)
     this.byValue.set(value, key)
     return { key, reused: false }
@@ -409,6 +425,167 @@ function templatesFor(project: Project, kind: string, path: string): string[] {
     .map(t => t.template)
 }
 
+/** Same insertion planner applies to imports, so the synthetic scan sees the file extraction will write. */
+function importInsertion(text: string, lines: readonly string[]): { readonly at: number, readonly text: string } | undefined {
+  const missing = lines.filter(line => !text.includes(line.trim()))
+  if (missing.length === 0)
+    return undefined
+  const open = /^\s*---\r?\n/.exec(text)
+  const frontmatter = open && /^---\s*$/m.test(text.slice(open[0].length))
+    ? open
+    : undefined
+  const script = frontmatter ?? /<script\b[^>]*>\r?\n?/.exec(text)
+  let at = 0
+  if (script) {
+    at = script.index + script[0].length
+  }
+  else {
+    const last = [
+      ...text.matchAll(/^import\s.*$/gm),
+    ].at(-1)
+    if (last)
+      at = last.index + last[0].length + 1
+  }
+  return {
+    at,
+    text: `${missing.join('\n')}\n`,
+  }
+}
+
+function syntheticSource(text: string, range: TextRange, replacement: string, imports: readonly string[] | undefined): { readonly text: string, readonly start: number, readonly end: number } {
+  let next = text
+  let shift = 0
+  if (imports?.length) {
+    const insertion = importInsertion(text, imports)
+    if (insertion) {
+      next = text.slice(0, insertion.at) + insertion.text + text.slice(insertion.at)
+      if (insertion.at <= range.start)
+        shift = insertion.text.length
+    }
+  }
+  const start = range.start + shift
+  const end = start + replacement.length
+  return {
+    text: next.slice(0, start) + replacement + next.slice(start + (range.end - range.start)),
+    start,
+    end,
+  }
+}
+
+const jsExtensions = new Set([
+  'js',
+  'jsx',
+  'mjs',
+  'cjs',
+  'ts',
+  'tsx',
+  'mts',
+  'cts',
+])
+
+function scanSynthetic(project: Project, path: string, text: string): ScanResult | undefined {
+  const parseJs = loadedParser()
+  if (!parseJs)
+    return undefined
+  const { config } = project
+  const calls = config.usage.calls.filter(spec => ![spec.callee].flat().some(name => config.usage.ignoreCallees.includes(name)))
+  const ext = path.slice(path.lastIndexOf('.') + 1).toLowerCase()
+  if (ext === 'vue') {
+    const baseParse = loadedVueParser()
+    return baseParse
+      ? scanVueText(parseJs, baseParse, text, {
+          calls,
+          hardStrings: false,
+          ignoreCallees: config.extract.ignoreCallees,
+          textAttributes: config.extract.attributes,
+        })
+      : undefined
+  }
+  return jsExtensions.has(ext)
+    ? scanSource(parseJs, text, {
+        calls,
+        filename: path,
+        hardStrings: false,
+        ignoreCallees: config.extract.ignoreCallees,
+        textAttributes: config.extract.attributes,
+      })
+    : undefined
+}
+
+/** Resolves the binding of the call a replacement writes in its file, including factory options and component blocks. */
+function replacementBinding(project: Project, path: string, range: TextRange, replacement: string, imports: readonly string[] | undefined): CallBinding | undefined {
+  const text = project.text(path)
+  if (text === undefined)
+    return undefined
+  const probe = syntheticSource(text, range, replacement, imports)
+  const scanned = scanSynthetic(project, path, probe.text)
+  const usage = scanned?.usages.find(item => item.range.start >= probe.start && item.range.end <= probe.end)
+  if (!usage || usage.dynamic !== false)
+    return undefined
+  const scope = project.sourceKeyAt(path, range, 'x18nKey').scope
+  const { config } = project
+  const separator = config.namespace.separator
+  const rawAt = project.namespaced && separator !== false
+    ? usage.raw.indexOf(separator)
+    : -1
+  const rawNamespace = rawAt > 0
+    ? usage.raw.slice(0, rawAt)
+    : undefined
+  const namespace = project.namespaced
+    ? rawNamespace ?? (usage.unreadableNamespace
+      ? config.namespace.default
+      : usage.namespace ?? scope.namespace ?? config.namespace.default)
+    : undefined
+  const keyPrefix = rawNamespace !== undefined || usage.unreadableKeyPrefix
+    ? undefined
+    : usage.keyPrefix ?? (scope.optionalPrefix === true
+      ? undefined
+      : scope.keyPrefix)
+  let layer = usage.layer ?? 'global'
+  let file: string | undefined
+  let resource: string | undefined
+  let block: number | undefined
+  let hosts: readonly string[] | undefined
+  if (layer === 'file') {
+    const owned = project.resources.filter(r => r.layer === 'file' && resourceHosts(r).includes(path))
+    if (owned.length > 0) {
+      file = path
+      hosts = [
+        ...new Set(owned.flatMap(resourceHosts)),
+      ].sort()
+      const inLocale = owned.filter(r => r.locale === project.sourceLocale)
+      if (inLocale.length === 1) {
+        resource = inLocale[0]!.id
+        block = inLocale[0]!.block?.index
+      }
+    }
+    else {
+      layer = 'global'
+    }
+  }
+  return {
+    layer,
+    ...file === undefined
+      ? {}
+      : {
+          file,
+          hosts,
+        },
+    ...namespace === undefined
+      ? {}
+      : { namespace },
+    ...keyPrefix === undefined
+      ? {}
+      : { keyPrefix },
+    ...resource === undefined
+      ? {}
+      : { resource },
+    ...block === undefined
+      ? {}
+      : { block },
+  }
+}
+
 const jsEscapes: Readonly<Record<string, string>> = {
   '\n': '\\n',
   '\r': '\\r',
@@ -503,6 +680,7 @@ interface PreparedCandidate {
   readonly candidate: ExtractCandidate
   readonly template: string
   readonly values: Omit<TemplateValues, 'key'>
+  readonly binding: CallBinding | undefined
   readonly context: string
 }
 
@@ -526,7 +704,6 @@ function prepareCandidates(project: Project, options: FindOptions, paths?: Reado
     const value = hard.kind === 'js-template'
       ? hard.text.replace(/\{(\d+)\}/g, (_, i: string) => shape(hard.args?.[Number(i)]?.name ?? `arg${i}`))
       : hard.text
-    const { key, reused } = keys.allocate(value, hard.path, slugText(hard.text))
     const templates = templatesFor(project, hard.kind, hard.path)
     const chosen = templates[0]!
     const args = hard.args?.length
@@ -542,7 +719,13 @@ function prepareCandidates(project: Project, options: FindOptions, paths?: Reado
       source: text.slice(hard.range.start, hard.range.end),
       parts: templateParts(hard, placeholderName),
     }
-    const spelling = project.sourceKeyAt(hard.path, hard.range, key)
+    const provisional = fillTemplate(chosen, {
+      ...values,
+      key: 'x18nKey',
+    }, hard.kind)
+    const binding = replacementBinding(project, hard.path, hard.range, provisional, template?.imports)
+    const { key, reused } = keys.allocate(value, hard.path, slugText(hard.text), binding)
+    const spelling = project.sourceKeyAt(hard.path, hard.range, key, binding)
     const candidate: ExtractCandidate = {
       path: hard.path,
       line: createLineIndex(text).position(hard.range.start).line + 1,
@@ -571,11 +754,13 @@ function prepareCandidates(project: Project, options: FindOptions, paths?: Reado
       project.config.namespace,
       spelling.scope,
       hard.kind,
+      binding ?? null,
     ])
     out.push({
       candidate,
       template: chosen,
       values,
+      binding,
       context,
     })
   }
@@ -616,6 +801,9 @@ export function renderSelections(project: Project, selections: readonly ExtractS
       key,
       path: selection.path,
       range: selection.range,
+      ...source.binding === undefined
+        ? {}
+        : { binding: source.binding },
     }
   })
   const spellings = project.sourceKeysAt(reviewed)
@@ -651,6 +839,7 @@ export function extractItems(project: Project, items: readonly Pick<ExtractCandi
     const text = project.text(item.path)
     if (text === undefined || text.slice(item.range.start, item.range.end) !== item.original)
       throw errors.X18N4004({ path: item.path })
+    const binding = replacementBinding(project, item.path, item.range, item.replacement, item.imports)
     return {
       path: item.path,
       range: item.range,
@@ -658,6 +847,9 @@ export function extractItems(project: Project, items: readonly Pick<ExtractCandi
       value: item.value,
       replacement: item.replacement,
       imports: item.imports,
+      ...binding === undefined
+        ? {}
+        : { binding },
     }
   })
 }

@@ -83,6 +83,15 @@ export interface CacheStore {
   readonly set: (_: string, _: string) => Promise<void>;
   readonly prune?: ((_: string) => Promise<void>) | undefined;
 }
+export interface CallBinding {
+  readonly layer: MessageLayer;
+  readonly file?: string | undefined;
+  readonly hosts?: readonly string[] | undefined;
+  readonly namespace?: string | undefined;
+  readonly keyPrefix?: string | undefined;
+  readonly resource?: ResourceId | undefined;
+  readonly block?: number | undefined;
+}
 export interface CallSpec {
   readonly callee: string | readonly string[];
   readonly kind?: "call" | "selector" | "accessor" | undefined;
@@ -119,6 +128,7 @@ export interface Check {
   readonly docs?: string | undefined;
   readonly override?: boolean | undefined;
   readonly run: (_: CheckContext) => Iterable<DiagnosticInput>;
+  readonly incremental?: boolean | undefined;
   readonly message?: ((_: MessageCheckInput) => Iterable<MessageDiagnostic>) | undefined;
 }
 export interface CheckContext {
@@ -227,6 +237,7 @@ export interface ExtractItem {
   readonly value: string;
   readonly replacement: string;
   readonly imports?: readonly string[];
+  readonly binding?: CallBinding | undefined;
 }
 export interface ExtractOptions {
   readonly autoDetect?: boolean | undefined;
@@ -791,7 +802,7 @@ export interface Project {
   readonly keyAt: (_: string, _: number) => KeyTarget | undefined;
   readonly nodes: (_: string) => readonly ResourceNode[];
   readonly locations: (_: KeyString) => readonly ResourceNode[];
-  readonly sourceKeyAt: (_: string, _: TextRange, _: KeyString) => {
+  readonly sourceKeyAt: (_: string, _: TextRange, _: KeyString, _?: SourceKeyBinding) => {
     raw: string | undefined;
     scope: Omit<Scope, "range">;
   };
@@ -799,6 +810,7 @@ export interface Project {
     path: string;
     range: TextRange;
     key: KeyString;
+    binding?: SourceKeyBinding | undefined;
   }[]) => readonly (string | undefined)[];
   readonly keySlots: (_: string) => readonly TextRange[];
   readonly hardStrings: (_?: string) => readonly (HardString & {
@@ -1318,6 +1330,10 @@ export interface SourceFile {
   readonly text: string;
   readonly extension: string;
 }
+export interface SourceKeyBinding {
+  readonly namespace?: string | undefined;
+  readonly keyPrefix?: string | undefined;
+}
 export interface StaticText {
   readonly value: string;
 }
@@ -1578,6 +1594,7 @@ export interface Usage {
   readonly file: string | undefined;
   readonly scopeNamespace: string | undefined;
   readonly scopePrefix: string | undefined;
+  readonly binding?: CallBinding | undefined;
 }
 export interface UsageCandidate {
   readonly raw: string;

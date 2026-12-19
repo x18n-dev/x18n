@@ -154,6 +154,7 @@ Incremental rules:
 - Each index entry stores a content hash. A parse or scan is skipped when the hash matches, which also makes the persistent cache work across runs.
 - Analysis is lazy and memoized per revision. `project.revision` goes up on every change.
 - Scanning runs in-process; the budgets pass without worker threads ([D30](./decisions.md#d30---no-worker-threads-in-10)).
+- A changed local block patches only its host file table, nodes and layer entries, then updates reachability, coverage and per-message incremental checks for the touched keys. Multi-host, duplicate and global blocks stay covered by the benchmark fixture.
 
 ### `project.explain()`
 

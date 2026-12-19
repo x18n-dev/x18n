@@ -268,6 +268,7 @@ export const reviewChangesRequested: Check = {
 
 export const emptyTranslation: Check = {
   id: 'empty-translation',
+  incremental: true,
   defaultSeverity: 'warning',
   description: 'A message with an empty string value.',
   * run(ctx) {
@@ -294,6 +295,7 @@ export const emptyTranslation: Check = {
 
 export const redundantTranslation: Check = {
   id: 'redundant-translation',
+  incremental: true,
   defaultSeverity: 'warning',
   description: 'A message in a locale with a fallback that equals the message it falls back to, so it can be removed.',
   * run(ctx) {
@@ -581,6 +583,7 @@ function* placeholderConflicts(ctx: CheckContext, key: KeyString, file: string |
 
 export const placeholderMismatch: Check = {
   id: 'placeholder-mismatch',
+  incremental: true,
   defaultSeverity: 'error',
   description: 'Target value placeholders differ from the source value.',
   * run(ctx) {
@@ -754,6 +757,7 @@ function staysTheSame(value: string, placeholders: readonly Placeholder[], terms
 
 export const identicalToSource: Check = {
   id: 'identical-to-source',
+  incremental: true,
   defaultSeverity: 'info',
   description: 'A target value that equals the source value, except values that stay the same in every language.',
   * run(ctx) {
@@ -797,6 +801,7 @@ const caseRules: Readonly<Record<string, RegExp>> = {
 
 export const keyStyle: Check = {
   id: 'key-style',
+  incremental: true,
   defaultSeverity: 'off',
   description: 'A key that does not match a naming rule (options: case, pattern).',
   * run(ctx) {
@@ -940,6 +945,7 @@ function* glossaryDiagnostics(ctx: Parameters<Check['run']>[0], entry: GlossaryE
 
 export const glossary: Check = {
   id: 'glossary',
+  incremental: true,
   defaultSeverity: 'warning',
   description: 'A glossary term translated differently from the glossary.',
   * run(ctx) {

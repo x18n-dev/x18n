@@ -24,12 +24,21 @@ interface ParsedSfc {
   readonly customBlocks: readonly SfcCustomBlock[]
 }
 
-type BaseParse = typeof import('@vue/compiler-core').baseParse
+export type BaseParse = typeof import('@vue/compiler-core').baseParse
 let loader: Promise<BaseParse> | undefined
+let cached: BaseParse | undefined
 
 export function loadVueParser(): Promise<BaseParse> {
-  loader ??= import('@vue/compiler-core').then(mod => mod.baseParse)
+  loader ??= import('@vue/compiler-core').then((mod) => {
+    cached = mod.baseParse
+    return mod.baseParse
+  })
   return loader
+}
+
+/** Returns the Vue parser synchronously once `loadVueParser()` has resolved, without eagerly importing `@vue/compiler-core`. */
+export function loadedVueParser(): BaseParse | undefined {
+  return cached
 }
 
 function attrsOf(node: ElementNode): Record<string, string | true> {

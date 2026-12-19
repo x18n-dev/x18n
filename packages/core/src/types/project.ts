@@ -99,6 +99,11 @@ export interface ResourceNode {
   readonly path: string
 }
 
+export interface SourceKeyBinding {
+  readonly namespace?: string | undefined
+  readonly keyPrefix?: string | undefined
+}
+
 export interface Analysis {
   readonly revision: number
   readonly diagnostics: readonly Diagnostic[]
@@ -275,9 +280,9 @@ export interface Project {
   /** The nodes of a key (or parent) in every locale, source locale first. */
   readonly locations: (key: KeyString) => readonly ResourceNode[]
   /** Source spelling of a static key and the scope that determines it. An unrepresentable key has no spelling. */
-  readonly sourceKeyAt: (path: string, range: TextRange, key: KeyString) => { raw: string | undefined, scope: Omit<Scope, 'range'> }
+  readonly sourceKeyAt: (path: string, range: TextRange, key: KeyString, binding?: SourceKeyBinding) => { raw: string | undefined, scope: Omit<Scope, 'range'> }
   /** Source spellings in input order, accounting for all messages added by the selection. */
-  readonly sourceKeysAt: (selections: readonly { path: string, range: TextRange, key: KeyString }[]) => readonly (string | undefined)[]
+  readonly sourceKeysAt: (selections: readonly { path: string, range: TextRange, key: KeyString, binding?: SourceKeyBinding | undefined }[]) => readonly (string | undefined)[]
   /** Completion positions in a source file. */
   readonly keySlots: (path: string) => readonly TextRange[]
   readonly hardStrings: (path?: string) => readonly (HardString & { readonly path: string })[]

@@ -76,6 +76,7 @@ interface AnalyzerState {
   /** The keys of the nodes that are arrays. */
   readonly arrays: ReadonlySet<KeyString>
   readonly usages: () => readonly Usage[]
+  readonly usagesByFile: ReadonlyMap<string, readonly Usage[]>
   readonly usagesByKey: ReadonlyMap<KeyString, readonly Usage[]>
   readonly prefixKeys: ReadonlyMap<KeyString, number>
   readonly unknownUsages: readonly Usage[]
@@ -92,6 +93,10 @@ interface AnalyzerState {
   /** Targets the review records mark as written against the current source value. */
   readonly fresh: (key: KeyString, locale: LocaleCode) => boolean
   readonly reviews: CheckContext['reviews']
+  readonly reachInvalidation: 'all' | ReadonlySet<string> | undefined
+  readonly clearReachInvalidation: () => void
+  readonly dirtyResourceKeys: 'all' | ReadonlySet<KeyString> | undefined
+  readonly clearDirtyResourceKeys: () => void
   readonly clearDirtyUsageKeys: () => void
 }
 
@@ -255,56 +260,119 @@ function coverageMessage(state: AnalyzerState, options: AnalyzerOptions, key: Ke
     : { present: false }
 }
 
-function computeCoverage(state: AnalyzerState, options: AnalyzerOptions, sourceKeys: readonly KeyString[], removed: ReadonlySet<KeyString>, hasDerived: boolean): LocaleCoverage[] {
-  const { sourceLocale } = state
+interface CoverageFlags {
+  readonly missing: boolean
+  readonly empty: boolean
+  readonly outdated: boolean
+  readonly needsReview: boolean
+  readonly reviewed: boolean
+}
+
+interface CoverageSnapshot {
+  readonly value: LocaleCoverage[]
+  readonly entries: ReadonlyMap<LocaleCode, Map<KeyString, CoverageFlags>>
+}
+
+function coverageFlags(state: AnalyzerState, options: AnalyzerOptions, key: KeyString, locale: LocaleCode): CoverageFlags {
+  const base = {
+    missing: false,
+    empty: false,
+    outdated: false,
+    needsReview: false,
+    reviewed: false,
+  }
+  const found = coverageMessage(state, options, key, locale)
+  if (!found.present)
+    return { ...base, missing: true }
+  if (found.empty)
+    return { ...base, empty: true }
+  if (found.inherited || found.message === undefined)
+    return base
+  const message = found.message
+  let outdated = false
+  if (locale !== state.sourceLocale && !state.fresh(key, locale)) {
+    // A key can be stale in one layer and fresh in the other, so both are asked; coverage still lists it once.
+    const staleAt = (file?: string): boolean => isOutdated(state.history(key, state.sourceLocale, file), state.history(key, locale, file))
+    outdated = staleAt() || (state.filesByKey.get(key) ?? []).some(layer => layer.hosts.some(file => staleAt(file)))
+  }
+  return {
+    ...base,
+    outdated,
+    needsReview: message.state === 'needs-review',
+    reviewed: message.state === 'reviewed',
+  }
+}
+
+function buildCoverage(locale: LocaleCode, reference: readonly KeyString[], entries: ReadonlyMap<KeyString, CoverageFlags>): LocaleCoverage {
+  const missing: KeyString[] = []
+  const empty: KeyString[] = []
+  const outdated: KeyString[] = []
+  const needsReview: KeyString[] = []
+  const reviewed: KeyString[] = []
+  for (const key of reference) {
+    const flags = entries.get(key)
+    if (!flags)
+      continue
+    if (flags.missing)
+      missing.push(key)
+    else if (flags.empty)
+      empty.push(key)
+    if (flags.outdated)
+      outdated.push(key)
+    if (flags.needsReview)
+      needsReview.push(key)
+    else if (flags.reviewed)
+      reviewed.push(key)
+  }
+  return {
+    locale,
+    total: reference.length,
+    translated: reference.length - missing.length - empty.length,
+    missing,
+    empty,
+    outdated,
+    needsReview,
+    reviewed,
+  }
+}
+
+function computeCoverage(state: AnalyzerState, options: AnalyzerOptions, sourceKeys: readonly KeyString[], removed: ReadonlySet<KeyString>, hasDerived: boolean): CoverageSnapshot {
   const hasRemoved = removed.size > 0
-  return state.locales.map((locale) => {
+  const entries = new Map<LocaleCode, Map<KeyString, CoverageFlags>>()
+  const value = state.locales.map((locale) => {
     // An item that a delete emptied is gone in every locale, so it is not part of the count either.
     const expected = expectedKeys(state, options, sourceKeys, locale, hasDerived)
     const reference = hasRemoved
       ? expected.filter(key => !removed.has(key))
       : expected
-    const missing: KeyString[] = []
-    const empty: KeyString[] = []
-    const outdated: KeyString[] = []
-    const needsReview: KeyString[] = []
-    const reviewed: KeyString[] = []
-    const checkOutdated = locale !== sourceLocale
-    for (const key of reference) {
-      const found = coverageMessage(state, options, key, locale)
-      if (!found.present) {
-        missing.push(key)
-        continue
-      }
-      if (found.empty) {
-        empty.push(key)
-        continue
-      }
-      if (found.inherited || found.message === undefined)
-        continue
-      const message = found.message
-      if (checkOutdated && !state.fresh(key, locale)) {
-        // A key can be stale in one layer and fresh in the other, so both are asked; coverage still lists it once.
-        const staleAt = (file?: string): boolean => isOutdated(state.history(key, sourceLocale, file), state.history(key, locale, file))
-        if (staleAt() || (state.filesByKey.get(key) ?? []).some(layer => layer.hosts.some(file => staleAt(file))))
-          outdated.push(key)
-      }
-      if (message.state === 'needs-review')
-        needsReview.push(key)
-      else if (message.state === 'reviewed')
-        reviewed.push(key)
-    }
-    return {
-      locale,
-      total: reference.length,
-      translated: reference.length - missing.length - empty.length,
-      missing,
-      empty,
-      outdated,
-      needsReview,
-      reviewed,
-    }
+    const flags = new Map<KeyString, CoverageFlags>()
+    for (const key of reference)
+      flags.set(key, coverageFlags(state, options, key, locale))
+    entries.set(locale, flags)
+    return buildCoverage(locale, reference, flags)
   })
+  return { value, entries }
+}
+
+function updateCoverage(snapshot: CoverageSnapshot, state: AnalyzerState, options: AnalyzerOptions, reference: readonly KeyString[], dirtyKeys: ReadonlySet<KeyString>): CoverageSnapshot {
+  const referenceSet = new Set(reference)
+  const entries = new Map<LocaleCode, Map<KeyString, CoverageFlags>>()
+  const value = state.locales.map((locale) => {
+    const flags = new Map(snapshot.entries.get(locale) ?? [])
+    for (const key of dirtyKeys) {
+      if (referenceSet.has(key))
+        flags.set(key, coverageFlags(state, options, key, locale))
+      else
+        flags.delete(key)
+    }
+    for (const key of reference) {
+      if (!flags.has(key))
+        flags.set(key, coverageFlags(state, options, key, locale))
+    }
+    entries.set(locale, flags)
+    return buildCoverage(locale, reference, flags)
+  })
+  return { value, entries }
 }
 
 function errorDiagnostics(state: AnalyzerState): Diagnostic[] {
@@ -385,6 +453,23 @@ interface CachedCheck {
   readonly diagnostics: readonly Diagnostic[]
   readonly deps: CheckDeps
   readonly versions: DepVersions
+  readonly failed?: boolean
+}
+
+function onlyResourceChanged(cached: CachedCheck | undefined, current: DepVersions): boolean {
+  return cached !== undefined
+    && !cached.failed
+    && cached.versions.resource !== current.resource
+    && (!cached.deps.usages || cached.versions.usages === current.usages)
+    && (!cached.deps.unused || cached.versions.unused === current.unused)
+    && (!cached.deps.dynamic || cached.versions.dynamic === current.dynamic)
+    && (!cached.deps.undefinedUsages || cached.versions.undefinedUsages === current.undefinedUsages)
+    && (!cached.deps.hardStrings || cached.versions.hardStrings === current.hardStrings)
+    && (!cached.deps.text || cached.versions.text === current.text)
+    && (!cached.deps.coverage || cached.versions.coverage === current.coverage)
+    && (!cached.deps.removed || cached.versions.removed === current.removed)
+    && (!cached.deps.history || cached.versions.history === current.history)
+    && (!cached.deps.reviews || cached.versions.reviews === current.reviews)
 }
 
 function cacheValid(cached: CachedCheck, current: DepVersions): boolean {
@@ -528,8 +613,18 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
     return found
   }
 
+  const syntaxErrorCache = new Map<string, readonly string[]>()
   const syntaxErrors = hasValidators
-    ? (value: string): string[] => registry.placeholders.flatMap(syntax => syntax.validate?.(value) ?? [])
+    ? (value: string): readonly string[] => {
+        let found = syntaxErrorCache.get(value)
+        if (!found) {
+          found = registry.placeholders.flatMap(syntax => syntax.validate?.(value) ?? [])
+          if (syntaxErrorCache.size > 100_000)
+            syntaxErrorCache.clear()
+          syntaxErrorCache.set(value, found)
+        }
+        return found
+      }
     : (): readonly string[] => emptySyntaxErrors
 
   // Enabled checks resolved once, since config is frozen.
@@ -546,8 +641,10 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
     readonly historyRevision: number
     readonly reviewRevision: number
     readonly removedVersion: number
+    readonly locales: readonly LocaleCode[]
     readonly version: number
     readonly value: LocaleCoverage[]
+    readonly entries: CoverageSnapshot['entries']
   } | undefined
   let coverageCounter = 0
   let cachedReach: {
@@ -557,7 +654,7 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
   } | undefined
 
   /** The layers static usages reach across project locales, rebuilt when resources or usages change. */
-  let reachedCache: { readonly resourceRevision: number, readonly usageRevision: number, readonly ids: ReadonlySet<string> } | undefined
+  let reachedCache: { usageRevision: number, readonly byPath: Map<string, Set<string>>, readonly counts: Map<string, number> } | undefined
   /** The unused messages by identity, and the keys of which every layer is unused, kept between analyzes. */
   let unusedById = new Map<string, MessageRef>()
   let unusedKeys = new Set<KeyString>()
@@ -890,6 +987,10 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
     const cached = checkCache.get(check.id)
     if (cached && cacheValid(cached, currentVersions))
       return false
+    const dirtyKeys = state.dirtyResourceKeys
+    const onlyKeys = onlyResourceChanged(cached, currentVersions) && check.incremental === true && dirtyKeys instanceof Set
+      ? dirtyKeys
+      : undefined
     const deps: CheckDeps = {
       usages: false,
       unused: false,
@@ -917,6 +1018,29 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
       (file === undefined
         ? messages.get(key)
         : fileMessages.get(file)?.get(key))?.get(locale) ?? []
+    const filterKeys = (table: ReadonlyMap<KeyString, unknown> | undefined): KeyString[] => {
+      if (!table)
+        return []
+      if (!onlyKeys) {
+        return [
+          ...table.keys(),
+        ]
+      }
+      const out: KeyString[] = []
+      if (onlyKeys.size <= table.size) {
+        for (const key of onlyKeys) {
+          if (table.has(key))
+            out.push(key)
+        }
+      }
+      else {
+        for (const key of table.keys()) {
+          if (onlyKeys.has(key))
+            out.push(key)
+        }
+      }
+      return out
+    }
     const ctx: CheckContext = {
       config,
       options: checkOptions,
@@ -929,16 +1053,10 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
         return hasScanners
       },
       // The shared layer only: file layer keys are read through `keysOf(file)`.
-      keys: () => [
-        ...messages.keys(),
-      ],
-      keysOf: file => file === undefined
-        ? [
-            ...messages.keys(),
-          ]
-        : [
-            ...fileMessages.get(file)?.keys() ?? [],
-          ],
+      keys: () => filterKeys(messages),
+      keysOf: file => filterKeys(file === undefined
+        ? messages
+        : fileMessages.get(file)),
       layers: () => layerPaths,
       * messages(locale) {
         const seen = new Set<string>()
@@ -949,21 +1067,38 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
           seen.add(id)
           yield message
         }
+        const emitByLocale = function* (byLocale: ReadonlyMap<LocaleCode, readonly Message[]>): Generator<Message> {
+          if (locale !== undefined) {
+            const list = byLocale.get(locale)
+            if (list)
+              yield* once(list[0]!)
+          }
+          else {
+            for (const list of byLocale.values())
+              yield* once(list[0]!)
+          }
+        }
+        if (onlyKeys) {
+          for (const key of onlyKeys) {
+            const globalByLocale = messages.get(key)
+            if (globalByLocale)
+              yield* emitByLocale(globalByLocale)
+            for (const layer of state.filesByKey.get(key) ?? []) {
+              for (const host of layer.hosts) {
+                const fileByLocale = fileMessages.get(host)?.get(key)
+                if (fileByLocale)
+                  yield* emitByLocale(fileByLocale)
+              }
+            }
+          }
+          return
+        }
         for (const table of [
           messages,
           ...fileMessages.values(),
         ]) {
-          for (const byLocale of table.values()) {
-            if (locale !== undefined) {
-              const list = byLocale.get(locale)
-              if (list)
-                yield* once(list[0]!)
-            }
-            else {
-              for (const list of byLocale.values())
-                yield* once(list[0]!)
-            }
-          }
+          for (const byLocale of table.values())
+            yield* emitByLocale(byLocale)
         }
       },
       message: (key, locale, file) => file === undefined
@@ -977,7 +1112,9 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
           : 'file',
         file,
       }),
-      duplicates: (key, locale, file) => messagesIn(key, locale, file),
+      duplicates: (key, locale, file) => onlyKeys && !onlyKeys.has(key)
+        ? []
+        : messagesIn(key, locale, file),
       formOf: options.formOf,
       usages: () => {
         deps.usages = true
@@ -1037,10 +1174,18 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
       },
     }
     let checkDiags: Diagnostic[]
+    let failed = false
     try {
-      checkDiags = collectDiagnostics(check, level, check.run(ctx), config, state, snap.resourcePaths, options.formOf, ignored)
+      const next = collectDiagnostics(check, level, check.run(ctx), config, state, snap.resourcePaths, options.formOf, ignored)
+      checkDiags = onlyKeys && cached
+        ? [
+            ...cached.diagnostics.filter(diagnostic => diagnostic.key !== undefined && !onlyKeys.has(diagnostic.key)),
+            ...next,
+          ]
+        : next
     }
     catch (error) {
+      failed = true
       checkDiags = [
         {
           code: check.id,
@@ -1055,10 +1200,20 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
         },
       ]
     }
+    const mergedDeps = { ...deps }
+    if (onlyKeys && cached) {
+      for (const key of Object.keys(mergedDeps) as (keyof CheckDeps)[]) {
+        if (cached.deps[key])
+          mergedDeps[key] = true
+      }
+    }
     checkCache.set(check.id, {
       diagnostics: checkDiags,
-      deps,
+      deps: mergedDeps,
       versions: currentVersions,
+      ...failed
+        ? { failed: true }
+        : {},
     })
     return true
   }
@@ -1090,15 +1245,14 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
       return state.prefixKeys.size > 0 && getPrefixes().some(prefix => key.startsWith(prefix))
     }
 
-    const reachedLayerIds = (): ReadonlySet<string> => {
-      if (reachedCache
-        && reachedCache.resourceRevision === state.resourceRevision
-        && reachedCache.usageRevision === state.usageRevision) {
-        return reachedCache.ids
-      }
+    let resourceByIdCache: ReadonlyMap<ResourceId, Resource> | undefined
+    const getResourceById = (): ReadonlyMap<ResourceId, Resource> =>
+      resourceByIdCache ??= new Map(state.resources.map(item => [item.resource.id, item.resource]))
+
+    const reachedIdsOf = (usages: Iterable<Usage>): Set<string> => {
       const ids = new Set<string>()
-      const resourceById = new Map(state.resources.map(item => [item.resource.id, item.resource]))
-      for (const usage of state.usages()) {
+      const resourceById = getResourceById()
+      for (const usage of usages) {
         if (usage.dynamic !== false || usage.key === undefined)
           continue
         for (const locale of state.locales) {
@@ -1121,25 +1275,78 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
           }
         }
       }
-      reachedCache = {
-        resourceRevision: state.resourceRevision,
-        usageRevision: state.usageRevision,
-        ids,
-      }
       return ids
+    }
+
+    const rebuildReach = (): { readonly byPath: Map<string, Set<string>>, readonly counts: Map<string, number> } => {
+      const byPath = new Map<string, Set<string>>()
+      const counts = new Map<string, number>()
+      for (const [path, usages] of state.usagesByFile) {
+        const ids = reachedIdsOf(usages)
+        if (ids.size === 0)
+          continue
+        byPath.set(path, ids)
+        for (const id of ids)
+          counts.set(id, (counts.get(id) ?? 0) + 1)
+      }
+      const cache = {
+        usageRevision: state.usageRevision,
+        byPath,
+        counts,
+      }
+      reachedCache = cache
+      state.clearReachInvalidation()
+      return cache
+    }
+
+    const applyReachPath = (cache: { readonly byPath: Map<string, Set<string>>, readonly counts: Map<string, number> }, path: string, ids: Set<string>): void => {
+      const previous = cache.byPath.get(path)
+      if (previous) {
+        for (const id of previous) {
+          const count = (cache.counts.get(id) ?? 0) - 1
+          if (count <= 0)
+            cache.counts.delete(id)
+          else
+            cache.counts.set(id, count)
+        }
+      }
+      if (ids.size > 0) {
+        cache.byPath.set(path, ids)
+        for (const id of ids)
+          cache.counts.set(id, (cache.counts.get(id) ?? 0) + 1)
+      }
+      else {
+        cache.byPath.delete(path)
+      }
+    }
+
+    let pendingReachInvalidation = state.reachInvalidation
+    const reachedLayers = (): ReadonlyMap<string, number> => {
+      const invalidation = pendingReachInvalidation
+      pendingReachInvalidation = undefined
+      if (reachedCache && invalidation instanceof Set) {
+        for (const path of invalidation)
+          applyReachPath(reachedCache, path, reachedIdsOf(state.usagesByFile.get(path) ?? []))
+        reachedCache.usageRevision = state.usageRevision
+        state.clearReachInvalidation()
+        return reachedCache.counts
+      }
+      if (!reachedCache || invalidation === 'all' || reachedCache.usageRevision !== state.usageRevision)
+        return rebuildReach().counts
+      return reachedCache.counts
     }
 
     /**
      * A message is unused when no call resolves to its layer in any project locale. What a dynamic, subtree, derived or
      * referenced spelling reaches is asked once per key, not once per layer.
      */
-    const isUnusedAt = (key: KeyString, layer: UnusedLayer): boolean => !reachedLayerIds().has(unusedLayerId(key, layer))
+    const isUnusedAt = (key: KeyString, layer: UnusedLayer): boolean => !reachedLayers().has(unusedLayerId(key, layer))
 
     /** True when any layer of the key is read, which is what keeps an emptied array item rather than dropping it. */
     const anyUsed = (key: KeyString): boolean => {
       if (reachedBySpelling(key))
         return true
-      const ids = reachedLayerIds()
+      const ids = reachedLayers()
       return unusedLayersOf(state, key).some(layer => ids.has(unusedLayerId(key, layer)))
     }
 
@@ -1147,18 +1354,48 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
     updateUnused(state, allKeys, reachedBySpelling, isUnusedAt)
     state.clearDirtyUsageKeys()
 
+    const dirtyCoverageKeys = cachedCoverage && !hasDerived && removedSet.size === 0 && state.dirtyResourceKeys instanceof Set && cachedCoverage.locales.length === state.locales.length && cachedCoverage.locales.every((locale, i) => locale === state.locales[i])
+      ? state.dirtyResourceKeys
+      : undefined
     if (!cachedCoverage
-      || cachedCoverage.resourceRevision !== state.resourceRevision
       || cachedCoverage.historyRevision !== state.historyRevision
       || cachedCoverage.reviewRevision !== state.reviewRevision
       || cachedCoverage.removedVersion !== removedVersion) {
+      const snapshot = computeCoverage(state, options, reference, removedSet, hasDerived)
       cachedCoverage = {
         resourceRevision: state.resourceRevision,
         historyRevision: state.historyRevision,
         reviewRevision: state.reviewRevision,
         removedVersion,
+        locales: [...state.locales],
         version: ++coverageCounter,
-        value: computeCoverage(state, options, reference, removedSet, hasDerived),
+        value: snapshot.value,
+        entries: snapshot.entries,
+      }
+    }
+    else if (cachedCoverage.resourceRevision !== state.resourceRevision) {
+      if (dirtyCoverageKeys) {
+        const snapshot = updateCoverage(cachedCoverage, state, options, reference, dirtyCoverageKeys)
+        cachedCoverage = {
+          ...cachedCoverage,
+          resourceRevision: state.resourceRevision,
+          version: ++coverageCounter,
+          value: snapshot.value,
+          entries: snapshot.entries,
+        }
+      }
+      else {
+        const snapshot = computeCoverage(state, options, reference, removedSet, hasDerived)
+        cachedCoverage = {
+          resourceRevision: state.resourceRevision,
+          historyRevision: state.historyRevision,
+          reviewRevision: state.reviewRevision,
+          removedVersion,
+          locales: [...state.locales],
+          version: ++coverageCounter,
+          value: snapshot.value,
+          entries: snapshot.entries,
+        }
       }
     }
     const coverage = cachedCoverage.value
@@ -1210,6 +1447,7 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
       if (runCheckEntry(entry, state, snap, coverage, reach, currentVersions, fallbacksOf))
         anyChanged = true
     }
+    state.clearDirtyResourceKeys()
 
     if (anyChanged || !hasDiagnostics) {
       const diagnostics: Diagnostic[] = [...lastErrors]

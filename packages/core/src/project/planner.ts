@@ -525,8 +525,17 @@ class PlanBuilder {
   }
 
   /** The block of one file for a locale, or a block the finder lets the plan insert when the file has none yet. */
-  fileTarget(key: KeyString, locale: LocaleCode, file: string): Target {
-    const own = this.state.resources.find(s => s.resource.layer === 'file' && resourceHosts(s.resource).includes(file) && s.resource.locale === locale)
+  fileTarget(key: KeyString, locale: LocaleCode, file: string, targetResource?: ResourceId): Target {
+    const fits = (s: ResourceState): boolean => this.relativePath(key, s.resource) !== undefined
+    if (targetResource !== undefined) {
+      const exact = this.state.resources.find(s => s.resource.id === targetResource && s.resource.layer === 'file' && resourceHosts(s.resource).includes(file) && s.resource.locale === locale)
+      if (!exact)
+        throw errors.X18N4008({ reason: `resource "${targetResource}" cannot hold "${key}" in ${file}` })
+      if (!fits(exact))
+        throw errors.X18N4008({ reason: `key "${key}" does not belong in resource "${targetResource}" of ${file}` })
+      return this.targetOf(exact)
+    }
+    const own = this.state.resources.find(s => s.resource.layer === 'file' && resourceHosts(s.resource).includes(file) && s.resource.locale === locale && fits(s))
     if (own)
       return this.targetOf(own)
     const namespace = this.keyId(key).namespace
@@ -765,7 +774,7 @@ class PlanBuilder {
    * Returns the value the set replaced in `before`. Undefined when `replace` is false and the value would replace other keys
    * or a message on its path: the set is then skipped with a warning.
    */
-  setValue(key: KeyString, locale: LocaleCode, value: MessageLeaf, replace = true, file?: string, resource?: ResourceId): { readonly before: MessageLeaf | undefined } | undefined {
+  setValue(key: KeyString, locale: LocaleCode, value: MessageLeaf, replace = true, file?: string, resource?: ResourceId, targetResource?: ResourceId): { readonly before: MessageLeaf | undefined } | undefined {
     const candidates = this.options.messagesInLayer(key, locale, file)
     const existing = resource === undefined
       ? candidates.length > 1
@@ -783,7 +792,7 @@ class PlanBuilder {
     }
     const target = file === undefined
       ? this.pickTarget(key, locale)
-      : this.fileTarget(key, locale, file)
+      : this.fileTarget(key, locale, file, targetResource)
     if (target.state)
       this.writable(target.state.resource.id)
     const fresh = !this.work.has(target.id)
@@ -1482,8 +1491,13 @@ class PlanBuilder {
 
   extract(items: readonly ExtractItem[]): void {
     for (const item of items) {
-      if (!this.options.message(item.key, this.state.sourceLocale))
-        this.setValue(item.key, this.state.sourceLocale, item.value, true, this.extractFile(item))
+      const target = this.extractTarget(item)
+      const exists = this.options.message(item.key, this.state.sourceLocale, target.file, target.resource)
+        ?? (target.file === undefined
+          ? undefined
+          : this.options.message(item.key, this.state.sourceLocale))
+      if (!exists)
+        this.setValue(item.key, this.state.sourceLocale, item.value, true, target.file, undefined, target.resource)
       this.editSource(item.path, { range: item.range, text: item.replacement })
       if (item.imports?.length) {
         const set = this.sourceImports.get(item.path) ?? new Set()
@@ -1494,16 +1508,39 @@ class PlanBuilder {
   }
 
   /**
-   * The file whose block an extracted message joins: set only when the file owns messages and the call the replacement
-   * writes reads them. A `$t` of a Composition API project reads the shared messages, so its key stays there.
+   * Where an extracted message goes: the full binding of the call the replacement writes when it is known, else the
+   * declared call-spec default. A file layer the component does not own stays in the shared layer.
    */
-  extractFile(item: ExtractItem): string | undefined {
-    if (!this.state.resources.some(state => state.resource.layer === 'file' && resourceHosts(state.resource).includes(item.path)))
-      return undefined
+  extractTarget(item: ExtractItem): { readonly file?: string | undefined, readonly resource?: ResourceId | undefined } {
+    const owns = (file: string): boolean => this.state.resources.some(state => state.resource.layer === 'file' && resourceHosts(state.resource).includes(file))
+    const binding = item.binding
+    if (binding !== undefined) {
+      if (binding.layer !== 'file')
+        return {}
+      const file = binding.file ?? item.path
+      if (!owns(file))
+        return {}
+      const owned = this.state.resources.filter(state => state.resource.layer === 'file' && state.resource.locale === this.state.sourceLocale && resourceHosts(state.resource).includes(file))
+      if (binding.resource !== undefined) {
+        const resource = owned.find(state => state.resource.id === binding.resource)?.resource.id
+        if (resource === undefined)
+          throw errors.X18N4008({ reason: `resource "${binding.resource}" cannot hold "${item.key}" in ${file}` })
+        return {
+          file,
+          resource,
+        }
+      }
+      // Several same-locale blocks leave the block unknown, so do not guess one; the shared layer is always read.
+      if (owned.length > 1)
+        return {}
+      return { file }
+    }
+    if (!owns(item.path))
+      return {}
     const call = this.options.config.usage.calls.find(spec => !spec.factory && [spec.callee].flat().some(name => calleeUsed(item.replacement, name)))
     return call?.layer?.default === 'file'
-      ? item.path
-      : undefined
+      ? { file: item.path }
+      : {}
   }
 
   // ---- Reviews ----
