@@ -1,6 +1,7 @@
 import type { Project } from '@x18n/core'
 import { describe, expect, it } from 'vitest'
 import { gravityUiAdapter } from './adapters/gravity-ui'
+import { expectConformance } from './support/expectations'
 import { fixtureProject } from './support/project'
 
 function json(value: unknown): string {
@@ -61,7 +62,7 @@ describe('gravity-ui keysets', () => {
       'other.title',
     ])
 
-    const expectSame = (key: string, keyset: string, locale: string): void => {
+    const expectSame = (key: string, keyset: string, locale: string, expected: string | undefined): void => {
       const x18n = messageText(project, key, locale)
       const result = runtime.render({
         key: key.slice(keyset.length + 1),
@@ -69,12 +70,20 @@ describe('gravity-ui keysets', () => {
         keyset,
       })
       expect(result.missing, `${keyset}:${key} missing state`).toBe(x18n === undefined)
-      expect(x18n).toEqual(result.text)
+      expectConformance({
+        capability: 'keysets',
+        runtime: gravityUiAdapter.id,
+        version: gravityUiAdapter.version,
+        detail: `${keyset}:${key}@${locale}`,
+        expected,
+        x18n,
+        runtimeValue: result.text,
+      })
     }
 
-    expectSame('app.title', 'app', 'en')
-    expectSame('app.fallback', 'app', 'en')
-    expectSame('other.title', 'other', 'en')
+    expectSame('app.title', 'app', 'en', 'Title EN')
+    expectSame('app.fallback', 'app', 'en', 'Fallback EN')
+    expectSame('other.title', 'other', 'en', 'Other EN')
     expect(project.message('app.other.title', 'en')).toBeUndefined()
     expect(runtime.render({ key: 'other.title', locale: 'en', keyset: 'app' }).missing).toBe(true)
 
@@ -90,8 +99,15 @@ describe('gravity-ui keysets', () => {
         keyset,
       }).missing
       const x18nMissing = missingInFrench.get('fr')?.missing.includes(key) ?? true
-      expect(x18nMissing, `${key} fallback coverage`).toBe(runtimeMissing)
-      expect(runtimeMissing).toBe(false)
+      expectConformance({
+        capability: 'lookup',
+        runtime: gravityUiAdapter.id,
+        version: gravityUiAdapter.version,
+        detail: `${key}@fr fallback coverage`,
+        expected: false,
+        x18n: x18nMissing,
+        runtimeValue: runtimeMissing,
+      })
     }
   })
 })

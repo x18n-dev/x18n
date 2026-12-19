@@ -112,7 +112,7 @@ Detection uses the dependencies listed. "Parity" means the i18n-ally framework w
 
 ### Runtime conformance
 
-The conformance suite in `test/conformance/` checks a preset's message and lookup behavior against the real runtime package. The adapters are the manifest of covered runtimes and tested baseline majors. Exact versions come from the `runtime` catalogue and lockfile, and failures print the resolved version.
+The conformance suite in `test/conformance/` checks a preset's message and lookup behavior against the real runtime package. The adapters are the manifest of covered runtimes and tested baseline majors. Each case stores a normative expected result, and the suite asserts both layers independently: x18n equals the expected result and x18n equals the runtime observation. Baseline versions are pinned exactly in the `runtime` catalog; compatibility matrices are separate. Failures print the layer classification and resolved runtime version.
 
 | Preset | Runtime package | Baseline major | Coverage |
 | --- | --- | --- | --- |
@@ -138,7 +138,7 @@ The conformance suite in `test/conformance/` checks a preset's message and looku
 
 Alias rows share their base engine's adapter. They cover message syntax, lookup, fallback and plural rules only, not the framework binding (provider, context, template, routing or file layer) that the preset detects. Real-binding coverage requires dedicated cases and is listed in the Coverage column.
 
-Presets without an adapter rely on hand-written fixture tests. The remaining presets need a runtime this Node package cannot load (Angular template compiler, browser or extension host, PHP, Ruby, Python, Flutter/Dart, .NET/Android, Rust) or compile messages ahead of time (`paraglide`, `lit-localize`). They stay source-level or fixture evidence until a suitable runtime adapter exists and MUST NOT be described as runtime conformance. The `angular-localize` adapter covers the `$localize` message table only; template compilation and XLIFF extraction stay fixture tests. A difference from the runtime is either an x18n bug or an intentional approximation listed with a reason in `test/conformance/support/divergences.ts`, which the suite asserts still differs. See [`plans/22-runtime-scopes.md`](./22-runtime-scopes.md) for the survey coverage gaps and [15-quality.md](./15-quality.md#tests) and issue #201.
+Presets without an adapter rely on hand-written fixture tests. The remaining presets need a runtime this Node package cannot load (Angular template compiler, browser or extension host, PHP, Ruby, Python, Flutter/Dart, .NET/Android, Rust) or compile messages ahead of time (`paraglide`, `lit-localize`). They stay source-level or fixture evidence until a suitable runtime adapter exists and MUST NOT be described as runtime conformance. The `angular-localize` adapter covers the `$localize` message table only; template compilation and XLIFF extraction stay fixture tests. A difference from the runtime is either an x18n bug or an intentional approximation listed with a reason, expected-matching side and issue in `test/conformance/support/divergences.ts`, which the suite asserts still differs. See [`plans/22-runtime-scopes.md`](./22-runtime-scopes.md) for the survey coverage gaps and [15-quality.md](./15-quality.md#tests) and issue #201.
 
 ## Checks
 
