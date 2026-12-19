@@ -179,7 +179,7 @@ export interface VueScanOptions {
 
 /** Scans a Vue SFC with already loaded parsers, so extraction can resolve a generated call synchronously. */
 export function scanVueText(parseJs: ParseSync, baseParse: BaseParse, text: string, options: VueScanOptions): ScanResult {
-  const sfc = parseSfc(baseParse, text)
+  const sfc = parseSfc(baseParse, text, { consume: true })
   const hardStrings = options.hardStrings !== false
   // Scripts first, so template expressions see the composer a script declares.
   const scope = createScanScope()

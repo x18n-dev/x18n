@@ -70,7 +70,15 @@ function createBlockPlugin(extraChecks: readonly Check[] = []): Plugin {
         extensions: ['json'],
         parse(text) {
           const tree: MessageTree = JSON.parse(text)
-          return { tree }
+          const ranges = new Map<string, { key: { start: number, end: number }, value: { start: number, end: number } }>()
+          for (const key of Object.keys(tree)) {
+            const at = text.indexOf(`"${key}"`)
+            if (at >= 0) {
+              const range = { start: at, end: at + key.length + 2 }
+              ranges.set(key, { key: range, value: range })
+            }
+          }
+          return { tree, ranges }
         },
       },
     ],
@@ -190,6 +198,7 @@ function snapshot(project: Awaited<ReturnType<typeof openProject>>['project']) {
       locale: d.locale,
       message: d.message,
       path: d.location?.path,
+      range: d.location?.range,
     })),
   }
 }
@@ -444,5 +453,123 @@ describe('incremental block invalidation', () => {
     ])
     await expectParity(project, files, config)
     expect(project.usages().map(u => u.usage.key).sort()).toEqual(['common:a1', 'common:greet'])
+  })
+})
+
+describe('incremental global locale invalidation', () => {
+  it('patches global value-only edits incrementally, refreshes shifted diagnostic ranges, and filters incremental checks to dirty keys', async () => {
+    const seenKeys: string[][] = []
+    const makeFlagCheck = (record?: (keys: string[]) => void): Check => ({
+      id: 'spy-global-incremental',
+      incremental: true,
+      defaultSeverity: 'info',
+      * run(ctx) {
+        record?.([
+          ...ctx.keys(),
+        ])
+        for (const msg of ctx.messages()) {
+          if (msg.value === 'flag') {
+            yield {
+              key: msg.key,
+              locale: msg.locale,
+              message: `Flagged ${msg.key}`,
+            }
+          }
+        }
+      },
+    })
+    const spyCheck = makeFlagCheck(keys => seenKeys.push(keys))
+    const freshCheck = makeFlagCheck()
+
+    const { project, files } = await openProject({
+      'locales/en.json': JSON.stringify({ first: 'short', second: '', third: 'flag' }),
+      'locales/fr.json': JSON.stringify({ first: 'court', second: 'deux', third: 'ok' }),
+      'src/App.comp': comp(['first', 'second', 'third'], []),
+    }, {}, [spyCheck])
+
+    await expectParity(project, files, {}, [freshCheck])
+    expect(seenKeys).toHaveLength(1)
+
+    // Edit only `first` with a much longer string so `second` and `third` byte offsets shift in locales/en.json.
+    files.set('locales/en.json', JSON.stringify({
+      first: 'a significantly longer message value that shifts all later offsets',
+      second: '',
+      third: 'flag',
+    }))
+    await project.update([
+      { type: 'change', path: 'locales/en.json' },
+    ])
+    await expectParity(project, files, {}, [freshCheck])
+    expect(seenKeys).toHaveLength(2)
+    expect(seenKeys[1]).toEqual(['first'])
+
+    // Toggle `second` from empty to non-empty and verify coverage + empty-value diagnostics match fresh project.
+    files.set('locales/en.json', JSON.stringify({
+      first: 'a significantly longer message value that shifts all later offsets',
+      second: 'now filled',
+      third: 'flag',
+    }))
+    await project.update([
+      { type: 'change', path: 'locales/en.json' },
+    ])
+    await expectParity(project, files, {}, [freshCheck])
+    expect(seenKeys[2]).toEqual(['second'])
+  })
+
+  it('falls back cleanly to full invalidation when global key sets, structure, parse errors or locale files change', async () => {
+    const { project, files } = await openProject({
+      'locales/en.json': JSON.stringify({ keep: 'Keep', drop: 'Drop', leaf: 'Leaf' }),
+      'locales/fr.json': JSON.stringify({ keep: 'Garder', drop: 'Supprimer', leaf: 'Feuille' }),
+      'src/App.comp': comp(['keep', 'drop', 'added'], []),
+    })
+    await expectParity(project, files)
+
+    // 1. Add a key (`added`) and delete a key (`drop`).
+    files.set('locales/en.json', JSON.stringify({ keep: 'Keep', added: 'Added', leaf: 'Leaf' }))
+    await project.update([
+      { type: 'change', path: 'locales/en.json' },
+    ])
+    await expectParity(project, files)
+
+    // 2. Flip `leaf` from a leaf message to a nested object (parent set changes).
+    files.set('locales/en.json', JSON.stringify({
+      keep: 'Keep',
+      added: 'Added',
+      leaf: { nested: 'Nested' },
+    }))
+    await project.update([
+      { type: 'change', path: 'locales/en.json' },
+    ])
+    await expectParity(project, files)
+
+    // 3. Introduce a JSON parse error and then recover.
+    files.set('locales/en.json', '{ invalid json')
+    await project.update([
+      { type: 'change', path: 'locales/en.json' },
+    ])
+    await expectParity(project, files)
+
+    files.set('locales/en.json', JSON.stringify({
+      keep: 'Recovered',
+      added: 'Added',
+      leaf: { nested: 'Nested' },
+    }))
+    await project.update([
+      { type: 'change', path: 'locales/en.json' },
+    ])
+    await expectParity(project, files)
+
+    // 4. Delete and recreate a target locale file.
+    files.delete('locales/fr.json')
+    await project.update([
+      { type: 'delete', path: 'locales/fr.json' },
+    ])
+    await expectParity(project, files)
+
+    files.set('locales/fr.json', JSON.stringify({ keep: 'Recupere', added: 'Ajoute' }))
+    await project.update([
+      { type: 'create', path: 'locales/fr.json' },
+    ])
+    await expectParity(project, files)
   })
 })

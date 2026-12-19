@@ -9,44 +9,37 @@ function list(items: readonly string[]): string {
 
 type CheckLayer = Pick<DiagnosticInput, 'file' | 'resource'>
 
-function layerFields(layer: CheckLayer | undefined): CheckLayer {
-  if (layer === undefined)
-    return {}
-  return {
-    ...layer.file === undefined
-      ? {}
-      : { file: layer.file },
-    ...layer.resource === undefined
-      ? {}
-      : { resource: layer.resource },
-  }
-}
+const emptyLayer: CheckLayer = {}
 
 function layerOfResource(resource: Resource): CheckLayer {
   const hosts = resourceHosts(resource)
-  return {
-    file: hosts[0],
-    ...hosts.length > 1
-      ? { resource: resource.id }
-      : {},
-  }
-}
-
-function messageFields(ctx: CheckContext, resourceId: string, file: string | undefined): CheckLayer {
-  const resource = ctx.resources.find(item => item.id === resourceId)
-  return resource === undefined
-    ? (file === undefined
-        ? {}
-        : { file })
-    : layerFields(layerOfResource(resource))
+  if (hosts[0] === undefined)
+    return emptyLayer
+  return hosts.length > 1
+    ? { file: hosts[0], resource: resource.id }
+    : { file: hosts[0] }
 }
 
 /** The layer of each resource, so a diagnostic about a message names its host and exact multi-host resource. */
 function filesOf(ctx: CheckContext): ReadonlyMap<string, CheckLayer> {
-  return new Map(ctx.resources.map(resource => [
-    resource.id,
-    layerOfResource(resource),
-  ]))
+  const map = new Map<string, CheckLayer>()
+  for (const resource of ctx.resources)
+    map.set(resource.id, layerOfResource(resource))
+  return map
+}
+
+function lazyFilesOf(ctx: CheckContext): () => ReadonlyMap<string, CheckLayer> {
+  let map: ReadonlyMap<string, CheckLayer> | undefined
+  return () => map ??= filesOf(ctx)
+}
+
+function layerFor(files: ReadonlyMap<string, CheckLayer>, resourceId: string, file: string | undefined): CheckLayer {
+  const layer = files.get(resourceId)
+  if (layer !== undefined)
+    return layer
+  return file === undefined
+    ? emptyLayer
+    : { file }
 }
 
 /**
@@ -127,18 +120,18 @@ export const missingTranslation: Check = {
         locales.push(coverage.locale)
       }
     }
+    if (missing.size === 0)
+      return
+    const files = filesOf(ctx)
     for (const [key, locales] of missing) {
       const other = ctx.formOf(key)?.keyOf('other')
       const source = ctx.message(key, ctx.sourceLocale) ?? (other === undefined
         ? undefined
         : ctx.message(other, ctx.sourceLocale))
       // A message of a component's own block stays in that file, in a block the plan inserts when it is missing.
-      const resource = source === undefined
-        ? undefined
-        : ctx.resources.find(r => r.id === source.resource)
-      const fields = resource === undefined
-        ? {}
-        : layerFields(layerOfResource(resource))
+      const fields = source === undefined
+        ? emptyLayer
+        : files.get(source.resource) ?? emptyLayer
       yield {
         key,
         ...fields,
@@ -195,13 +188,17 @@ export const staleTranslation: Check = {
   defaultSeverity: 'warning',
   description: 'A translation that last changed before its source message, by the history providers (git).',
   * run(ctx) {
+    const coverages = ctx.coverage()
+    if (!coverages.some(coverage => coverage.outdated.length > 0))
+      return
     // A key can be stale in one layer and fresh in the other, so each layer is its own diagnostic.
     const global = new Set(ctx.keys())
     const layerKeys = new Map(ctx.layers().map(file => [
       file,
       new Set(ctx.keysOf(file)),
     ]))
-    for (const coverage of ctx.coverage()) {
+    const getFiles = lazyFilesOf(ctx)
+    for (const coverage of coverages) {
       for (const key of coverage.outdated) {
         const files: (string | undefined)[] = [
           ...global.has(key)
@@ -216,10 +213,10 @@ export const staleTranslation: Check = {
             continue
           const message = ctx.message(key, coverage.locale, file) ?? ctx.message(key, ctx.sourceLocale, file)
           const fields = message === undefined
-            ? layerFields(file === undefined
-                ? undefined
+            ? (file === undefined
+                ? emptyLayer
                 : { file })
-            : messageFields(ctx, message.resource, file)
+            : layerFor(getFiles(), message.resource, file)
           yield {
             key,
             ...fields,
@@ -277,14 +274,14 @@ export const emptyTranslation: Check = {
       if (ctx.fallbacks(locale).length > 0)
         hasFallback.add(locale)
     }
-    const files = filesOf(ctx)
+    const getFiles = lazyFilesOf(ctx)
     for (const message of ctx.messages()) {
       // An empty message in a locale with a fallback means "use the fallback".
       // An array item that a delete emptied is gone, not untranslated.
       if (message.value === '' && !hasFallback.has(message.locale) && !ctx.removed(message.key)) {
         yield {
           key: message.key,
-          ...layerFields(files.get(message.resource)),
+          ...(getFiles().get(message.resource) ?? emptyLayer),
           locale: message.locale,
           message: `"${message.key}" is empty in ${message.locale}.`,
         }
@@ -335,7 +332,7 @@ function redundantMessage(ctx: CheckContext, message: Message, layer: CheckLayer
     return undefined
   return {
     key: message.key,
-    ...layerFields(layer),
+    ...(layer ?? emptyLayer),
     locale: message.locale,
     message: `"${message.key}" in ${message.locale} is the same as in ${inherited.locale}, which it falls back to.`,
     fixes: [
@@ -357,27 +354,43 @@ function redundantMessage(ctx: CheckContext, message: Message, layer: CheckLayer
   }
 }
 
-/** One diagnostic per locale where a key is defined more than once in one layer. */
-function* duplicateConflicts(ctx: CheckContext, key: KeyString, file: string | undefined, paths: Map<string, string>): Generator<DiagnosticInput> {
+function parentConflictDiagnostics(key: KeyString, keys: ReadonlySet<KeyString>, separator: string): DiagnosticInput[] {
+  const out: DiagnosticInput[] = []
+  const sepLen = separator.length
+  let pos = key.indexOf(separator)
+  while (pos !== -1) {
+    const parent = key.slice(0, pos)
+    if (keys.has(parent))
+      out.push({ key: parent, message: `"${parent}" is a message and also the parent of "${key}".` })
+    pos = key.indexOf(separator, pos + sepLen)
+  }
+  return out
+}
+
+function duplicateDiagnostics(
+  ctx: CheckContext,
+  key: KeyString,
+  file: string | undefined,
+  getPaths: () => ReadonlyMap<string, string>,
+  getFiles: () => ReadonlyMap<string, CheckLayer>,
+): DiagnosticInput[] {
+  const out: DiagnosticInput[] = []
   for (const locale of ctx.locales) {
     const copies = ctx.duplicates(key, locale, file)
     if (copies.length < 2)
       continue
-    if (paths.size === 0) {
-      for (const resource of ctx.resources)
-        paths.set(resource.id, resource.path)
-    }
+    const paths = getPaths()
     const files = [
       ...new Set(copies.map(m => paths.get(m.resource) ?? m.resource)),
     ]
-    const fields = messageFields(ctx, copies[0]!.resource, file)
-    yield {
+    out.push({
       key,
-      ...fields,
+      ...layerFor(getFiles(), copies[0]!.resource, file),
       locale,
       message: `"${key}" is defined ${copies.length} times in ${locale} (${list(files)}).`,
-    }
+    })
   }
+  return out
 }
 
 export const keyConflict: Check = {
@@ -385,30 +398,33 @@ export const keyConflict: Check = {
   defaultSeverity: 'error',
   description: 'A key that is both a leaf and a parent, or is duplicated across files of one locale.',
   * run(ctx) {
-    const keyList = ctx.keys()
-    const keys = new Set(keyList)
+    const keys = new Set(ctx.keys())
     // Literal keys (`keySeparator: false`) have no parents, so `a` and `a.b` are two keys.
     const separator = ctx.config.keySeparator
-    const sepLen = separator === false
-      ? 0
-      : separator.length
-    const paths = new Map<string, string>()
+    const hasSep = separator !== false && separator.length > 0
+    let paths: Map<string, string> | undefined
+    const getPaths = (): ReadonlyMap<string, string> => {
+      if (!paths) {
+        paths = new Map()
+        for (const resource of ctx.resources)
+          paths.set(resource.id, resource.path)
+      }
+      return paths
+    }
+    const getFiles = lazyFilesOf(ctx)
     // A `file` layer key is a different message from the global one with the same spelling, so each layer is a group.
     for (const file of [
       undefined,
       ...ctx.layers(),
     ]) {
+      const checkParents = file === undefined && hasSep
       for (const key of ctx.keysOf(file)) {
-        if (file === undefined && separator !== false && sepLen > 0) {
-          let pos = key.indexOf(separator)
-          while (pos !== -1) {
-            const parent = key.slice(0, pos)
-            if (keys.has(parent))
-              yield { key: parent, message: `"${parent}" is a message and also the parent of "${key}".` }
-            pos = key.indexOf(separator, pos + sepLen)
-          }
+        if (checkParents) {
+          for (const diag of parentConflictDiagnostics(key, keys, separator))
+            yield diag
         }
-        yield* duplicateConflicts(ctx, key, file, paths)
+        for (const diag of duplicateDiagnostics(ctx, key, file, getPaths, getFiles))
+          yield diag
       }
     }
   },
@@ -550,11 +566,11 @@ export const unusedKey: Check = {
 }
 
 /** The placeholder differences of one message against the source of its layer. */
-function* placeholderConflicts(ctx: CheckContext, key: KeyString, file: string | undefined, compare: ReturnType<typeof createPlaceholderComparer>): Generator<DiagnosticInput> {
+function* placeholderConflicts(ctx: CheckContext, key: KeyString, file: string | undefined, compare: ReturnType<typeof createPlaceholderComparer>, getFiles: () => ReadonlyMap<string, CheckLayer>): Generator<DiagnosticInput> {
   const source = readMessage(ctx, key, ctx.sourceLocale, file)
   if (source?.locale !== ctx.sourceLocale || typeof source.value !== 'string')
     return
-  const fields = messageFields(ctx, source.resource, file)
+  let fields: CheckLayer | undefined
   for (const locale of ctx.locales) {
     if (locale === ctx.sourceLocale)
       continue
@@ -564,6 +580,7 @@ function* placeholderConflicts(ctx: CheckContext, key: KeyString, file: string |
     const { missing, extra } = compare(source.value, target.value)
     if (!missing.length && !extra.length)
       continue
+    fields ??= layerFor(getFiles(), source.resource, file)
     const parts = [
       missing.length
         ? `missing ${list(missing)}`
@@ -588,14 +605,16 @@ export const placeholderMismatch: Check = {
   description: 'Target value placeholders differ from the source value.',
   * run(ctx) {
     const compare = createPlaceholderComparer(ctx.placeholderSyntaxes, ctx.placeholders)
+    const getFiles = lazyFilesOf(ctx)
     for (const [key, file] of keysByLayer(ctx))
-      yield* placeholderConflicts(ctx, key, file, compare)
+      yield* placeholderConflicts(ctx, key, file, compare, getFiles)
   },
 }
 
 /** After the interpolation check of i18next-cli (MIT), src/linter.ts: https://github.com/i18next/i18next-cli */
 export const paramMismatch: Check = {
   id: 'param-mismatch',
+  incremental: true,
   defaultSeverity: 'warning',
   description: 'A translate call whose params differ from the placeholders of the source message.',
   * run(ctx) {
@@ -685,6 +704,31 @@ function keyExistsIn(ctx: CheckContext, cache: Map<string | undefined, (key: str
   return exists
 }
 
+function linkedSyntaxDiagnostics(
+  ctx: CheckContext,
+  message: Message,
+  value: string,
+  cache: Map<string | undefined, (key: string) => boolean>,
+  getFiles: () => ReadonlyMap<string, CheckLayer>,
+): DiagnosticInput[] {
+  const out: DiagnosticInput[] = []
+  let layer: CheckLayer | undefined
+  for (const placeholder of ctx.placeholders(value)) {
+    if (placeholder.syntax !== 'linked')
+      continue
+    layer ??= getFiles().get(message.resource) ?? emptyLayer
+    if (!keyExistsIn(ctx, cache, layer.file)(placeholder.name)) {
+      out.push({
+        key: message.key,
+        ...layer,
+        locale: message.locale,
+        message: `"${message.key}" in ${message.locale}: linked message "${placeholder.name}" does not exist.`,
+      })
+    }
+  }
+  return out
+}
+
 export const invalidSyntax: Check = {
   id: 'invalid-syntax',
   defaultSeverity: 'error',
@@ -695,27 +739,28 @@ export const invalidSyntax: Check = {
     if (!hasValidators && !hasLinked)
       return
     const cache = new Map<string | undefined, (key: string) => boolean>()
-    const files = filesOf(ctx)
+    const getFiles = lazyFilesOf(ctx)
     for (const message of ctx.messages()) {
-      if (typeof message.value !== 'string')
+      const value = message.value
+      if (typeof value !== 'string')
         continue
-      const layer = files.get(message.resource)
-      const file = layer?.file
-      const input = (text: string): DiagnosticInput => ({
-        key: message.key,
-        ...layerFields(layer),
-        locale: message.locale,
-        message: text,
-      })
       if (hasValidators) {
-        for (const error of ctx.syntaxErrors(message.value))
-          yield input(`"${message.key}" in ${message.locale}: ${error}.`)
-      }
-      if (hasLinked && message.value.includes('@')) {
-        for (const placeholder of ctx.placeholders(message.value)) {
-          if (placeholder.syntax === 'linked' && !keyExistsIn(ctx, cache, file)(placeholder.name))
-            yield input(`"${message.key}" in ${message.locale}: linked message "${placeholder.name}" does not exist.`)
+        const errors = ctx.syntaxErrors(value)
+        if (errors.length > 0) {
+          const layer = getFiles().get(message.resource) ?? emptyLayer
+          for (const error of errors) {
+            yield {
+              key: message.key,
+              ...layer,
+              locale: message.locale,
+              message: `"${message.key}" in ${message.locale}: ${error}.`,
+            }
+          }
         }
+      }
+      if (hasLinked && value.includes('@')) {
+        for (const diag of linkedSyntaxDiagnostics(ctx, message, value, cache, getFiles))
+          yield diag
       }
     }
   },
@@ -723,6 +768,7 @@ export const invalidSyntax: Check = {
 
 export const dynamicKey: Check = {
   id: 'dynamic-key',
+  incremental: true,
   defaultSeverity: 'off',
   description: 'A fully dynamic key that no check can follow.',
   * run(ctx) {
@@ -775,7 +821,7 @@ export const identicalToSource: Check = {
       if (source?.locale === ctx.sourceLocale && source.value === message.value && !staysTheSame(message.value, ctx.placeholders(message.value), terms)) {
         yield {
           key: message.key,
-          ...layerFields(layer),
+          ...(layer ?? emptyLayer),
           locale: message.locale,
           message: `"${message.key}" in ${message.locale} is the same as in ${ctx.sourceLocale}.`,
         }
@@ -811,30 +857,33 @@ export const keyStyle: Check = {
     const pattern = typeof ctx.options.pattern === 'string'
       ? new RegExp(ctx.options.pattern)
       : undefined
+    if (!rule && !pattern)
+      return
+    const getFiles = lazyFilesOf(ctx)
+    const layerOf = (key: KeyString, file: string | undefined): CheckLayer => {
+      if (file === undefined)
+        return emptyLayer
+      const source = ctx.message(key, ctx.sourceLocale, file)
+      return source === undefined
+        ? { file }
+        : layerFor(getFiles(), source.resource, file)
+    }
     for (const [key, file] of keysByLayer(ctx)) {
       const path = key.slice(key.indexOf(':') + 1)
       const segments = ctx.config.keySeparator === false
         ? [path]
         : path.split(ctx.config.keySeparator)
-      const source = file === undefined
-        ? undefined
-        : ctx.message(key, ctx.sourceLocale, file)
-      const layer = source === undefined
-        ? layerFields(file === undefined
-            ? undefined
-            : { file })
-        : messageFields(ctx, source.resource, file)
       if (rule && !segments.every(segment => rule.test(segment))) {
         yield {
           key,
-          ...layer,
+          ...layerOf(key, file),
           message: `"${key}" is not ${String(ctx.options.case)} case.`,
         }
       }
       else if (pattern && !pattern.test(key)) {
         yield {
           key,
-          ...layer,
+          ...layerOf(key, file),
           message: `"${key}" does not match ${pattern.source}.`,
         }
       }
@@ -875,72 +924,147 @@ function wordStart(term: string): string {
     : `(?<!${spacedWordChar})`
 }
 
+// Characters whose `.toLowerCase()` differs from another member of their Unicode `/iu` simple case-folding class
+// (e.g. long s `ſ`/s, Greek final sigma `ς`/`σ`, micro `µ`/`μ`, dotted capital I `İ`). When neither the needle nor
+// the value contains one, `valueLower.includes(needleLower)` is an exact superset of `/needle/iu`.
+const ambiguousCaseFold = /[\u0345\u00B5\u0130\u017F\u0390-\u03FF\u1C80-\u1C88\u1E9B\u1FBE\u212A]/
+
+const maxPatternCache = 10_000
+const wordPatternCache = new Map<string, RegExp>()
+const formPatternCache = new Map<string, RegExp>()
+
+function cachedPattern(cache: Map<string, RegExp>, key: string, build: (key: string) => RegExp): RegExp {
+  let pattern = cache.get(key)
+  if (pattern === undefined) {
+    if (cache.size >= maxPatternCache)
+      cache.clear()
+    pattern = build(key)
+    cache.set(key, pattern)
+  }
+  return pattern
+}
+
 /**
  * A term as a whole word, so "Home" does not match "Homepage". A plain substring at edges in unspaced scripts,
  * and next to their letters, so "x18n" matches "x18n에".
  */
 function wordPattern(term: string): RegExp {
-  const after = endsUnspaced.test(term)
-    ? ''
-    : `(?!${spacedWordChar})`
-  return new RegExp(`${wordStart(term)}${escapeRegExp(term)}${after}`, 'iu')
+  return cachedPattern(wordPatternCache, term, (value) => {
+    const after = endsUnspaced.test(value)
+      ? ''
+      : `(?!${spacedWordChar})`
+    return new RegExp(`${wordStart(value)}${escapeRegExp(value)}${after}`, 'iu')
+  })
 }
 
 /** A form at the start of a word, so "datoen" matches "datoene" and the stem "bestillings" matches "bestillingssiden". */
 function formPattern(form: string): RegExp {
-  return new RegExp(`${wordStart(form)}${escapeRegExp(form)}`, 'iu')
+  return cachedPattern(formPatternCache, form, value => new RegExp(`${wordStart(value)}${escapeRegExp(value)}`, 'iu'))
+}
+
+interface CompiledTerm {
+  readonly lower: string
+  readonly exactLower: boolean
+  readonly pattern: RegExp
+}
+
+function compileMatcher(word: string, forms: readonly string[] = []): readonly CompiledTerm[] {
+  const compiled: CompiledTerm[] = [
+    {
+      lower: word.toLowerCase(),
+      exactLower: !ambiguousCaseFold.test(word),
+      pattern: wordPattern(word),
+    },
+  ]
+  for (const form of forms) {
+    compiled.push({
+      lower: form.toLowerCase(),
+      exactLower: !ambiguousCaseFold.test(form),
+      pattern: formPattern(form),
+    })
+  }
+  return compiled
 }
 
 /** Whether a value holds the word as a whole word, or one of its forms at the start of a word. */
-function matcher(word: string, forms: readonly string[] = []): (value: string) => boolean {
-  const patterns = [
-    wordPattern(word),
-    ...forms.map(formPattern),
-  ]
-  return value => patterns.some(pattern => pattern.test(value))
+function matchesCompiled(terms: readonly CompiledTerm[], value: string, valueLower: string, valueExactLower: boolean): boolean {
+  for (const { lower, exactLower, pattern } of terms) {
+    if (valueExactLower && exactLower && !valueLower.includes(lower))
+      continue
+    if (pattern.test(value))
+      return true
+  }
+  return false
 }
 
-function* glossaryDiagnostics(ctx: Parameters<Check['run']>[0], entry: GlossaryEntry): Generator<DiagnosticInput> {
-  const inSource = matcher(entry.term, entry.forms?.[ctx.sourceLocale])
-  const targets = ctx.locales.flatMap((locale) => {
-    const expected = entry.doNotTranslate ? entry.term : entry.translations?.[locale]
-    return locale === ctx.sourceLocale || !expected
-      ? []
-      : [
-          {
-            locale,
-            expected,
-            inValue: matcher(expected, entry.forms?.[locale]),
-          },
-        ]
-  })
-  for (const [key, file] of keysByLayer(ctx)) {
-    const sourceMessage = readMessage(ctx, key, ctx.sourceLocale, file)
-    const source = sourceMessage?.locale === ctx.sourceLocale
-      ? sourceMessage.value
-      : undefined
-    if (typeof source !== 'string' || !inSource(source))
-      continue
-    const fields = sourceMessage === undefined
-      ? layerFields(file === undefined
-          ? undefined
-          : { file })
-      : messageFields(ctx, sourceMessage.resource, file)
-    for (const { locale, expected, inValue } of targets) {
-      const target = readMessage(ctx, key, locale, file)
-      const value = target?.locale === locale
-        ? target.value
-        : undefined
-      if (typeof value !== 'string' || value === '' || inValue(value))
+interface CompiledGlossaryTarget {
+  readonly locale: LocaleCode
+  readonly expected: string
+  readonly terms: readonly CompiledTerm[]
+}
+
+interface CompiledGlossaryEntry {
+  readonly entry: GlossaryEntry
+  readonly sourceTerms: readonly CompiledTerm[]
+  readonly targets: readonly CompiledGlossaryTarget[]
+}
+
+function compileGlossaryEntries(ctx: CheckContext): CompiledGlossaryEntry[] {
+  const active: CompiledGlossaryEntry[] = []
+  for (const entry of ctx.config.glossary) {
+    const targets: CompiledGlossaryTarget[] = []
+    for (const locale of ctx.locales) {
+      const expected = entry.doNotTranslate
+        ? entry.term
+        : entry.translations?.[locale]
+      if (locale === ctx.sourceLocale || !expected)
         continue
-      yield {
-        key,
-        ...fields,
+      targets.push({
         locale,
-        message: `"${key}" in ${locale} should use "${expected}" for "${entry.term}".`,
-      }
+        expected,
+        terms: compileMatcher(expected, entry.forms?.[locale]),
+      })
     }
+    if (targets.length === 0)
+      continue
+    active.push({
+      entry,
+      sourceTerms: compileMatcher(entry.term, entry.forms?.[ctx.sourceLocale]),
+      targets,
+    })
   }
+  return active
+}
+
+interface LoweredValue {
+  readonly value: string
+  readonly lower: string
+  readonly exactLower: boolean
+}
+
+function readLoweredTarget(
+  ctx: CheckContext,
+  cache: Map<LocaleCode, LoweredValue | null>,
+  key: KeyString,
+  locale: LocaleCode,
+  file: string | undefined,
+): LoweredValue | null {
+  let cached = cache.get(locale)
+  if (cached === undefined) {
+    const target = readMessage(ctx, key, locale, file)
+    const value = target?.locale === locale
+      ? target.value
+      : undefined
+    cached = typeof value === 'string' && value !== ''
+      ? {
+          value,
+          lower: value.toLowerCase(),
+          exactLower: !ambiguousCaseFold.test(value),
+        }
+      : null
+    cache.set(locale, cached)
+  }
+  return cached
 }
 
 export const glossary: Check = {
@@ -949,8 +1073,41 @@ export const glossary: Check = {
   defaultSeverity: 'warning',
   description: 'A glossary term translated differently from the glossary.',
   * run(ctx) {
-    for (const entry of ctx.config.glossary)
-      yield* glossaryDiagnostics(ctx, entry)
+    if (ctx.config.glossary.length === 0)
+      return
+    const active = compileGlossaryEntries(ctx)
+    if (active.length === 0)
+      return
+    const getFiles = lazyFilesOf(ctx)
+    const targetCache = new Map<LocaleCode, LoweredValue | null>()
+    for (const [key, file] of keysByLayer(ctx)) {
+      const sourceMessage = readMessage(ctx, key, ctx.sourceLocale, file)
+      const source = sourceMessage?.locale === ctx.sourceLocale
+        ? sourceMessage.value
+        : undefined
+      if (typeof source !== 'string')
+        continue
+      const sourceLower = source.toLowerCase()
+      const sourceExactLower = !ambiguousCaseFold.test(source)
+      let fields: CheckLayer | undefined
+      targetCache.clear()
+      for (const { entry, sourceTerms, targets } of active) {
+        if (!matchesCompiled(sourceTerms, source, sourceLower, sourceExactLower))
+          continue
+        for (const { locale, expected, terms } of targets) {
+          const cached = readLoweredTarget(ctx, targetCache, key, locale, file)
+          if (!cached || matchesCompiled(terms, cached.value, cached.lower, cached.exactLower))
+            continue
+          fields ??= layerFor(getFiles(), sourceMessage!.resource, file)
+          yield {
+            key,
+            ...fields,
+            locale,
+            message: `"${key}" in ${locale} should use "${expected}" for "${entry.term}".`,
+          }
+        }
+      }
+    }
   },
 }
 

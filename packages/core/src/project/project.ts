@@ -3,7 +3,7 @@ import type { Setup } from '../resolve'
 import type { FileLayer } from '../resource-hosts'
 import type { KeySeparator } from '../types/config'
 import type { FileEvent, Host } from '../types/host'
-import type { CallBinding, Diagnostic, KeyString, LocaleCode, LocaleInfo, Message, MessageLayer, MessageLeaf, MessageNode, MessageTree, Resource, ResourceId, TextRange, Usage } from '../types/model'
+import type { CallBinding, Diagnostic, KeyString, LocaleCode, LocaleInfo, Message, MessageLayer, MessageLeaf, MessageNode, MessageTree, NodeRange, Resource, ResourceId, TextRange, Usage } from '../types/model'
 import type { FinderCache, FinderContext, HardString, HistoryContext, KeyFile, ParseResult, ResolutionQuery, ResolutionStep, ScanResult, SourceFile } from '../types/plugin'
 import type { Analysis, KeyInfo, KeyTarget, Project, ProjectChange, ProjectExplanation, ResourceNode, SearchMatch, SearchOptions, SourceKeyBinding, UsageMatch } from '../types/project'
 import type { MachineRecord, ReviewData, ReviewFilter, ReviewThread } from '../types/review'
@@ -175,6 +175,11 @@ interface MessageTable {
   needsExtraParents: boolean
 }
 
+interface HostBindingInfo {
+  readonly hosts: readonly string[]
+  readonly sourceResource: Resource | undefined
+}
+
 interface ResourceIndex {
   readonly global: MessageTable
   /** Messages owned by one source file, by that file's path. */
@@ -184,7 +189,8 @@ interface ResourceIndex {
   fileMessages?: ReadonlyMap<string, ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, readonly Message[]>>> | undefined
   /** Built on first use: the same messages by key and locale, for a lookup that does not name a file. */
   fileByKey?: ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, readonly Message[]>> | undefined
-  /** Built on first use: the source files that own a key, for a usage that has to know which layer it reads. */
+  /** Built on first use: per-host file-layer ownership info for `callBindingOf`. */
+  hostBindings?: ReadonlyMap<string, HostBindingInfo> | undefined
   /** For each key, the file-layer resources that hold it, one entry per resource. */
   readonly fileLayersByKey: ReadonlyMap<KeyString, readonly FileLayer[]>
 }
@@ -338,6 +344,7 @@ export function createProject(options: CreateProjectOptions): Project {
   let finderResults: { id: string, resources: string[] }[] = []
   let revision = 0
   let resourceRevision = 0
+  let resourceKeySetRevision = 0
   let reviewRevision = 0
   let historyRevision = 0
   let usageRevision = 0
@@ -358,20 +365,24 @@ export function createProject(options: CreateProjectOptions): Project {
   let reachInvalidation: 'all' | Set<string> | undefined = 'all'
   /** Keys whose messages a resource change touched, for per-message incremental checks. */
   let dirtyResourceKeys: 'all' | Set<KeyString> | undefined = 'all'
+  /** Source paths whose usages changed, for per-file incremental usage checks. */
+  let dirtyUsageFiles: 'all' | Set<string> | undefined = 'all'
+  /** Resource paths whose message ranges may have shifted, for refreshing auto-located diagnostics. */
+  let changedResourcePaths: 'all' | Set<string> | undefined = 'all'
   let resolved = new WeakMap<FileState, Usage[]>()
   const reviewFile = config.review.file
   let reviewText: string | undefined
   let reviewData: ReviewData = noReviews
   let reviewError: X18nError | undefined
-  // Short-lived read cache populated during `discover()` and consumed during `loadResources()`/`scanAll()`
-  // so files read by finders (such as SFC blocks) are not read from disk twice.
+  // Short-lived read cache populated during `discover()` and consumed during `scanPaths()`/`scanAll()`
+  // so files read by finders and `loadResources()` (such as SFC blocks) are not read from disk twice.
   let discoverReadCache: Map<string, string | undefined> | undefined
   let cachingDiscoverReads = false
-  const readHostFile = async (path: string): Promise<string | undefined> => {
+  const readHostFile = async (path: string, consume = false): Promise<string | undefined> => {
     if (discoverReadCache) {
       if (discoverReadCache.has(path)) {
         const cached = discoverReadCache.get(path)
-        if (!cachingDiscoverReads)
+        if (!cachingDiscoverReads && consume)
           discoverReadCache.delete(path)
         return cached
       }
@@ -885,30 +896,176 @@ export function createProject(options: CreateProjectOptions): Project {
     return fileLayersByKey
   }
 
-  /** Rebuilds only the file tables, nodes and layer entries a local block change touched, keeping the rest of the index. */
-  function patchBlockResourceIndex(previous: ResourceIndex, oldStates: readonly ResourceState[], newStates: readonly ResourceState[], next: ReadonlyMap<string, ResourceState>, hosts: ReadonlySet<string>): { readonly index: ResourceIndex, readonly dirtyKeys: ReadonlySet<KeyString> } {
+  function sameMessageContent(a: Message, b: Message): boolean {
+    return Object.is(a.value, b.value)
+      && a.description === b.description
+      && a.state === b.state
+      && a.label === b.label
+  }
+
+  function sameSet<T>(a: ReadonlySet<T>, b: ReadonlySet<T>): boolean {
+    if (a.size !== b.size)
+      return false
+    for (const item of b) {
+      if (!a.has(item))
+        return false
+    }
+    return true
+  }
+
+  function sameKeyPaths(
+    a: ReadonlyMap<KeyString, { namespace: string | undefined, path: string[] }>,
+    b: ReadonlyMap<KeyString, { namespace: string | undefined, path: string[] }>,
+  ): boolean {
+    if (a.size !== b.size)
+      return false
+    for (const [key, bp] of b) {
+      const ap = a.get(key)
+      if (!ap || ap.namespace !== bp.namespace || ap.path.length !== bp.path.length)
+        return false
+      for (let i = 0; i < bp.path.length; i++) {
+        if (ap.path[i] !== bp.path[i])
+          return false
+      }
+    }
+    return true
+  }
+
+  function diffResourcePair(
+    before: ResourceState,
+    after: ResourceState,
+    joiner: string,
+    hasTransforms: boolean,
+  ): { readonly afterTable: MessageTable, readonly afterNodes: Map<string, ResourceNode[]>, readonly dirtyKeys: Set<KeyString> } | undefined {
+    const beforeTable = createMessageTable()
+    indexResourceState(before, beforeTable, undefined, hasTransforms, joiner)
+    const afterTable = createMessageTable()
+    const afterNodes = new Map<string, ResourceNode[]>()
+    indexResourceState(after, afterTable, afterNodes, hasTransforms, joiner)
+    if (beforeTable.messages.size !== afterTable.messages.size
+      || beforeTable.hasSourceKeys !== afterTable.hasSourceKeys
+      || !sameSet(beforeTable.parents, afterTable.parents)
+      || !sameSet(beforeTable.arrays, afterTable.arrays)
+      || (hasTransforms && !sameKeyPaths(beforeTable.keyPaths, afterTable.keyPaths))) {
+      return undefined
+    }
+    const locale = after.resource.locale
+    const dirtyKeys = new Set<KeyString>()
+    for (const [key, afterByLocale] of afterTable.messages) {
+      const beforeList = beforeTable.messages.get(key)?.get(locale)
+      const afterList = afterByLocale.get(locale)
+      if (!beforeList || !afterList || beforeList.length !== afterList.length)
+        return undefined
+      for (let i = 0; i < afterList.length; i++) {
+        if (!sameMessageContent(beforeList[i]!, afterList[i]!)) {
+          dirtyKeys.add(key)
+          break
+        }
+      }
+    }
+    return { afterTable, afterNodes, dirtyKeys }
+  }
+
+  function patchGlobalNodes(
+    previousNodes: ReadonlyMap<string, ResourceNode[]>,
+    changedPaths: ReadonlySet<string>,
+    diffs: readonly { readonly after: ResourceState, readonly afterNodes: Map<string, ResourceNode[]> }[],
+    next: ReadonlyMap<string, ResourceState>,
+    joiner: string,
+    hasTransforms: boolean,
+  ): Map<string, ResourceNode[]> {
+    const nodes = new Map(previousNodes)
+    for (const path of changedPaths) {
+      let count = 0
+      for (const state of next.values()) {
+        if (state.resource.path === path)
+          count++
+      }
+      const hostNodes = count === 1
+        ? (diffs.find(d => d.after.resource.path === path)?.afterNodes.get(path) ?? [])
+        : rebuildHostNodes(path, next, joiner, hasTransforms)
+      if (hostNodes.length > 0)
+        nodes.set(path, hostNodes)
+      else
+        nodes.delete(path)
+    }
+    return nodes
+  }
+
+  /** Patches global messages and nodes in place when a global resource edit kept its key/parent/array structure intact. */
+  function patchGlobalResourceIndex(
+    previous: ResourceIndex,
+    oldStates: readonly ResourceState[],
+    next: ReadonlyMap<string, ResourceState>,
+  ): { readonly index: ResourceIndex, readonly dirtyKeys: ReadonlySet<KeyString>, readonly changedPaths: ReadonlySet<string> } | undefined {
     const joiner = keyJoiner(config.keySeparator)
     const hasTransforms = transforms.length > 0
-    const oldKeys = new Map<ResourceId, KeyString[]>(oldStates.map(state => [
-      state.resource.id,
-      keysOfResource(state, joiner, hasTransforms),
-    ]))
-    const newKeys = new Map<ResourceId, KeyString[]>(newStates.map(state => [
-      state.resource.id,
-      keysOfResource(state, joiner, hasTransforms),
-    ]))
-    const changedIds = new Set([
-      ...oldKeys.keys(),
-      ...newKeys.keys(),
-    ])
-    const dirtyKeys = new Set([
-      ...[
-        ...oldKeys.values(),
-      ].flat(),
-      ...[
-        ...newKeys.values(),
-      ].flat(),
-    ])
+    const diffs: { readonly after: ResourceState, readonly afterTable: MessageTable, readonly afterNodes: Map<string, ResourceNode[]> }[] = []
+    const dirtyKeys = new Set<KeyString>()
+    const changedPaths = new Set<string>()
+    for (const before of oldStates) {
+      const after = next.get(before.resource.id)
+      if (!after)
+        return undefined
+      const diff = diffResourcePair(before, after, joiner, hasTransforms)
+      if (!diff)
+        return undefined
+      diffs.push({ after, afterTable: diff.afterTable, afterNodes: diff.afterNodes })
+      for (const key of diff.dirtyKeys)
+        dirtyKeys.add(key)
+      changedPaths.add(after.resource.path)
+    }
+    for (const { after, afterTable } of diffs) {
+      const locale = after.resource.locale
+      const id = after.resource.id
+      for (const [key, afterByLocale] of afterTable.messages) {
+        const afterMsg = afterByLocale.get(locale)![0]!
+        const targetByLocale = previous.global.messages.get(key)
+        const existing = targetByLocale?.get(locale)
+        if (!targetByLocale || !existing)
+          return undefined
+        targetByLocale.set(locale, existing.length === 1
+          ? [afterMsg]
+          : existing.map(item => item.resource === id
+              ? afterMsg
+              : item))
+      }
+    }
+    return {
+      index: {
+        ...previous,
+        nodes: patchGlobalNodes(previous.nodes, changedPaths, diffs, next, joiner, hasTransforms),
+      },
+      dirtyKeys,
+      changedPaths,
+    }
+  }
+
+  /** Rebuilds only the file tables, nodes and layer entries a local block change touched, keeping the rest of the index. */
+  function patchBlockResourceIndex(previous: ResourceIndex, oldStates: readonly ResourceState[], newStates: readonly ResourceState[], next: ReadonlyMap<string, ResourceState>, hosts: ReadonlySet<string>): { readonly index: ResourceIndex, readonly dirtyKeys: ReadonlySet<KeyString>, readonly keySetUnchanged: boolean } {
+    const joiner = keyJoiner(config.keySeparator)
+    const hasTransforms = transforms.length > 0
+    let keySetUnchanged = oldStates.length === newStates.length
+    let dirtyKeys: Set<KeyString> | undefined
+    if (keySetUnchanged) {
+      const valueDirty = new Set<KeyString>()
+      for (const before of oldStates) {
+        const after = next.get(before.resource.id)
+        if (!after || before.error || after.error || before.resource.locale !== after.resource.locale || before.resource.namespace !== after.resource.namespace || before.resource.keySeparator !== after.resource.keySeparator) {
+          keySetUnchanged = false
+          break
+        }
+        const diff = diffResourcePair(before, after, joiner, hasTransforms)
+        if (!diff) {
+          keySetUnchanged = false
+          break
+        }
+        for (const key of diff.dirtyKeys)
+          valueDirty.add(key)
+      }
+      if (keySetUnchanged)
+        dirtyKeys = valueDirty
+    }
     const files = new Map(previous.files)
     const nodes = new Map(previous.nodes)
     for (const host of hosts) {
@@ -923,23 +1080,58 @@ export function createProject(options: CreateProjectOptions): Project {
       else
         nodes.delete(host)
     }
+    if (keySetUnchanged && dirtyKeys) {
+      return {
+        index: {
+          global: previous.global,
+          files,
+          nodes,
+          fileLayersByKey: previous.fileLayersByKey,
+        },
+        dirtyKeys,
+        keySetUnchanged: true,
+      }
+    }
+    const oldKeys = new Map<ResourceId, KeyString[]>(oldStates.map(state => [
+      state.resource.id,
+      keysOfResource(state, joiner, hasTransforms),
+    ]))
+    const newKeys = new Map<ResourceId, KeyString[]>(newStates.map(state => [
+      state.resource.id,
+      keysOfResource(state, joiner, hasTransforms),
+    ]))
+    const changedIds = new Set([
+      ...oldKeys.keys(),
+      ...newKeys.keys(),
+    ])
+    const allTouchedKeys = new Set([
+      ...[
+        ...oldKeys.values(),
+      ].flat(),
+      ...[
+        ...newKeys.values(),
+      ].flat(),
+    ])
     return {
       index: {
         global: previous.global,
         files,
         nodes,
-        fileLayersByKey: patchBlockLayers(previous.fileLayersByKey, dirtyKeys, newKeys, newStates, changedIds, next, state => keysOfResource(state, joiner, hasTransforms)),
+        fileLayersByKey: patchBlockLayers(previous.fileLayersByKey, allTouchedKeys, newKeys, newStates, changedIds, next, state => keysOfResource(state, joiner, hasTransforms)),
       },
-      dirtyKeys,
+      dirtyKeys: allTouchedKeys,
+      keySetUnchanged: false,
     }
   }
 
-  /** Detects a local block change whose index can be patched per host instead of rebuilding the whole resource index. */
-  function blockResourceChange(next: ReadonlyMap<string, ResourceState>, reread: ReadonlySet<string> | 'all'): { readonly incremental: boolean, readonly changedOld: ResourceState[], readonly changedNew: ResourceState[] } {
+  type ResourceChangeKind = 'none' | 'block' | 'global' | 'full'
+
+  /** Classifies a resource update so local block edits and value-only global locale edits can patch incrementally. */
+  function classifyResourceChange(next: ReadonlyMap<string, ResourceState>, reread: ReadonlySet<string> | 'all'): { readonly kind: ResourceChangeKind, readonly changedOld: ResourceState[], readonly changedNew: ResourceState[] } {
     const changedOld: ResourceState[] = []
     const changedNew: ResourceState[] = []
     if (resourceIndex === undefined || reread === 'all')
-      return { incremental: false, changedOld, changedNew }
+      return { kind: 'full', changedOld, changedNew }
     const ids = new Set([
       ...resourceStates.keys(),
       ...next.keys(),
@@ -954,16 +1146,31 @@ export function createProject(options: CreateProjectOptions): Project {
       if (after !== undefined)
         changedNew.push(after)
     }
+    if (changedOld.length === 0 && changedNew.length === 0)
+      return { kind: 'none', changedOld, changedNew }
     const changed = [
       ...changedOld,
       ...changedNew,
     ]
     const localFile = (resource: Resource): boolean => resource.layer === 'file' && resource.hosts === undefined && resource.file !== undefined && resource.file === resource.path && reread.has(resource.path)
-    return {
-      incremental: changed.every(state => localFile(state.resource)),
-      changedOld,
-      changedNew,
+    if (changed.every(state => localFile(state.resource)))
+      return { kind: 'block', changedOld, changedNew }
+    if (changedOld.length === changedNew.length && changedOld.every((before) => {
+      const after = next.get(before.resource.id)
+      return after !== undefined
+        && !before.error
+        && !after.error
+        && before.resource.layer === 'global'
+        && after.resource.layer === 'global'
+        && before.resource.path === after.resource.path
+        && reread.has(after.resource.path)
+        && before.resource.locale === after.resource.locale
+        && before.resource.namespace === after.resource.namespace
+        && before.resource.keySeparator === after.resource.keySeparator
+    })) {
+      return { kind: 'global', changedOld, changedNew }
     }
+    return { kind: 'full', changedOld, changedNew }
   }
 
   /** Recomputes the locales and fallbacks from the current resources. */
@@ -985,7 +1192,116 @@ export function createProject(options: CreateProjectOptions): Project {
     fallbacks = resolveFallbacks(config.localeFallbacks, locales, sourceLocale)
   }
 
-  async function loadResources(candidates: readonly Candidate[], reread: ReadonlySet<string> | 'all'): Promise<boolean> {
+  function sameLocaleSetup(
+    previousNamespaced: boolean,
+    previousLocale: LocaleCode,
+    previousLocales: readonly LocaleCode[],
+    previousFallbacks: Readonly<Record<LocaleCode, LocaleCode>>,
+  ): boolean {
+    return previousNamespaced === namespaced
+      && previousLocale === sourceLocale
+      && previousLocales.length === locales.length
+      && previousLocales.every((locale, i) => locale === locales[i])
+      && Object.keys(previousFallbacks).length === Object.keys(fallbacks).length
+      && Object.entries(previousFallbacks).every(([locale, fallback]) => fallbacks[locale] === fallback)
+  }
+
+  function partitionCandidates(candidates: readonly Candidate[], reread: ReadonlySet<string> | 'all'): {
+    readonly order: { id: string, previous: ResourceState | undefined }[]
+    readonly pending: { candidate: Candidate, id: string, text: string }[]
+  } {
+    // Kept in candidate order, which callers see; a pending entry is parsed once executed files have run.
+    const order: { id: string, previous: ResourceState | undefined }[] = []
+    const pending: { candidate: Candidate, id: string, text: string }[] = []
+    for (const candidate of candidates) {
+      const text = fileTexts.get(candidate.path)
+      if (text === undefined)
+        continue
+      const id = resourceIdOf(candidate)
+      const previous = resourceStates.get(id)
+      // An executed file also re-runs when it is reread, since what it imports may have changed.
+      const isReread = reread === 'all' || reread.has(candidate.path)
+      const rerun = candidate.execute && isReread
+      const hosts = ownerList(candidate.layer ?? 'global', candidate.file, candidate.hosts)
+      const sameHosts = previous === undefined || resourceHosts(previous.resource).join('\u0000') === hosts.join('\u0000')
+      const sameMeta = previous !== undefined
+        && !rerun
+        && sameHosts
+        && previous.execute === candidate.execute
+        && previous.resource.locale === candidate.locale
+        && previous.resource.namespace === candidate.namespace
+        && previous.resource.keySeparator === candidate.keySeparator
+        && previous.offset === (candidate.block?.range.start ?? 0)
+      if (sameMeta && !isReread && previous.resource.block?.range.end === candidate.block?.range.end) {
+        order.push({ id, previous })
+        continue
+      }
+      const content = candidate.block
+        ? text.slice(candidate.block.range.start, candidate.block.range.end)
+        : text
+      if (sameMeta && previous.hash === hashText(content)) {
+        order.push({ id, previous })
+      }
+      else {
+        order.push({ id, previous: undefined })
+        pending.push({ candidate, id, text })
+      }
+    }
+    return { order, pending }
+  }
+
+  function applyResourcePatch(
+    initialKind: ResourceChangeKind,
+    priorIndex: ResourceIndex | undefined,
+    changedOld: readonly ResourceState[],
+    changedNew: readonly ResourceState[],
+    next: ReadonlyMap<string, ResourceState>,
+  ): { readonly kind: ResourceChangeKind, readonly keySetChanged: boolean } {
+    let kind = initialKind
+    let keySetChanged = true
+    if (kind === 'global' && priorIndex !== undefined) {
+      const patched = patchGlobalResourceIndex(priorIndex, changedOld, next)
+      if (patched) {
+        resourceIndex = patched.index
+        markDirtyResourceKeys(patched.dirtyKeys)
+        markChangedResourcePaths(patched.changedPaths)
+        return { kind: 'global', keySetChanged: false }
+      }
+      kind = 'full'
+    }
+    else if (kind === 'block' && priorIndex !== undefined) {
+      const hosts = new Set([
+        ...changedOld.map(state => state.resource.path),
+        ...changedNew.map(state => state.resource.path),
+      ])
+      const patched = patchBlockResourceIndex(priorIndex, changedOld, changedNew, next, hosts)
+      resourceIndex = patched.index
+      for (const host of hosts) {
+        const fileState = files.get(host)
+        if (fileState)
+          resolved.delete(fileState)
+      }
+      invalidateReach(hosts)
+      markDirtyResourceKeys(patched.dirtyKeys)
+      markChangedResourcePaths(hosts)
+      return { kind: 'block', keySetChanged: !patched.keySetUnchanged }
+    }
+    else {
+      kind = 'full'
+    }
+    resolver = createUsageResolver(config, namespaced, normalizers)
+    resolved = new WeakMap()
+    resourceIndex = undefined
+    usageIndex = undefined
+    invalidateReach('all')
+    markDirtyResourceKeys('all')
+    markDirtyUsageFiles('all')
+    markChangedResourcePaths('all')
+    keySetChanged = true
+    return { kind, keySetChanged }
+  }
+
+  async function loadResources(candidates: readonly Candidate[], reread: ReadonlySet<string> | 'all'): Promise<ResourceChangeKind> {
     const next = new Map<string, ResourceState>()
     const paths = [
       ...new Set(candidates.map(c => c.path)),
@@ -1001,31 +1317,12 @@ export function createProject(options: CreateProjectOptions): Project {
     })
     const previousNamespaced = namespaced
     namespaced = config.namespace.separator !== '.' && candidates.some(c => c.namespace !== undefined)
-    await Promise.all(candidates.map(candidate => registry.loadFormatFor(candidate.path, candidate.format)))
-    // Kept in candidate order, which callers see; a pending entry is parsed once executed files have run.
-    const order: { id: string, previous: ResourceState | undefined }[] = []
-    const pending: { candidate: Candidate, id: string, text: string }[] = []
-    for (const candidate of candidates) {
-      const text = fileTexts.get(candidate.path)
-      if (text === undefined)
-        continue
-      const id = resourceIdOf(candidate)
-      const previous = resourceStates.get(id)
-      const content = candidate.block
-        ? text.slice(candidate.block.range.start, candidate.block.range.end)
-        : text
-      // An executed file also re-runs when it is reread, since what it imports may have changed.
-      const rerun = candidate.execute && (reread === 'all' || reread.has(candidate.path))
-      const hosts = ownerList(candidate.layer ?? 'global', candidate.file, candidate.hosts)
-      const sameHosts = previous === undefined || resourceHosts(previous.resource).join('\u0000') === hosts.join('\u0000')
-      if (previous && !rerun && sameHosts && previous.execute === candidate.execute && previous.hash === hashText(content) && previous.resource.locale === candidate.locale && previous.resource.namespace === candidate.namespace && previous.resource.keySeparator === candidate.keySeparator && previous.offset === (candidate.block?.range.start ?? 0)) {
-        order.push({ id, previous })
-      }
-      else {
-        order.push({ id, previous: undefined })
-        pending.push({ candidate, id, text })
-      }
-    }
+    const formatsToLoad = reread === 'all'
+      ? candidates
+      : candidates.filter(candidate => reread.has(candidate.path) || !resourceStates.has(resourceIdOf(candidate)))
+    if (formatsToLoad.length > 0)
+      await Promise.all(formatsToLoad.map(candidate => registry.loadFormatFor(candidate.path, candidate.format)))
+    const { order, pending } = partitionCandidates(candidates, reread)
     const run = host.executeModule
     const executed = new Map<string, Executed>()
     if (run) {
@@ -1039,9 +1336,7 @@ export function createProject(options: CreateProjectOptions): Project {
     ]))
     for (const { id, previous } of order)
       next.set(id, previous ?? parsed.get(id)!)
-    const change = blockResourceChange(next, reread)
-    let incremental = change.incremental
-    const { changedOld, changedNew } = change
+    const change = classifyResourceChange(next, reread)
     const priorIndex = resourceIndex
     resourceStates.clear()
     resourcePathsSet.clear()
@@ -1052,57 +1347,39 @@ export function createProject(options: CreateProjectOptions): Project {
       if (state.resource.block)
         blockPathsSet.add(state.resource.path)
     }
-    if (incremental && previousNamespaced === namespaced && changedOld.length === 0 && changedNew.length === 0) {
+    if (change.kind === 'none' && previousNamespaced === namespaced) {
       textRevision++
-      return true
+      return 'none'
     }
 
     const previousLocale = sourceLocale
     const previousLocales = [...locales]
     const previousFallbacks = fallbacks
     resolveResourceLocales()
-    if (previousNamespaced !== namespaced
-      || previousLocale !== sourceLocale
-      || previousLocales.length !== locales.length
-      || previousLocales.some((locale, i) => locale !== locales[i])
-      || Object.keys(previousFallbacks).length !== Object.keys(fallbacks).length
-      || Object.entries(previousFallbacks).some(([locale, fallback]) => fallbacks[locale] !== fallback)) {
-      incremental = false
-    }
-    resolver = createUsageResolver(config, namespaced, normalizers)
-    resolved = new WeakMap()
-    if (incremental && priorIndex !== undefined) {
-      const hosts = new Set([
-        ...changedOld.map(state => state.resource.path),
-        ...changedNew.map(state => state.resource.path),
-      ])
-      const patched = patchBlockResourceIndex(priorIndex, changedOld, changedNew, next, hosts)
-      resourceIndex = patched.index
-      invalidateReach(hosts)
-      markDirtyResourceKeys(patched.dirtyKeys)
-    }
-    else {
-      resourceIndex = undefined
-      usageIndex = undefined
-      invalidateReach('all')
-      markDirtyResourceKeys('all')
-    }
+    const initialKind: ResourceChangeKind = sameLocaleSetup(previousNamespaced, previousLocale, previousLocales, previousFallbacks)
+      ? change.kind
+      : 'full'
+    const { kind, keySetChanged } = applyResourcePatch(initialKind, priorIndex, change.changedOld, change.changedNew, next)
+    if (keySetChanged)
+      resourceKeySetRevision++
     resourceRevision++
     textRevision++
-    // The planner is synchronous: a new file's format has to be loaded before it asks for it.
-    const namespaces = new Set([
-      undefined,
-      ...[
-        ...resourceStates.values(),
-      ].map(state => state.resource.namespace),
-    ])
-    await Promise.all([...namespaces].map((namespace) => {
-      const path = newResourcePath(sourceLocale, namespace, undefined)
-      return path
-        ? registry.loadFormatFor(path)
-        : undefined
-    }))
-    return incremental
+    if (kind === 'full' || keySetChanged) {
+      // The planner is synchronous: a new file's format has to be loaded before it asks for it.
+      const namespaces = new Set([
+        undefined,
+        ...[
+          ...resourceStates.values(),
+        ].map(state => state.resource.namespace),
+      ])
+      await Promise.all([...namespaces].map((namespace) => {
+        const path = newResourcePath(sourceLocale, namespace, undefined)
+        return path
+          ? registry.loadFormatFor(path)
+          : undefined
+      }))
+    }
+    return kind
   }
 
   // ---- Scanning ----
@@ -1210,7 +1487,7 @@ export function createProject(options: CreateProjectOptions): Project {
     const cacheKeys = new Map<string, string>()
     const changed: string[] = []
     await forEachLimit(paths, ioConcurrency, async (path) => {
-      const text = await readHostFile(path)
+      const text = await readHostFile(path, true)
       if (text === undefined) {
         if (deleteFileState(path))
           changed.push(path)
@@ -1303,15 +1580,18 @@ export function createProject(options: CreateProjectOptions): Project {
   function indexResourceState(
     state: ResourceState,
     table: MessageTable,
-    nodes: Map<string, ResourceNode[]>,
+    nodes: Map<string, ResourceNode[]> | undefined,
     hasTransforms: boolean,
     configJoiner: string,
     keys?: Set<KeyString>,
   ): void {
     const { messages, keyPaths, parents, arrays } = table
     const { resource } = state
-    const fileNodes = nodes.get(resource.path) ?? []
-    nodes.set(resource.path, fileNodes)
+    let fileNodes: ResourceNode[] | undefined
+    if (nodes !== undefined) {
+      fileNodes = nodes.get(resource.path) ?? []
+      nodes.set(resource.path, fileNodes)
+    }
     const offset = state.offset
     const separator = keySeparatorOf(resource, config.keySeparator)
     const ns = namespaced
@@ -1351,6 +1631,17 @@ export function createProject(options: CreateProjectOptions): Project {
           : keyIdFor(resource, path))
       }
     }
+    const recordNode = (key: KeyString, range: NodeRange | undefined, leaf: boolean): void => {
+      if (range && fileNodes !== undefined) {
+        fileNodes.push({
+          key,
+          range,
+          leaf,
+          locale: resource.locale,
+          path: resource.path,
+        })
+      }
+    }
     const visit = (tree: MessageTree | readonly MessageNode[], stored: string[], keyPrefix: string, idPrefix: string, hasSplit: boolean): void => {
       for (const [segment, child] of Object.entries(tree)) {
         const path = [...stored, segment]
@@ -1372,16 +1663,9 @@ export function createProject(options: CreateProjectOptions): Project {
               ? `${idPrefix}\u0000${segment}`
               : segment)
         const range = shiftNodeRange(state.ranges.get(id), offset)
-        if (range) {
-          fileNodes.push({
-            key,
-            range,
-            leaf: isMessageLeaf(child),
-            locale: resource.locale,
-            path: resource.path,
-          })
-        }
-        if (isMessageLeaf(child)) {
+        const leaf = isMessageLeaf(child)
+        recordNode(key, range, leaf)
+        if (leaf) {
           recordLeaf(key, child, storedPath, id, range, path, splitHere)
         }
         else {
@@ -1464,26 +1748,29 @@ export function createProject(options: CreateProjectOptions): Project {
     }
   }
 
+  function mergeInvalidation<T>(current: 'all' | Set<T> | undefined, items: Iterable<T> | 'all'): 'all' | Set<T> {
+    if (items === 'all' || current === 'all')
+      return 'all'
+    const next = current ?? new Set<T>()
+    for (const item of items)
+      next.add(item)
+    return next
+  }
+
   function invalidateReach(paths: Iterable<string> | 'all'): void {
-    if (paths === 'all' || reachInvalidation === 'all') {
-      reachInvalidation = 'all'
-      return
-    }
-    const next = reachInvalidation ?? new Set<string>()
-    for (const path of paths)
-      next.add(path)
-    reachInvalidation = next
+    reachInvalidation = mergeInvalidation(reachInvalidation, paths)
   }
 
   function markDirtyResourceKeys(keys: Iterable<KeyString> | 'all'): void {
-    if (keys === 'all' || dirtyResourceKeys === 'all') {
-      dirtyResourceKeys = 'all'
-      return
-    }
-    const next = dirtyResourceKeys ?? new Set<KeyString>()
-    for (const key of keys)
-      next.add(key)
-    dirtyResourceKeys = next
+    dirtyResourceKeys = mergeInvalidation(dirtyResourceKeys, keys)
+  }
+
+  function markDirtyUsageFiles(paths: Iterable<string> | 'all'): void {
+    dirtyUsageFiles = mergeInvalidation(dirtyUsageFiles, paths)
+  }
+
+  function markChangedResourcePaths(paths: Iterable<string> | 'all'): void {
+    changedResourcePaths = mergeInvalidation(changedResourcePaths, paths)
   }
 
   function resIdx(): ResourceIndex {
@@ -1535,6 +1822,47 @@ export function createProject(options: CreateProjectOptions): Project {
     })
   }
 
+  function hostBindingsOf(index: ResourceIndex): ReadonlyMap<string, HostBindingInfo> {
+    if (index.hostBindings)
+      return index.hostBindings
+    const byHost = new Map<string, Resource[]>()
+    for (const state of resourceStates.values()) {
+      const resource = state.resource
+      if (resource.layer !== 'file')
+        continue
+      for (const host of resourceHosts(resource)) {
+        let list = byHost.get(host)
+        if (!list) {
+          list = []
+          byHost.set(host, list)
+        }
+        list.push(resource)
+      }
+    }
+    const bindings = new Map<string, HostBindingInfo>()
+    for (const [host, owned] of byHost) {
+      const hostSet = new Set<string>()
+      let sourceResource: Resource | undefined
+      let sourceCount = 0
+      for (const item of owned) {
+        for (const h of resourceHosts(item))
+          hostSet.add(h)
+        if (item.locale === sourceLocale) {
+          sourceResource = item
+          sourceCount++
+        }
+      }
+      bindings.set(host, {
+        hosts: [...hostSet].sort(),
+        sourceResource: sourceCount === 1
+          ? sourceResource
+          : undefined,
+      })
+    }
+    index.hostBindings = bindings
+    return bindings
+  }
+
   function callBindingOf(usage: Usage): CallBinding {
     const host = usage.layer === 'file'
       ? usage.file
@@ -1544,19 +1872,13 @@ export function createProject(options: CreateProjectOptions): Project {
         ? usage.scopeNamespace
         : splitNamespace(usage.key, true).namespace
       : undefined
-    let resource: Resource | undefined
-    let hosts: readonly string[] | undefined
-    if (host !== undefined) {
-      const owned = [
-        ...resourceStates.values(),
-      ].map(state => state.resource).filter(item => item.layer === 'file' && resourceHosts(item).includes(host))
-      hosts = [
-        ...new Set(owned.flatMap(resourceHosts)),
-      ].sort()
-      const inLocale = owned.filter(item => item.locale === sourceLocale)
-      if (inLocale.length === 1)
-        resource = inLocale[0]
-    }
+    const info = host === undefined
+      ? undefined
+      : hostBindingsOf(resIdx()).get(host)
+    const resource = info?.sourceResource
+    const hosts = host === undefined
+      ? undefined
+      : info?.hosts ?? []
     return {
       layer: usage.layer,
       ...host === undefined
@@ -1952,6 +2274,7 @@ export function createProject(options: CreateProjectOptions): Project {
       return {
         revision,
         resourceRevision,
+        resourceKeySetRevision,
         reviewRevision,
         historyRevision,
         usageRevision,
@@ -2015,6 +2338,14 @@ export function createProject(options: CreateProjectOptions): Project {
         dirtyResourceKeys,
         clearDirtyResourceKeys() {
           dirtyResourceKeys = undefined
+        },
+        dirtyUsageFiles,
+        clearDirtyUsageFiles() {
+          dirtyUsageFiles = undefined
+        },
+        changedResourcePaths,
+        clearChangedResourcePaths() {
+          changedResourcePaths = undefined
         },
         clearDirtyUsageKeys() {
           ui.dirtyUsageKeys.clear()
@@ -2354,12 +2685,21 @@ export function createProject(options: CreateProjectOptions): Project {
         if (nextState)
           addUsageKeys(touched, addFileToUsageIndex(ui, path, nextState, true))
       }
-      if (deletedPaths.length > 0 || changedSourcePaths.length > 0)
+      if (deletedPaths.length > 0 || changedSourcePaths.length > 0) {
+        markDirtyUsageFiles([
+          ...deletedPaths,
+          ...changedSourcePaths,
+        ])
         usageRevision++
+      }
       return
     }
     if (deletedPaths.length === 0 && changedSourcePaths.length === 0)
       return
+    markDirtyUsageFiles([
+      ...deletedPaths,
+      ...changedSourcePaths,
+    ])
     usageRevision++
     if (oldUnindexed) {
       for (const [path, state] of oldUnindexed)
@@ -2372,7 +2712,7 @@ export function createProject(options: CreateProjectOptions): Project {
     }
   }
 
-  async function reloadTouchedResources(structural: boolean, paths: ReadonlySet<string>, touched: Set<KeyString>): Promise<boolean> {
+  async function reloadTouchedResources(structural: boolean, paths: ReadonlySet<string>, touched: Set<KeyString>): Promise<ResourceChangeKind> {
     collectResourceTouched(paths, touched)
     const ui = usageIndex
     if (ui) {
@@ -2397,7 +2737,7 @@ export function createProject(options: CreateProjectOptions): Project {
 
   function updateUsageAfterResourceChange(
     touchesResources: boolean,
-    incrementalBlock: boolean,
+    resourceChange: ResourceChangeKind,
     deletedPaths: readonly string[],
     changedSourcePaths: readonly string[],
     oldUnindexed: ReadonlyMap<string, FileState> | undefined,
@@ -2410,7 +2750,11 @@ export function createProject(options: CreateProjectOptions): Project {
       return
     }
     collectResourceTouched(paths, touched)
-    if (incrementalBlock) {
+    if (resourceChange === 'none' || resourceChange === 'global') {
+      applySourceUpdateToIndex(deletedPaths, changedSourcePaths, oldUnindexed, touched)
+      return
+    }
+    if (resourceChange === 'block') {
       applySourceUpdateToIndex(deletedPaths, changedSourcePaths, oldUnindexed, touched)
       if (scanTargets.length === 0)
         usageRevision++
@@ -2421,6 +2765,7 @@ export function createProject(options: CreateProjectOptions): Project {
       for (const path of scanTargets)
         addUsageKeys(touched, built.usagesByFile.get(path))
     }
+    markDirtyUsageFiles('all')
     usageRevision++
   }
 
@@ -2429,55 +2774,71 @@ export function createProject(options: CreateProjectOptions): Project {
     const run = current.then(async () => {
       if (events.length === 0)
         return undefined
-      const paths = new Set(events.map(event => event.path))
-      const reviewKeys = paths.has(reviewFile)
-        ? await reloadReviews()
-        : []
-      // An edited source file stays a source file; only other files with a format may have become resources.
-      const maybeResource = (path: string): boolean => path !== reviewFile && !resourcePathsSet.has(path) && registry.formatIdFor(path) !== undefined && !usageEligible(path)
-      // Block ranges move when their file changes; only the finders know the new ones.
-      let structural = events.some(event => event.type !== 'change' || maybeResource(event.path) || blockPathsSet.has(event.path))
-      // A file that gains its first block was a plain source file until now: ask the finders whether one is in its text.
-      if (!structural && blockFinders.length > 0) {
-        for (const event of events) {
-          if (event.type !== 'change' || blockPathsSet.has(event.path))
-            continue
-          const text = await readHostFile(event.path)
-          if (text !== undefined && blockFinders.some(finder => finder.holdsBlock?.(text) === true)) {
-            structural = true
-            break
+      const prevCache = discoverReadCache
+      const prevCaching = cachingDiscoverReads
+      discoverReadCache = new Map()
+      cachingDiscoverReads = true
+      try {
+        const paths = new Set(events.map(event => event.path))
+        const reviewKeys = paths.has(reviewFile)
+          ? await reloadReviews()
+          : []
+        // An edited source file stays a source file; only other files with a format may have become resources.
+        const maybeResource = (path: string): boolean => path !== reviewFile && !resourcePathsSet.has(path) && registry.formatIdFor(path) !== undefined && !usageEligible(path)
+        // Block ranges move when their file changes; only the finders know the new ones.
+        let structural = events.some(event => event.type !== 'change' || maybeResource(event.path) || blockPathsSet.has(event.path))
+        // A file that gains its first block was a plain source file until now: ask the finders whether one is in its text.
+        if (!structural && blockFinders.length > 0) {
+          for (const event of events) {
+            if (event.type !== 'change' || blockPathsSet.has(event.path))
+              continue
+            const text = await readHostFile(event.path)
+            if (text !== undefined && blockFinders.some(finder => finder.holdsBlock?.(text) === true)) {
+              structural = true
+              break
+            }
           }
         }
+        const touchesResources = structural || [...paths].some(path => resourcePathsSet.has(path))
+        const touched = new Set<KeyString>(reviewKeys)
+        const resourceChange: ResourceChangeKind = touchesResources
+          ? await reloadTouchedResources(structural, paths, touched)
+          : 'none'
+        cachingDiscoverReads = false
+        const scanTargets = [...paths].filter(path => usageEligible(path) || files.has(path))
+        const oldUnindexed = !touchesResources && !usageIndex && scanTargets.length > 0
+          ? new Map(scanTargets.flatMap((path) => {
+              const state = files.get(path)
+              return state
+                ? [
+                    [path, state] as const,
+                  ]
+                : []
+            }))
+          : undefined
+        const deletedPaths = events.filter(event => event.type === 'delete' && deleteFileState(event.path)).map(event => event.path)
+        const toScan = scanTargets.filter(path => events.some(event => event.path === path && event.type !== 'delete'))
+        const changedSourcePaths = await scanPaths(toScan)
+        if (deletedPaths.length > 0 || changedSourcePaths.length > 0) {
+          invalidateReach([
+            ...deletedPaths,
+            ...changedSourcePaths,
+          ])
+        }
+        updateUsageAfterResourceChange(touchesResources, resourceChange, deletedPaths, changedSourcePaths, oldUnindexed, touched, paths, scanTargets)
+        revision++
+        const change: ProjectChange = {
+          revision,
+          paths: [...paths],
+          keys: [...touched],
+        }
+        emit(change)
+        return change
       }
-      const touchesResources = structural || [...paths].some(path => resourcePathsSet.has(path))
-      const touched = new Set<KeyString>(reviewKeys)
-      const incrementalBlock = touchesResources
-        ? await reloadTouchedResources(structural, paths, touched)
-        : false
-      const scanTargets = [...paths].filter(path => usageEligible(path) || files.has(path))
-      const oldUnindexed = !touchesResources && !usageIndex && scanTargets.length > 0
-        ? new Map(scanTargets.flatMap((path) => {
-            const state = files.get(path)
-            return state
-              ? [
-                  [path, state] as const,
-                ]
-              : []
-          }))
-        : undefined
-      const deletedPaths = events.filter(event => event.type === 'delete' && deleteFileState(event.path)).map(event => event.path)
-      const toScan = scanTargets.filter(path => events.some(event => event.path === path && event.type !== 'delete'))
-      const changedSourcePaths = await scanPaths(toScan)
-      invalidateReach(paths)
-      updateUsageAfterResourceChange(touchesResources, incrementalBlock, deletedPaths, changedSourcePaths, oldUnindexed, touched, paths, scanTargets)
-      revision++
-      const change: ProjectChange = {
-        revision,
-        paths: [...paths],
-        keys: [...touched],
+      finally {
+        cachingDiscoverReads = prevCaching
+        discoverReadCache = prevCache
       }
-      emit(change)
-      return change
     })
     current = run.then(() => undefined, () => undefined)
     return run

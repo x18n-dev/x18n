@@ -1,7 +1,7 @@
 import type { CheckSetting, JsonValue, UserConfig } from '@x18n/core'
 import { describe, expect, it } from 'vitest'
 import { allChecks } from '../src/checks'
-import { doubleBraces, nesting, placeholders } from '../src/placeholders'
+import { doubleBraces, icu, nesting, placeholders } from '../src/placeholders'
 import { createTestProject, json } from './_utils'
 
 describe('built-in check ids', () => {
@@ -824,5 +824,248 @@ const { t } = useI18n({ useScope: 'local' })
     expect(diagnostics.filter(d => d.code === 'glossary')).toEqual([])
     expect(diagnostics.filter(d => d.code === 'redundant-translation')).toEqual([])
     expect(diagnostics.filter(d => d.code === 'identical-to-source')).toEqual([])
+  })
+})
+
+describe('glossary Unicode boundary and case-folding edge cases', () => {
+  it('enforces whole-word boundaries, unspaced scripts, forms, note-only entries, and Unicode simple case folding', async () => {
+    const { project } = await createTestProject({
+      'locales/en.json': json({
+        whole: 'Go Home now',
+        compound: 'Open Homepage',
+        brand: 'Use x18n everywhere',
+        longS: 'Pre\u017Fs enter',
+        greek: 'Value \u03C3 here',
+        micro: 'Unit \u00B5m',
+        cjk: 'Use key',
+        multi: 'Home with x18n',
+      }),
+      'locales/de.json': json({
+        whole: 'Startseite jetzt',
+        compound: 'Homepage oeffnen',
+        brand: 'Nutze X18N ueberall',
+        longS: 'Druecken',
+        greek: 'Wert \u03C2 hier',
+        micro: 'Einheit \u03BCm',
+        cjk: 'Taste',
+        multi: 'Startseite ohne Name',
+      }),
+      'locales/ko.json': json({
+        whole: '홈으로',
+        compound: '홈페이지',
+        brand: 'x18n에 오신 것을 환영합니다',
+        longS: '누르세요',
+        greek: '\u03C3 값',
+        micro: '\u03BCm 단위',
+        cjk: '키를 누르세요',
+        multi: '홈으로 x18n',
+      }),
+      'locales/nb.json': json({
+        whole: 'Hjem',
+        compound: 'Hjemmeside',
+        brand: 'Bruk x18n',
+        longS: 'Trykk datoene',
+        greek: '\u03C3 verdi',
+        micro: '\u03BCm',
+        cjk: 'Tast',
+        multi: 'Hjem x18n',
+      }),
+    }, {
+      resources: [
+        { pattern: 'locales/{locale}.json' },
+      ],
+      glossary: [
+        { term: 'noteOnly', note: 'Informational entry without translations or doNotTranslate.' },
+        {
+          term: 'Home',
+          translations: { de: 'Zuhause', ko: '홈', nb: 'Hjem' },
+        },
+        { term: 'x18n', doNotTranslate: true },
+        {
+          term: 'Press',
+          translations: { de: 'Druecken', nb: 'datoen' },
+          forms: {
+            nb: ['datoen'],
+          },
+        },
+        {
+          term: '\u03C3',
+          translations: { de: '\u03C3', ko: '\u03C3', nb: '\u03C3' },
+        },
+        {
+          term: '\u00B5m',
+          translations: { de: '\u00B5m', ko: '\u00B5m', nb: '\u00B5m' },
+        },
+        {
+          term: 'key',
+          translations: { ko: '키' },
+        },
+      ],
+    })
+    const diags = project.analyze().diagnostics.filter(d => d.code === 'glossary').map(d => `${d.locale}:${d.key}:${d.message}`)
+    // Whole-word, unspaced-script, form-prefix, and Unicode `/iu` simple case-folding checks all pass except `whole` and `multi` in `de`.
+    expect(diags).toEqual([
+      'de:whole:"whole" in de should use "Zuhause" for "Home".',
+      'de:multi:"multi" in de should use "Zuhause" for "Home".',
+      'de:multi:"multi" in de should use "x18n" for "x18n".',
+    ])
+  })
+})
+
+describe('incremental param-mismatch and invalid-syntax parity', () => {
+  it('updates param-mismatch incrementally across source edits, deletes, and global locale edits', async () => {
+    const initial: Record<string, string> = {
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': json({
+        greet: 'Hello {name}',
+        farewell: 'Bye {user}',
+      }),
+      'src/a.ts': `const { t } = useI18n()\nt('greet', { wrong: 'a' })\n`,
+      'src/b.ts': `const { t } = useI18n()\nt('farewell', { other: 'b' })\n`,
+    }
+    const { project, files } = await createTestProject(initial)
+    const parity = async () => {
+      const fresh = await createTestProject(Object.fromEntries(files))
+      const projDiags = project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')
+      const freshDiags = fresh.project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')
+      expect(projDiags).toEqual(freshDiags)
+    }
+
+    await parity()
+    expect(project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')).toHaveLength(2)
+
+    // 1. Plain `.ts` edit fixes `src/a.ts` while leaving `src/b.ts` untouched.
+    files.set('src/a.ts', `const { t } = useI18n()\nt('greet', { name: 'a' })\n`)
+    await project.update([
+      { type: 'change', path: 'src/a.ts' },
+    ])
+    await parity()
+    expect(project.analyze().diagnostics.filter(d => d.code === 'param-mismatch').map(d => d.location?.path)).toEqual(['src/b.ts'])
+
+    // 2. Global `en.json` value-only edit changes placeholder of `greet`, introducing a mismatch in `src/a.ts`.
+    files.set('src/locales/en.json', json({
+      greet: 'Hello {name} ({target})',
+      farewell: 'Bye {user}',
+    }))
+    await project.update([
+      { type: 'change', path: 'src/locales/en.json' },
+    ])
+    await parity()
+    expect(project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')).toHaveLength(2)
+
+    // 3. Delete `src/b.ts` removes only its diagnostics.
+    files.delete('src/b.ts')
+    await project.update([
+      { type: 'delete', path: 'src/b.ts' },
+    ])
+    await parity()
+    expect(project.analyze().diagnostics.filter(d => d.code === 'param-mismatch').map(d => d.location?.path)).toEqual(['src/a.ts'])
+  })
+
+  it('updates param-mismatch cleanly when fallbackNS aliases a source message', async () => {
+    const initial: Record<string, string> = {
+      'package.json': json({
+        dependencies: { i18next: '*' },
+      }),
+      'locales/en/common.json': json({
+        shared: 'Hello {{name}}',
+      }),
+      'locales/en/feature.json': json({
+        own: 'Own',
+      }),
+      'src/app.ts': `const { t } = useTranslation('feature')\nt('shared', { name: 'Ada' })\n`,
+    }
+    const config: UserConfig = {
+      resources: [
+        { pattern: 'locales/{locale}/{namespace}.json' },
+      ],
+      namespace: {
+        default: 'common',
+        fallback: ['common'],
+        separator: ':',
+      },
+    }
+    const { project, files } = await createTestProject(initial, config)
+    expect(project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')).toEqual([])
+
+    // Edit the fallback namespace message (`common:shared`) so `feature:shared` now misses `count`.
+    files.set('locales/en/common.json', json({
+      shared: 'Hello {{name}} {{count}}',
+    }))
+    await project.update([
+      { type: 'change', path: 'locales/en/common.json' },
+    ])
+    const fresh = await createTestProject(Object.fromEntries(files), config)
+    const diags = project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')
+    expect(diags).toEqual(fresh.project.analyze().diagnostics.filter(d => d.code === 'param-mismatch'))
+    expect(diags).toHaveLength(1)
+  })
+
+  it('preserves exact invalid-syntax results across incremental linked-message and ICU edits', async () => {
+    // 1. Linked messages (`@:key`) across global and local block edits.
+    const { project, files } = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': json({
+        shared: 'Shared',
+        ref: 'Plain text',
+      }),
+      'src/Comp.vue': `<script setup lang="ts">\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('a') }}</p></template>\n<i18n locale="en">\n{ "a": "@:missing", "b": "ok" }\n</i18n>\n`,
+    })
+    const linkedIds = () => project.analyze().diagnostics.filter(d => d.code === 'invalid-syntax').map(d => [d.key, d.file])
+    expect(linkedIds()).toEqual([
+      ['a', 'src/Comp.vue'],
+    ])
+
+    // Value-only global edit referencing an untouched key `@:shared` must NOT produce a false positive.
+    files.set('src/locales/en.json', json({
+      shared: 'Shared',
+      ref: 'Uses @:shared',
+    }))
+    await project.update([
+      { type: 'change', path: 'src/locales/en.json' },
+    ])
+    expect(linkedIds()).toEqual([
+      ['a', 'src/Comp.vue'],
+    ])
+
+    // Adding `missing` to global `en.json` must clear the error on untouched `a` in `Comp.vue`.
+    files.set('src/locales/en.json', json({
+      shared: 'Shared',
+      ref: 'Uses @:shared',
+      missing: 'Now defined',
+    }))
+    await project.update([
+      { type: 'change', path: 'src/locales/en.json' },
+    ])
+    expect(linkedIds()).toEqual([])
+
+    // 2. ICU syntax validator error introduced and cleared via incremental global value-only edits.
+    const icuTest = await createTestProject({
+      'locales/en.json': json({ msg: 'Hello {name}', other: 'Safe' }),
+    }, {
+      resources: [
+        { pattern: 'locales/{locale}.json' },
+      ],
+      plugins: [
+        placeholders(icu),
+      ],
+    })
+    expect(icuTest.project.analyze().diagnostics.filter(d => d.code === 'invalid-syntax')).toEqual([])
+
+    icuTest.files.set('locales/en.json', json({ msg: 'Hello {name', other: 'Safe' }))
+    await icuTest.project.update([
+      { type: 'change', path: 'locales/en.json' },
+    ])
+    expect(icuTest.project.analyze().diagnostics.filter(d => d.code === 'invalid-syntax')).toHaveLength(1)
+
+    icuTest.files.set('locales/en.json', json({ msg: 'Hello {name}', other: 'Safe' }))
+    await icuTest.project.update([
+      { type: 'change', path: 'locales/en.json' },
+    ])
+    expect(icuTest.project.analyze().diagnostics.filter(d => d.code === 'invalid-syntax')).toEqual([])
   })
 })
