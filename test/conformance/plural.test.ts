@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { adapters } from './adapters'
-import { divergenceFor } from './support/divergences'
+import { expectConformance } from './support/expectations'
 import { fixtureProject } from './support/project'
 
 const pluralLocales = [
@@ -38,6 +38,29 @@ const categories = [
   'many',
   'other',
 ] as const
+const expectedCategories = {
+  en: ['one', 'other'],
+  fr: ['many', 'one', 'other'],
+  ja: ['other'],
+  pl: ['few', 'many', 'one', 'other'],
+  ru: ['few', 'many', 'one', 'other'],
+  ar: [
+    'few',
+    'many',
+    'one',
+    'other',
+    'two',
+    'zero',
+  ],
+  cy: [
+    'few',
+    'many',
+    'one',
+    'other',
+    'two',
+    'zero',
+  ],
+} as const
 const icuPluralMessage = (locale: string): string => `${locale}: {count, plural, ${categories.map(category => `${category} {${category}}`).join(' ')}}`
 
 const pluralAdapters = adapters.filter(adapter => adapter.supportsPluralCategories)
@@ -50,7 +73,7 @@ describe.each(pluralAdapters)('$id plural categories', (adapter) => {
       fallbackLocale: false,
       messages: { [locale]: {} },
     })
-    const expected = [
+    const x18nCategories = [
       ...project.localeInfo(locale).pluralCategories,
     ].sort()
     const observed = new Set<string>()
@@ -99,13 +122,16 @@ describe.each(pluralAdapters)('$id plural categories', (adapter) => {
       }
     }
 
-    const actual = [...observed].sort()
-    const caseId = `plural-${adapter.id}-${locale}`
-    const divergence = divergenceFor('plural', adapter.id, caseId)
-    if (divergence) {
-      expect(actual, `known divergence no longer differs (${divergence.reason}); remove ${caseId} from knownDivergences`).not.toEqual(expected)
-      return
-    }
-    expect(actual, `runtime: ${adapter.id}@${adapter.version}`).toEqual(expected)
+    const runtimeCategories = [...observed].sort()
+    expectConformance({
+      capability: 'plural',
+      runtime: adapter.id,
+      version: adapter.version,
+      caseId: `plural-${adapter.id}-${locale}`,
+      detail: locale,
+      expected: expectedCategories[locale],
+      x18n: x18nCategories,
+      runtimeValue: runtimeCategories,
+    })
   })
 })

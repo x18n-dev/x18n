@@ -4,7 +4,7 @@ import { angularLocalizeAdapter } from './adapters/angular-localize'
 import { laravelVueI18nAdapter } from './adapters/laravel-vue-i18n'
 import { nextInternationalAdapter } from './adapters/next-international'
 import { typesafeI18nAdapter } from './adapters/typesafe-i18n'
-import { divergenceFor } from './support/divergences'
+import { expectConformance } from './support/expectations'
 import { fixtureProject } from './support/project'
 
 function json(value: unknown): string {
@@ -86,8 +86,9 @@ describe('additional runtimes', () => {
       text: 'Other',
       missing: false,
     })
-    const expected = [
-      ...(await fixtureProject(nextInternationalAdapter, pluralFixture)).localeInfo('en').pluralCategories,
+    const pluralProject = await fixtureProject(nextInternationalAdapter, pluralFixture)
+    const x18nCategories = [
+      ...pluralProject.localeInfo('en').pluralCategories,
     ].sort()
     const observed = new Set<string>()
     for (const [count, text] of [
@@ -103,9 +104,15 @@ describe('additional runtimes', () => {
       expect(result).toEqual({ text, missing: false })
       observed.add(text.toLowerCase())
     }
-    const pluralDivergence = divergenceFor('plural', 'next-international', 'plural-next-international-zero')
-    expect(pluralDivergence).toBeDefined()
-    expect([...observed].sort()).not.toEqual(expected)
+    expectConformance({
+      capability: 'plural',
+      runtime: nextInternationalAdapter.id,
+      version: nextInternationalAdapter.version,
+      caseId: 'plural-next-international-zero',
+      expected: ['one', 'other'],
+      x18n: x18nCategories,
+      runtimeValue: [...observed].sort(),
+    })
 
     const bugFixture = {
       sourceLocale: 'en',
@@ -136,10 +143,16 @@ describe('additional runtimes', () => {
       text: 'Unscoped other',
       missing: false,
     })
-    expect(messageText(bugProject, 'auth.items#other', 'en')).toBeUndefined()
-    const bugDivergence = divergenceFor('plural', 'next-international', 'plural-next-international-scoped-other-fallback')
-    expect(bugDivergence).toBeDefined()
-    expect(messageText(bugProject, 'auth.items#other', 'en')).not.toEqual(runtimeText.text)
+    expectConformance({
+      capability: 'plural',
+      runtime: nextInternationalAdapter.id,
+      version: nextInternationalAdapter.version,
+      caseId: 'plural-next-international-scoped-other-fallback',
+      detail: 'auth.items#other@en',
+      expected: undefined,
+      x18n: messageText(bugProject, 'auth.items#other', 'en'),
+      runtimeValue: runtimeText.text,
+    })
   })
 
   it('matches typesafe-i18n namespaces and typed interpolation', async () => {
@@ -204,8 +217,15 @@ describe('additional runtimes', () => {
     })
     const missingInFrench = new Map(project.analyze().coverage.map(item => [item.locale, item]))
     const runtimeMissing = runtime.render({ key: 'fallback.only', locale: 'fr' }).missing
-    expect(missingInFrench.get('fr')?.missing.includes('fallback.only') ?? true).toBe(runtimeMissing)
-    expect(runtimeMissing).toBe(false)
+    expectConformance({
+      capability: 'lookup',
+      runtime: laravelVueI18nAdapter.id,
+      version: laravelVueI18nAdapter.version,
+      detail: 'fallback.only@fr',
+      expected: false,
+      x18n: missingInFrench.get('fr')?.missing.includes('fallback.only') ?? true,
+      runtimeValue: runtimeMissing,
+    })
   })
 
   it('matches angular localize message keys through the runtime', async () => {

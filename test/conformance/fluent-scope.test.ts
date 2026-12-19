@@ -2,7 +2,7 @@ import type { Project } from '@x18n/core'
 import { FluentBundle, FluentResource } from '@fluent/bundle'
 import { describe, expect, it } from 'vitest'
 import { fluentAdapter } from './adapters/fluent'
-import { divergenceFor } from './support/divergences'
+import { expectConformance } from './support/expectations'
 import { fixtureProject } from './support/project'
 
 const rootEn = 'shared = Shared EN\nboth = Root both EN\n'
@@ -39,18 +39,16 @@ function x18nValue(project: Project, path: string, key: string, locale: string):
     : String(value)
 }
 
-function expectFluent(caseId: string, x18nValueSent: unknown, runtimeValue: unknown): void {
-  const divergence = divergenceFor('scope', 'fluent-vue', caseId)
-  const describeFailure = (message: string): string => [
-    message,
-    `  runtime: @fluent/bundle`,
-    `  case: ${caseId}`,
-  ].join('\n')
-  if (divergence) {
-    expect(x18nValueSent, describeFailure(`known divergence no longer differs (${divergence.reason}); remove it from knownDivergences`)).not.toEqual(runtimeValue)
-    return
-  }
-  expect(x18nValueSent, describeFailure('x18n and the runtime disagree')).toEqual(runtimeValue)
+function expectFluent(caseId: string, expected: unknown, x18nValueSent: unknown, runtimeValue: unknown): void {
+  expectConformance({
+    capability: 'scope',
+    runtime: fluentAdapter.id,
+    version: fluentAdapter.version,
+    caseId,
+    expected,
+    x18n: x18nValueSent,
+    runtimeValue,
+  })
 }
 
 describe('fluent-vue component scopes', () => {
@@ -76,13 +74,23 @@ describe('fluent-vue component scopes', () => {
     expect(usages.get('local')?.layer).toBe('file')
 
     const en = fluentReader('en', [rootEn], [blockEn])
-    for (const key of ['shared', 'local', 'both']) {
-      expectFluent(`fluent-${key}`, x18nValue(project, 'src/App.vue', key, 'en'), en(key))
+    const expectedEn = {
+      shared: 'Shared EN',
+      local: 'Local EN',
+      both: 'Block both EN',
+    } as const
+    for (const key of ['shared', 'local', 'both'] as const) {
+      expectFluent(`fluent-${key}`, expectedEn[key], x18nValue(project, 'src/App.vue', key, 'en'), en(key))
     }
 
     const de = fluentReader('de', [rootDe])
-    for (const key of ['shared', 'local', 'both']) {
-      expectFluent(`fluent-${key}`, x18nValue(project, 'src/App.vue', key, 'de'), de(key))
+    const expectedDe = {
+      shared: 'Shared DE',
+      local: undefined,
+      both: 'Root both DE',
+    } as const
+    for (const key of ['shared', 'local', 'both'] as const) {
+      expectFluent(`fluent-${key}`, expectedDe[key], x18nValue(project, 'src/App.vue', key, 'de'), de(key))
     }
   })
 
@@ -104,6 +112,6 @@ describe('fluent-vue component scopes', () => {
       files,
     })
     const runtime = fluentReader('fr', [rootEn], [])
-    expectFluent('scope-fluent-vue-root-bundle-locale', x18nValue(project, 'src/French.vue', 'onlyFr', 'fr'), runtime('onlyFr'))
+    expectFluent('scope-fluent-vue-root-bundle-locale', undefined, x18nValue(project, 'src/French.vue', 'onlyFr', 'fr'), runtime('onlyFr'))
   })
 })
