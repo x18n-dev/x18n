@@ -31,6 +31,7 @@ import type {
 import type { PromptData, PromptItem } from './prompt'
 import { errors } from '../errors'
 import { compareKeyPath } from '../keys'
+import { languageDisplayName } from '../locale'
 import { hashText } from '../text'
 import { checkSetting } from './analysis'
 import { createPlaceholderComparer } from './batch'
@@ -191,24 +192,10 @@ function mentions(text: string, term: string): boolean {
   return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, 'iu').test(text)
 }
 
-const languageNames = (() => {
-  try {
-    return new Intl.DisplayNames(['en'], { type: 'language' })
-  }
-  catch {
-    return undefined
-  }
-})()
-
 function languageName(locale: LocaleCode, display: string | undefined): string {
   if (display)
     return display
-  try {
-    return languageNames?.of(locale.replace(/_/g, '-')) ?? locale
-  }
-  catch {
-    return locale
-  }
+  return languageDisplayName(locale.replace(/_/g, '-')) ?? locale
 }
 
 type PromptInput = Omit<TranslateBatch, 'prompt' | 'signal'> & { readonly mode: Translator['features']['placeholders'] }

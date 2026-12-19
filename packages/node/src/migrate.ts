@@ -2,10 +2,7 @@ import type { ExtractTemplate, PluginFile, RegexScannerSpec, ResourceSpec, Revie
 import { existsSync } from 'node:fs'
 import { readdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { yamlReviewStore } from '@x18n/builtins/reviews'
 import { hashText } from '@x18n/core'
-import { applyEdits, modify, parse as parseJsonc } from 'jsonc-parser'
-import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 
 export interface MigrationFile {
   /** Path relative to the project root. */
@@ -148,10 +145,12 @@ async function readSettings(root: string): Promise<{ settings: Map<string, unkno
   const keys: string[] = []
   const sources: unknown[] = []
   const vscode = await readText(join(root, '.vscode/settings.json'))
-  if (vscode !== undefined)
-    sources.push(parseJsonc(vscode))
-  for (const file of await readdir(root).catch(() => [])) {
-    if (file.endsWith('.code-workspace')) {
+  const workspaces = (await readdir(root).catch(() => [])).filter(file => file.endsWith('.code-workspace'))
+  if (vscode !== undefined || workspaces.length > 0) {
+    const { parse: parseJsonc } = await import('jsonc-parser')
+    if (vscode !== undefined)
+      sources.push(parseJsonc(vscode))
+    for (const file of workspaces) {
       const data: unknown = parseJsonc(await readText(join(root, file)) ?? '{}')
       if (isRecord(data))
         sources.push(data.settings)
@@ -264,9 +263,11 @@ function customFramework(data: unknown, parts: PluginParts): void {
     parts.exclusive = true
 }
 
-function configFile(config: SerializableConfig, format: 'ts' | 'yml' | 'json'): MigrationFile {
-  if (format === 'yml')
+async function configFile(config: SerializableConfig, format: 'ts' | 'yml' | 'json'): Promise<MigrationFile> {
+  if (format === 'yml') {
+    const { stringify: stringifyYaml } = await import('yaml')
     return { path: 'x18n.config.yml', content: `# yaml-language-server: $schema=https://x18n.dev/schema/config.json\n${stringifyYaml(config)}` }
+  }
   if (format === 'json')
     return { path: 'x18n.config.json', content: `${JSON.stringify({ $schema: 'https://x18n.dev/schema/config.json', ...config }, null, 2)}\n` }
   const body = JSON.stringify(config, null, 2).replace(/"([a-z_$][\w$]*)":/gi, '$1:').replace(/'/g, '\\\'').replace(/"/g, '\'')
@@ -603,7 +604,11 @@ function convertLocale(key: string, locale: string, item: Record<string, unknown
 }
 
 /** i18n-ally's `reviews.<key>.locales.<locale>.comments` as x18n threads; translation candidates become suggestions. */
-function convertI18nAllyReviews(text: string, notes: string[]): string {
+async function convertI18nAllyReviews(text: string, notes: string[]): Promise<string> {
+  const [{ parse: parseYaml }, { yamlReviewStore }] = await Promise.all([
+    import('yaml'),
+    import('@x18n/builtins/reviews'),
+  ])
   const reviews = recordOf(recordOf(parseYaml(text)).reviews)
   const threads: Record<string, Record<string, ReviewComment[]>> = {}
   let descriptions = 0
@@ -656,8 +661,10 @@ async function configOf(root: string, settings: Settings, keys: readonly string[
     localeInfo: {},
     exclusive: false,
   }
-  if (customText !== undefined)
+  if (customText !== undefined) {
+    const { parse: parseYaml } = await import('yaml')
     customFramework(parseYaml(customText), parts)
+  }
   const config = mapConfig(settings, parts, notes)
   if (parts.exclusive)
     notes.push('The custom framework was exclusive (`monopoly`), so built-in presets are turned off (`presets: []`).')
@@ -716,30 +723,31 @@ export async function migrateI18nAlly(root: string, options: MigrateOptions = {}
         plugins: ['./.x18n/custom.x18n-plugin.yml'],
       }
     : config
-  files.push(configFile(finalConfig, options.format ?? 'ts'))
-  if (plugin)
+  files.push(await configFile(finalConfig, options.format ?? 'ts'))
+  if (plugin) {
+    const { stringify: stringifyYaml } = await import('yaml')
     files.push({ path: '.x18n/custom.x18n-plugin.yml', content: `# yaml-language-server: $schema=../node_modules/@x18n/core/schema/plugin.json\n${stringifyYaml(plugin)}` })
+  }
 
   // Editor UX settings stay in VS Code; they never override the config.
   const vscodePath = join(root, '.vscode/settings.json')
   let vscodeText = await readText(vscodePath)
   if (vscodeText !== undefined) {
-    let changed = false
-    for (const [from, to] of Object.entries(editorSettings)) {
-      if (settings.has(from)) {
+    const editsToApply = Object.entries(editorSettings).filter(([from]) => settings.has(from))
+    if (editsToApply.length > 0) {
+      const { applyEdits, modify } = await import('jsonc-parser')
+      for (const [from, to] of editsToApply) {
         vscodeText = applyEdits(vscodeText, modify(vscodeText, [to], settings.get(from), {
           formattingOptions: { insertSpaces: true, tabSize: 2 },
         }))
-        changed = true
       }
-    }
-    if (changed)
       files.push({ path: '.vscode/settings.json', content: vscodeText })
+    }
   }
   if (reviews !== undefined && !existsSync(join(root, '.x18n/reviews.yml'))) {
     files.push({
       path: '.x18n/reviews.yml',
-      content: convertI18nAllyReviews(reviews.text, notes),
+      content: await convertI18nAllyReviews(reviews.text, notes),
     })
     notes.push('Reviews were converted to `.x18n/reviews.yml`.')
   }

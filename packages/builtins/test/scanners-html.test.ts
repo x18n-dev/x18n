@@ -117,7 +117,9 @@ describe('html scanner', () => {
     const project = await ngxProject([
       '<p translate>existing</p>',
       '<p [translate]="\'existing\'">Fallback</p>',
+      '<p bind-translate="\'existing\'">Fallback</p>',
       '<p transloco="existing">Fallback</p>',
+      '<p bind-transloco="\'existing\'">Fallback</p>',
       '<p i18n="@@intro">Angular <b>localized</b> text</p>',
       '<img i18n-alt alt="Localized alt" title="Plain title">',
       '<span translate="no">Brand Name</span>',

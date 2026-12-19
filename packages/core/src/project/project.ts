@@ -1643,9 +1643,8 @@ export function createProject(options: CreateProjectOptions): Project {
         ui.usagesByKey.delete(key)
       else if (filtered.length !== keyList.length)
         ui.usagesByKey.set(key, filtered)
-      if (filtered.length !== keyList.length)
-        markUsageDirty(ui, usage)
     }
+    markUsageDirty(ui, usage)
     if ((usage.subtree || r.global.arrays.has(key)) && decrementCount(ui.subtreeCount, key)) {
       ui.structuralUsageChange = true
       ui.subtreeVersion++
@@ -2742,11 +2741,7 @@ export function createProject(options: CreateProjectOptions): Project {
       const index = resIdx()
       for (const step of steps) {
         const base = step.key ?? key
-        const table = step.layer === 'global'
-          ? index.global
-          : (step.file ?? file) === undefined
-              ? undefined
-              : index.files.get(step.file ?? file!)
+        const table = tableAtStep(index, step, file)
         const derived = [
           ...new Set(table?.derived.get(base) ?? []),
         ]

@@ -434,3 +434,60 @@ describe.each([
     })
   })
 })
+
+describe('json format fast parser edge cases', () => {
+  it('parses escapes, unicode, numbers, booleans, null, comments, trailing commas and exact ranges', () => {
+    const text = `{
+  // line comment
+  "escaped": "Line 1\\n\\"quoted\\" \\u00e9 \\ud83d\\ude00",
+  /* block comment */
+  "nums": [-0, 42, 3.14, 1e-5, -2.5E+2],
+  "flags": [true, false, null],
+  "": { "nested": "ok" },
+  "dup": "first",
+  "dup": "second",
+}
+`
+    const { tree, ranges } = format.parse(text, ctx)
+    expect(tree).toEqual({
+      'escaped': 'Line 1\n"quoted" é 😀',
+      'nums': [-0, 42, 3.14, 1e-5, -250],
+      'flags': [true, false, null],
+      '': { nested: 'ok' },
+      'dup': 'second',
+    })
+    const dup = ranges!.get(pathId(['dup']))!
+    expect(text.slice(dup.value.start, dup.value.end)).toBe('"second"')
+    const nested = ranges!.get(pathId(['', 'nested']))!
+    expect(text.slice(nested.key.start, nested.key.end)).toBe('nested')
+    expect(text.slice(nested.value.start, nested.value.end)).toBe('"ok"')
+  })
+
+  it('rejects comment-only JSONC instead of treating it as an empty resource', () => {
+    const jsoncFormat = jsonc().formats![0]!
+    for (const text of ['// only a comment\n', '/* only a block comment */', '\n/* a */\n// b\n'])
+      expect(() => jsoncFormat.parse(text, ctx)).toThrow(expect.objectContaining({ code: 'X18N2002' }))
+    expect(jsoncFormat.parse('\n  \n', ctx).tree).toEqual({})
+  })
+
+  it('rejects invalid JSON with X18N2002 and non-object roots with X18N2003', () => {
+    for (const invalid of [
+      '{ "a": 01 }',
+      '{ "a": "unterminated }',
+      '{ "a": "bad\\q" }',
+      '{ "a": 1. }',
+      '{ "a": 1e }',
+      '{ "a": 1 } extra',
+      '{ /* unclosed',
+    ])
+      expect(() => format.parse(invalid, ctx)).toThrow(expect.objectContaining({ code: 'X18N2002' }))
+    for (const nonObject of [
+      '["a"]',
+      '"hello"',
+      '123',
+      'true',
+      'null',
+    ])
+      expect(() => format.parse(nonObject, ctx)).toThrow(expect.objectContaining({ code: 'X18N2003' }))
+  })
+})

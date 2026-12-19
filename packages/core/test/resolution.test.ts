@@ -181,4 +181,107 @@ describe('preset-ordered message resolution', () => {
     expect(project.message('global', 'en')?.value).toBe('Global EN')
     expect(project.lookup('global', 'en')).toBeUndefined()
   })
+
+  it('marks a multi-locale file layer used when resolution hits a later locale resource', async () => {
+    const filePlugin: Plugin = {
+      name: 'test-file-blocks',
+      localeFinders: [
+        {
+          id: 'blocks',
+          find: async () => [
+            {
+              path: 'src/a.ts',
+              locale: 'en',
+              namespace: undefined,
+              layer: 'file',
+              file: 'src/a.ts',
+              format: 'json',
+              block: {
+                index: 0,
+                lang: 'json',
+                range: { start: 0, end: 2 },
+              },
+            },
+            {
+              path: 'src/a.ts',
+              locale: 'de',
+              namespace: undefined,
+              layer: 'file',
+              file: 'src/a.ts',
+              format: 'json',
+              block: {
+                index: 1,
+                lang: 'json',
+                range: { start: 0, end: 2 },
+              },
+            },
+          ],
+        },
+      ],
+      formats: [
+        {
+          id: 'json',
+          extensions: ['json'],
+          parse: (_text, ctx) => ({
+            tree: ctx.locale === 'en'
+              ? { greet: 'Local EN' }
+              : { greet: 'Local DE' },
+          }),
+        },
+      ],
+      scanners: [
+        {
+          id: 'file-calls',
+          extensions: ['ts'],
+          scan: file => ({
+            usages: [
+              ...file.text.matchAll(/t\('([^']+)'\)/g),
+            ].map((match): UsageCandidate => ({
+              raw: match[1]!,
+              range: { start: match.index, end: match.index + match[0].length },
+              kind: 'call',
+              dynamic: false,
+              layer: 'file',
+            })),
+          }),
+        },
+      ],
+      resolveMessage(query) {
+        // Resolve every locale through the second block (`de`) rather than the first (`en`).
+        return query.layer === 'file' && query.file !== undefined
+          ? [
+              {
+                layer: 'file',
+                locale: 'de',
+                file: query.file,
+              },
+            ]
+          : undefined
+      },
+    }
+    const host = createMemoryHost({
+      'locales/en.json': '{}',
+      'locales/de.json': '{}',
+      'src/a.ts': `t('greet')`,
+    })
+    const setup = await resolveConfig({
+      host,
+      config: {
+        sourceLocale: 'en',
+        locales: ['en', 'de'],
+        resources: [
+          { pattern: 'locales/{locale}.json' },
+        ],
+        plugins: [filePlugin],
+      },
+      builtins: {
+        plugins: [],
+        presets: {},
+      },
+    })
+    const project = createProject({ host, setup })
+    await project.ready
+    expect(project.lookup('greet', 'en', 'src/a.ts')?.value).toBe('Local DE')
+    expect(project.analyze().unusedMessages).toEqual([])
+  })
 })

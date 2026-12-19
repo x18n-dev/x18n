@@ -10,8 +10,10 @@ import { isTextAttribute } from '../shared/js'
 const translatedContent = new Set([
   'translate',
   '[translate]',
+  'bind-translate',
   'transloco',
   '[transloco]',
+  'bind-transloco',
   'i18n',
 ])
 
