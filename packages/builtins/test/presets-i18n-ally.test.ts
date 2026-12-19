@@ -178,6 +178,27 @@ describe('every i18n-ally framework is detected and understood', () => {
     expect(project.message('hello', 'en', 'src/App.vue')?.value).toBe('Local hello')
   })
 
+  it('keeps the last same-locale <fluent> block', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('fluent-vue'),
+      'locales/en.ftl': 'shared = Root EN\n',
+      'src/App.vue': [
+        '<template><p>{{ $t(\'shared\') }}</p></template>',
+        '<fluent locale="en">',
+        'shared = First EN',
+        'firstOnly = First only',
+        '</fluent>',
+        '<fluent locale="en">',
+        'shared = Second EN',
+        '</fluent>',
+        '',
+      ].join('\n'),
+    })
+    expect(detected(project)).toEqual(['fluent-vue'])
+    expect(project.message('shared', 'en', 'src/App.vue')?.value).toBe('Second EN')
+    expect(project.message('firstOnly', 'en', 'src/App.vue')).toBeUndefined()
+  })
+
   it('inserts a <fluent> block through the finder hook', async () => {
     const { project, files } = await createTestProject({
       'package.json': pkg('fluent-vue'),
