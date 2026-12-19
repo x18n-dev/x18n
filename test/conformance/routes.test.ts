@@ -1,6 +1,7 @@
 import type { Project } from '@x18n/core'
 import { describe, expect, it } from 'vitest'
 import { nuxtI18nMicroAdapter } from './adapters/nuxt-i18n-micro'
+import { expectConformance } from './support/expectations'
 import { fixtureProject } from './support/project'
 
 function json(value: unknown): string {
@@ -63,14 +64,38 @@ describe('nuxt-i18n-micro route chunks', () => {
 
     const aboutTitle = runtime.render({ key: 'title', locale: 'en', route: 'about' })
     expect(aboutTitle).toEqual({ text: 'Page A', missing: false })
-    expect(messageText(project, usages.get('pages/about.vue:title')!, 'en')).toBe(aboutTitle.text)
+    expectConformance({
+      capability: 'routes',
+      runtime: nuxtI18nMicroAdapter.id,
+      version: nuxtI18nMicroAdapter.version,
+      detail: 'pages/about.vue:title@about',
+      expected: 'Page A',
+      x18n: messageText(project, usages.get('pages/about.vue:title')!, 'en'),
+      runtimeValue: aboutTitle.text,
+    })
 
     const aboutBack = runtime.render({ key: 'link.back', locale: 'en', route: 'about' })
     expect(aboutBack).toEqual({ text: 'Back', missing: false })
-    expect(messageText(project, usages.get('pages/about.vue:link.back')!, 'en')).toBe(aboutBack.text)
+    expectConformance({
+      capability: 'routes',
+      runtime: nuxtI18nMicroAdapter.id,
+      version: nuxtI18nMicroAdapter.version,
+      detail: 'pages/about.vue:link.back@about',
+      expected: 'Back',
+      x18n: messageText(project, usages.get('pages/about.vue:link.back')!, 'en'),
+      runtimeValue: aboutBack.text,
+    })
 
     const rootTitle = runtime.render({ key: 'title', locale: 'en' })
     expect(rootTitle).toEqual({ text: 'Site', missing: false })
-    expect(messageText(project, usages.get('components/SiteHeader.vue:title')!, 'en')).toBe(rootTitle.text)
+    expectConformance({
+      capability: 'routes',
+      runtime: nuxtI18nMicroAdapter.id,
+      version: nuxtI18nMicroAdapter.version,
+      detail: 'components/SiteHeader.vue:title@root',
+      expected: 'Site',
+      x18n: messageText(project, usages.get('components/SiteHeader.vue:title')!, 'en'),
+      runtimeValue: rootTitle.text,
+    })
   })
 })

@@ -4,6 +4,7 @@ import { i18nextAdapter } from './adapters/i18next'
 import { linguiAdapter } from './adapters/lingui'
 import { nextIntlAdapter } from './adapters/next-intl'
 import { reactIntlAdapter } from './adapters/react-intl'
+import { expectConformance } from './support/expectations'
 import { fixtureProject } from './support/project'
 
 function json(value: unknown): string {
@@ -76,16 +77,24 @@ describe('namespace and key containers', () => {
     expect(usages.get('common:greet')?.key).toBe('common:greet')
     expect(usages.get('greet')?.key).toBe('common:nested.greet')
 
-    const expectSame = (x18nKey: string, query: Parameters<typeof runtime.render>[0], locale: string): void => {
+    const expectSame = (x18nKey: string, query: Parameters<typeof runtime.render>[0], locale: string, expected: string): void => {
       const x18n = messageText(project, x18nKey, locale)
       const result = runtime.render(query)
-      expect(result.missing, `${query.key} should exist`).toBe(x18n === undefined)
-      expect(x18n).toEqual(result.text)
+      expect(result.missing, `${query.key} should exist`).toBe(false)
+      expectConformance({
+        capability: 'namespaces',
+        runtime: i18nextAdapter.id,
+        version: i18nextAdapter.version,
+        detail: `${x18nKey}@${locale}`,
+        expected,
+        x18n,
+        runtimeValue: result.text,
+      })
     }
 
-    expectSame('translation:own', { key: 'own', locale: 'en' }, 'en')
-    expectSame('common:greet', { key: 'greet', locale: 'en', namespace: 'common' }, 'en')
-    expectSame('common:greet', { key: 'greet', locale: 'fr', namespace: 'common' }, 'fr')
+    expectSame('translation:own', { key: 'own', locale: 'en' }, 'en', 'Own EN')
+    expectSame('common:greet', { key: 'greet', locale: 'en', namespace: 'common' }, 'en', 'Hello EN')
+    expectSame('common:greet', { key: 'greet', locale: 'fr', namespace: 'common' }, 'fr', 'Bonjour FR')
     // A lookup in the default namespace walks the configured fallback namespace at the preset's order.
     expect(project.lookup('translation:fallback', 'en')?.value).toBe('Fallback EN')
     expect(project.lookup('translation:missing', 'en')).toBeUndefined()
@@ -94,11 +103,18 @@ describe('namespace and key containers', () => {
       locale: 'en',
       namespace: 'common',
       keyPrefix: 'nested',
-    }, 'en')
-    expectSame(usages.get('fallback')!.key!, { key: 'fallback', locale: 'en' }, 'en')
+    }, 'en', 'Nested EN')
+    expectSame(usages.get('fallback')!.key!, { key: 'fallback', locale: 'en' }, 'en', 'Fallback EN')
 
-    expect(project.message('common:own', 'en')).toBeUndefined()
-    expect(runtime.has('own', 'en', { namespace: 'common' })).toBe(false)
+    expectConformance({
+      capability: 'namespaces',
+      runtime: i18nextAdapter.id,
+      version: i18nextAdapter.version,
+      detail: 'common:own@en',
+      expected: false,
+      x18n: project.message('common:own', 'en') !== undefined,
+      runtimeValue: runtime.has('own', 'en', { namespace: 'common' }),
+    })
   })
 
   it('keeps next-intl lookups inside their namespace', async () => {

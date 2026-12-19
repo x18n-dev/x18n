@@ -2,7 +2,7 @@ import type { MessageCase } from './corpus/messages'
 import { describe, expect, it } from 'vitest'
 import { adapters } from './adapters'
 import { messageCases } from './corpus/messages'
-import { divergenceFor } from './support/divergences'
+import { expectConformance } from './support/expectations'
 import { fixtureProject } from './support/project'
 
 function supports(adapter: (typeof adapters)[number], messageCase: MessageCase): boolean {
@@ -39,25 +39,15 @@ describe.each(cases)('$id', ({ adapter, messageCase }) => {
     return { locale, project, runtime }
   }
 
-  function describeFailure(message: string): string {
-    return [
-      message,
-      `  runtime: ${adapter.id}@${adapter.version}`,
-      `  case: ${messageCase.id}`,
-      `  message: ${JSON.stringify(messageCase.message)}`,
-    ].join('\n')
-  }
+  const detail = `message: ${JSON.stringify(messageCase.message)}`
+  const describeFailure = (message: string): string => [
+    message,
+    `  runtime: ${adapter.id}@${adapter.version}`,
+    `  case: ${messageCase.id}`,
+    `  ${detail}`,
+  ].join('\n')
 
-  function expectConformance(x18nValue: unknown, runtimeValue: unknown, message: string): void {
-    const divergence = divergenceFor(messageCase.capability, adapter.id, messageCase.id)
-    if (divergence) {
-      expect(x18nValue, describeFailure(`known divergence no longer differs (${divergence.reason}); remove it from knownDivergences`)).not.toEqual(runtimeValue)
-      return
-    }
-    expect(x18nValue, describeFailure(message)).toEqual(runtimeValue)
-  }
-
-  it(`${messageCase.capability} matches the runtime`, async () => {
+  it(`${messageCase.capability} matches expected and the runtime`, async () => {
     const { locale, project, runtime } = await setup()
     const parsed = adapter.parseMessage(messageCase.message, locale)
 
@@ -72,7 +62,16 @@ describe.each(cases)('$id', ({ adapter, messageCase }) => {
       const runtimeNames = [
         ...new Set(parsed.placeholders ?? []),
       ].sort()
-      expectConformance(names, runtimeNames, 'placeholder names differ')
+      expectConformance({
+        capability: 'placeholders',
+        runtime: adapter.id,
+        version: adapter.version,
+        caseId: messageCase.id,
+        detail,
+        expected: messageCase.expected,
+        x18n: names,
+        runtimeValue: runtimeNames,
+      })
       return
     }
 
@@ -82,13 +81,31 @@ describe.each(cases)('$id', ({ adapter, messageCase }) => {
       const rendered = runtime.render({ key: 'message', locale })
       expect(rendered.error, describeFailure('runtime failed to render')).toBeUndefined()
       expect(rendered.missing, describeFailure('runtime reported a missing message')).toBe(false)
-      expectConformance(staticText?.value, rendered.text, 'static text differs')
+      expectConformance({
+        capability: 'static',
+        runtime: adapter.id,
+        version: adapter.version,
+        caseId: messageCase.id,
+        detail,
+        expected: messageCase.expected,
+        x18n: staticText?.value,
+        runtimeValue: rendered.text,
+      })
       return
     }
 
     const invalid = project.analyze().diagnostics.some(diagnostic => diagnostic.code === 'invalid-syntax' && diagnostic.key === 'message')
     const x18nValid = !invalid
     expect(parsed.valid, describeFailure('runtime parser did not report syntax validity')).toBeDefined()
-    expectConformance(x18nValid, Boolean(parsed.valid), 'syntax validity differs')
+    expectConformance({
+      capability: 'syntax',
+      runtime: adapter.id,
+      version: adapter.version,
+      caseId: messageCase.id,
+      detail,
+      expected: messageCase.expected,
+      x18n: x18nValid,
+      runtimeValue: Boolean(parsed.valid),
+    })
   })
 })

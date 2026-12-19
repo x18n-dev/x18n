@@ -3,6 +3,7 @@ export interface KnownDivergence {
   readonly runtime: string
   readonly caseId: string
   readonly reason: string
+  readonly expectedMatches: 'x18n' | 'runtime'
   readonly issue?: string | undefined
 }
 
@@ -34,6 +35,7 @@ const knownDivergences: readonly KnownDivergence[] = [
     runtime,
     caseId: 'syntax-icu-bare-closing-brace',
     reason: 'x18n reports a bare closing brace as invalid syntax, while the ICU parser accepts it as literal text.',
+    expectedMatches: 'runtime' as const,
     issue: trackingIssue,
   })),
   {
@@ -41,6 +43,7 @@ const knownDivergences: readonly KnownDivergence[] = [
     runtime: 'lingui',
     caseId: 'static-icu-quoted-tag',
     reason: 'x18n treats ICU quoted `<` as a literal, while Lingui keeps the quotes around a tag-like text.',
+    expectedMatches: 'x18n',
     issue: trackingIssue,
   },
   {
@@ -48,6 +51,7 @@ const knownDivergences: readonly KnownDivergence[] = [
     runtime: 'lingui',
     caseId: 'syntax-icu-plural-without-other',
     reason: 'x18n requires an `other` plural case, while @messageformat/parser accepts a plural without one.',
+    expectedMatches: 'x18n',
     issue: trackingIssue,
   },
   {
@@ -55,6 +59,7 @@ const knownDivergences: readonly KnownDivergence[] = [
     runtime: 'vue-i18n',
     caseId: 'scope-parent-reads-ancestor',
     reason: 'x18n reads `useScope: parent` as the global layer, while vue-i18n resolves it through the component tree.',
+    expectedMatches: 'runtime',
     issue: '#203',
   },
   {
@@ -62,6 +67,7 @@ const knownDivergences: readonly KnownDivergence[] = [
     runtime: 'vue-i18n',
     caseId: 'scope-same-locale-block-merge',
     reason: 'x18n keeps same-locale component blocks as separate resources and reports overlapping keys, while vue-i18n deep-copies them in order and a later block overrides the earlier value.',
+    expectedMatches: 'runtime',
     issue: '#203',
   },
   {
@@ -69,6 +75,7 @@ const knownDivergences: readonly KnownDivergence[] = [
     runtime: 'fluent-vue',
     caseId: 'scope-fluent-vue-root-bundle-locale',
     reason: 'x18n treats a component `<fluent>` block as a file layer without preset root-bundle locale data, while fluent-vue only merges the block into root bundles whose locales include the block locale.',
+    expectedMatches: 'runtime',
     issue: '#203',
   },
   ...i18nextRuntimes.flatMap(runtime => i18nextZeroLocales.map(locale => ({
@@ -76,6 +83,7 @@ const knownDivergences: readonly KnownDivergence[] = [
     runtime,
     caseId: `plural-${runtime}-${locale}`,
     reason: 'i18next selects the optional _zero suffix for count 0 whenever it exists, while x18n reports the CLDR categories of the locale.',
+    expectedMatches: 'x18n' as const,
     issue: trackingIssue,
   }))),
   {
@@ -83,6 +91,7 @@ const knownDivergences: readonly KnownDivergence[] = [
     runtime: 'next-international',
     caseId: 'plural-next-international-zero',
     reason: 'next-international selects the `#zero` form whenever count is 0 regardless of the locale CLDR categories, while x18n reports the CLDR categories of the locale.',
+    expectedMatches: 'x18n',
     issue: trackingIssue,
   },
   {
@@ -90,6 +99,7 @@ const knownDivergences: readonly KnownDivergence[] = [
     runtime: 'next-international',
     caseId: 'plural-next-international-scoped-other-fallback',
     reason: 'next-international falls back to the unscoped `#other` key when a scoped plural form is missing, while x18n requires the scoped key.',
+    expectedMatches: 'x18n',
     issue: trackingIssue,
   },
 ]
