@@ -2,7 +2,7 @@ import type { MutableTree } from '../message-tree'
 import type { PluginRegistry } from '../plugins'
 import type { KeySeparator, ResolvedConfig } from '../types/config'
 import type { FileEvent, Host } from '../types/host'
-import type { EditOp, ExtractItem, KeyId, KeyString, LocaleCode, Message, MessageLeaf, MessageNode, MessageTree, Resource, TextEdit, Usage } from '../types/model'
+import type { EditOp, ExtractItem, KeyId, KeyString, LocaleCode, Message, MessageLeaf, MessageNode, MessageTree, Resource, ResourceId, TextEdit, Usage } from '../types/model'
 import type { Format, KeyFile, MessageOp, ReviewEdit } from '../types/plugin'
 import type { Answers, ApplyResult, Decision, FileChange, Plan, ProjectChange, UsageMatch } from '../types/project'
 import type { ReviewData, ReviewStore } from '../types/review'
@@ -41,8 +41,10 @@ export interface PlannerOptions {
   readonly config: ResolvedConfig
   readonly registry: PluginRegistry
   readonly state: () => PlannerState
-  readonly message: (key: KeyString, locale: LocaleCode, file?: string) => Message | undefined
+  readonly message: (key: KeyString, locale: LocaleCode, file?: string, resource?: ResourceId) => Message | undefined
   readonly messages: (key: KeyString, file?: string) => ReadonlyMap<LocaleCode, readonly Message[]> | undefined
+  /** Messages of one key and locale in the named layer, without merging layers. */
+  readonly messagesInLayer: (key: KeyString, locale: LocaleCode, file?: string) => readonly Message[]
   readonly allKeys: () => readonly KeyString[]
   readonly parents: () => ReadonlySet<KeyString>
   readonly keyIdFor: (target: Pick<Target, 'namespace' | 'keySeparator'>, path: readonly string[]) => KeyId
@@ -718,12 +720,50 @@ class PlanBuilder {
     }
   }
 
+  /** Chooses one resource when a layer holds more than one message for a key, asking as a plan decision. */
+  pickResource(key: KeyString, locale: LocaleCode, list: readonly Message[], action: 'set' | 'delete'): Message {
+    const id = `resource:${action}:${key}:${locale}:${list.map(m => m.resource).sort().join(',')}`
+    const answer = this.answers[id] ?? this.defaults.get(id)
+    const selected = answer === undefined
+      ? list[0]!
+      : list.find(message => message.resource === answer)
+    if (selected === undefined)
+      throw errors.X18N4004()
+    if (!this.targetSteps.has(id)) {
+      this.targetSteps.set(id, this.step)
+      if (!answer) {
+        this.decisions.push({
+          id,
+          message: `Which resource holds "${key}" in ${locale}?`,
+          options: list.map((message) => {
+            const resource = this.stateById.get(message.resource)?.resource
+            return {
+              id: message.resource,
+              label: resource === undefined
+                ? message.resource
+                : displayResourcePath(resource),
+            }
+          }),
+          default: list[0]!.resource,
+        })
+      }
+    }
+    return selected
+  }
+
   /**
    * Returns the value the set replaced in `before`. Undefined when `replace` is false and the value would replace other keys
    * or a message on its path: the set is then skipped with a warning.
    */
-  setValue(key: KeyString, locale: LocaleCode, value: MessageLeaf, replace = true, file?: string): { readonly before: MessageLeaf | undefined } | undefined {
-    const existing = this.options.message(key, locale, file)
+  setValue(key: KeyString, locale: LocaleCode, value: MessageLeaf, replace = true, file?: string, resource?: ResourceId): { readonly before: MessageLeaf | undefined } | undefined {
+    const candidates = this.options.messagesInLayer(key, locale, file)
+    const existing = resource === undefined
+      ? candidates.length > 1
+        ? this.pickResource(key, locale, candidates, 'set')
+        : candidates[0]
+      : candidates.find(message => message.resource === resource)
+    if (resource !== undefined && existing === undefined)
+      throw errors.X18N4006({ key })
     if (existing) {
       this.touched.add(key)
       const entry = this.workFor(this.targetOf(this.writable(existing.resource)))
@@ -1390,6 +1430,19 @@ class PlanBuilder {
     return pathId(next) === pathId(this.options.toStored(target, child))
   }
 
+  deleteTargets(key: KeyString, locale: LocaleCode, list: readonly Message[], op: Extract<EditOp, { type: 'delete' }>): readonly Message[] {
+    if (op.resource !== undefined || op.hosts !== undefined || op.resourcePath !== undefined)
+      return list
+    const globals = list.filter(message => this.stateById.get(message.resource)?.resource.layer === 'global')
+    if (globals.length <= 1)
+      return list
+    const chosen = this.pickResource(key, locale, globals, 'delete')
+    return list.filter((message) => {
+      const layer = this.stateById.get(message.resource)?.resource.layer
+      return layer !== 'global' || message.resource === chosen.resource
+    })
+  }
+
   delete(op: Extract<EditOp, { type: 'delete' }>): void {
     const keys = this.options.messages(op.key, op.file)
       ? [op.key]
@@ -1401,11 +1454,11 @@ class PlanBuilder {
       this.touched.add(key)
       this.removeReviews(key, op.locales ?? 'all', op.file, !onlyGlobal)
       for (const [locale, list] of this.options.messages(key, op.file) ?? []) {
-        if (op.locales === undefined || op.locales === 'all' || op.locales.includes(locale)) {
-          for (const message of list) {
-            if (deleteMatches(this.stateById, message, op, onlyGlobal))
-              this.deleteMessage(message)
-          }
+        if (op.locales !== undefined && op.locales !== 'all' && !op.locales.includes(locale))
+          continue
+        for (const message of this.deleteTargets(key, locale, list, op)) {
+          if (deleteMatches(this.stateById, message, op, onlyGlobal))
+            this.deleteMessage(message)
         }
       }
       const used = this.options.usageMatches({ key }).filter(match => !match.possible).length
@@ -1565,7 +1618,7 @@ class PlanBuilder {
 
   set(op: Extract<EditOp, { type: 'set' }>): void {
     const replace = op.replace !== false
-    if (!this.setValue(op.key, op.locale, op.value, replace, op.file))
+    if (!this.setValue(op.key, op.locale, op.value, replace, op.file, op.resource))
       return
     if (op.locale === this.state.sourceLocale)
       this.plannedSource.set(layerId(op.key, op.file), op.value)
@@ -1874,8 +1927,8 @@ function deleteMatches(
   onlyGlobal: boolean,
 ): boolean {
   const resource = stateById.get(message.resource)?.resource
-  if (onlyGlobal)
-    return resource?.layer !== 'file'
+  if (onlyGlobal && resource?.layer === 'file')
+    return false
   if (op.resource !== undefined && message.resource !== op.resource)
     return false
   if (op.hosts !== undefined && (resource === undefined || resourceHosts(resource).join('\u0000') !== op.hosts.join('\u0000')))

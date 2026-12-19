@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -109,6 +109,48 @@ describe('createNodeHost', () => {
     expect(await next.cache!.get('scan:old')).toBeUndefined()
     expect(await next.cache!.get('scan:other')).toBe('new')
     expect(await next.cache!.get('translate:a')).toBe('Speichern')
+  })
+
+  it('skips rewriting the disk cache when prune finds no stale entries and nothing changed', async () => {
+    const cacheDir = join(root, '.cache')
+    const seed = createNodeHost(root, { cacheDir })
+    await seed.cache!.set('scan:a', '1')
+    await seed.cache!.set('scan:b', '2')
+    await seed.flush()
+
+    const [bucket] = await readdir(cacheDir)
+    const cacheFile = join(cacheDir, bucket!, 'cache.v3')
+    const past = new Date(Date.now() - 10_000)
+    await utimes(cacheFile, past, past)
+    const before = (await stat(cacheFile)).mtimeMs
+
+    const warm = createNodeHost(root, { cacheDir })
+    expect(await warm.cache!.get('scan:a')).toBe('1')
+    expect(await warm.cache!.get('scan:b')).toBe('2')
+    await warm.cache!.set('scan:a', '1')
+    await warm.cache!.prune!('scan:')
+    await warm.flush()
+
+    const after = (await stat(cacheFile)).mtimeMs
+    expect(after).toBe(before)
+  })
+
+  it('ignores a corrupt cache file and rebuilds it on flush', async () => {
+    const cacheDir = join(root, '.cache')
+    const seed = createNodeHost(root, { cacheDir })
+    await seed.cache!.set('scan:a', '1')
+    await seed.flush()
+
+    const [bucket] = await readdir(cacheDir)
+    const cacheFile = join(cacheDir, bucket!, 'cache.v3')
+    await writeFile(cacheFile, 'not a valid v8 payload')
+
+    const host = createNodeHost(root, { cacheDir })
+    expect(await host.cache!.get('scan:a')).toBeUndefined()
+    await host.cache!.set('scan:a', 'rebuilt')
+    await host.flush()
+
+    expect(await createNodeHost(root, { cacheDir }).cache!.get('scan:a')).toBe('rebuilt')
   })
 
   it('reads the review identity from git config', async () => {

@@ -202,19 +202,24 @@ function visitNodeChild(child: unknown, key: string, cb: (node: Node, key: strin
   }
 }
 
+function nodeRecord(node: object): Record<string, unknown> {
+  return node as Record<string, unknown>
+}
+
 function forEachChild(node: Node, cb: (child: Node, key: string) => void): void {
+  const record = nodeRecord(node)
   const keys = astVisitorKeys?.[node.type]
   if (keys) {
     for (let i = 0; i < keys.length; i++) {
       const key = keys[i]!
-      visitNodeChild(Reflect.get(node, key), key, cb)
+      visitNodeChild(record[key], key, cb)
     }
     return
   }
-  for (const key in node) {
+  for (const key in record) {
     if (key === 'parent' || key === 'type' || key === 'start' || key === 'end')
       continue
-    visitNodeChild(Reflect.get(node, key), key, cb)
+    visitNodeChild(record[key], key, cb)
   }
 }
 
@@ -305,6 +310,54 @@ function defaultLayer(layer: CallSpec['layer']): MessageLayer {
   return layer?.default ?? 'global'
 }
 
+const identifierToken = /^[\w$]+$/
+const moduleSpecifierLine = /^[ \t]*(?:import|export)[ \t]+(?:type[ \t]+)?(?:\*(?:[ \t]+as[ \t]+[\w$]+)?|\{[^}'"`\r\n]*\}|[\w$]+(?:[ \t]*,[ \t]*(?:\*[ \t]+as[ \t]+[\w$]+|\{[^}'"`\r\n]*\}))?)[ \t]+from[ \t]+['"][^'"\r\n]*['"][ \t]*(?:;[ \t]*)?(?:\/\/.*)?\r?$/
+const bareImportLine = /^[ \t]*import[ \t]+['"][^'"\r\n]*['"][ \t]*(?:;[ \t]*)?(?:\/\/.*)?\r?$/
+
+/**
+ * Sound pre-filter for hard strings: returns `false` only when `text` provably cannot yield any
+ * `js-string`, `js-template`, `jsx-text`, or `jsx-attribute` hard string.
+ */
+function mayContainHardString(text: string, filename: string): boolean {
+  const isJsx = filename.endsWith('.tsx') || filename.endsWith('.jsx')
+  if (isJsx && text.includes('<'))
+    return true
+  if (text.includes('`'))
+    return true
+  if (!text.includes('\'') && !text.includes('"'))
+    return false
+  if (text.includes('/*'))
+    return true
+  let lineStart = 0
+  const len = text.length
+  while (lineStart < len) {
+    let lineEnd = text.indexOf('\n', lineStart)
+    if (lineEnd === -1)
+      lineEnd = len
+    const line = text.slice(lineStart, lineEnd)
+    if ((line.includes('\'') || line.includes('"')) && !moduleSpecifierLine.test(line) && !bareImportLine.test(line))
+      return true
+    lineStart = lineEnd + 1
+  }
+  return false
+}
+
+function mayMatchInScope(compiled: CompiledCalls, text: string, scope: ScanScope | undefined): boolean {
+  if (compiled.mayMatch(text))
+    return true
+  if (!scope || (scope.bindings.size === 0 && scope.readers.size === 0))
+    return false
+  for (const name of scope.bindings.keys()) {
+    if (text.includes(name))
+      return true
+  }
+  for (const name of scope.readers.keys()) {
+    if (text.includes(name))
+      return true
+  }
+  return false
+}
+
 function compileCalls(calls: readonly CallSpec[]): CompiledCalls {
   let cached = compiledCallsCache.get(calls)
   if (cached)
@@ -314,7 +367,18 @@ function compileCalls(calls: readonly CallSpec[]): CompiledCalls {
   const factories = new Map<string, CallSpec[]>()
   const typed = new Map<string, CallSpec>()
   const readers = new Set<string>()
-  const needles = new Set<string>(['@x18n-key'])
+  const rawNeedles = new Set<string>(['@x18n-key'])
+  const identNeedles = new Set<string>()
+  const addNeedle = (name: string): void => {
+    const dot = name.lastIndexOf('.')
+    const part = dot !== -1
+      ? name.slice(dot + 1)
+      : name
+    if (identifierToken.test(part))
+      identNeedles.add(part)
+    else
+      rawNeedles.add(part)
+  }
   const addDeclared = (name: string, spec: CallSpec): void => {
     let list = declared.get(name)
     let bindings = declaredBindings.get(name)
@@ -329,17 +393,14 @@ function compileCalls(calls: readonly CallSpec[]): CompiledCalls {
       spec,
       layer: defaultLayer(spec.layer),
     })
-    needles.add(name)
-    const dot = name.lastIndexOf('.')
-    if (dot !== -1)
-      needles.add(name.slice(dot + 1))
+    addNeedle(name)
   }
   for (const spec of calls) {
     for (const reader of spec.unwrap ?? []) {
       readers.add(reader)
-      needles.add(reader)
+      addNeedle(reader)
       // `$name` reads a store bound to `name`, whatever the store is called.
-      needles.add('$')
+      rawNeedles.add('$')
     }
     const names = Array.isArray(spec.callee)
       ? spec.callee
@@ -352,15 +413,12 @@ function compileCalls(calls: readonly CallSpec[]): CompiledCalls {
           factories.set(name, list)
         }
         list.push(spec)
-        needles.add(name)
-        const dot = name.lastIndexOf('.')
-        if (dot !== -1)
-          needles.add(name.slice(dot + 1))
+        addNeedle(name)
       }
       else if (spec.types?.length) {
         for (const type of spec.types) {
           typed.set(type, spec)
-          needles.add(type)
+          addNeedle(type)
         }
         addDeclared(name, spec)
       }
@@ -369,7 +427,10 @@ function compileCalls(calls: readonly CallSpec[]): CompiledCalls {
       }
     }
   }
-  const pattern = new RegExp([...needles].map(escapeRegExp).join('|'))
+  const parts: string[] = [...rawNeedles].map(escapeRegExp)
+  if (identNeedles.size > 0)
+    parts.push(`(?<![\\w$])(?:${[...identNeedles].map(escapeRegExp).join('|')})(?![\\w$])`)
+  const pattern = new RegExp(parts.join('|'))
   cached = {
     declared,
     declaredBindings,
@@ -381,6 +442,18 @@ function compileCalls(calls: readonly CallSpec[]): CompiledCalls {
   compiledCallsCache.set(calls, cached)
   return cached
 }
+
+const skipHardStringSubtree = new Set([
+  'ImportDeclaration',
+  'ExportAllDeclaration',
+  'TSInterfaceDeclaration',
+  'TSTypeAliasDeclaration',
+  'TSTypeAnnotation',
+  'TSTypeParameterDeclaration',
+  'TSTypeParameterInstantiation',
+  'TSLiteralType',
+  'TSDeclareFunction',
+])
 
 class FileScan {
   readonly usages: UsageCandidate[] = []
@@ -1252,11 +1325,79 @@ class FileScan {
     if (scoped)
       this.frames.push(undefined)
     this.visit(node, parent, parentKey)
-    forEachChild(node, (child, key) => this.walk(child, node, key))
+    this.walkChildren(node, false)
     if (scoped)
       this.frames.pop()
     if (type === 'Decorator')
       this.decorators--
+  }
+
+  /** Fast walk for files with no matching i18n calls/markers: collects hard strings only and skips pure-type/import subtrees. */
+  walkHardStrings(node: Node, parent: Node | undefined, parentKey: string): void {
+    const type = node.type
+    if (skipHardStringSubtree.has(type))
+      return
+    if (type === 'Decorator') {
+      this.decorators++
+      this.walkChildren(node, true)
+      this.decorators--
+      return
+    }
+    if (type === 'JSXText') {
+      const text = node.value.trim()
+      if (text)
+        this.hard(text, { start: node.start + node.value.indexOf(text), end: node.start + node.value.indexOf(text) + text.length }, 'jsx-text')
+      return
+    }
+    if (type === 'Literal') {
+      this.literal(node, parent, parentKey)
+      return
+    }
+    if (type === 'TemplateLiteral') {
+      this.literal(node, parent, parentKey)
+      this.walkChildren(node, true)
+      return
+    }
+    this.walkChildren(node, true)
+  }
+
+  walkChildValue(parent: Node, key: string, child: unknown, hardOnly: boolean): void {
+    if (!child || typeof child !== 'object')
+      return
+    if (Array.isArray(child)) {
+      for (let j = 0; j < child.length; j++) {
+        const item: unknown = child[j]
+        if (isNode(item)) {
+          if (hardOnly)
+            this.walkHardStrings(item, parent, key)
+          else
+            this.walk(item, parent, key)
+        }
+      }
+    }
+    else if (isNode(child)) {
+      if (hardOnly)
+        this.walkHardStrings(child, parent, key)
+      else
+        this.walk(child, parent, key)
+    }
+  }
+
+  walkChildren(node: Node, hardOnly: boolean): void {
+    const record = nodeRecord(node)
+    const keys = astVisitorKeys?.[node.type]
+    if (keys) {
+      for (let i = 0; i < keys.length; i++) {
+        const key = keys[i]!
+        this.walkChildValue(node, key, record[key], hardOnly)
+      }
+      return
+    }
+    for (const key in record) {
+      if (key === 'parent' || key === 'type' || key === 'start' || key === 'end')
+        continue
+      this.walkChildValue(node, key, record[key], hardOnly)
+    }
   }
 
   visit(node: Node, parent: Node | undefined, parentKey: string): void {
@@ -1449,7 +1590,9 @@ export interface ScanSourceOptions {
 export function scanSource(parse: ParseSync, text: string, options: ScanSourceOptions): ScanResult {
   const compiled = compileCalls(options.calls)
   const collectHardStrings = options.hardStrings !== false
-  if (!collectHardStrings && !options.onParse && !compiled.mayMatch(text))
+  const collectsScope = options.scope !== undefined && !options.expression
+  const hasCalls = mayMatchInScope(compiled, text, options.scope)
+  if (!hasCalls && !collectsScope && (!collectHardStrings || !mayContainHardString(text, options.filename)))
     return emptyScanResult
   const source = options.expression
     ? `(${text})`
@@ -1459,10 +1602,16 @@ export function scanSource(parse: ParseSync, text: string, options: ScanSourceOp
     : 0
   const result = parse(options.filename, source, { sourceType: 'module', range: false })
   const scan = new FileScan(source, (options.offset ?? 0) + shift, compiled, collectHardStrings, getIgnoredCallees(options.ignoreCallees), options.textAttributes, options.scope)
-  if (compiled.typed.size > 0)
-    scan.types(result.program)
-  scan.walk(result.program, undefined, '')
-  scan.markers(result.program, result.comments)
+  if (!hasCalls && !collectsScope) {
+    scan.walkHardStrings(result.program, undefined, '')
+  }
+  else {
+    if (compiled.typed.size > 0)
+      scan.types(result.program)
+    scan.walk(result.program, undefined, '')
+    if (result.comments.length > 0 && source.includes('@x18n-key'))
+      scan.markers(result.program, result.comments)
+  }
   options.onParse?.(result.program, result.comments)
   return scan.result()
 }
@@ -1491,7 +1640,7 @@ export function scanExpressions(
   const compiled = compileCalls(options.calls)
   const candidates: ExpressionSpan[] = []
   for (const expr of expressions) {
-    if (expr.content.trim() && compiled.mayMatch(expr.content))
+    if (expr.content.trim() && mayMatchInScope(compiled, expr.content, options.scope))
       candidates.push(expr)
   }
   if (candidates.length === 0)

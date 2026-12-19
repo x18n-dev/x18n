@@ -145,6 +145,91 @@ describe('locale info', () => {
     expect(parseLocaleInfo('not a code').requiredPluralCategories).toEqual(['other'])
     expect(parseLocaleInfo('en').requiredOrdinalCategories).toEqual(['one', 'two', 'few', 'other'])
   })
+
+  it('matches an exhaustive 0..1999 scan across every ICU plural locale', () => {
+    const letters = 'abcdefghijklmnopqrstuvwxyz'
+    const candidates: string[] = [
+      'pt-PT',
+      'pt-BR',
+      'es-419',
+      'zh-Hans',
+      'zh-Hant',
+      'sr-Latn',
+      'sr-Cyrl',
+      'fr-CA',
+      'en-GB',
+      'en-US',
+      'ar-EG',
+      'ro-MD',
+    ]
+    for (const a of letters) {
+      for (const b of letters) {
+        candidates.push(a + b)
+        for (const c of letters)
+          candidates.push(a + b + c)
+      }
+    }
+    const supported = Intl.PluralRules.supportedLocalesOf(candidates)
+    expect(supported.length).toBeGreaterThan(150)
+    const order: readonly Intl.LDMLPluralRule[] = [
+      'zero',
+      'one',
+      'two',
+      'few',
+      'many',
+      'other',
+    ]
+    const exhaustive = (tag: string, type: Intl.PluralRuleType): Intl.LDMLPluralRule[] => {
+      const rules = new Intl.PluralRules(tag, { type })
+      const found = new Set<Intl.LDMLPluralRule>(['other'])
+      for (let n = 0; n < 2000; n++)
+        found.add(rules.select(n))
+      return order.filter(category => found.has(category))
+    }
+    for (const code of supported) {
+      const info = parseLocaleInfo(code)
+      expect(info.requiredPluralCategories, `${code} cardinal`).toEqual(exhaustive(code, 'cardinal'))
+      expect(info.requiredOrdinalCategories, `${code} ordinal`).toEqual(exhaustive(code, 'ordinal'))
+    }
+  })
+
+  it('keeps enumerable shape and caches lazy properties', () => {
+    const info = parseLocaleInfo('fr')
+    expect(Object.keys(info)).toEqual([
+      'code',
+      'language',
+      'region',
+      'displayName',
+      'flag',
+      'pluralCategories',
+      'ordinalCategories',
+      'requiredPluralCategories',
+      'requiredOrdinalCategories',
+    ])
+    expect(info.pluralCategories).toBe(info.pluralCategories)
+    expect(info.requiredPluralCategories).toBe(info.requiredPluralCategories)
+    expect({ ...info }).toEqual({
+      code: 'fr',
+      language: 'fr',
+      region: undefined,
+      displayName: 'French',
+      flag: '🇫🇷',
+      pluralCategories: ['one', 'many', 'other'],
+      ordinalCategories: ['one', 'other'],
+      requiredPluralCategories: ['one', 'other'],
+      requiredOrdinalCategories: ['one', 'other'],
+    })
+    expect(JSON.parse(JSON.stringify(info))).toEqual({
+      code: 'fr',
+      language: 'fr',
+      displayName: 'French',
+      flag: '🇫🇷',
+      pluralCategories: ['one', 'many', 'other'],
+      ordinalCategories: ['one', 'other'],
+      requiredPluralCategories: ['one', 'other'],
+      requiredOrdinalCategories: ['one', 'other'],
+    })
+  })
 })
 
 describe('isMessageTree', () => {
