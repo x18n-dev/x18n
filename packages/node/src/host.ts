@@ -233,12 +233,12 @@ function readStatSync(file: string): FileStatMeta | undefined {
   }
 }
 
-function statMatches(current: FileStatMeta | undefined, cached: FileStatMeta | undefined): boolean {
+function statMatches(current: FileStatMeta | undefined, cached: FileStatMeta | undefined, observedAt: number): boolean {
   if (!current || !cached)
     return false
   if (current.mtimeMs !== cached.mtimeMs || current.size !== cached.size)
     return false
-  return Math.abs(Date.now() - current.mtimeMs) >= STAT_SAFETY_WINDOW_MS
+  return observedAt - current.mtimeMs >= STAT_SAFETY_WINDOW_MS
 }
 
 function parseCacheBuffer(buf: Buffer): Map<string, string> {
@@ -266,23 +266,27 @@ function createFileCache(dir: string): CacheStore & { flush: () => Promise<void>
   const file = join(dir, CACHE_FILE_NAME)
   let stored: Map<string, string> | undefined
   let storedStat: FileStatMeta | undefined
+  let storedObservedAt = 0
   const used = new Set<string>()
   const written = new Map<string, string>()
   const pruned = new Set<string>()
   let dirty = false
-  const readDisk = (): { entries: Map<string, string>, stat: FileStatMeta | undefined } => {
+  const readDisk = (): { entries: Map<string, string>, stat: FileStatMeta | undefined, observedAt: number } => {
+    const observedAt = Date.now()
     try {
       const stat = readStatSync(file)
       if (!stat) {
         return {
           entries: new Map<string, string>(),
           stat: undefined,
+          observedAt,
         }
       }
       const buf = readFileSync(file)
       return {
         entries: parseCacheBuffer(buf),
         stat,
+        observedAt,
       }
     }
     catch (error) {
@@ -290,6 +294,7 @@ function createFileCache(dir: string): CacheStore & { flush: () => Promise<void>
         return {
           entries: new Map<string, string>(),
           stat: undefined,
+          observedAt,
         }
       }
       throw error
@@ -301,6 +306,7 @@ function createFileCache(dir: string): CacheStore & { flush: () => Promise<void>
       const disk = readDisk()
       stored = disk.entries
       storedStat = disk.stat
+      storedObservedAt = disk.observedAt
     }
     return stored
   }
@@ -343,7 +349,7 @@ function createFileCache(dir: string): CacheStore & { flush: () => Promise<void>
         return
       const diskStat = readStatSync(file)
       let merged: Map<string, string>
-      if (stored && diskStat && statMatches(diskStat, storedStat)) {
+      if (stored && diskStat && statMatches(diskStat, storedStat, storedObservedAt)) {
         merged = stored
       }
       else if (!diskStat) {
@@ -373,6 +379,7 @@ function createFileCache(dir: string): CacheStore & { flush: () => Promise<void>
         await mkdir(dir, { recursive: true })
         await writeFile(file, serializeCacheBuffer(merged))
         storedStat = readStatSync(file)
+        storedObservedAt = Date.now()
       }
       stored = merged
       written.clear()
