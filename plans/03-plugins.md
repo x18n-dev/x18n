@@ -244,10 +244,12 @@ interface Check {
   readonly defaultSeverity: Severity | 'off'
   readonly docs?: string
   readonly run: (ctx: CheckContext) => Iterable<DiagnosticInput>
+  /** Safe to rerun for only the changed message keys: `messages()`, `keys()` and `keysOf()` are filtered to them. */
+  readonly incremental?: boolean
 }
 ```
 
-`CheckContext` gives read-only access to indexes and the analysis of the current revision, so a check cannot change the project.
+`CheckContext` gives read-only access to indexes and the analysis of the current revision, so a check cannot change the project. A check marked `incremental` must derive each diagnostic from the keys and messages it iterates; after a local resource change its cached diagnostics for other keys are kept. Cross-key checks, linked-reference checks and checks over global state leave it off.
 
 ### Reporter
 

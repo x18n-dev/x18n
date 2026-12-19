@@ -89,6 +89,53 @@ function fileByKeyOf(index: ResourceIndex): ReadonlyMap<KeyString, ReadonlyMap<L
   return index.fileByKey ??= mergeFileMessages(index.files)
 }
 
+function mergeMessageTable(target: MessageTable, source: MessageTable): void {
+  for (const [key, byLocale] of source.messages) {
+    let targetLocales = target.messages.get(key)
+    if (!targetLocales) {
+      targetLocales = new Map()
+      target.messages.set(key, targetLocales)
+    }
+    for (const [locale, list] of byLocale) {
+      const existing = targetLocales.get(locale)
+      if (existing)
+        existing.push(...list)
+      else
+        targetLocales.set(locale, [...list])
+    }
+  }
+  for (const [key, path] of source.keyPaths) {
+    if (!target.keyPaths.has(key))
+      target.keyPaths.set(key, path)
+  }
+  for (const key of source.parents)
+    target.parents.add(key)
+  for (const key of source.arrays)
+    target.arrays.add(key)
+  target.hasSourceKeys ||= source.hasSourceKeys
+  target.needsExtraParents ||= source.needsExtraParents
+}
+
+function finishMessageTable(table: MessageTable, keySeparator: KeySeparator, hasDerived: boolean, basesOf: (key: KeyString) => readonly KeyString[]): void {
+  if (table.needsExtraParents) {
+    for (const { namespace, path } of table.keyPaths.values()) {
+      for (let i = 1; i < path.length; i++)
+        table.parents.add(joinKey(namespace, path.slice(0, i), keySeparator))
+    }
+  }
+  if (hasDerived) {
+    for (const key of table.messages.keys()) {
+      for (const base of basesOf(key)) {
+        const list = table.derived.get(base)
+        if (list)
+          list.push(key)
+        else
+          table.derived.set(base, [key])
+      }
+    }
+  }
+}
+
 /** Every file layer message by key and locale, for lookups that do not name a file. Built once per index. */
 function mergeFileMessages(files: ReadonlyMap<string, MessageTable>): ReadonlyMap<KeyString, ReadonlyMap<LocaleCode, readonly Message[]>> {
   const merged = new Map<KeyString, Map<LocaleCode, Message[]>>()
@@ -307,6 +354,10 @@ export function createProject(options: CreateProjectOptions): Project {
   // Rebuilt only when resources change, so a source edit re-indexes just its usages.
   let resourceIndex: ResourceIndex | undefined
   let usageIndex: UsageIndex | undefined
+  /** Which source paths need a fresh reachability scan in the analyzer; `all` rebuilds everything. */
+  let reachInvalidation: 'all' | Set<string> | undefined = 'all'
+  /** Keys whose messages a resource change touched, for per-message incremental checks. */
+  let dirtyResourceKeys: 'all' | Set<KeyString> | undefined = 'all'
   let resolved = new WeakMap<FileState, Usage[]>()
   const reviewFile = config.review.file
   let reviewText: string | undefined
@@ -744,7 +795,197 @@ export function createProject(options: CreateProjectOptions): Project {
     return undefined
   }
 
-  async function loadResources(candidates: readonly Candidate[], reread: ReadonlySet<string> | 'all'): Promise<void> {
+  function keysOfResource(state: ResourceState, joiner: string, hasTransforms: boolean): KeyString[] {
+    const keys = new Set<KeyString>()
+    indexResourceState(state, createMessageTable(), new Map(), hasTransforms, joiner, keys)
+    return [...keys]
+  }
+
+  function rebuildHostFileTable(host: string, next: ReadonlyMap<string, ResourceState>, joiner: string, hasTransforms: boolean): MessageTable | undefined {
+    const table = createMessageTable()
+    let used = false
+    for (const state of next.values()) {
+      if (state.resource.layer !== 'file')
+        continue
+      const owners = resourceHosts(state.resource)
+      if (!owners.includes(host))
+        continue
+      used = true
+      if (owners.length === 1) {
+        indexResourceState(state, table, new Map(), hasTransforms, joiner)
+      }
+      else {
+        const own = createMessageTable()
+        indexResourceState(state, own, new Map(), hasTransforms, joiner)
+        mergeMessageTable(table, own)
+      }
+    }
+    if (!used)
+      return undefined
+    finishMessageTable(table, config.keySeparator, config.usage.derivedKeys.length > 0, basesOf)
+    return table
+  }
+
+  function rebuildHostNodes(host: string, next: ReadonlyMap<string, ResourceState>, joiner: string, hasTransforms: boolean): ResourceNode[] {
+    const hostNodes: ResourceNode[] = []
+    const nodeMap = new Map<string, ResourceNode[]>([
+      [host, hostNodes],
+    ])
+    const scratch = createMessageTable()
+    for (const state of next.values()) {
+      if (state.resource.path === host)
+        indexResourceState(state, scratch, nodeMap, hasTransforms, joiner)
+    }
+    return hostNodes
+  }
+
+  function addBlockLayer(list: FileLayer[], state: ResourceState): boolean {
+    const owners = resourceHosts(state.resource)
+    if (list.some(layer => layer.path === state.resource.path && layer.hosts.join('\u0000') === owners.join('\u0000')))
+      return false
+    list.push({ hosts: owners, path: state.resource.path, resource: state.resource.id })
+    return true
+  }
+
+  function rebuildLayersForKey(next: ReadonlyMap<string, ResourceState>, key: KeyString, keysOf: (state: ResourceState) => KeyString[]): FileLayer[] {
+    const rebuilt: FileLayer[] = []
+    for (const state of next.values()) {
+      if (state.resource.layer === 'file' && keysOf(state).includes(key))
+        addBlockLayer(rebuilt, state)
+    }
+    return rebuilt
+  }
+
+  function patchLayerFor(key: KeyString, previous: readonly FileLayer[], changedIds: ReadonlySet<ResourceId>, newStates: readonly ResourceState[], newKeys: ReadonlyMap<ResourceId, KeyString[]>, rebuild: () => FileLayer[]): FileLayer[] {
+    const kept = previous.filter(layer => !changedIds.has(layer.resource))
+    const removed = kept.length !== previous.length
+    let added = false
+    for (const state of newStates) {
+      if (state.resource.layer !== 'file' || !(newKeys.get(state.resource.id) ?? []).includes(key))
+        continue
+      if (addBlockLayer(kept, state))
+        added = true
+    }
+    if (removed && !added)
+      return rebuild()
+    return kept
+  }
+
+  function patchBlockLayers(previous: ReadonlyMap<KeyString, readonly FileLayer[]>, touchedKeys: ReadonlySet<KeyString>, newKeys: ReadonlyMap<ResourceId, KeyString[]>, newStates: readonly ResourceState[], changedIds: ReadonlySet<ResourceId>, next: ReadonlyMap<string, ResourceState>, keysOf: (state: ResourceState) => KeyString[]): Map<KeyString, FileLayer[]> {
+    const fileLayersByKey = new Map<KeyString, FileLayer[]>()
+    for (const [key, layers] of previous)
+      fileLayersByKey.set(key, [...layers])
+    for (const key of touchedKeys) {
+      const layers = patchLayerFor(key, fileLayersByKey.get(key) ?? [], changedIds, newStates, newKeys, () => rebuildLayersForKey(next, key, keysOf))
+      if (layers.length > 0)
+        fileLayersByKey.set(key, layers)
+      else
+        fileLayersByKey.delete(key)
+    }
+    return fileLayersByKey
+  }
+
+  /** Rebuilds only the file tables, nodes and layer entries a local block change touched, keeping the rest of the index. */
+  function patchBlockResourceIndex(previous: ResourceIndex, oldStates: readonly ResourceState[], newStates: readonly ResourceState[], next: ReadonlyMap<string, ResourceState>, hosts: ReadonlySet<string>): { readonly index: ResourceIndex, readonly dirtyKeys: ReadonlySet<KeyString> } {
+    const joiner = keyJoiner(config.keySeparator)
+    const hasTransforms = transforms.length > 0
+    const oldKeys = new Map<ResourceId, KeyString[]>(oldStates.map(state => [
+      state.resource.id,
+      keysOfResource(state, joiner, hasTransforms),
+    ]))
+    const newKeys = new Map<ResourceId, KeyString[]>(newStates.map(state => [
+      state.resource.id,
+      keysOfResource(state, joiner, hasTransforms),
+    ]))
+    const changedIds = new Set([
+      ...oldKeys.keys(),
+      ...newKeys.keys(),
+    ])
+    const dirtyKeys = new Set([
+      ...[
+        ...oldKeys.values(),
+      ].flat(),
+      ...[
+        ...newKeys.values(),
+      ].flat(),
+    ])
+    const files = new Map(previous.files)
+    const nodes = new Map(previous.nodes)
+    for (const host of hosts) {
+      const table = rebuildHostFileTable(host, next, joiner, hasTransforms)
+      if (table)
+        files.set(host, table)
+      else
+        files.delete(host)
+      const hostNodes = rebuildHostNodes(host, next, joiner, hasTransforms)
+      if (hostNodes.length > 0)
+        nodes.set(host, hostNodes)
+      else
+        nodes.delete(host)
+    }
+    return {
+      index: {
+        global: previous.global,
+        files,
+        nodes,
+        fileLayersByKey: patchBlockLayers(previous.fileLayersByKey, dirtyKeys, newKeys, newStates, changedIds, next, state => keysOfResource(state, joiner, hasTransforms)),
+      },
+      dirtyKeys,
+    }
+  }
+
+  /** Detects a local block change whose index can be patched per host instead of rebuilding the whole resource index. */
+  function blockResourceChange(next: ReadonlyMap<string, ResourceState>, reread: ReadonlySet<string> | 'all'): { readonly incremental: boolean, readonly changedOld: ResourceState[], readonly changedNew: ResourceState[] } {
+    const changedOld: ResourceState[] = []
+    const changedNew: ResourceState[] = []
+    if (resourceIndex === undefined || reread === 'all')
+      return { incremental: false, changedOld, changedNew }
+    const ids = new Set([
+      ...resourceStates.keys(),
+      ...next.keys(),
+    ])
+    for (const id of ids) {
+      const before = resourceStates.get(id)
+      const after = next.get(id)
+      if (before === after)
+        continue
+      if (before !== undefined)
+        changedOld.push(before)
+      if (after !== undefined)
+        changedNew.push(after)
+    }
+    const changed = [
+      ...changedOld,
+      ...changedNew,
+    ]
+    const localFile = (resource: Resource): boolean => resource.layer === 'file' && resource.hosts === undefined && resource.file !== undefined && resource.file === resource.path && reread.has(resource.path)
+    return {
+      incremental: changed.every(state => localFile(state.resource)),
+      changedOld,
+      changedNew,
+    }
+  }
+
+  /** Recomputes the locales and fallbacks from the current resources. */
+  function resolveResourceLocales(): void {
+    const found = [
+      ...new Set([
+        ...resourceStates.values(),
+      ].map(state => state.resource.locale)),
+    ]
+    sourceLocale = config.sourceLocale
+    if (!found.includes(sourceLocale) && config.origins.sourceLocale === undefined && found.length > 0)
+      sourceLocale = found.find(code => code.toLowerCase().startsWith('en')) ?? [...found].sort()[0]!
+    locales = [
+      sourceLocale,
+      ...found.filter(code => code !== sourceLocale).sort(),
+    ]
+    if (!found.includes(sourceLocale) && found.length === 0)
+      locales = [sourceLocale]
+    fallbacks = resolveFallbacks(config.localeFallbacks, locales, sourceLocale)
+  }
+
+  async function loadResources(candidates: readonly Candidate[], reread: ReadonlySet<string> | 'all'): Promise<boolean> {
     const next = new Map<string, ResourceState>()
     const paths = [
       ...new Set(candidates.map(c => c.path)),
@@ -758,6 +999,7 @@ export function createProject(options: CreateProjectOptions): Project {
           fileTexts.set(path, text)
       }
     })
+    const previousNamespaced = namespaced
     namespaced = config.namespace.separator !== '.' && candidates.some(c => c.namespace !== undefined)
     await Promise.all(candidates.map(candidate => registry.loadFormatFor(candidate.path, candidate.format)))
     // Kept in candidate order, which callers see; a pending entry is parsed once executed files have run.
@@ -797,6 +1039,10 @@ export function createProject(options: CreateProjectOptions): Project {
     ]))
     for (const { id, previous } of order)
       next.set(id, previous ?? parsed.get(id)!)
+    const change = blockResourceChange(next, reread)
+    let incremental = change.incremental
+    const { changedOld, changedNew } = change
+    const priorIndex = resourceIndex
     resourceStates.clear()
     resourcePathsSet.clear()
     blockPathsSet.clear()
@@ -806,26 +1052,41 @@ export function createProject(options: CreateProjectOptions): Project {
       if (state.resource.block)
         blockPathsSet.add(state.resource.path)
     }
+    if (incremental && previousNamespaced === namespaced && changedOld.length === 0 && changedNew.length === 0) {
+      textRevision++
+      return true
+    }
 
-    const found = [
-      ...new Set([
-        ...resourceStates.values(),
-      ].map(state => state.resource.locale)),
-    ]
-    sourceLocale = config.sourceLocale
-    if (!found.includes(sourceLocale) && config.origins.sourceLocale === undefined && found.length > 0)
-      sourceLocale = found.find(code => code.toLowerCase().startsWith('en')) ?? [...found].sort()[0]!
-    locales = [
-      sourceLocale,
-      ...found.filter(code => code !== sourceLocale).sort(),
-    ]
-    if (!found.includes(sourceLocale) && found.length === 0)
-      locales = [sourceLocale]
-    fallbacks = resolveFallbacks(config.localeFallbacks, locales, sourceLocale)
+    const previousLocale = sourceLocale
+    const previousLocales = [...locales]
+    const previousFallbacks = fallbacks
+    resolveResourceLocales()
+    if (previousNamespaced !== namespaced
+      || previousLocale !== sourceLocale
+      || previousLocales.length !== locales.length
+      || previousLocales.some((locale, i) => locale !== locales[i])
+      || Object.keys(previousFallbacks).length !== Object.keys(fallbacks).length
+      || Object.entries(previousFallbacks).some(([locale, fallback]) => fallbacks[locale] !== fallback)) {
+      incremental = false
+    }
     resolver = createUsageResolver(config, namespaced, normalizers)
     resolved = new WeakMap()
-    resourceIndex = undefined
-    usageIndex = undefined
+    if (incremental && priorIndex !== undefined) {
+      const hosts = new Set([
+        ...changedOld.map(state => state.resource.path),
+        ...changedNew.map(state => state.resource.path),
+      ])
+      const patched = patchBlockResourceIndex(priorIndex, changedOld, changedNew, next, hosts)
+      resourceIndex = patched.index
+      invalidateReach(hosts)
+      markDirtyResourceKeys(patched.dirtyKeys)
+    }
+    else {
+      resourceIndex = undefined
+      usageIndex = undefined
+      invalidateReach('all')
+      markDirtyResourceKeys('all')
+    }
     resourceRevision++
     textRevision++
     // The planner is synchronous: a new file's format has to be loaded before it asks for it.
@@ -841,6 +1102,7 @@ export function createProject(options: CreateProjectOptions): Project {
         ? registry.loadFormatFor(path)
         : undefined
     }))
+    return incremental
   }
 
   // ---- Scanning ----
@@ -1162,32 +1424,6 @@ export function createProject(options: CreateProjectOptions): Project {
       }
       return table
     }
-    const mergeTable = (target: MessageTable, source: MessageTable): void => {
-      for (const [key, byLocale] of source.messages) {
-        let targetLocales = target.messages.get(key)
-        if (!targetLocales) {
-          targetLocales = new Map()
-          target.messages.set(key, targetLocales)
-        }
-        for (const [locale, list] of byLocale) {
-          const existing = targetLocales.get(locale)
-          if (existing)
-            existing.push(...list)
-          else
-            targetLocales.set(locale, [...list])
-        }
-      }
-      for (const [key, path] of source.keyPaths) {
-        if (!target.keyPaths.has(key))
-          target.keyPaths.set(key, path)
-      }
-      for (const key of source.parents)
-        target.parents.add(key)
-      for (const key of source.arrays)
-        target.arrays.add(key)
-      target.hasSourceKeys ||= source.hasSourceKeys
-      target.needsExtraParents ||= source.needsExtraParents
-    }
     for (const state of resourceStates.values()) {
       const { resource } = state
       if (resource.layer !== 'file') {
@@ -1205,7 +1441,7 @@ export function createProject(options: CreateProjectOptions): Project {
         const own = createMessageTable()
         indexResourceState(state, own, nodes, hasTransforms, configJoiner, keys)
         for (const host of hosts)
-          mergeTable(tableFor(host), own)
+          mergeMessageTable(tableFor(host), own)
       }
       for (const key of keys) {
         const list = fileLayersByKey.get(key) ?? []
@@ -1216,35 +1452,38 @@ export function createProject(options: CreateProjectOptions): Project {
         fileLayersByKey.set(key, list)
       }
     }
-    const finish = (table: MessageTable): void => {
-      // Parent keys of every leaf, so `t('a')` on an object is known when flat keys contain separators.
-      if (table.needsExtraParents) {
-        for (const { namespace, path } of table.keyPaths.values()) {
-          for (let i = 1; i < path.length; i++)
-            table.parents.add(joinKey(namespace, path.slice(0, i), config.keySeparator))
-        }
-      }
-      if (config.usage.derivedKeys.length > 0) {
-        for (const key of table.messages.keys()) {
-          for (const base of basesOf(key)) {
-            const list = table.derived.get(base)
-            if (list)
-              list.push(key)
-            else
-              table.derived.set(base, [key])
-          }
-        }
-      }
-    }
-    finish(global)
+    const hasDerived = config.usage.derivedKeys.length > 0
+    finishMessageTable(global, config.keySeparator, hasDerived, basesOf)
     for (const table of files.values())
-      finish(table)
+      finishMessageTable(table, config.keySeparator, hasDerived, basesOf)
     return {
       global,
       files,
       nodes,
       fileLayersByKey,
     }
+  }
+
+  function invalidateReach(paths: Iterable<string> | 'all'): void {
+    if (paths === 'all' || reachInvalidation === 'all') {
+      reachInvalidation = 'all'
+      return
+    }
+    const next = reachInvalidation ?? new Set<string>()
+    for (const path of paths)
+      next.add(path)
+    reachInvalidation = next
+  }
+
+  function markDirtyResourceKeys(keys: Iterable<KeyString> | 'all'): void {
+    if (keys === 'all' || dirtyResourceKeys === 'all') {
+      dirtyResourceKeys = 'all'
+      return
+    }
+    const next = dirtyResourceKeys ?? new Set<KeyString>()
+    for (const key of keys)
+      next.add(key)
+    dirtyResourceKeys = next
   }
 
   function resIdx(): ResourceIndex {
@@ -1749,6 +1988,7 @@ export function createProject(options: CreateProjectOptions): Project {
         parents: r.global.parents,
         arrays: r.global.arrays,
         usages: () => getAllUsages(ui),
+        usagesByFile: ui.usagesByFile,
         usagesByKey: ui.usagesByKey,
         prefixKeys: ui.prefixKeyCount,
         unknownUsages: getUnknownUsages(ui),
@@ -1769,6 +2009,14 @@ export function createProject(options: CreateProjectOptions): Project {
         history: history.get,
         fresh,
         reviews,
+        reachInvalidation,
+        clearReachInvalidation() {
+          reachInvalidation = undefined
+        },
+        dirtyResourceKeys,
+        clearDirtyResourceKeys() {
+          dirtyResourceKeys = undefined
+        },
         clearDirtyUsageKeys() {
           ui.dirtyUsageKeys.clear()
           ui.structuralUsageChange = false
@@ -2125,7 +2373,7 @@ export function createProject(options: CreateProjectOptions): Project {
     }
   }
 
-  async function reloadTouchedResources(structural: boolean, paths: ReadonlySet<string>, touched: Set<KeyString>): Promise<void> {
+  async function reloadTouchedResources(structural: boolean, paths: ReadonlySet<string>, touched: Set<KeyString>): Promise<boolean> {
     collectResourceTouched(paths, touched)
     const ui = usageIndex
     if (ui) {
@@ -2145,7 +2393,36 @@ export function createProject(options: CreateProjectOptions): Project {
             ? undefined
             : state.resource.format,
         }))
-    await loadResources(candidates, paths)
+    return loadResources(candidates, paths)
+  }
+
+  function updateUsageAfterResourceChange(
+    touchesResources: boolean,
+    incrementalBlock: boolean,
+    deletedPaths: readonly string[],
+    changedSourcePaths: readonly string[],
+    oldUnindexed: ReadonlyMap<string, FileState> | undefined,
+    touched: Set<KeyString>,
+    paths: ReadonlySet<string>,
+    scanTargets: readonly string[],
+  ): void {
+    if (!touchesResources) {
+      applySourceUpdateToIndex(deletedPaths, changedSourcePaths, oldUnindexed, touched)
+      return
+    }
+    collectResourceTouched(paths, touched)
+    if (incrementalBlock) {
+      applySourceUpdateToIndex(deletedPaths, changedSourcePaths, oldUnindexed, touched)
+      if (scanTargets.length === 0)
+        usageRevision++
+      return
+    }
+    if (scanTargets.length > 0) {
+      const built = ensureUsageIndex()
+      for (const path of scanTargets)
+        addUsageKeys(touched, built.usagesByFile.get(path))
+    }
+    usageRevision++
   }
 
   let current = Promise.resolve()
@@ -2175,8 +2452,9 @@ export function createProject(options: CreateProjectOptions): Project {
       }
       const touchesResources = structural || [...paths].some(path => resourcePathsSet.has(path))
       const touched = new Set<KeyString>(reviewKeys)
-      if (touchesResources)
-        await reloadTouchedResources(structural, paths, touched)
+      const incrementalBlock = touchesResources
+        ? await reloadTouchedResources(structural, paths, touched)
+        : false
       const scanTargets = [...paths].filter(path => usageEligible(path) || files.has(path))
       const oldUnindexed = !touchesResources && !usageIndex && scanTargets.length > 0
         ? new Map(scanTargets.flatMap((path) => {
@@ -2191,18 +2469,8 @@ export function createProject(options: CreateProjectOptions): Project {
       const deletedPaths = events.filter(event => event.type === 'delete' && deleteFileState(event.path)).map(event => event.path)
       const toScan = scanTargets.filter(path => events.some(event => event.path === path && event.type !== 'delete'))
       const changedSourcePaths = await scanPaths(toScan)
-      if (!touchesResources) {
-        applySourceUpdateToIndex(deletedPaths, changedSourcePaths, oldUnindexed, touched)
-      }
-      else {
-        collectResourceTouched(paths, touched)
-        if (scanTargets.length > 0) {
-          const built = ensureUsageIndex()
-          for (const path of scanTargets)
-            addUsageKeys(touched, built.usagesByFile.get(path))
-        }
-        usageRevision++
-      }
+      invalidateReach(paths)
+      updateUsageAfterResourceChange(touchesResources, incrementalBlock, deletedPaths, changedSourcePaths, oldUnindexed, touched, paths, scanTargets)
       revision++
       const change: ProjectChange = {
         revision,

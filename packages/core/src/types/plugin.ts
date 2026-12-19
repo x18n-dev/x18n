@@ -468,6 +468,8 @@ export interface Check {
   readonly docs?: string | undefined
   readonly override?: boolean | undefined
   readonly run: (ctx: CheckContext) => Iterable<DiagnosticInput>
+  /** Safe to rerun for only the changed message keys: `messages()` and key lookups are filtered to them. */
+  readonly incremental?: boolean | undefined
   /** Judges one candidate value on its own, without the project. Translation runs call it on every translator output. */
   readonly message?: ((input: MessageCheckInput) => Iterable<MessageDiagnostic>) | undefined
 }
