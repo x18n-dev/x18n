@@ -10,15 +10,20 @@ import { importModule, loadConfigFile } from '../src/config'
 const execFileAsync = promisify(execFile)
 const nodeEntry = new URL('../dist/index.mjs', import.meta.url).href
 
-/** Loads a config through the built Node host, because Vitest handles dynamic imports itself. */
-async function loadConfigFileInNode(file: string): Promise<unknown> {
-  const script = `import { loadConfigFile } from ${JSON.stringify(nodeEntry)}; console.log(JSON.stringify(await loadConfigFile(${JSON.stringify(file)})))`
+/** Runs a script against the built Node host, because Vitest handles dynamic imports itself. */
+async function runInNode<T>(body: string): Promise<T> {
+  const script = `import { createPluginLoader, loadConfigFile } from ${JSON.stringify(nodeEntry)};\n${body}`
   const { stdout } = await execFileAsync(process.execPath, [
     '--input-type=module',
     '-e',
     script,
   ])
-  return JSON.parse(stdout) as unknown
+  return JSON.parse(stdout) as T
+}
+
+/** Loads a config through the built Node host, because Vitest handles dynamic imports itself. */
+async function loadConfigFileInNode(file: string): Promise<unknown> {
+  return runInNode(`console.log(JSON.stringify(await loadConfigFile(${JSON.stringify(file)})))`)
 }
 
 const dirs: string[] = []
@@ -70,6 +75,67 @@ describe('config loading', () => {
   }
 
   const normalizePath = (path: string): string => path.replaceAll('\\', '/')
+
+  it('reloads a CommonJS config after its file changes', async () => {
+    const dir = makeTempDir()
+    const file = writeConfig(dir, 'x18n.config.ts', 'module.exports = { sourceLocale: "en" }\n')
+    const result = await runInNode<unknown[]>(`
+      import { writeFileSync } from 'node:fs'
+      const first = await loadConfigFile(${JSON.stringify(file)})
+      writeFileSync(${JSON.stringify(file)}, 'module.exports = { sourceLocale: "de" }\\n')
+      const second = await loadConfigFile(${JSON.stringify(file)})
+      console.log(JSON.stringify([first, second]))
+    `)
+    expect(result).toEqual([
+      { sourceLocale: 'en' },
+      { sourceLocale: 'de' },
+    ])
+  })
+
+  it('reloads a changed relative helper of an ESM config', async () => {
+    const dir = makeTempDir()
+    const helper = join(dir, 'locale.ts')
+    writeFileSync(helper, 'export const locale = "en"\n')
+    const file = writeConfig(dir, 'x18n.config.ts', 'import { locale } from "./locale.ts"\nexport default { sourceLocale: locale }\n')
+    const result = await runInNode<unknown[]>(`
+      import { writeFileSync } from 'node:fs'
+      const first = await loadConfigFile(${JSON.stringify(file)})
+      writeFileSync(${JSON.stringify(helper)}, 'export const locale = "de"\\n')
+      const second = await loadConfigFile(${JSON.stringify(file)})
+      console.log(JSON.stringify([first, second]))
+    `)
+    expect(result).toEqual([
+      { sourceLocale: 'en' },
+      { sourceLocale: 'de' },
+    ])
+  })
+
+  it('runs a config that throws a runtime SyntaxError once and surfaces the error', async () => {
+    const dir = makeTempDir()
+    const file = writeConfig(dir, 'throws.config.mjs', 'globalThis.__x18nConfigRuns = (globalThis.__x18nConfigRuns ?? 0) + 1\nthrow new SyntaxError("runtime boom")\n')
+    const result = await runInNode<{ message: string, runs: number }>(`
+      try {
+        await loadConfigFile(${JSON.stringify(file)})
+      }
+      catch (error) {
+        console.log(JSON.stringify({ message: error.message, runs: globalThis.__x18nConfigRuns }))
+      }
+    `)
+    expect(result.runs).toBe(1)
+    expect(result.message).toContain('runtime boom')
+  })
+
+  it('falls back to jiti for CJS globals in a plugin factory', async () => {
+    const dir = makeTempDir()
+    writeConfig(dir, 'plugin.ts', 'export default () => ({ name: __dirname })\n')
+    const result = await runInNode<{ name: string }>(`
+      const loadPlugin = createPluginLoader(${JSON.stringify(dir)})
+      console.log(JSON.stringify(await loadPlugin('./plugin.ts', undefined)))
+    `)
+    expect(result).toEqual({
+      name: normalizePath(dir),
+    })
+  })
 
   it('falls back to jiti for __dirname in a config module', async () => {
     const dir = makeTempDir()
