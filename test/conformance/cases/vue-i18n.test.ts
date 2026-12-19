@@ -422,3 +422,203 @@ describe('vue-i18n mixed component blocks', () => {
     })
   })
 })
+
+describe('vue-i18n globalSFCScope config', () => {
+  async function scopeProject(globalSFCScope: boolean): Promise<Project> {
+    const host = createMemoryHost({
+      'package.json': JSON.stringify({
+        dependencies: { 'vue': '*', 'vue-i18n': '*' },
+      }),
+      'locales/en.json': '{}\n',
+      'src/App.vue': `${vueApp({
+        keys: ['localOnly'],
+        composer: globalSFCScope ? 'global' : 'default',
+        blocks: localBlocks,
+      })}\n`,
+      'src/Reader.vue': `${vueApp({
+        keys: ['localOnly'],
+        composer: 'default',
+      })}\n`,
+    })
+    const setup = await resolveConfig({
+      host,
+      config: {
+        sourceLocale: 'en',
+        locales: ['en'],
+        resources: [
+          { pattern: 'locales/{locale}.json' },
+        ],
+        presets: globalSFCScope
+          ? [
+              [
+                'vue-i18n',
+                { globalSFCScope: true },
+              ],
+            ]
+          : ['vue-i18n'],
+      },
+      builtins: await createBuiltins(),
+    })
+    const project = createProject({ host, setup })
+    await project.ready
+    return project
+  }
+
+  async function renderScope(globalSFCScope: boolean): Promise<string | undefined> {
+    let observed: string | undefined
+    const Reader = defineComponent({
+      setup() {
+        const { t } = useI18n()
+        const translate = t as Translate
+        const text = String(translate('localOnly', {}, { default: MISSING_VALUE }))
+        observed = text === MISSING_VALUE
+          ? undefined
+          : text
+        return () => h('span')
+      },
+    })
+    const App = defineComponent({
+      setup() {
+        if (globalSFCScope)
+          useI18n({ useScope: 'global' })
+        else
+          useI18n()
+        return () => h('div', h(Reader))
+      },
+    }) as ReturnType<typeof defineComponent> & {
+      __i18n?: readonly VueBlock[]
+      __i18nGlobal?: readonly VueBlock[]
+    }
+    if (globalSFCScope)
+      App.__i18nGlobal = localBlocks
+    else
+      App.__i18n = localBlocks
+    const i18n = createI18n({
+      legacy: false,
+      locale: 'en',
+      fallbackLocale: false,
+      messages: { en: {} },
+      missingWarn: false,
+      fallbackWarn: false,
+    })
+    const app = createSSRApp({
+      render: () => h(App),
+    })
+    app.use(i18n)
+    await renderToString(app)
+    return observed
+  }
+
+  it('turns every SFC block into a global resource when enabled', async () => {
+    for (const globalSFCScope of [false, true]) {
+      const project = await scopeProject(globalSFCScope)
+      expectConformance({
+        capability: 'scope',
+        runtime: vueI18nAdapter.id,
+        version: vueI18nAdapter.version,
+        caseId: `scope-vue-i18n-global-sfc-scope-${globalSFCScope}`,
+        detail: `globalSFCScope=${globalSFCScope} reader lookup`,
+        expected: globalSFCScope ? 'Local only EN' : undefined,
+        x18n: x18nText(project, 'src/Reader.vue', 'localOnly', 'en'),
+        runtimeValue: await renderScope(globalSFCScope),
+      })
+    }
+  })
+})
+
+describe('vue-i18n locale map SFC block', () => {
+  it('reads a top-level locale map block for each locale', async () => {
+    const host = createMemoryHost({
+      'package.json': JSON.stringify({
+        dependencies: { 'vue': '*', 'vue-i18n': '*' },
+      }),
+      'locales/en.json': '{}\n',
+      'src/App.vue': [
+        '<script setup lang="ts">',
+        'import { useI18n } from \'vue-i18n\'',
+        'const { t } = useI18n()',
+        't(\'greet\')',
+        '</script>',
+        '<i18n>',
+        '{',
+        '  "en": { "greet": "Hello EN" },',
+        '  "de": { "greet": "Hallo DE" }',
+        '}',
+        '</i18n>',
+        '',
+      ].join('\n'),
+    })
+    const setup = await resolveConfig({
+      host,
+      config: {
+        sourceLocale: 'en',
+        locales: ['en', 'de'],
+        resources: [
+          { pattern: 'locales/{locale}.json' },
+        ],
+        presets: ['vue-i18n'],
+      },
+      builtins: await createBuiltins(),
+    })
+    const project = createProject({ host, setup })
+    await project.ready
+
+    async function renderLocale(locale: 'en' | 'de'): Promise<string | undefined> {
+      let observed: string | undefined
+      const component = defineComponent({
+        setup() {
+          const { t } = useI18n()
+          const translate = t as Translate
+          const text = String(translate('greet', {}, { default: MISSING_VALUE }))
+          observed = text === MISSING_VALUE
+            ? undefined
+            : text
+          return () => h('div')
+        },
+      }) as ReturnType<typeof defineComponent> & {
+        __i18n?: readonly VueBlock[]
+      }
+      component.__i18n = [
+        {
+          locale: 'en',
+          resource: { greet: 'Hello EN' },
+        },
+        {
+          locale: 'de',
+          resource: { greet: 'Hallo DE' },
+        },
+      ]
+      const i18n = createI18n({
+        legacy: false,
+        locale,
+        fallbackLocale: false,
+        messages: { en: {}, de: {} },
+        missingWarn: false,
+        fallbackWarn: false,
+      })
+      const app = createSSRApp({
+        render: () => h(component),
+      })
+      app.use(i18n)
+      await renderToString(app)
+      return observed
+    }
+
+    const expected = {
+      en: 'Hello EN',
+      de: 'Hallo DE',
+    } as const
+    for (const locale of ['en', 'de'] as const) {
+      expectConformance({
+        capability: 'scope',
+        runtime: vueI18nAdapter.id,
+        version: vueI18nAdapter.version,
+        caseId: `scope-vue-i18n-locale-map-block-${locale}`,
+        detail: `locale map block @${locale}`,
+        expected: expected[locale],
+        x18n: x18nText(project, 'src/App.vue', 'greet', locale),
+        runtimeValue: await renderLocale(locale),
+      })
+    }
+  })
+})

@@ -187,3 +187,57 @@ describe('i18next custom separators', () => {
     })
   })
 })
+
+describe('i18next namespace and locale fallback order', () => {
+  it('tries the requested namespace in the fallback locale before fallbackNS in the active locale', async () => {
+    const fixture = {
+      sourceLocale: 'en',
+      locales: ['en', 'fr'],
+      fallbackLocale: 'en' as const,
+      messages: {
+        en: { greet: 'Translation EN' },
+        fr: {},
+      },
+      namespaces: {
+        en: {
+          common: { greet: 'Common EN' },
+        },
+        fr: {
+          common: { greet: 'Common FR' },
+        },
+      },
+      config: {
+        namespace: {
+          separator: ':',
+          default: 'translation',
+          fallback: ['common'],
+        },
+        resources: [
+          { pattern: 'locales/{locale}/{namespace}.json' },
+        ],
+      },
+      files: {
+        'locales/en/translation.json': json({ greet: 'Translation EN' }),
+        'locales/fr/translation.json': json({}),
+        'locales/en/common.json': json({ greet: 'Common EN' }),
+        'locales/fr/common.json': json({ greet: 'Common FR' }),
+      },
+    }
+    const project = await fixtureProject(i18nextAdapter, fixture)
+    const runtime = await i18nextAdapter.create(fixture)
+    const observed = runtime.render({
+      key: 'greet',
+      locale: 'fr',
+    })
+    expectConformance({
+      capability: 'namespaces',
+      runtime: i18nextAdapter.id,
+      version: i18nextAdapter.version,
+      caseId: 'i18next-namespaces-locale-and-fallback-order',
+      detail: 'fr fallback locale is tried in the requested namespace before fallbackNS in fr',
+      expected: 'Translation EN',
+      x18n: textOfValue(project.lookup('translation:greet', 'fr')?.value),
+      runtimeValue: observed.missing ? undefined : observed.text,
+    })
+  })
+})

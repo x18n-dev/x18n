@@ -71,13 +71,13 @@ async function projectFor(): Promise<Project> {
   return project
 }
 
-async function renderComponent(block: VueBlock | undefined): Promise<string | undefined> {
+async function renderComponent(block: VueBlock | undefined, key = 'shared', messages: Messages = globalMessages): Promise<string | undefined> {
   let observed: string | undefined
   const component = defineComponent({
     setup() {
       const { t } = useI18n()
       const translate = t as Translate
-      const text = String(translate('shared', {}, { default: MISSING_VALUE }))
+      const text = String(translate(key, {}, { default: MISSING_VALUE }))
       observed = text === MISSING_VALUE
         ? undefined
         : text
@@ -92,7 +92,7 @@ async function renderComponent(block: VueBlock | undefined): Promise<string | un
     legacy: false,
     locale: 'en',
     fallbackLocale: false,
-    messages: globalMessages,
+    messages,
     missingWarn: false,
     fallbackWarn: false,
   })
@@ -155,5 +155,73 @@ describe('vue-i18n shared src block across components', () => {
       x18n: x18nText(project, 'src/C.vue', 'shared', 'en'),
       runtimeValue: await renderComponent(undefined),
     })
+  })
+
+  it('keeps file layer blocks local across components and falls back to the global layer', async () => {
+    const messages: Messages = {
+      en: { title: 'Global EN' },
+    }
+    const host = createMemoryHost({
+      'package.json': JSON.stringify({
+        dependencies: { 'vue': '*', 'vue-i18n': '*' },
+      }),
+      'locales/en.json': json(messages.en),
+      'src/A.vue': `${componentSource(['title'], '<i18n locale="en">{"title":"A EN"}</i18n>')}\n`,
+      'src/B.vue': `${componentSource(['title'], '<i18n locale="en">{"title":"B EN"}</i18n>')}\n`,
+      'src/C.vue': `${componentSource(['title'])}\n`,
+    })
+    const setup = await resolveConfig({
+      host,
+      config: {
+        sourceLocale: 'en',
+        locales: ['en'],
+        resources: [
+          { pattern: 'locales/{locale}.json' },
+        ],
+        presets: ['vue-i18n'],
+      },
+      builtins: await createBuiltins(),
+    })
+    const project = createProject({ host, setup })
+    await project.ready
+
+    const cases = [
+      {
+        id: 'scope-vue-i18n-multi-file-local-a',
+        path: 'src/A.vue',
+        expected: 'A EN',
+        block: {
+          locale: 'en',
+          resource: { title: 'A EN' },
+        },
+      },
+      {
+        id: 'scope-vue-i18n-multi-file-local-b',
+        path: 'src/B.vue',
+        expected: 'B EN',
+        block: {
+          locale: 'en',
+          resource: { title: 'B EN' },
+        },
+      },
+      {
+        id: 'scope-vue-i18n-multi-file-global-c',
+        path: 'src/C.vue',
+        expected: 'Global EN',
+        block: undefined,
+      },
+    ] as const
+    for (const item of cases) {
+      expectConformance({
+        capability: 'scope',
+        runtime: vueI18nAdapter.id,
+        version: vueI18nAdapter.version,
+        caseId: item.id,
+        detail: `${item.path} title`,
+        expected: item.expected,
+        x18n: x18nText(project, item.path, 'title', 'en'),
+        runtimeValue: await renderComponent(item.block, 'title', messages),
+      })
+    }
   })
 })
