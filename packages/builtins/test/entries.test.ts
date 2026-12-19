@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { formats } from '../src/formats'
 import { presets } from '../src/presets'
+import { reporters } from '../src/reporters'
 import { scanners } from '../src/scanners'
 import html from '../src/scanners/html/entry'
 
@@ -24,5 +25,10 @@ describe('entries match their modules', () => {
     expect(preset.name).toBe(name)
     expect(preset.detect).toBeUndefined()
     expect(preset.exclusive).toBeUndefined()
+  })
+
+  it.each(Object.entries(reporters))('reporter %s', async (id, load) => {
+    const reporter = (await load()).default
+    expect(reporter.id).toBe(id)
   })
 })
