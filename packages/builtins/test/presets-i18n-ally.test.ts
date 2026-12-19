@@ -151,6 +151,21 @@ describe('every i18n-ally framework is detected and understood', () => {
     expect(project.analyze().diagnostics.map(d => `${d.code}:${d.key}`)).toContain('placeholder-mismatch:hello')
   })
 
+  it('reads a <fluent src> block from the referenced file for each referencing component', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('fluent-vue'),
+      'locales/en.ftl': '',
+      'shared/en.ftl': 'shared = Shared EN\n',
+      'src/A.vue': '<template><p>{{ $t(\'shared\') }}</p></template>\n<fluent locale="en" src="../shared/en.ftl"></fluent>\n',
+      'src/B.vue': '<template><p>{{ $t(\'shared\') }}</p></template>\n<fluent locale="en" src="../shared/en.ftl"></fluent>\n',
+      'src/C.vue': '<template><p>{{ $t(\'shared\') }}</p></template>\n',
+    })
+    expect(detected(project)).toEqual(['fluent-vue'])
+    expect(project.message('shared', 'en', 'src/A.vue')?.value).toBe('Shared EN')
+    expect(project.message('shared', 'en', 'src/B.vue')?.value).toBe('Shared EN')
+    expect(project.message('shared', 'en', 'src/C.vue')).toBeUndefined()
+  })
+
   it('keeps a <fluent> block out of the shared ftl messages', async () => {
     const { project } = await createTestProject({
       'package.json': pkg('fluent-vue'),
