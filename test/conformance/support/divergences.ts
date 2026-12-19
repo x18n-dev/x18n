@@ -53,22 +53,8 @@ const knownDivergences: readonly KnownDivergence[] = [
   {
     capability: 'scope',
     runtime: 'vue-i18n',
-    caseId: 'scope-partial-locale-global-reachable',
-    reason: 'x18n marks a shared message unused even though a local call falls back to it in a locale the block lacks.',
-    issue: '#203',
-  },
-  {
-    capability: 'scope',
-    runtime: 'vue-i18n',
     caseId: 'scope-parent-reads-ancestor',
     reason: 'x18n reads `useScope: parent` as the global layer, while vue-i18n resolves it through the component tree.',
-    issue: '#203',
-  },
-  {
-    capability: 'scope',
-    runtime: 'vue-i18n',
-    caseId: 'scope-locale-fallback-order',
-    reason: 'x18n resolves the file layer for the requested locale before the shared layer, while vue-i18n walks the local fallbackLocale chain before the shared composer.',
     issue: '#203',
   },
   {

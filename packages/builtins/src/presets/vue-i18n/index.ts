@@ -288,6 +288,30 @@ export function vueI18n(options: VueI18nOptions = {}, scopeOf?: (context: Finder
           }
         },
       },
+      // A local composer walks the whole locale fallback chain in the file layer before the global composer.
+      {
+        name: 'x18n:vue-i18n-resolution',
+        resolveMessage(query, ctx) {
+          const locales = ctx.localeChain(query.locale)
+          if (query.layer === 'file' && query.file !== undefined) {
+            return [
+              ...locales.map(locale => ({
+                layer: 'file' as const,
+                locale,
+                file: query.file,
+              })),
+              ...locales.map(locale => ({
+                layer: 'global' as const,
+                locale,
+              })),
+            ]
+          }
+          return locales.map(locale => ({
+            layer: 'global' as const,
+            locale,
+          }))
+        },
+      },
       // vue-i18n passes `n` and `count` to plural messages.
       sfcBlocks({
         layerOf: blockLayer(options, scopeOf),

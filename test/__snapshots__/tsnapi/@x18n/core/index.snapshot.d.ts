@@ -134,6 +134,7 @@ export interface CheckContext {
   readonly layers: () => readonly string[];
   readonly messages: (_?: LocaleCode) => Iterable<Message>;
   readonly message: (_: KeyString, _: LocaleCode, _?: string) => Message | undefined;
+  readonly lookup: (_: KeyString, _: LocaleCode, _?: string) => Message | undefined;
   readonly duplicates: (_: KeyString, _: LocaleCode, _?: string) => readonly Message[];
   readonly formOf: (_: KeyString) => PluralForm | undefined;
   readonly usages: () => Iterable<Usage>;
@@ -667,6 +668,7 @@ export interface Plugin {
   readonly histories?: readonly HistoryProvider[] | undefined;
   readonly reviewStores?: readonly ReviewStore[] | undefined;
   readonly normalizeKey?: ((_: string, _: KeyContext) => string | undefined) | undefined;
+  readonly resolveMessage?: MessageResolver | undefined;
   readonly derivedKeys?: readonly string[] | undefined;
   readonly transformResource?: ResourceTransform | undefined;
   readonly translatePrompt?: ((_: PromptDraft, _: PromptContext) => void) | undefined;
@@ -734,6 +736,7 @@ export interface PluginRegistry {
   readonly histories: readonly HistoryProvider[];
   readonly reviewStores: readonly ReviewStore[];
   readonly translators: ReadonlyMap<string, Translator>;
+  readonly messageResolvers: readonly MessageResolver[];
   readonly conflicts: readonly CapabilityConflict[];
   readonly formatFor: (_: string, _?: string) => Format | undefined;
   readonly formatIdFor: (_: string, _?: string) => string | undefined;
@@ -964,6 +967,25 @@ export interface ReportSummary {
   readonly warnings: number;
   readonly infos: number;
   readonly files: number;
+}
+export interface ResolutionContext {
+  readonly sourceLocale: LocaleCode;
+  readonly locales: readonly LocaleCode[];
+  readonly localeChain: (_: LocaleCode) => readonly LocaleCode[];
+  readonly namespace: ResolvedConfig["namespace"];
+  readonly namespaced: boolean;
+}
+export interface ResolutionQuery {
+  readonly key: KeyString;
+  readonly locale: LocaleCode;
+  readonly layer: MessageLayer;
+  readonly file: string | undefined;
+}
+export interface ResolutionStep {
+  readonly key?: KeyString | undefined;
+  readonly locale: LocaleCode;
+  readonly layer: MessageLayer;
+  readonly file?: string | undefined;
 }
 export interface ResolveConfigOptions {
   readonly host: Host;
@@ -1757,6 +1779,7 @@ export type MessageOp = {
   readonly type: "delete";
   readonly path: readonly string[];
 };
+export type MessageResolver = (_: ResolutionQuery, _: ResolutionContext) => readonly ResolutionStep[] | undefined;
 export type MessageState = "translated" | "needs-review" | "reviewed";
 export type NamespaceFromPath = NonNullable<NamespaceOptions["fromPath"]>;
 export type PlaceholderComparer = (_: string, _: string) => {

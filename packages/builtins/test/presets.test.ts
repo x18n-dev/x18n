@@ -1098,6 +1098,27 @@ describe('namespaces', () => {
     expect(project.analyze().undefinedUsages.map(u => u.key)).toEqual(['event:nope'])
   })
 
+  it('i18next: keeps fallbackNS resolution when nsSeparator is false', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('react-i18next'),
+      'src/i18n.ts': `i18next.init({ defaultNS: 'app', fallbackNS: ['common'], nsSeparator: false })`,
+      'locales/en/app.json': json({ title: 'Title EN' }),
+      'locales/fr/common.json': json({ title: 'Titre FR' }),
+      'src/App.tsx': `const { t } = useTranslation(); t('title')`,
+    }, {
+      resources: [
+        { pattern: 'locales/{locale}/{namespace}.json' },
+      ],
+    })
+    expect(project.config.namespace).toMatchObject({
+      separator: false,
+      default: 'app',
+      fallback: ['common'],
+    })
+    expect(project.lookup('app:title', 'fr')?.value).toBe('Titre FR')
+    expect(project.analyze().coverage.find(c => c.locale === 'fr')?.missing).not.toContain('app:title')
+  })
+
   const i18nextCliConfig = [
     `import { defineConfig } from 'i18next-cli'`,
     `export default defineConfig({`,
@@ -3623,6 +3644,52 @@ h1 { color: red; }
     expect(project.lookup('title', 'en', 'src/Hello.vue')?.value).toBe('Hello')
     // The block's `title` is its own message, not the shared one.
     expect(project.lookup('title', 'en')).toBeUndefined()
+  })
+
+  it('walks the locale fallback chain in the file layer before the shared layer', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ both: 'Global both EN' }),
+      'src/locales/de.json': json({ both: 'Global both DE' }),
+      'src/App.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('both') }}</p></template>\n<i18n locale="de">{ "both": "Local both DE" }</i18n>\n`,
+    }, {
+      localeFallbacks: { en: 'de' },
+    })
+    expect(project.lookup('both', 'en', 'src/App.vue')?.value).toBe('Local both DE')
+    expect(project.lookup('both', 'de', 'src/App.vue')?.value).toBe('Local both DE')
+    const analysis = project.analyze()
+    expect(analysis.coverage.map(c => [
+      c.locale,
+      c.translated,
+      c.missing,
+      c.empty,
+    ])).toEqual([
+      ['en', 1, [], []],
+      ['de', 1, [], []],
+    ])
+    // The block supplies both locales through the fallback chain, so the shared message is never read.
+    expect(analysis.unusedMessages).toEqual([
+      {
+        key: 'both',
+        file: undefined,
+      },
+    ])
+    expect(analysis.undefinedUsages).toEqual([])
+    expect(analysis.diagnostics.filter(d => d.code === 'identical-to-source')).toEqual([])
+  })
+
+  it('counts a shared message used by a file-layer call in the locale its block lacks', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({ both: 'Global both EN' }),
+      'src/locales/de.json': json({ both: 'Global both DE' }),
+      'src/App.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('both') }}</p></template>\n<i18n locale="de">{ "both": "Local both DE" }</i18n>\n`,
+    })
+    expect(project.lookup('both', 'en', 'src/App.vue')?.value).toBe('Global both EN')
+    expect(project.lookup('both', 'de', 'src/App.vue')?.value).toBe('Local both DE')
+    const analysis = project.analyze()
+    expect(analysis.unusedMessages).toEqual([])
+    expect(analysis.undefinedUsages).toEqual([])
   })
 
   it('finds a message of a component block in search', async () => {

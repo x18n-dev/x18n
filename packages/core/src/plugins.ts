@@ -49,6 +49,8 @@ export interface PluginRegistry {
   readonly reviewStores: readonly ReviewStore[]
   /** By id, in plugin order. */
   readonly translators: ReadonlyMap<string, Translator>
+  /** Message resolution chains, in plugin order. */
+  readonly messageResolvers: readonly import('./types/plugin').MessageResolver[]
   readonly conflicts: readonly CapabilityConflict[]
   /** The loaded format for a file path: config `formats` first, then the first format that claims the extension. */
   readonly formatFor: (path: string, hint?: string) => Format | undefined
@@ -109,6 +111,9 @@ export function createRegistry(input: readonly Plugin[], config: Pick<ResolvedCo
   const checks = uniqueById(plugins.flatMap(plugin => plugin.checks ?? []), 'Check')
   const reporters = uniqueById(plugins.flatMap(plugin => plugin.reporters ?? []), 'Reporter')
   const translators = uniqueById(plugins.flatMap(plugin => plugin.translators ?? []), 'Translator')
+  const messageResolvers = plugins.flatMap(plugin => plugin.resolveMessage
+    ? [plugin.resolveMessage]
+    : [])
   const conflicts: CapabilityConflict[] = []
 
   const byExtension = new Map<string, Format | LazyFormat>()
@@ -213,6 +218,7 @@ export function createRegistry(input: readonly Plugin[], config: Pick<ResolvedCo
     histories: plugins.flatMap(plugin => plugin.histories ?? []),
     reviewStores: plugins.flatMap(plugin => plugin.reviewStores ?? []),
     translators,
+    messageResolvers,
     conflicts,
     formatById,
     formatIdFor,
