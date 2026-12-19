@@ -52,6 +52,7 @@ interface UsageChangeVersions {
 interface AnalyzerState {
   readonly revision: number
   readonly resourceRevision: number
+  readonly resourceKeySetRevision: number
   readonly reviewRevision: number
   readonly historyRevision: number
   readonly usageRevision: number
@@ -97,6 +98,10 @@ interface AnalyzerState {
   readonly clearReachInvalidation: () => void
   readonly dirtyResourceKeys: 'all' | ReadonlySet<KeyString> | undefined
   readonly clearDirtyResourceKeys: () => void
+  readonly dirtyUsageFiles: 'all' | ReadonlySet<string> | undefined
+  readonly clearDirtyUsageFiles: () => void
+  readonly changedResourcePaths: 'all' | ReadonlySet<string> | undefined
+  readonly clearChangedResourcePaths: () => void
   readonly clearDirtyUsageKeys: () => void
 }
 
@@ -139,15 +144,6 @@ function messageAtStep(state: AnalyzerState, query: ResolutionQuery, step: Resol
   return host === undefined
     ? undefined
     : state.fileMessages.get(host)?.get(key)?.get(step.locale)?.[0]
-}
-
-function firstMessage(state: AnalyzerState, resolve: AnalyzerOptions['resolve'], query: ResolutionQuery): Message | undefined {
-  for (const step of resolve(query)) {
-    const message = messageAtStep(state, query, step)
-    if (message)
-      return message
-  }
-  return undefined
 }
 
 /** The queries that can supply a key: the shared layer when it holds the key, and each host that owns a file layer of it. */
@@ -354,7 +350,54 @@ function computeCoverage(state: AnalyzerState, options: AnalyzerOptions, sourceK
   return { value, entries }
 }
 
-function updateCoverage(snapshot: CoverageSnapshot, state: AnalyzerState, options: AnalyzerOptions, reference: readonly KeyString[], dirtyKeys: ReadonlySet<KeyString>): CoverageSnapshot {
+function sameCoverageFlags(a: CoverageFlags | undefined, b: CoverageFlags): boolean {
+  return a !== undefined
+    && a.missing === b.missing
+    && a.empty === b.empty
+    && a.outdated === b.outdated
+    && a.needsReview === b.needsReview
+    && a.reviewed === b.reviewed
+}
+
+function updateCoverage(snapshot: CoverageSnapshot, state: AnalyzerState, options: AnalyzerOptions, reference: readonly KeyString[], dirtyKeys: ReadonlySet<KeyString>, sameReference: boolean): CoverageSnapshot & { readonly changed: boolean } {
+  if (sameReference) {
+    let anyChanged = false
+    const localeChanges = new Map<LocaleCode, Map<KeyString, CoverageFlags>>()
+    for (const locale of state.locales) {
+      const prev = snapshot.entries.get(locale)
+      for (const key of dirtyKeys) {
+        if (!prev?.has(key))
+          continue
+        const next = coverageFlags(state, options, key, locale)
+        if (!sameCoverageFlags(prev.get(key), next)) {
+          anyChanged = true
+          let changedForLocale = localeChanges.get(locale)
+          if (!changedForLocale) {
+            changedForLocale = new Map()
+            localeChanges.set(locale, changedForLocale)
+          }
+          changedForLocale.set(key, next)
+        }
+      }
+    }
+    if (!anyChanged)
+      return { value: snapshot.value, entries: snapshot.entries, changed: false }
+    const entries = new Map<LocaleCode, Map<KeyString, CoverageFlags>>()
+    const value = state.locales.map((locale, i) => {
+      const changedForLocale = localeChanges.get(locale)
+      const prev = snapshot.entries.get(locale) ?? new Map<KeyString, CoverageFlags>()
+      if (!changedForLocale) {
+        entries.set(locale, prev)
+        return snapshot.value[i]!
+      }
+      const flags = new Map(prev)
+      for (const [key, next] of changedForLocale)
+        flags.set(key, next)
+      entries.set(locale, flags)
+      return buildCoverage(locale, reference, flags)
+    })
+    return { value, entries, changed: true }
+  }
   const referenceSet = new Set(reference)
   const entries = new Map<LocaleCode, Map<KeyString, CoverageFlags>>()
   const value = state.locales.map((locale) => {
@@ -372,7 +415,7 @@ function updateCoverage(snapshot: CoverageSnapshot, state: AnalyzerState, option
     entries.set(locale, flags)
     return buildCoverage(locale, reference, flags)
   })
-  return { value, entries }
+  return { value, entries, changed: true }
 }
 
 function errorDiagnostics(state: AnalyzerState): Diagnostic[] {
@@ -398,21 +441,37 @@ function errorDiagnostics(state: AnalyzerState): Diagnostic[] {
   return out
 }
 
+const collator = new Intl.Collator()
+
 function compareDiagnostics(a: Diagnostic, b: Diagnostic): number {
   const pa = a.location?.path ?? ''
   const pb = b.location?.path ?? ''
   if (pa !== pb)
-    return pa.localeCompare(pb)
+    return collator.compare(pa, pb)
   const diff = (a.location?.range.start ?? 0) - (b.location?.range.start ?? 0)
   if (diff !== 0)
     return diff
   return a.code === b.code
     ? 0
-    : a.code.localeCompare(b.code)
+    : collator.compare(a.code, b.code)
+}
+
+function insertDiagnosticSorted(list: Diagnostic[], item: Diagnostic): void {
+  let lo = 0
+  let hi = list.length
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1
+    if (compareDiagnostics(list[mid]!, item) <= 0)
+      lo = mid + 1
+    else
+      hi = mid
+  }
+  list.splice(lo, 0, item)
 }
 
 interface ResourceSnapshot {
   readonly revision: number
+  readonly keySetRevision: number
   readonly sourceKeys: readonly KeyString[]
   readonly allKeys: readonly KeyString[]
   readonly reference: readonly KeyString[]
@@ -420,6 +479,10 @@ interface ResourceSnapshot {
   readonly referenced: ReadonlySet<KeyString>
   readonly resourcePaths: ReadonlyMap<string, string>
   readonly resources: readonly Resource[]
+  readonly resourceById: ReadonlyMap<ResourceId, Resource>
+  readonly multiHostResources: ReadonlySet<ResourceId>
+  readonly layerPaths: readonly string[]
+  allMessages?: readonly Message[] | undefined
 }
 
 interface CheckDeps {
@@ -433,10 +496,14 @@ interface CheckDeps {
   removed: boolean
   history: boolean
   reviews: boolean
+  messageValues: boolean
+  messagesOrKeys: boolean
+  aliasedLookup: boolean
 }
 
 interface DepVersions {
   readonly resource: number
+  readonly resourceKeySet: number
   readonly usages: number
   readonly unused: number
   readonly dynamic: number
@@ -453,7 +520,14 @@ interface CachedCheck {
   readonly diagnostics: readonly Diagnostic[]
   readonly deps: CheckDeps
   readonly versions: DepVersions
+  readonly allHaveKey: boolean
+  readonly allHaveLocationPath: boolean
   readonly failed?: boolean
+}
+
+interface CheckDelta {
+  readonly removed: readonly Diagnostic[]
+  readonly added: readonly Diagnostic[]
 }
 
 function onlyResourceChanged(cached: CachedCheck | undefined, current: DepVersions): boolean {
@@ -472,10 +546,31 @@ function onlyResourceChanged(cached: CachedCheck | undefined, current: DepVersio
     && (!cached.deps.reviews || cached.versions.reviews === current.reviews)
 }
 
+function onlyUsagesChanged(cached: CachedCheck | undefined, current: DepVersions): boolean {
+  return cached !== undefined
+    && !cached.failed
+    && cached.versions.resource === current.resource
+    && cached.deps.usages
+    && cached.versions.usages !== current.usages
+    && (!cached.deps.unused || cached.versions.unused === current.unused)
+    && (!cached.deps.dynamic || cached.versions.dynamic === current.dynamic)
+    && (!cached.deps.undefinedUsages || cached.versions.undefinedUsages === current.undefinedUsages)
+    && (!cached.deps.hardStrings || cached.versions.hardStrings === current.hardStrings)
+    && (!cached.deps.text || cached.versions.text === current.text)
+    && (!cached.deps.coverage || cached.versions.coverage === current.coverage)
+    && (!cached.deps.removed || cached.versions.removed === current.removed)
+    && (!cached.deps.history || cached.versions.history === current.history)
+    && (!cached.deps.reviews || cached.versions.reviews === current.reviews)
+}
+
 function cacheValid(cached: CachedCheck, current: DepVersions): boolean {
-  if (cached.versions.resource !== current.resource)
+  if (cached.versions.resourceKeySet !== current.resourceKeySet)
+    return false
+  if (cached.failed && cached.versions.resource !== current.resource)
     return false
   const { deps, versions } = cached
+  if (deps.messageValues && versions.resource !== current.resource)
+    return false
   if (deps.usages && versions.usages !== current.usages)
     return false
   if (deps.unused && versions.unused !== current.unused)
@@ -499,6 +594,62 @@ function cacheValid(cached: CachedCheck, current: DepVersions): boolean {
   return true
 }
 
+function resolveMessageLocation(
+  item: { readonly key?: KeyString | undefined, readonly file?: string | undefined, readonly locale?: LocaleCode | undefined },
+  state: AnalyzerState,
+  resourcePaths: ReadonlyMap<string, string>,
+  formOf: (key: KeyString) => PluralForm | undefined,
+): Diagnostic['location'] {
+  if (item.key === undefined)
+    return undefined
+  // A plural form only a target locale needs (`item_few`) sits at the source's `other` form.
+  const form = formOf(item.key)
+  const key = form?.keyOf('other') ?? item.key
+  // A message of a component's own block sits at that file, not in the shared table.
+  const own = item.file === undefined
+    ? undefined
+    : state.fileMessages.get(item.file)?.get(item.key) ?? state.fileMessages.get(item.file)?.get(key)
+  const byLocale = own ?? state.messages.get(item.key) ?? state.messages.get(key)
+  const found = byLocale?.get(item.locale ?? state.sourceLocale)?.[0] ?? byLocale?.get(state.sourceLocale)?.[0]
+  if (!found)
+    return undefined
+  return {
+    path: resourcePaths.get(found.resource) ?? displayResourceId(found.resource),
+    range: found.range?.key ?? { start: 0, end: 0 },
+  }
+}
+
+function sameLocation(a: Diagnostic['location'], b: Diagnostic['location']): boolean {
+  if (a === b)
+    return true
+  if (!a || !b)
+    return false
+  return a.path === b.path && a.range.start === b.range.start && a.range.end === b.range.end
+}
+
+function refreshAutoLocation(
+  diagnostic: Diagnostic,
+  state: AnalyzerState,
+  resourcePaths: ReadonlyMap<string, string>,
+  formOf: (key: KeyString) => PluralForm | undefined,
+  changedPaths: 'all' | ReadonlySet<string> | undefined,
+  autoLocated: WeakSet<Diagnostic>,
+): Diagnostic {
+  if (changedPaths === undefined
+    || !autoLocated.has(diagnostic)
+    || diagnostic.location === undefined
+    || (changedPaths !== 'all' && !changedPaths.has(diagnostic.location.path))) {
+    return diagnostic
+  }
+  const refreshed = resolveMessageLocation(diagnostic, state, resourcePaths, formOf)
+  if (sameLocation(diagnostic.location, refreshed))
+    return diagnostic
+  const updated: Diagnostic = { ...diagnostic, location: refreshed }
+  if (refreshed !== undefined)
+    autoLocated.add(updated)
+  return updated
+}
+
 function collectDiagnostics(
   check: Check,
   level: Severity,
@@ -508,6 +659,7 @@ function collectDiagnostics(
   resourcePaths: ReadonlyMap<string, string>,
   formOf: (key: KeyString) => PluralForm | undefined,
   ignored: (key: KeyString) => boolean,
+  autoLocated: WeakSet<Diagnostic>,
 ): Diagnostic[] {
   const out: Diagnostic[] = []
   const seen = new Set<string>()
@@ -518,22 +670,10 @@ function collectDiagnostics(
       ? 'error'
       : item.severity ?? level
     let location = item.location
+    let resolvedAutomatically = false
     if (!location && item.key !== undefined) {
-      // A plural form only a target locale needs (`item_few`) sits at the source's `other` form.
-      const form = formOf(item.key)
-      const key = form?.keyOf('other') ?? item.key
-      // A message of a component's own block sits at that file, not in the shared table.
-      const own = item.file === undefined
-        ? undefined
-        : state.fileMessages.get(item.file)?.get(item.key) ?? state.fileMessages.get(item.file)?.get(key)
-      const byLocale = own ?? state.messages.get(item.key) ?? state.messages.get(key)
-      const found = byLocale?.get(item.locale ?? state.sourceLocale)?.[0] ?? byLocale?.get(state.sourceLocale)?.[0]
-      if (found) {
-        location = {
-          path: resourcePaths.get(found.resource) ?? displayResourceId(found.resource),
-          range: found.range?.key ?? { start: 0, end: 0 },
-        }
-      }
+      location = resolveMessageLocation(item, state, resourcePaths, formOf)
+      resolvedAutomatically = location !== undefined
     }
     const diagnostic: Diagnostic = {
       code: check.id,
@@ -550,19 +690,12 @@ function collectDiagnostics(
       location,
       fixes: item.fixes ?? [],
     }
-    const id = JSON.stringify([
-      diagnostic.code,
-      diagnostic.key,
-      diagnostic.resource ?? diagnostic.file,
-      diagnostic.locale,
-      diagnostic.message,
-      diagnostic.location?.path,
-      diagnostic.location?.range.start,
-      diagnostic.location?.range.end,
-    ])
+    const id = `${diagnostic.code}\u0000${diagnostic.key ?? '\u0001'}\u0000${diagnostic.resource ?? diagnostic.file ?? '\u0001'}\u0000${diagnostic.locale ?? '\u0001'}\u0000${diagnostic.message}\u0000${diagnostic.location?.path ?? '\u0001'}\u0000${diagnostic.location?.range.start ?? '\u0001'}\u0000${diagnostic.location?.range.end ?? '\u0001'}`
     if (seen.has(id))
       continue
     seen.add(id)
+    if (resolvedAutomatically)
+      autoLocated.add(diagnostic)
     out.push(diagnostic)
   }
   return out
@@ -581,6 +714,7 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
   const placeholderCache = new Map<string, readonly Placeholder[]>()
   const emptyPlaceholders: readonly Placeholder[] = []
   const emptySyntaxErrors: readonly string[] = []
+  const emptyMessages: readonly Message[] = []
 
   const placeholders = (value: string): readonly Placeholder[] => {
     let found = placeholderCache.get(value)
@@ -642,6 +776,7 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
     readonly reviewRevision: number
     readonly removedVersion: number
     readonly locales: readonly LocaleCode[]
+    readonly reference: readonly KeyString[]
     readonly version: number
     readonly value: LocaleCoverage[]
     readonly entries: CoverageSnapshot['entries']
@@ -660,14 +795,17 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
   let unusedKeys = new Set<KeyString>()
   let unusedRefsCache: MessageRef[] | undefined
   let unusedListCache: KeyString[] | undefined
-  let unusedResourceRevision = -1
+  let unusedKeySetRevision = -1
+  let unusedReferencedVersion = -1
   let unusedRemovedVersion = -1
   let unusedHasScanners = false
   let unusedComputed = false
   let unusedVersion = 0
+  let referencedVersion = 0
   let removedSet: Set<KeyString> = new Set()
   let removedVersion = 0
 
+  const autoLocated = new WeakSet<Diagnostic>()
   const checkCache = new Map<string, CachedCheck>()
   let lastErrorKey = ''
   let lastErrors: Diagnostic[] = []
@@ -690,9 +828,56 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
     return referenced
   }
 
+  function sameKeySet(a: ReadonlySet<KeyString>, b: ReadonlySet<KeyString>): boolean {
+    if (a.size !== b.size)
+      return false
+    for (const key of b) {
+      if (!a.has(key))
+        return false
+    }
+    return true
+  }
+
+  function collectTombstones(state: AnalyzerState): Set<KeyString> {
+    const tombstones = new Set<KeyString>()
+    if (state.arrays.size === 0)
+      return tombstones
+    const { sourceLocale, messages } = state
+    const check = (key: KeyString, byLocale: ReadonlyMap<LocaleCode, readonly Message[]>): void => {
+      const sourceEntry = byLocale.get(sourceLocale)
+      if (sourceEntry !== undefined && sourceEntry[0]?.value === '' && state.arrays.has(key.slice(0, key.lastIndexOf(joiner))))
+        tombstones.add(key)
+    }
+    for (const [key, byLocale] of messages)
+      check(key, byLocale)
+    for (const table of state.fileMessages.values()) {
+      for (const [key, byLocale] of table)
+        check(key, byLocale)
+    }
+    return tombstones
+  }
+
   function getResourceSnapshot(state: AnalyzerState): ResourceSnapshot {
     if (resourceSnap && resourceSnap.revision === state.resourceRevision)
       return resourceSnap
+    if (resourceSnap && resourceSnap.keySetRevision === state.resourceKeySetRevision) {
+      const tombstones = state.arrays.size > 0
+        ? collectTombstones(state)
+        : resourceSnap.tombstones
+      const referenced = referenceSyntaxes.length > 0
+        ? collectReferenced(state.messages, state.sourceLocale)
+        : resourceSnap.referenced
+      if (referenceSyntaxes.length > 0 && !sameKeySet(resourceSnap.referenced, referenced))
+        referencedVersion++
+      resourceSnap = {
+        ...resourceSnap,
+        revision: state.resourceRevision,
+        tombstones,
+        referenced,
+        allMessages: undefined,
+      }
+      return resourceSnap
+    }
     const { sourceLocale, messages } = state
     const sourceKeys: KeyString[] = []
     const allKeys: KeyString[] = []
@@ -728,22 +913,72 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
       ? sourceKeys
       : allKeys
     const resourcePaths = new Map<string, string>()
+    const resourceById = new Map<ResourceId, Resource>()
+    const multiHostResources = new Set<ResourceId>()
+    const layerSet = new Set<string>()
     const resources: Resource[] = []
     for (const s of state.resources) {
-      resourcePaths.set(s.resource.id, s.resource.path)
-      resources.push(s.resource)
+      const resource = s.resource
+      resourcePaths.set(resource.id, resource.path)
+      resourceById.set(resource.id, resource)
+      resources.push(resource)
+      if ((resource.hosts?.length ?? 0) > 1)
+        multiHostResources.add(resource.id)
+      if (resource.layer === 'file') {
+        const host = resourceHosts(resource)[0]
+        if (host !== undefined)
+          layerSet.add(host)
+      }
     }
+    const layerPaths = [...layerSet].sort()
+    const referenced = collectReferenced(messages, sourceLocale)
+    if (!resourceSnap || !sameKeySet(resourceSnap.referenced, referenced))
+      referencedVersion++
     resourceSnap = {
       revision: state.resourceRevision,
+      keySetRevision: state.resourceKeySetRevision,
       sourceKeys,
       allKeys,
       reference,
       tombstones,
-      referenced: collectReferenced(messages, sourceLocale),
+      referenced,
       resourcePaths,
       resources,
+      resourceById,
+      multiHostResources,
+      layerPaths,
     }
     return resourceSnap
+  }
+
+  function getAllMessages(state: AnalyzerState, snap: ResourceSnapshot): readonly Message[] {
+    if (snap.allMessages !== undefined)
+      return snap.allMessages
+    const out: Message[] = []
+    const multiHost = snap.multiHostResources
+    const seen = multiHost.size > 0
+      ? new Set<string>()
+      : undefined
+    for (const byLocale of state.messages.values()) {
+      for (const list of byLocale.values())
+        out.push(list[0]!)
+    }
+    for (const table of state.fileMessages.values()) {
+      for (const byLocale of table.values()) {
+        for (const list of byLocale.values()) {
+          const msg = list[0]!
+          if (seen !== undefined && multiHost.has(msg.resource)) {
+            const id = `${msg.resource}\u0000${msg.key}\u0000${msg.locale}`
+            if (seen.has(id))
+              continue
+            seen.add(id)
+          }
+          out.push(msg)
+        }
+      }
+    }
+    snap.allMessages = out
+    return out
   }
 
   function updateRemoved(tombstones: ReadonlySet<KeyString>, isUsed: (key: KeyString) => boolean): void {
@@ -819,8 +1054,8 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
   }
 
   /** The unused-layer id a resolved message belongs to, or undefined when its resource is not indexed under the key. */
-  function messageLayerId(state: AnalyzerState, key: KeyString, message: Message): string | undefined {
-    const resource = state.resources.find(state => state.resource.id === message.resource)?.resource
+  function messageLayerId(state: AnalyzerState, resourceById: ReadonlyMap<ResourceId, Resource>, key: KeyString, message: Message): string | undefined {
+    const resource = resourceById.get(message.resource)
     if (!resource || resource.layer === 'global')
       return key
     const groups = state.filesByKey.get(key) ?? []
@@ -873,7 +1108,8 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
 
   function unusedStale(state: AnalyzerState): boolean {
     return !unusedComputed
-      || unusedResourceRevision !== state.resourceRevision
+      || unusedKeySetRevision !== state.resourceKeySetRevision
+      || unusedReferencedVersion !== referencedVersion
       || unusedRemovedVersion !== removedVersion
       || unusedHasScanners !== state.hasScanners
       || state.structuralUsageChange
@@ -917,7 +1153,8 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
     const changed = !unusedComputed || !sameUnused(unusedById, unusedKeys, nextRefs, nextKeys)
     unusedById = nextRefs
     unusedKeys = nextKeys
-    unusedResourceRevision = state.resourceRevision
+    unusedKeySetRevision = state.resourceKeySetRevision
+    unusedReferencedVersion = referencedVersion
     unusedRemovedVersion = removedVersion
     unusedHasScanners = state.hasScanners
     unusedComputed = true
@@ -970,6 +1207,190 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
     ].sort()
   }
 
+  function refreshCachedLocations(
+    checkId: string,
+    cached: CachedCheck,
+    state: AnalyzerState,
+    snap: ResourceSnapshot,
+    currentVersions: DepVersions,
+  ): CheckDelta | undefined {
+    const changedPaths = state.changedResourcePaths
+    if (cached.versions.resource === currentVersions.resource || changedPaths === undefined || cached.diagnostics.length === 0)
+      return undefined
+    let updatedList: Diagnostic[] | undefined
+    const removed: Diagnostic[] = []
+    const added: Diagnostic[] = []
+    for (let i = 0; i < cached.diagnostics.length; i++) {
+      const diagnostic = cached.diagnostics[i]!
+      const updated = refreshAutoLocation(diagnostic, state, snap.resourcePaths, options.formOf, changedPaths, autoLocated)
+      if (updated !== diagnostic) {
+        updatedList ??= [...cached.diagnostics]
+        updatedList[i] = updated
+        removed.push(diagnostic)
+        added.push(updated)
+      }
+    }
+    if (!updatedList)
+      return undefined
+    checkCache.set(checkId, {
+      ...cached,
+      diagnostics: updatedList,
+      versions: currentVersions,
+    })
+    return { removed, added }
+  }
+
+  function filterKeysFor(table: ReadonlyMap<KeyString, unknown> | undefined, onlyKeys: ReadonlySet<KeyString> | undefined): KeyString[] {
+    if (!table)
+      return []
+    if (!onlyKeys) {
+      return [
+        ...table.keys(),
+      ]
+    }
+    const out: KeyString[] = []
+    if (onlyKeys.size <= table.size) {
+      for (const key of onlyKeys) {
+        if (table.has(key))
+          out.push(key)
+      }
+    }
+    else {
+      for (const key of table.keys()) {
+        if (onlyKeys.has(key))
+          out.push(key)
+      }
+    }
+    return out
+  }
+
+  function collectScopedMessages(
+    state: AnalyzerState,
+    snap: ResourceSnapshot,
+    onlyKeys: ReadonlySet<KeyString> | undefined,
+    locale: LocaleCode | undefined,
+  ): readonly Message[] {
+    if (!onlyKeys && locale === undefined)
+      return getAllMessages(state, snap)
+    const { messages, fileMessages } = state
+    const out: Message[] = []
+    const multiHost = snap.multiHostResources
+    const seen = multiHost.size > 0
+      ? new Set<string>()
+      : undefined
+    const pushMessage = (msg: Message, checkMulti: boolean): void => {
+      if (checkMulti && seen !== undefined && multiHost.has(msg.resource)) {
+        const id = `${msg.resource}\u0000${msg.key}\u0000${msg.locale}`
+        if (seen.has(id))
+          return
+        seen.add(id)
+      }
+      out.push(msg)
+    }
+    const pushByLocale = (byLocale: ReadonlyMap<LocaleCode, readonly Message[]>, checkMulti: boolean): void => {
+      if (locale !== undefined) {
+        const list = byLocale.get(locale)
+        if (list)
+          pushMessage(list[0]!, checkMulti)
+        return
+      }
+      for (const list of byLocale.values())
+        pushMessage(list[0]!, checkMulti)
+    }
+    if (onlyKeys) {
+      for (const key of onlyKeys) {
+        const globalByLocale = messages.get(key)
+        if (globalByLocale)
+          pushByLocale(globalByLocale, false)
+        for (const layer of state.filesByKey.get(key) ?? []) {
+          for (const host of layer.hosts) {
+            const fileByLocale = fileMessages.get(host)?.get(key)
+            if (fileByLocale)
+              pushByLocale(fileByLocale, true)
+          }
+        }
+      }
+      return out
+    }
+    for (const byLocale of messages.values())
+      pushByLocale(byLocale, false)
+    for (const table of fileMessages.values()) {
+      for (const byLocale of table.values())
+        pushByLocale(byLocale, true)
+    }
+    return out
+  }
+
+  function mergeIncrementalDiags(
+    cached: CachedCheck,
+    next: Diagnostic[],
+    onlyKeys: ReadonlySet<KeyString> | undefined,
+    onlyFiles: ReadonlySet<string> | undefined,
+    state: AnalyzerState,
+    snap: ResourceSnapshot,
+  ): { readonly diagnostics: Diagnostic[], readonly delta: CheckDelta } {
+    const kept: Diagnostic[] = []
+    const removed: Diagnostic[] = []
+    const added: Diagnostic[] = [...next]
+    if (onlyKeys) {
+      const changedPaths = state.changedResourcePaths
+      for (const diagnostic of cached.diagnostics) {
+        if (diagnostic.key === undefined || onlyKeys.has(diagnostic.key)) {
+          removed.push(diagnostic)
+          continue
+        }
+        const updated = refreshAutoLocation(diagnostic, state, snap.resourcePaths, options.formOf, changedPaths, autoLocated)
+        if (updated !== diagnostic) {
+          removed.push(diagnostic)
+          added.push(updated)
+        }
+        kept.push(updated)
+      }
+    }
+    else if (onlyFiles) {
+      for (const diagnostic of cached.diagnostics) {
+        if (diagnostic.location?.path === undefined || onlyFiles.has(diagnostic.location.path)) {
+          removed.push(diagnostic)
+          continue
+        }
+        kept.push(diagnostic)
+      }
+    }
+    return {
+      diagnostics: next.length > 0
+        ? [
+            ...kept,
+            ...next,
+          ]
+        : kept,
+      delta: { removed, added },
+    }
+  }
+
+  function collectScopedUsages(
+    state: AnalyzerState,
+    onlyFiles: ReadonlySet<string> | undefined,
+    onlyKeys: ReadonlySet<KeyString> | undefined,
+  ): readonly Usage[] {
+    if (onlyFiles) {
+      const out: Usage[] = []
+      for (const path of onlyFiles) {
+        for (const usage of state.usagesByFile.get(path) ?? [])
+          out.push(usage)
+      }
+      return out
+    }
+    if (onlyKeys) {
+      const out: Usage[] = []
+      for (const key of onlyKeys) {
+        for (const usage of state.usagesByKey.get(key) ?? [])
+          out.push(usage)
+      }
+      return out
+    }
+    return state.usages()
+  }
+
   function runCheckEntry(
     entry: { readonly check: Check, readonly level: Severity, readonly options: JsonObject },
     state: AnalyzerState,
@@ -978,14 +1399,26 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
     reach: ReturnType<typeof dynamicReach>,
     currentVersions: DepVersions,
     fallbacksOf: (locale: LocaleCode) => readonly LocaleCode[],
-  ): boolean {
+  ): 'full' | CheckDelta | undefined {
     const { check, level, options: checkOptions } = entry
     const cached = checkCache.get(check.id)
     if (cached && cacheValid(cached, currentVersions))
-      return false
+      return refreshCachedLocations(check.id, cached, state, snap, currentVersions)
     const dirtyKeys = state.dirtyResourceKeys
-    const onlyKeys = onlyResourceChanged(cached, currentVersions) && check.incremental === true && dirtyKeys instanceof Set
+    const dirtyFiles = state.dirtyUsageFiles
+    const onlyKeys = check.incremental === true
+      && onlyResourceChanged(cached, currentVersions)
+      && dirtyKeys instanceof Set
+      && (!cached!.deps.usages || (!cached!.deps.messagesOrKeys && cached!.allHaveKey && !cached!.deps.aliasedLookup))
       ? dirtyKeys
+      : undefined
+    const onlyFiles = onlyKeys === undefined
+      && check.incremental === true
+      && onlyUsagesChanged(cached, currentVersions)
+      && !cached!.deps.messagesOrKeys
+      && cached!.allHaveLocationPath
+      && dirtyFiles instanceof Set
+      ? dirtyFiles
       : undefined
     const deps: CheckDeps = {
       usages: false,
@@ -998,45 +1431,15 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
       removed: false,
       history: false,
       reviews: false,
+      messageValues: false,
+      messagesOrKeys: false,
+      aliasedLookup: false,
     }
     const { messages, fileMessages, fileMessageByKey, sourceLocale, locales, hasScanners, undefinedUsages } = state
-    const layerPaths = [
-      ...new Set(state.resources.flatMap(({ resource }) => {
-        if (resource.layer !== 'file')
-          return []
-        const host = resourceHosts(resource)[0]
-        return host === undefined
-          ? []
-          : [host]
-      })),
-    ].sort()
     const messagesIn = (key: KeyString, locale: LocaleCode, file?: string): readonly Message[] =>
       (file === undefined
         ? messages.get(key)
-        : fileMessages.get(file)?.get(key))?.get(locale) ?? []
-    const filterKeys = (table: ReadonlyMap<KeyString, unknown> | undefined): KeyString[] => {
-      if (!table)
-        return []
-      if (!onlyKeys) {
-        return [
-          ...table.keys(),
-        ]
-      }
-      const out: KeyString[] = []
-      if (onlyKeys.size <= table.size) {
-        for (const key of onlyKeys) {
-          if (table.has(key))
-            out.push(key)
-        }
-      }
-      else {
-        for (const key of table.keys()) {
-          if (onlyKeys.has(key))
-            out.push(key)
-        }
-      }
-      return out
-    }
+        : fileMessages.get(file)?.get(key))?.get(locale) ?? emptyMessages
     const ctx: CheckContext = {
       config,
       options: checkOptions,
@@ -1049,72 +1452,58 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
         return hasScanners
       },
       // The shared layer only: file layer keys are read through `keysOf(file)`.
-      keys: () => filterKeys(messages),
-      keysOf: file => filterKeys(file === undefined
-        ? messages
-        : fileMessages.get(file)),
-      layers: () => layerPaths,
-      * messages(locale) {
-        const seen = new Set<string>()
-        const once = function* (message: Message): Generator<Message> {
-          const id = `${message.resource}\u0000${message.key}\u0000${message.locale}`
-          if (seen.has(id))
-            return
-          seen.add(id)
-          yield message
-        }
-        const emitByLocale = function* (byLocale: ReadonlyMap<LocaleCode, readonly Message[]>): Generator<Message> {
-          if (locale !== undefined) {
-            const list = byLocale.get(locale)
-            if (list)
-              yield* once(list[0]!)
-          }
-          else {
-            for (const list of byLocale.values())
-              yield* once(list[0]!)
-          }
-        }
-        if (onlyKeys) {
-          for (const key of onlyKeys) {
-            const globalByLocale = messages.get(key)
-            if (globalByLocale)
-              yield* emitByLocale(globalByLocale)
-            for (const layer of state.filesByKey.get(key) ?? []) {
-              for (const host of layer.hosts) {
-                const fileByLocale = fileMessages.get(host)?.get(key)
-                if (fileByLocale)
-                  yield* emitByLocale(fileByLocale)
-              }
-            }
-          }
-          return
-        }
-        for (const table of [
-          messages,
-          ...fileMessages.values(),
-        ]) {
-          for (const byLocale of table.values())
-            yield* emitByLocale(byLocale)
-        }
+      keys: () => {
+        deps.messagesOrKeys = true
+        return filterKeysFor(messages, onlyKeys)
       },
-      message: (key, locale, file) => file === undefined
-        ? messages.get(key)?.get(locale)?.[0] ?? fileMessageByKey.get(key)?.get(locale)?.[0]
-        : fileMessages.get(file)?.get(key)?.get(locale)?.[0],
-      lookup: (key, locale, file) => firstMessage(state, options.resolve, {
-        key,
-        locale,
-        layer: file === undefined
-          ? 'global'
-          : 'file',
-        file,
-      }),
-      duplicates: (key, locale, file) => onlyKeys && !onlyKeys.has(key)
-        ? []
-        : messagesIn(key, locale, file),
+      keysOf: (file) => {
+        deps.messagesOrKeys = true
+        return filterKeysFor(file === undefined
+          ? messages
+          : fileMessages.get(file), onlyKeys)
+      },
+      layers: () => snap.layerPaths,
+      messages: (locale) => {
+        deps.messageValues = true
+        deps.messagesOrKeys = true
+        return collectScopedMessages(state, snap, onlyKeys, locale)
+      },
+      message: (key, locale, file) => {
+        deps.messageValues = true
+        return file === undefined
+          ? messages.get(key)?.get(locale)?.[0] ?? fileMessageByKey.get(key)?.get(locale)?.[0]
+          : fileMessages.get(file)?.get(key)?.get(locale)?.[0]
+      },
+      lookup: (key, locale, file) => {
+        deps.messageValues = true
+        const query: ResolutionQuery = {
+          key,
+          locale,
+          layer: file === undefined
+            ? 'global'
+            : 'file',
+          file,
+        }
+        for (const step of options.resolve(query)) {
+          if (step.key !== undefined && step.key !== query.key)
+            deps.aliasedLookup = true
+          const message = messageAtStep(state, query, step)
+          if (message)
+            return message
+        }
+        return undefined
+      },
+      duplicates: (key, locale, file) => {
+        deps.messageValues = true
+        deps.messagesOrKeys = true
+        return onlyKeys && !onlyKeys.has(key)
+          ? emptyMessages
+          : messagesIn(key, locale, file)
+      },
       formOf: options.formOf,
       usages: () => {
         deps.usages = true
-        return state.usages()
+        return collectScopedUsages(state, onlyFiles, onlyKeys)
       },
       coverage: () => {
         deps.coverage = true
@@ -1142,9 +1531,7 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
       },
       placeholders,
       placeholderSyntaxes: registry.placeholders,
-      syntaxErrors: value => [
-        ...syntaxErrors(value),
-      ],
+      syntaxErrors,
       localeInfo: options.localeInfo,
       text: (path) => {
         deps.text = true
@@ -1171,14 +1558,17 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
     }
     let checkDiags: Diagnostic[]
     let failed = false
+    let delta: 'full' | CheckDelta = 'full'
     try {
-      const next = collectDiagnostics(check, level, check.run(ctx), config, state, snap.resourcePaths, options.formOf, ignored)
-      checkDiags = onlyKeys && cached
-        ? [
-            ...cached.diagnostics.filter(diagnostic => diagnostic.key !== undefined && !onlyKeys.has(diagnostic.key)),
-            ...next,
-          ]
-        : next
+      const next = collectDiagnostics(check, level, check.run(ctx), config, state, snap.resourcePaths, options.formOf, ignored, autoLocated)
+      if ((onlyKeys || onlyFiles) && cached) {
+        const merged = mergeIncrementalDiags(cached, next, onlyKeys, onlyFiles, state, snap)
+        checkDiags = merged.diagnostics
+        delta = merged.delta
+      }
+      else {
+        checkDiags = next
+      }
     }
     catch (error) {
       failed = true
@@ -1197,7 +1587,7 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
       ]
     }
     const mergedDeps = { ...deps }
-    if (onlyKeys && cached) {
+    if ((onlyKeys || onlyFiles) && cached) {
       for (const key of Object.keys(mergedDeps) as (keyof CheckDeps)[]) {
         if (cached.deps[key])
           mergedDeps[key] = true
@@ -1207,11 +1597,98 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
       diagnostics: checkDiags,
       deps: mergedDeps,
       versions: currentVersions,
+      allHaveKey: checkDiags.every(diagnostic => diagnostic.key !== undefined),
+      allHaveLocationPath: checkDiags.every(diagnostic => diagnostic.location?.path !== undefined),
       ...failed
         ? { failed: true }
         : {},
     })
-    return true
+    return delta
+  }
+
+  function ensureCoverage(state: AnalyzerState, reference: readonly KeyString[]): NonNullable<typeof cachedCoverage> {
+    const dirtyCoverageKeys = cachedCoverage
+      && !hasDerived
+      && removedSet.size === 0
+      && state.dirtyResourceKeys instanceof Set
+      && cachedCoverage.locales.length === state.locales.length
+      && cachedCoverage.locales.every((locale, i) => locale === state.locales[i])
+      ? state.dirtyResourceKeys
+      : undefined
+    if (!cachedCoverage
+      || cachedCoverage.historyRevision !== state.historyRevision
+      || cachedCoverage.reviewRevision !== state.reviewRevision
+      || cachedCoverage.removedVersion !== removedVersion) {
+      const snapshot = computeCoverage(state, options, reference, removedSet, hasDerived)
+      cachedCoverage = {
+        resourceRevision: state.resourceRevision,
+        historyRevision: state.historyRevision,
+        reviewRevision: state.reviewRevision,
+        removedVersion,
+        locales: [...state.locales],
+        reference,
+        version: ++coverageCounter,
+        value: snapshot.value,
+        entries: snapshot.entries,
+      }
+      return cachedCoverage
+    }
+    if (cachedCoverage.resourceRevision !== state.resourceRevision) {
+      if (dirtyCoverageKeys) {
+        const snapshot = updateCoverage(cachedCoverage, state, options, reference, dirtyCoverageKeys, cachedCoverage.reference === reference)
+        cachedCoverage = {
+          ...cachedCoverage,
+          resourceRevision: state.resourceRevision,
+          reference,
+          version: snapshot.changed
+            ? ++coverageCounter
+            : cachedCoverage.version,
+          value: snapshot.value,
+          entries: snapshot.entries,
+        }
+      }
+      else {
+        const snapshot = computeCoverage(state, options, reference, removedSet, hasDerived)
+        cachedCoverage = {
+          resourceRevision: state.resourceRevision,
+          historyRevision: state.historyRevision,
+          reviewRevision: state.reviewRevision,
+          removedVersion,
+          locales: [...state.locales],
+          reference,
+          version: ++coverageCounter,
+          value: snapshot.value,
+          entries: snapshot.entries,
+        }
+      }
+    }
+    return cachedCoverage
+  }
+
+  function mergeDiagnostics(canPatch: boolean, removedDiags: readonly Diagnostic[], addedDiags: readonly Diagnostic[]): void {
+    if (canPatch && removedDiags.length + addedDiags.length <= 256 && lastDiagnostics.length > 256) {
+      if (removedDiags.length > 0 || addedDiags.length > 0) {
+        const removedSet = removedDiags.length > 0
+          ? new Set(removedDiags)
+          : undefined
+        const next = removedSet
+          ? lastDiagnostics.filter(diagnostic => !removedSet.has(diagnostic))
+          : [...lastDiagnostics]
+        for (const item of addedDiags)
+          insertDiagnosticSorted(next, item)
+        lastDiagnostics = next
+      }
+      return
+    }
+    const diagnostics: Diagnostic[] = [...lastErrors]
+    for (const { check } of activeChecks) {
+      const list = checkCache.get(check.id)?.diagnostics
+      if (list)
+        diagnostics.push(...list)
+    }
+    if (diagnostics.length > 1)
+      diagnostics.sort(compareDiagnostics)
+    lastDiagnostics = diagnostics
   }
 
   function analyze(): Analysis {
@@ -1259,7 +1736,7 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
             const message = messageAtStep(state, query, step)
             if (!message)
               continue
-            const id = messageLayerId(state, step.key ?? query.key, message)
+            const id = messageLayerId(state, snap.resourceById, step.key ?? query.key, message)
             if (id !== undefined)
               ids.add(id)
             break
@@ -1345,51 +1822,8 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
     updateUnused(state, allKeys, reachedBySpelling, isUnusedAt)
     state.clearDirtyUsageKeys()
 
-    const dirtyCoverageKeys = cachedCoverage && !hasDerived && removedSet.size === 0 && state.dirtyResourceKeys instanceof Set && cachedCoverage.locales.length === state.locales.length && cachedCoverage.locales.every((locale, i) => locale === state.locales[i])
-      ? state.dirtyResourceKeys
-      : undefined
-    if (!cachedCoverage
-      || cachedCoverage.historyRevision !== state.historyRevision
-      || cachedCoverage.reviewRevision !== state.reviewRevision
-      || cachedCoverage.removedVersion !== removedVersion) {
-      const snapshot = computeCoverage(state, options, reference, removedSet, hasDerived)
-      cachedCoverage = {
-        resourceRevision: state.resourceRevision,
-        historyRevision: state.historyRevision,
-        reviewRevision: state.reviewRevision,
-        removedVersion,
-        locales: [...state.locales],
-        version: ++coverageCounter,
-        value: snapshot.value,
-        entries: snapshot.entries,
-      }
-    }
-    else if (cachedCoverage.resourceRevision !== state.resourceRevision) {
-      if (dirtyCoverageKeys) {
-        const snapshot = updateCoverage(cachedCoverage, state, options, reference, dirtyCoverageKeys)
-        cachedCoverage = {
-          ...cachedCoverage,
-          resourceRevision: state.resourceRevision,
-          version: ++coverageCounter,
-          value: snapshot.value,
-          entries: snapshot.entries,
-        }
-      }
-      else {
-        const snapshot = computeCoverage(state, options, reference, removedSet, hasDerived)
-        cachedCoverage = {
-          resourceRevision: state.resourceRevision,
-          historyRevision: state.historyRevision,
-          reviewRevision: state.reviewRevision,
-          removedVersion,
-          locales: [...state.locales],
-          version: ++coverageCounter,
-          value: snapshot.value,
-          entries: snapshot.entries,
-        }
-      }
-    }
-    const coverage = cachedCoverage.value
+    const activeCoverage = ensureCoverage(state, reference)
+    const coverage = activeCoverage.value
 
     if (!cachedReach
       || cachedReach.resourceRevision !== state.resourceRevision
@@ -1404,13 +1838,14 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
 
     const currentVersions: DepVersions = {
       resource: state.resourceRevision,
+      resourceKeySet: state.resourceKeySetRevision,
       usages: state.usageRevision,
       unused: unusedVersion,
       dynamic: state.usageChangeVersions.unknown,
       undefinedUsages: state.usageChangeVersions.undefined,
       hardStrings: state.hardStringsRevision,
       text: state.textRevision,
-      coverage: cachedCoverage.version,
+      coverage: activeCoverage.version,
       removed: removedVersion,
       history: state.historyRevision,
       reviews: state.reviewRevision,
@@ -1418,10 +1853,15 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
 
     const errorKey = `${state.resourceRevision}:${state.reviewRevision}:${state.scanErrorRevision}`
     let anyChanged = false
+    let canPatchDiagnostics = hasDiagnostics
     if (errorKey !== lastErrorKey) {
-      lastErrors = errorDiagnostics(state)
+      const nextErrors = errorDiagnostics(state)
+      if (nextErrors.length > 0 || lastErrors.length > 0) {
+        lastErrors = nextErrors
+        anyChanged = true
+        canPatchDiagnostics = false
+      }
       lastErrorKey = errorKey
-      anyChanged = true
     }
 
     const fallbackCache = new Map<LocaleCode, LocaleCode[]>()
@@ -1434,22 +1874,29 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
       return chain
     }
 
+    const removedDiags: Diagnostic[] = []
+    const addedDiags: Diagnostic[] = []
     for (const entry of activeChecks) {
-      if (runCheckEntry(entry, state, snap, coverage, reach, currentVersions, fallbacksOf))
-        anyChanged = true
+      const result = runCheckEntry(entry, state, snap, coverage, reach, currentVersions, fallbacksOf)
+      if (result === undefined)
+        continue
+      anyChanged = true
+      if (result === 'full') {
+        canPatchDiagnostics = false
+      }
+      else if (canPatchDiagnostics) {
+        for (const item of result.removed)
+          removedDiags.push(item)
+        for (const item of result.added)
+          addedDiags.push(item)
+      }
     }
     state.clearDirtyResourceKeys()
+    state.clearDirtyUsageFiles()
+    state.clearChangedResourcePaths()
 
     if (anyChanged || !hasDiagnostics) {
-      const diagnostics: Diagnostic[] = [...lastErrors]
-      for (const { check } of activeChecks) {
-        const list = checkCache.get(check.id)?.diagnostics
-        if (list)
-          diagnostics.push(...list)
-      }
-      if (diagnostics.length > 1)
-        diagnostics.sort(compareDiagnostics)
-      lastDiagnostics = diagnostics
+      mergeDiagnostics(canPatchDiagnostics, removedDiags, addedDiags)
       hasDiagnostics = true
     }
 

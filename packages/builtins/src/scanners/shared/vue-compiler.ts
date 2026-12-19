@@ -27,6 +27,11 @@ interface ParsedSfc {
 type BaseParse = typeof import('@vue/compiler-core').baseParse
 let loader: Promise<BaseParse> | undefined
 
+// Bounded per-parser cache so `sfc-blocks` and the `vue` scanner share a single parse for `<i18n>` SFCs
+// without retaining ASTs indefinitely.
+const maxSfcCacheEntries = 2048
+const sfcParseCache = new WeakMap<BaseParse, Map<string, ParsedSfc>>()
+
 export function loadVueParser(): Promise<BaseParse> {
   loader ??= import('@vue/compiler-core').then(mod => mod.baseParse)
   return loader
@@ -110,8 +115,18 @@ function readCustomBlock(node: ElementNode, attrs: Readonly<Record<string, strin
 /**
  * Parses a Vue SFC with `@vue/compiler-core`'s `baseParse` in SFC mode.
  * Avoids `@vue/compiler-sfc`'s transforms, source maps and unbounded `parseCache`.
+ *
+ * When `consume` is true (used by the Vue scanner after block discovery), a cached entry is returned and removed
+ * without caching misses so plain `.vue` files neither evict pending block entries nor retain AST memory.
  */
-export function parseSfc(baseParse: BaseParse, source: string): ParsedSfc {
+export function parseSfc(baseParse: BaseParse, source: string, options?: { readonly consume?: boolean }): ParsedSfc {
+  let cache = sfcParseCache.get(baseParse)
+  const cached = cache?.get(source)
+  if (cached !== undefined) {
+    if (options?.consume)
+      cache!.delete(source)
+    return cached
+  }
   const ast = baseParse(source, {
     parseMode: 'sfc',
     onError() {},
@@ -135,9 +150,22 @@ export function parseSfc(baseParse: BaseParse, source: string): ParsedSfc {
       customBlocks.push(readCustomBlock(child, attrs, source))
     }
   }
-  return {
+  const parsed: ParsedSfc = {
     scripts,
     templateChildren,
     customBlocks,
   }
+  if (!options?.consume) {
+    if (!cache) {
+      cache = new Map()
+      sfcParseCache.set(baseParse, cache)
+    }
+    else if (cache.size >= maxSfcCacheEntries) {
+      const oldest = cache.keys().next().value
+      if (oldest !== undefined)
+        cache.delete(oldest)
+    }
+    cache.set(source, parsed)
+  }
+  return parsed
 }

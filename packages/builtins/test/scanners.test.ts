@@ -1,12 +1,14 @@
 import type { CallSpec, ScanResult } from '@x18n/core'
-import { createLineIndex } from '@x18n/core'
-import { describe, expect, it } from 'vitest'
+import { createLineIndex, createMemoryHost, createProject, resolveConfig } from '@x18n/core'
+import { describe, expect, it, vi } from 'vitest'
+import { createBuiltins } from '../src'
 import { i18next } from '../src/presets/i18next'
 import { reactI18next } from '../src/presets/react-i18next'
 import { reactIntl } from '../src/presets/react-intl'
 import { svelteI18n } from '../src/presets/svelte-i18n'
 import { vueI18n } from '../src/presets/vue-i18n'
 import { loadParser, scanSource } from '../src/scanners/shared/js'
+import { loadVueParser, parseSfc } from '../src/scanners/shared/vue-compiler'
 import { createTestProject, json } from './_utils'
 
 const calls: CallSpec[] = [
@@ -534,5 +536,68 @@ describe('project usages', () => {
     })
     expect(project.analyze().unused).toEqual([])
     expect(project.analyze().undefinedUsages).toEqual([])
+  })
+})
+
+describe('shared Vue SFC parse cache and single file reads', () => {
+  it('shares parsed Vue SFC AST between block discovery and Vue scanner and frees on consume', async () => {
+    const realBaseParse = await loadVueParser()
+    const spyBaseParse = vi.fn(realBaseParse) as typeof realBaseParse
+    const sfcWithBlock = `<script setup lang="ts">\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('hi') }}</p></template>\n<i18n locale="en">\n{ "hi": "Hello" }\n</i18n>\n`
+    const plainSfc = `<template><p>{{ $t('global') }}</p></template>\n`
+
+    // Discovery parses and caches the `<i18n>` SFC; consuming in the Vue scanner reuses the cached parse.
+    const first = parseSfc(spyBaseParse, sfcWithBlock)
+    const second = parseSfc(spyBaseParse, sfcWithBlock, { consume: true })
+    expect(second).toBe(first)
+    expect(spyBaseParse).toHaveBeenCalledTimes(1)
+
+    // After consumption, the entry is no longer retained.
+    parseSfc(spyBaseParse, sfcWithBlock, { consume: true })
+    expect(spyBaseParse).toHaveBeenCalledTimes(2)
+
+    // Consuming a non-cached plain SFC does not populate the cache.
+    parseSfc(spyBaseParse, plainSfc, { consume: true })
+    parseSfc(spyBaseParse, plainSfc, { consume: true })
+    expect(spyBaseParse).toHaveBeenCalledTimes(4)
+  })
+
+  it('reads an <i18n> .vue component from disk only once on initial load and once on incremental update', async () => {
+    const component = (msg: string) => `<script setup lang="ts">\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('hi') }}</p></template>\n<i18n locale="en">\n{ "hi": "${msg}" }\n</i18n>\n`
+    const memory = createMemoryHost({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': json({ shared: 'Shared' }),
+      'src/Hello.vue': component('Hello'),
+    })
+    const reads = new Map<string, number>()
+    const host = {
+      ...memory,
+      async readFile(path: string) {
+        reads.set(path, (reads.get(path) ?? 0) + 1)
+        return memory.readFile(path)
+      },
+    }
+    const project = createProject({
+      host,
+      setup: await resolveConfig({
+        host,
+        config: {},
+        builtins: await createBuiltins(),
+      }),
+    })
+    await project.ready
+    expect(reads.get('src/Hello.vue')).toBe(1)
+    expect(project.analyze().undefinedUsages).toEqual([])
+
+    // Editing Hello.vue should also read it only once across discovery, resource loading and scanning.
+    reads.clear()
+    memory.files.set('src/Hello.vue', component('Hello updated'))
+    await project.update([
+      { type: 'change', path: 'src/Hello.vue' },
+    ])
+    expect(reads.get('src/Hello.vue')).toBe(1)
+    expect(project.message('hi', 'en', 'src/Hello.vue')?.value).toBe('Hello updated')
   })
 })

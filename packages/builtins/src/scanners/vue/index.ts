@@ -173,7 +173,7 @@ export interface VueScanOptions {
 
 /** Scans a Vue SFC with already loaded parsers, so extraction can resolve a generated call synchronously. */
 export function scanVueText(parseJs: ParseSync, baseParse: ReturnType<typeof loadVueParser> extends Promise<infer T> ? T : never, text: string, options: VueScanOptions): ScanResult {
-  const sfc = parseSfc(baseParse, text)
+  const sfc = parseSfc(baseParse, text, { consume: true })
   // Scripts first, so template expressions see the composer a script declares.
   const scope = createScanScope()
   const template = new TemplateScan(parseJs, options.calls, options.textAttributes, scope)
