@@ -13,7 +13,7 @@ jobs:
   unit-test:
     uses: sxzz/workflows/.github/workflows/unit-test.yml@main
     with:
-      lint: pnpm run lint && pnpm run lint:docs
+      lint: pnpm run lint && pnpm run lint:docs && pnpm -C docs run generate --check
 
   # coverage:
   #   uses: sxzz/workflows/.github/workflows/coverage.yml@main
