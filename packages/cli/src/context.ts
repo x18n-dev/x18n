@@ -13,7 +13,17 @@ import { cwd, out, stdinArg } from './runtime'
 export { cwd, out, stdinArg, useColor } from './runtime'
 export type { GlobalOptions } from './runtime'
 
+type WorkspaceProvider = (options: GlobalOptions) => Workspace | undefined
+let workspaceProvider: WorkspaceProvider | undefined
+
+export function setWorkspaceProvider(provider: WorkspaceProvider | undefined): void {
+  workspaceProvider = provider
+}
+
 export async function openWorkspace(options: GlobalOptions): Promise<Workspace> {
+  const provided = workspaceProvider?.(options)
+  if (provided)
+    return provided
   return loadWorkspace({
     cwd: options.root ?? cwd(),
     configFile: options.config,

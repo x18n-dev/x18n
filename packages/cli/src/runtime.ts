@@ -7,6 +7,7 @@ export interface GlobalOptions {
   readonly json?: boolean | undefined
   readonly cache?: boolean | undefined
   readonly yes?: boolean | undefined
+  readonly daemon?: boolean | undefined
 }
 
 export const cwd = (): string => process.cwd()

@@ -4,11 +4,16 @@ import { defineConfig } from 'tsdown'
 const skills = new URL('./skills/', import.meta.url)
 
 export default defineConfig({
-  entry: ['src/index.ts', 'src/presets.ts', 'src/cli.ts'],
+  entry: [
+    'src/index.ts',
+    'src/presets.ts',
+    'src/cli.ts',
+    'src/daemon-client.ts',
+  ],
   platform: 'node',
   dts: true,
   exports: {
-    exclude: ['cli'],
+    exclude: ['cli', 'daemon-client'],
   },
   publint: true,
   hooks: {
