@@ -57,6 +57,40 @@ describe('vue-i18n component scope graph', () => {
     expect(project.analyze().undefinedUsages).toEqual([])
   })
 
+  it('re-resolves a parent binding when the parent component changes', async () => {
+    const { project, files } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({}),
+      'src/Grand.vue': vue({
+        script: 'import Parent from \'./Parent.vue\'\nimport { useI18n } from \'vue-i18n\'\nuseI18n()',
+        template: '<Parent />',
+        blocks: '<i18n locale="en">{ "local": "Grand local" }</i18n>',
+      }),
+      'src/Parent.vue': vue({
+        script: 'import Child from \'./Child.vue\'\nimport { useI18n } from \'vue-i18n\'\nuseI18n()',
+        template: '<Child />',
+        blocks: '<i18n locale="en">{ "local": "Parent local" }</i18n>',
+      }),
+      'src/Child.vue': vue({
+        script: 'import { useI18n } from \'vue-i18n\'\nconst { t } = useI18n({ useScope: \'parent\' })',
+        template: '<p>{{ t(\'local\') }}</p>',
+      }),
+    })
+
+    expect(usageOf(project, 'src/Child.vue', 'local').file).toBe('src/Parent.vue')
+
+    files.set('src/Parent.vue', vue({
+      script: 'import Child from \'./Child.vue\'\nimport { useI18n } from \'vue-i18n\'\nuseI18n({ useScope: \'global\' })',
+      template: '<Child />',
+    }))
+    await project.update([
+      { type: 'change', path: 'src/Parent.vue' },
+    ])
+
+    expect(usageOf(project, 'src/Child.vue', 'local').file).toBe('src/Grand.vue')
+    expect(project.lookup('local', 'en', 'src/Grand.vue')?.value).toBe('Grand local')
+  })
+
   it('skips a parent that only reads the global composer', async () => {
     const { project } = await createTestProject({
       'package.json': pkg('vue-i18n'),

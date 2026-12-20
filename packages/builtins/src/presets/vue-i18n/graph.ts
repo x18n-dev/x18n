@@ -348,10 +348,22 @@ interface GraphBuildState {
   readonly baseParse: NonNullable<ReturnType<typeof loadedVueParser>>
   readonly paths: ReadonlySet<string>
   readonly allBlocksGlobal: boolean
-  readonly complete: { value: boolean }
-  readonly components: Map<string, VueComponentNode>
-  readonly addEdge: (parent: string, child: string) => void
 }
+
+interface CachedComponent {
+  readonly text: string
+  readonly node: VueComponentNode
+  readonly edges: readonly string[]
+  readonly complete: boolean
+}
+
+interface GraphCache {
+  readonly paths: readonly string[]
+  readonly allBlocksGlobal: boolean
+  readonly entries: ReadonlyMap<string, CachedComponent>
+}
+
+const graphCaches = new WeakMap<VueComponentGraph, GraphCache>()
 
 function templateOwner(element: ElementNode, owner: string, state: { readonly registered: ReadonlyMap<string, string>, readonly addEdge: (parent: string, child: string) => void, readonly complete: { value: boolean } }): string {
   const tag = element.tag
@@ -375,34 +387,46 @@ function templateOwner(element: ElementNode, owner: string, state: { readonly re
   return target
 }
 
-function registerComponent(path: string, text: string, state: GraphBuildState): void {
+function parseComponent(path: string, text: string, state: GraphBuildState): CachedComponent {
+  const complete = { value: true }
+  const edges = new Set<string>()
   const sfc = parseSfc(state.baseParse, text)
   const { programs, complete: scriptsComplete } = parsePrograms(state.parseJs, sfc.scripts)
   if (!scriptsComplete)
-    state.complete.value = false
+    complete.value = false
   const localBlock = hasLocalBlock(sfc.customBlocks.map(block => ({
     tag: block.type,
     attrs: block.attrs,
   })), state.allBlocksGlobal)
   const behavior = analyzePrograms(programs, localBlock)
-  state.components.set(path, {
-    registersLocal: behavior.registersLocal,
-    composerUnknown: behavior.composerUnknown,
-  })
   const imports = new Map<string, string>()
   for (const program of programs) {
-    for (const [name, target] of defaultImportsOf(program, path, state.paths, state.complete))
+    for (const [name, target] of defaultImportsOf(program, path, state.paths, complete))
       imports.set(name, target)
   }
-  const registered = registrationMap(programs, sfc.scripts.some(script => script.setup), imports, state.complete)
+  const registered = registrationMap(programs, sfc.scripts.some(script => script.setup), imports, complete)
   visitTemplate(sfc.templateChildren, path, (element, owner) => ({
     children: element.children,
     owner: templateOwner(element, owner, {
       registered,
-      addEdge: state.addEdge,
-      complete: state.complete,
+      addEdge: (parent, child) => {
+        if (parent === child)
+          complete.value = false
+        else
+          edges.add(child)
+      },
+      complete,
     }),
   }))
+  return {
+    text,
+    node: {
+      registersLocal: behavior.registersLocal,
+      composerUnknown: behavior.composerUnknown,
+    },
+    edges: [...edges],
+    complete: complete.value,
+  }
 }
 
 /** Builds the static Vue component graph from SFC imports and template component usage. */
@@ -410,49 +434,71 @@ export function buildVueComponentGraph(input: {
   readonly paths: readonly string[]
   readonly text: (path: string) => string | undefined
   readonly allBlocksGlobal: boolean
+  readonly previous?: VueComponentGraph | undefined
 }): VueComponentGraph | undefined {
   const parseJs = loadedParser()
   const baseParse = loadedVueParser()
   if (!parseJs || !baseParse)
     return undefined
-  const paths = new Set(input.paths.filter(path => path.endsWith('.vue')))
-  const complete = { value: true }
-  const components = new Map<string, VueComponentNode>()
-  const parents = new Map<string, Set<string>>()
-  const addEdge = (parent: string, child: string): void => {
-    if (parent === child) {
-      complete.value = false
-      return
-    }
-    let set = parents.get(child)
-    if (!set) {
-      set = new Set()
-      parents.set(child, set)
-    }
-    set.add(parent)
-  }
+  const paths = [
+    ...new Set(input.paths.filter(path => path.endsWith('.vue'))),
+  ].sort()
+  const previous = input.previous
+    ? graphCaches.get(input.previous)
+    : undefined
+  const reusable = previous !== undefined
+    && previous.allBlocksGlobal === input.allBlocksGlobal
+    && previous.paths.length === paths.length
+    && previous.paths.every((path, index) => path === paths[index])
+  const pathSet = new Set(paths)
+  const entries = new Map<string, CachedComponent>()
   const state: GraphBuildState = {
     parseJs,
     baseParse,
-    paths,
+    paths: pathSet,
     allBlocksGlobal: input.allBlocksGlobal,
-    complete,
-    components,
-    addEdge,
   }
-  for (const path of [...paths].sort()) {
+  let graphComplete = true
+  for (const path of paths) {
     const text = input.text(path)
     if (text === undefined) {
-      complete.value = false
+      graphComplete = false
       continue
     }
-    registerComponent(path, text, state)
+    const cached = reusable
+      ? previous.entries.get(path)
+      : undefined
+    const entry = cached !== undefined && cached.text === text
+      ? cached
+      : parseComponent(path, text, state)
+    entries.set(path, entry)
+    if (!entry.complete)
+      graphComplete = false
   }
-  return {
-    complete: complete.value,
+  const components = new Map<string, VueComponentNode>()
+  const parents = new Map<string, Set<string>>()
+  for (const [path, entry] of entries) {
+    components.set(path, entry.node)
+    for (const child of entry.edges) {
+      let set = parents.get(child)
+      if (!set) {
+        set = new Set()
+        parents.set(child, set)
+      }
+      set.add(path)
+    }
+  }
+  const graph: VueComponentGraph = {
+    complete: graphComplete,
     components,
     parents,
   }
+  graphCaches.set(graph, {
+    paths,
+    allBlocksGlobal: input.allBlocksGlobal,
+    entries,
+  })
+  return graph
 }
 
 function ancestorTargets(graph: VueComponentGraph, path: string, visited: ReadonlySet<string>): Set<string | null> | undefined {

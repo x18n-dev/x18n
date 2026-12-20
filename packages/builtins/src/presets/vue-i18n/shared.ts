@@ -385,6 +385,7 @@ export function vueI18nPlugins(
             paths: ctx.sourcePaths(),
             text: ctx.text,
             allBlocksGlobal,
+            previous: project.graph?.value,
           })
           project.graph = {
             revision: ctx.revision,
