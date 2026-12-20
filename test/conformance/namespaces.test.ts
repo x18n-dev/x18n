@@ -140,14 +140,25 @@ describe('namespace and key containers', () => {
     const project = await fixtureProject(reactIntlAdapter, fixture)
     const runtime = await reactIntlAdapter.create(fixture)
 
-    expect(messageText(project, 'app.title', 'en')).toBe('Title')
-    expect(runtime.render({ key: 'app.title', locale: 'en' })).toEqual({
-      text: 'Title',
-      missing: false,
-    })
-    expect(project.message('app', 'en')).toBeUndefined()
-    expect(runtime.render({ key: 'app', locale: 'en' }).missing).toBe(true)
-    expect(messageText(project, 'flat', 'en')).toBe('Flat')
+    const cases = [
+      { key: 'app.title', expected: 'Title' },
+      { key: 'app', expected: undefined },
+      { key: 'flat', expected: 'Flat' },
+    ] as const
+    for (const item of cases) {
+      const result = runtime.render({ key: item.key, locale: 'en' })
+      expectConformance({
+        capability: 'lookup',
+        runtime: reactIntlAdapter.id,
+        version: reactIntlAdapter.version,
+        detail: `${item.key}@en`,
+        expected: item.expected,
+        x18n: messageText(project, item.key, 'en'),
+        runtimeValue: result.missing
+          ? undefined
+          : result.text,
+      })
+    }
   })
 
   it('reads lingui ids as flat keys with dots and colons', async () => {
@@ -168,17 +179,24 @@ describe('namespace and key containers', () => {
     const runtime = await linguiAdapter.create(fixture)
 
     expect(project.config.keySeparator).toBe(false)
-    expect(messageText(project, 'auth.welcome', 'en')).toBe('Welcome')
-    expect(runtime.render({ key: 'auth.welcome', locale: 'en' })).toEqual({
-      text: 'Welcome',
-      missing: false,
-    })
-    expect(messageText(project, 'app:title', 'en')).toBe('Colon id')
-    expect(runtime.render({ key: 'app:title', locale: 'en' })).toEqual({
-      text: 'Colon id',
-      missing: false,
-    })
-    expect(project.message('auth', 'en')).toBeUndefined()
-    expect(runtime.render({ key: 'auth', locale: 'en' }).missing).toBe(true)
+    const cases = [
+      { key: 'auth.welcome', expected: 'Welcome' },
+      { key: 'app:title', expected: 'Colon id' },
+      { key: 'auth', expected: undefined },
+    ] as const
+    for (const item of cases) {
+      const result = runtime.render({ key: item.key, locale: 'en' })
+      expectConformance({
+        capability: 'lookup',
+        runtime: linguiAdapter.id,
+        version: linguiAdapter.version,
+        detail: `${item.key}@en`,
+        expected: item.expected,
+        x18n: messageText(project, item.key, 'en'),
+        runtimeValue: result.missing
+          ? undefined
+          : result.text,
+      })
+    }
   })
 })

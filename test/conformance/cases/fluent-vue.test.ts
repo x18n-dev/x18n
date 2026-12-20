@@ -19,6 +19,15 @@ function fluentReader(locale: string, roots: readonly string[], blocks: readonly
   }
 }
 
+function fluentAttribute(locale: string, root: string, key: string, attribute: string): string | undefined {
+  const bundle = new FluentBundle(locale)
+  bundle.addResource(new FluentResource(root))
+  const pattern = bundle.getMessage(key)?.attributes?.[attribute]
+  return pattern
+    ? bundle.formatPattern(pattern)
+    : undefined
+}
+
 function x18nValue(project: Project, path: string, key: string, locale: string): string | undefined {
   const usage = project.usages().find(match => match.usage.path === path && match.usage.raw === key)?.usage
   if (!usage)
@@ -118,6 +127,64 @@ describe('fluent-vue component block cases', () => {
       expected: 'Second EN',
       x18n: x18nValue(project, 'src/App.vue', 'shared', 'en'),
       runtimeValue: runtime('shared'),
+    })
+  })
+
+  it('reads Fluent attribute keys under the message id', async () => {
+    const root = 'msg = Hello\n    .title = Title\n'
+    const project = await fixtureProject(fluentAdapter, {
+      sourceLocale: 'en',
+      locales: ['en'],
+      fallbackLocale: false,
+      messages: { en: {} },
+      config: {
+        resources: [
+          { pattern: 'locales/{locale}.ftl' },
+        ],
+      },
+      files: {
+        'locales/en.ftl': root,
+        'src/App.vue': '<template><p>{{ $t(\'msg\') }}</p></template>\n',
+      },
+    })
+    expectConformance({
+      capability: 'lookup',
+      runtime: fluentAdapter.id,
+      version: fluentAdapter.version,
+      caseId: 'lookup-fluent-vue-message-attribute',
+      detail: 'msg.title attribute key',
+      expected: 'Title',
+      x18n: project.message('msg.title', 'en')?.value,
+      runtimeValue: fluentAttribute('en', root, 'msg', 'title'),
+    })
+  })
+
+  it('resolves a Fluent term reference at format time', async () => {
+    const root = '-brand = Firefox\nterm = { -brand }\n'
+    const project = await fixtureProject(fluentAdapter, {
+      sourceLocale: 'en',
+      locales: ['en'],
+      fallbackLocale: false,
+      messages: { en: {} },
+      config: {
+        resources: [
+          { pattern: 'locales/{locale}.ftl' },
+        ],
+      },
+      files: {
+        'locales/en.ftl': root,
+        'src/App.vue': '<template><p>{{ $t(\'term\') }}</p></template>\n',
+      },
+    })
+    expectConformance({
+      capability: 'static',
+      runtime: fluentAdapter.id,
+      version: fluentAdapter.version,
+      caseId: 'static-fluent-vue-term-reference',
+      detail: 'term = { -brand }',
+      expected: 'Firefox',
+      x18n: project.message('term', 'en')?.value,
+      runtimeValue: fluentReader('en', [root])('term'),
     })
   })
 })

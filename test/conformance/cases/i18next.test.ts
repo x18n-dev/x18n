@@ -241,3 +241,74 @@ describe('i18next namespace and locale fallback order', () => {
     })
   })
 })
+
+describe('i18next derived message suffixes', () => {
+  it('resolves plural and context suffixes from the base key', async () => {
+    const messages = {
+      en: {
+        item_one: 'One',
+        item_other: 'Other',
+        rank_ordinal_one: 'First',
+        rank_ordinal_other: 'Nth',
+        role_male: 'Male',
+      },
+    }
+    const fixture = {
+      sourceLocale: 'en',
+      locales: ['en'],
+      fallbackLocale: false as const,
+      messages,
+      files: {
+        'locales/en.json': json(messages.en),
+      },
+    }
+    const project = await fixtureProject(i18nextAdapter, fixture)
+    const runtime = await i18nextAdapter.create(fixture)
+    const plural = runtime.render({
+      key: 'item',
+      locale: 'en',
+      params: { count: 2 },
+    })
+    const context = runtime.render({
+      key: 'role',
+      locale: 'en',
+      params: { context: 'male' },
+    })
+    const ordinal = runtime.render({
+      key: 'rank',
+      locale: 'en',
+      params: { count: 2 },
+      ordinal: true,
+    })
+    expectConformance({
+      capability: 'lookup',
+      runtime: i18nextAdapter.id,
+      version: i18nextAdapter.version,
+      caseId: 'i18next-derived-plural-suffix',
+      detail: 'item_other selected for count 2',
+      expected: 'Other',
+      x18n: textOfValue(project.lookup('item', 'en')?.value),
+      runtimeValue: plural.text,
+    })
+    expectConformance({
+      capability: 'lookup',
+      runtime: i18nextAdapter.id,
+      version: i18nextAdapter.version,
+      caseId: 'i18next-derived-context-suffix',
+      detail: 'role_male selected for context male',
+      expected: 'Male',
+      x18n: textOfValue(project.lookup('role', 'en')?.value),
+      runtimeValue: context.text,
+    })
+    expectConformance({
+      capability: 'lookup',
+      runtime: i18nextAdapter.id,
+      version: i18nextAdapter.version,
+      caseId: 'i18next-derived-ordinal-suffix',
+      detail: 'rank_ordinal_other selected for ordinal count 2',
+      expected: 'Nth',
+      x18n: textOfValue(project.lookup('rank', 'en')?.value),
+      runtimeValue: ordinal.text,
+    })
+  })
+})
