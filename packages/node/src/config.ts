@@ -114,7 +114,6 @@ const nativeFallbackCodes = new Set([
 ])
 
 const loadedNativeUrls = new Set<string>()
-let nativeImportNonce = 0
 
 function canNativeImport(file: string): boolean {
   if (/\.[cm]?js$/i.test(file))
@@ -130,10 +129,18 @@ function isMissingCjsGlobal(error: unknown): boolean {
   return error instanceof ReferenceError && missingCjsGlobal.test(error.message)
 }
 
+/** A parse failure from Node's module loader has only internal frames; runtime throws carry a module frame. */
+function isLoadTimeSyntaxError(error: SyntaxError): boolean {
+  const frames = error.stack?.split('\n').filter(line => line.trimStart().startsWith('at ')) ?? []
+  return frames.length > 0 && frames.every(line => line.includes('node:internal/'))
+}
+
 function shouldFallbackToJiti(error: unknown): boolean {
   if (!(error instanceof Error))
     return false
-  if (error instanceof SyntaxError || isMissingCjsGlobal(error))
+  if (error instanceof SyntaxError)
+    return isLoadTimeSyntaxError(error)
+  if (isMissingCjsGlobal(error))
     return true
   const code = 'code' in error && typeof error.code === 'string'
     ? error.code
@@ -162,14 +169,11 @@ interface ImportedModule {
 
 async function importModuleResult(file: string): Promise<ImportedModule> {
   const href = pathToFileURL(file).href
-  if (canNativeImport(file) && existsSync(file)) {
-    const url = loadedNativeUrls.has(href)
-      ? `${href}?t=${++nativeImportNonce}`
-      : href
+  if (canNativeImport(file) && existsSync(file) && !loadedNativeUrls.has(href)) {
     loadedNativeUrls.add(href)
     try {
       return {
-        value: unwrapDefault(await import(url)),
+        value: unwrapDefault(await import(href)),
         native: true,
       }
     }
@@ -178,6 +182,7 @@ async function importModuleResult(file: string): Promise<ImportedModule> {
         throw error
     }
   }
+  // Re-loads go through jiti so changed CJS configs and relative helpers are fresh, like its `moduleCache: false`.
   return {
     value: await importWithJiti(file),
     native: false,
@@ -280,10 +285,21 @@ export function createPluginLoader(dir: string): (specifier: string, options: Js
         : createRequire(join(dir, 'package.json')).resolve(specifier)
       if (/\.ya?ml$/.test(file))
         return await loadYamlPlugin(file)
-      const loaded = await importModule(file)
-      const plugin = typeof loaded === 'function'
-        ? (loaded as (options: JsonObject | undefined) => unknown)(options)
-        : loaded
+      const imported = await importModuleResult(file)
+      let plugin: unknown
+      try {
+        plugin = typeof imported.value === 'function'
+          ? (imported.value as (options: JsonObject | undefined) => unknown)(options)
+          : imported.value
+      }
+      catch (error) {
+        if (!imported.native || !isMissingCjsGlobal(error))
+          throw error
+        const fallback = await importWithJiti(file)
+        plugin = typeof fallback === 'function'
+          ? (fallback as (options: JsonObject | undefined) => unknown)(options)
+          : fallback
+      }
       if (!isPluginLike(plugin))
         throw new Error('the module does not export a plugin or a plugin factory')
       return plugin
