@@ -167,6 +167,8 @@ interface SfcBlock {
   readonly path?: string | undefined
   /** Every block of the same component, so a preset can read block activation from the whole block set. */
   readonly componentBlocks?: readonly SfcBlock[] | undefined
+  /** Script block languages in declaration order, matching the `scripts` argument of `layerOf`. */
+  readonly scriptLangs?: readonly (string | undefined)[] | undefined
 }
 
 function insertBlockHook(tag: string, close: string, defaultFormat: Format, formatOf: (lang: string) => Format) {
@@ -286,6 +288,7 @@ function parseComponent(
 ): ParsedComponent {
   const { customBlocks, scripts } = parseSfc(baseParse, text)
   const contents = scripts.map(script => script.content)
+  const scriptLangs = scripts.map(script => script.lang)
   const raw = customBlocks.flatMap(({ type, attrs, content, range }, index) => {
     if (type !== 'i18n')
       return []
@@ -315,7 +318,7 @@ function parseComponent(
   const blocks: ParsedBlock[] = []
   for (const { content, range, block } of raw) {
     const { index, lang, locale, src } = block
-    const layer = layerOf?.(contents, { ...block, componentBlocks }) ?? 'global'
+    const layer = layerOf?.(contents, { ...block, componentBlocks, scriptLangs }) ?? 'global'
     if (layer === false)
       continue
     blocks.push({

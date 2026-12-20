@@ -151,6 +151,7 @@ function optionCandidates(path: string, text: string, options: LegacyParseOption
 export function vueI18nLegacyOptions(projectOf: (config: ResolvedConfig) => LegacyProjectState | undefined): LocaleFinder {
   return {
     id: 'vue-i18n-component-options',
+    holdsBlock: text => /(?<![\w$])i18n['"]?\s*:/.test(text),
     async find(ctx) {
       const project = projectOf(ctx.config)
       if (!project?.legacy)

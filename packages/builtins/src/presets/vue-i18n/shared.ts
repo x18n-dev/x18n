@@ -58,7 +58,7 @@ function blockLayer(
         tag: item.tag,
         attrs: item.attrs,
       })) ?? [], allGlobal)
-      return globalBlockActive(scripts, {
+      return globalBlockActive(scripts.map((content, index) => ({ content, lang: block.scriptLangs?.[index] })), {
         hasLocalBlock: componentHasLocal,
         legacy: false,
       })
@@ -210,14 +210,21 @@ const vueI18nParams: NonNullable<CallSpec['params']> = {
 
 const vueI18nCalls: CallSpec[] = [
   {
+    // Options API component instance APIs; legacy mode maps these to the component block.
     callee: [
       '$t',
+      '$tc',
+      '$i18n.t',
+      '$i18n.tc',
+    ],
+    params: vueI18nParams,
+  },
+  {
+    callee: [
       't',
       'tc',
-      '$tc',
       'i18n.t',
       'i18n.global.t',
-      '$i18n.t',
       'i18n.tc',
     ],
     params: vueI18nParams,
@@ -225,22 +232,34 @@ const vueI18nCalls: CallSpec[] = [
   {
     // `te` answers whether a key exists, so it renders nothing and takes no message params.
     callee: [
-      'te',
       '$te',
+      '$i18n.te',
+    ],
+    text: false,
+  },
+  {
+    callee: [
+      'te',
       'i18n.te',
       'i18n.global.te',
-      '$i18n.te',
     ],
     text: false,
   },
   {
     // `tm` returns the messages under the key, such as a list: they count as used, and none of them is the text.
     callee: [
-      'tm',
       '$tm',
+      '$i18n.tm',
+    ],
+    params: vueI18nParams,
+    subtree: true,
+    text: false,
+  },
+  {
+    callee: [
+      'tm',
       'i18n.tm',
       'i18n.global.tm',
-      '$i18n.tm',
     ],
     params: vueI18nParams,
     subtree: true,
@@ -359,7 +378,7 @@ export function vueI18nPlugins(
             const callees = [
               call.callee,
             ].flat()
-            if (!callees.some(name => name === '$t' || name === 'this.$t'))
+            if (!callees.every(name => name.startsWith('$') || name.startsWith('this.$')))
               return call
             return {
               ...call,

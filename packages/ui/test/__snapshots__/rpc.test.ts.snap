@@ -1224,12 +1224,31 @@ exports[`rpc functions > explains the project 1`] = `
             {
               "callee": [
                 "$t",
+                "$tc",
+                "$i18n.t",
+                "$i18n.tc",
+              ],
+              "params": {
+                "arg": [
+                  1,
+                  2,
+                ],
+                "options": [
+                  "locale",
+                  "fallbackLocale",
+                  "default",
+                  "missing",
+                  "plural",
+                  "escapeParameter",
+                ],
+              },
+            },
+            {
+              "callee": [
                 "t",
                 "tc",
-                "$tc",
                 "i18n.t",
                 "i18n.global.t",
-                "$i18n.t",
                 "i18n.tc",
               ],
               "params": {
@@ -1249,21 +1268,46 @@ exports[`rpc functions > explains the project 1`] = `
             },
             {
               "callee": [
-                "te",
                 "$te",
-                "i18n.te",
-                "i18n.global.te",
                 "$i18n.te",
               ],
               "text": false,
             },
             {
               "callee": [
-                "tm",
+                "te",
+                "i18n.te",
+                "i18n.global.te",
+              ],
+              "text": false,
+            },
+            {
+              "callee": [
                 "$tm",
+                "$i18n.tm",
+              ],
+              "params": {
+                "arg": [
+                  1,
+                  2,
+                ],
+                "options": [
+                  "locale",
+                  "fallbackLocale",
+                  "default",
+                  "missing",
+                  "plural",
+                  "escapeParameter",
+                ],
+              },
+              "subtree": true,
+              "text": false,
+            },
+            {
+              "callee": [
+                "tm",
                 "i18n.tm",
                 "i18n.global.tm",
-                "$i18n.tm",
               ],
               "params": {
                 "arg": [

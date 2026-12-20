@@ -91,6 +91,47 @@ describe('vue-i18n component scope graph', () => {
     expect(project.lookup('local', 'en', 'src/Grand.vue')?.value).toBe('Grand local')
   })
 
+  it('follows an aliased useI18n import in component scope analysis', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({}),
+      'src/Parent.vue': vue({
+        script: 'import Child from \'./Child.vue\'\nimport { useI18n as useI18nLocal } from \'vue-i18n\'\nuseI18nLocal()',
+        template: '<Child />',
+        blocks: '<i18n locale="en">{ "local": "Parent local" }</i18n>',
+      }),
+      'src/Child.vue': vue({
+        script: 'import { useI18n } from \'vue-i18n\'\nconst { t } = useI18n({ useScope: \'parent\' })',
+        template: '<p>{{ t(\'local\') }}</p>',
+      }),
+    })
+    expect(usageOf(project, 'src/Child.vue', 'local').file).toBe('src/Parent.vue')
+  })
+
+  it('clears a parent binding when the parent component is deleted', async () => {
+    const { project, files } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({}),
+      'src/Parent.vue': vue({
+        script: 'import Child from \'./Child.vue\'\nimport { useI18n } from \'vue-i18n\'\nuseI18n()',
+        template: '<Child />',
+        blocks: '<i18n locale="en">{ "local": "Parent local" }</i18n>',
+      }),
+      'src/Child.vue': vue({
+        script: 'import { useI18n } from \'vue-i18n\'\nconst { t } = useI18n({ useScope: \'parent\' })',
+        template: '<p>{{ t(\'local\') }}</p>',
+      }),
+    })
+
+    expect(usageOf(project, 'src/Child.vue', 'local').file).toBe('src/Parent.vue')
+    files.delete('src/Parent.vue')
+    await project.update([
+      { type: 'delete', path: 'src/Parent.vue' },
+    ])
+    expect(usageOf(project, 'src/Child.vue', 'local').layer).toBe('global')
+    expect(usageOf(project, 'src/Child.vue', 'local').file).toBeUndefined()
+  })
+
   it('skips a parent that only reads the global composer', async () => {
     const { project } = await createTestProject({
       'package.json': pkg('vue-i18n'),
@@ -159,6 +200,90 @@ describe('vue-i18n mixed block activation', () => {
     expect(project.lookup('globalBlockOnly', 'en', 'src/Reader.vue')).toBeUndefined()
   })
 
+  it('treats inline messages as local scope and keeps the global block inactive', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({}),
+      'src/App.vue': vue({
+        script: 'import Reader from \'./Reader.vue\'\nimport { useI18n } from \'vue-i18n\'\nuseI18n({ messages: { en: { inline: \'Inline\' } } })',
+        template: '<Reader />',
+        blocks: [
+          '<i18n locale="en">{ "localOnly": "Local" }</i18n>',
+          '<i18n global locale="en">{ "globalBlockOnly": "Global block" }</i18n>',
+        ].join('\n'),
+      }),
+      'src/Reader.vue': vue({
+        script: 'import { useI18n } from \'vue-i18n\'\nconst { t } = useI18n()',
+        template: '<p>{{ t(\'globalBlockOnly\') }}</p>',
+      }),
+    })
+    expect(project.message('globalBlockOnly', 'en')).toBeUndefined()
+    expect(project.lookup('globalBlockOnly', 'en', 'src/Reader.vue')).toBeUndefined()
+  })
+
+  it('recognizes an aliased useI18n global composer for block activation', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({}),
+      'src/App.vue': vue({
+        script: 'import Reader from \'./Reader.vue\'\nimport { useI18n as use } from \'vue-i18n\'\nuse({ useScope: \'global\' })',
+        template: '<Reader />',
+        blocks: [
+          '<i18n locale="en">{ "localOnly": "Local" }</i18n>',
+          '<i18n global locale="en">{ "globalBlockOnly": "Global block" }</i18n>',
+        ].join('\n'),
+      }),
+      'src/Reader.vue': vue({
+        script: 'import { useI18n } from \'vue-i18n\'\nconst { t } = useI18n()',
+        template: '<p>{{ t(\'globalBlockOnly\') }}</p>',
+      }),
+    })
+    expect(project.message('globalBlockOnly', 'en')?.value).toBe('Global block')
+  })
+
+  it('parses JSX scripts with their declared lang for block activation', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({}),
+      'src/App.vue': [
+        '<script setup lang="jsx">',
+        'import Reader from \'./Reader.vue\'',
+        'const tree = <div />',
+        'useI18n({ useScope: \'local\' })',
+        '</script>',
+        '<template><Reader /></template>',
+        '<i18n locale="en">{ "localOnly": "Local" }</i18n>',
+        '<i18n global locale="en">{ "globalBlockOnly": "Global block" }</i18n>',
+        '',
+      ].join('\n'),
+      'src/Reader.vue': vue({
+        script: 'import { useI18n } from \'vue-i18n\'\nconst { t } = useI18n()',
+        template: '<p>{{ t(\'globalBlockOnly\') }}</p>',
+      }),
+    })
+    expect(project.message('globalBlockOnly', 'en')).toBeUndefined()
+  })
+
+  it('keeps a global block active when its script cannot be parsed', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({}),
+      'src/App.vue': [
+        '<script setup lang="ts">',
+        'const broken = (',
+        '</script>',
+        '<template><Reader /></template>',
+        '<i18n global locale="en">{ "globalBlockOnly": "Global block" }</i18n>',
+        '',
+      ].join('\n'),
+      'src/Reader.vue': vue({
+        script: 'import { useI18n } from \'vue-i18n\'\nconst { t } = useI18n()',
+        template: '<p>{{ t(\'globalBlockOnly\') }}</p>',
+      }),
+    })
+    expect(project.message('globalBlockOnly', 'en')?.value).toBe('Global block')
+  })
+
   it('exposes a global block of a component that builds a global composer', async () => {
     const { project } = await createTestProject({
       'package.json': pkg('vue-i18n'),
@@ -204,6 +329,55 @@ describe('vue-i18n legacy component i18n options', () => {
     const usage = usageOf(project, 'src/Child.vue', 'optionKey')
     expect(usage.file).toBe('src/Child.vue')
     expect(project.analyze().undefinedUsages).toEqual([])
+  })
+
+  it('finds a newly added first i18n option on update', async () => {
+    const { project, files } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/main.ts': 'import { createI18n } from \'vue-i18n\'\ncreateI18n({ locale: \'en\' })\n',
+      'src/Child.vue': vue({
+        template: '<p>{{ $t(\'optionKey\') }}</p>',
+      }),
+    })
+    expect(project.message('optionKey', 'en', 'src/Child.vue')).toBeUndefined()
+
+    files.set('src/Child.vue', vue({
+      script: [
+        'export default {',
+        '  i18n: {',
+        '    messages: {',
+        '      en: { optionKey: \'From option\' },',
+        '    },',
+        '  },',
+        '}',
+      ].join('\n'),
+      template: '<p>{{ $t(\'optionKey\') }}</p>',
+      setup: false,
+    }))
+    await project.update([
+      { type: 'change', path: 'src/Child.vue' },
+    ])
+
+    expect(project.message('optionKey', 'en', 'src/Child.vue')?.value).toBe('From option')
+    expect(usageOf(project, 'src/Child.vue', 'optionKey').file).toBe('src/Child.vue')
+  })
+
+  it('maps legacy component APIs to the file layer without changing global composer calls', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/main.ts': 'import { createI18n } from \'vue-i18n\'\ncreateI18n({ locale: \'en\' })\n',
+      'src/Child.vue': vue({
+        template: '<p>{{ $t(\'tKey\') }} {{ $te(\'teKey\') }} {{ $tm(\'tmKey\') }} {{ $i18n.t(\'i18nKey\') }} {{ i18n.global.t(\'globalKey\') }}</p>',
+        blocks: '<i18n locale="en">{ "tKey": "T", "teKey": "TE", "tmKey": "TM", "i18nKey": "I18N", "globalKey": "GLOBAL" }</i18n>',
+      }),
+    })
+
+    expect(usageOf(project, 'src/Child.vue', 'tKey').file).toBe('src/Child.vue')
+    expect(usageOf(project, 'src/Child.vue', 'teKey').file).toBe('src/Child.vue')
+    expect(usageOf(project, 'src/Child.vue', 'tmKey').file).toBe('src/Child.vue')
+    expect(usageOf(project, 'src/Child.vue', 'i18nKey').file).toBe('src/Child.vue')
+    expect(usageOf(project, 'src/Child.vue', 'globalKey').layer).toBe('global')
+    expect(usageOf(project, 'src/Child.vue', 'globalKey').file).toBeUndefined()
   })
 
   it('merges a root component i18n option into the shared layer', async () => {

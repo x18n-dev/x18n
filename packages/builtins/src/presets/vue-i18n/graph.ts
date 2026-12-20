@@ -114,22 +114,34 @@ function behaviorOfScopes(scopes: readonly ComposerScope[]): ComponentBehavior {
   }
 }
 
+function useI18nCalleeNames(programs: readonly Program[]): ReadonlySet<string> {
+  const names = new Set(['useI18n'])
+  for (const program of programs) {
+    for (const statement of program.body) {
+      if (statement.type !== 'ImportDeclaration' || statement.source.value !== 'vue-i18n')
+        continue
+      for (const specifier of statement.specifiers) {
+        if (specifier.type !== 'ImportSpecifier')
+          continue
+        const imported = specifier.imported.type === 'Identifier'
+          ? specifier.imported.name
+          : specifier.imported.value
+        if (imported === 'useI18n')
+          names.add(specifier.local.name)
+      }
+    }
+  }
+  return names
+}
+
 function analyzePrograms(programs: readonly Program[], hasLocalBlock: boolean): ComponentBehavior {
+  const callees = useI18nCalleeNames(programs)
   const scopes: ComposerScope[] = []
   for (const program of programs) {
     walkNode(program, (node) => {
-      if (node.type !== 'CallExpression' || node.callee.type !== 'Identifier' || node.callee.name !== 'useI18n')
+      if (node.type !== 'CallExpression' || node.callee.type !== 'Identifier' || !callees.has(node.callee.name))
         return
-      const args = node.arguments as readonly Node[]
-      const scope = scopeOfCall(args, hasLocalBlock)
-      const first = args[0]
-      const arg = first
-        ? unwrapNode(first)
-        : undefined
-      if (arg?.type === 'ObjectExpression' && objectProperty(arg, 'messages') !== undefined)
-        scopes.push('unknown')
-      else
-        scopes.push(scope)
+      scopes.push(scopeOfCall(node.arguments as readonly Node[], hasLocalBlock))
     })
   }
   return behaviorOfScopes(scopes)
@@ -156,7 +168,7 @@ function parsePrograms(parseJs: NonNullable<ReturnType<typeof loadedParser>>, sc
 }
 
 /** Whether a component's global SFC block is merged into the global composer under its static composer calls. */
-export function globalBlockActive(scripts: readonly string[], options: {
+export function globalBlockActive(scripts: readonly { readonly content: string, readonly lang: string | undefined }[], options: {
   readonly hasLocalBlock: boolean
   readonly legacy: boolean
 }): boolean {
@@ -165,7 +177,10 @@ export function globalBlockActive(scripts: readonly string[], options: {
   const parseJs = loadedParser()
   if (!parseJs)
     return true
-  const { programs } = parsePrograms(parseJs, scripts.map(content => ({ content, lang: 'ts' })))
+  const { programs, complete } = parsePrograms(parseJs, scripts)
+  // A script that cannot be parsed could build a global composer; keep the block instead of dropping messages.
+  if (!complete)
+    return true
   return analyzePrograms(programs, options.hasLocalBlock).activatesGlobalBlock
 }
 
