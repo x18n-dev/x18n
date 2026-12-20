@@ -43,7 +43,7 @@ describe('gravity-ui-i18n keyset cases', () => {
       version: gravityUiAdapter.version,
       caseId: 'keysets-gravity-ui-i18n-nesting-reference',
       detail: 'service.title references global::app',
-      expected: '$t{global::app} service',
+      expected: 'App service',
       x18n: project.message('service.title', 'en')?.value,
       runtimeValue: observed.missing ? undefined : observed.text,
     })

@@ -158,4 +158,33 @@ describe('fluent-vue component block cases', () => {
       runtimeValue: fluentAttribute('en', root, 'msg', 'title'),
     })
   })
+
+  it('resolves a Fluent term reference at format time', async () => {
+    const root = '-brand = Firefox\nterm = { -brand }\n'
+    const project = await fixtureProject(fluentAdapter, {
+      sourceLocale: 'en',
+      locales: ['en'],
+      fallbackLocale: false,
+      messages: { en: {} },
+      config: {
+        resources: [
+          { pattern: 'locales/{locale}.ftl' },
+        ],
+      },
+      files: {
+        'locales/en.ftl': root,
+        'src/App.vue': '<template><p>{{ $t(\'term\') }}</p></template>\n',
+      },
+    })
+    expectConformance({
+      capability: 'static',
+      runtime: fluentAdapter.id,
+      version: fluentAdapter.version,
+      caseId: 'static-fluent-vue-term-reference',
+      detail: 'term = { -brand }',
+      expected: 'Firefox',
+      x18n: project.message('term', 'en')?.value,
+      runtimeValue: fluentReader('en', [root])('term'),
+    })
+  })
 })
