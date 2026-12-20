@@ -115,4 +115,131 @@ describe('preset usage binding', () => {
     expect(usage().layer).toBe('file')
     expect(usage().file).toBe('src/Parent.src')
   })
+
+  it('re-resolves dependent calls when the bound source file is deleted', async () => {
+    const plugin: Plugin = {
+      name: 'test-binding-delete',
+      scanners: [
+        {
+          id: 'parent-calls',
+          extensions: ['src'],
+          scan: file => ({
+            usages: [
+              ...file.text.matchAll(/parent\('([^']+)'\)/g),
+            ].map((match): UsageCandidate => ({
+              raw: match[1]!,
+              range: { start: match.index, end: match.index + match[0].length },
+              kind: 'call',
+              dynamic: false,
+              layer: 'global',
+              layerOption: 'parent',
+            })),
+          }),
+        },
+      ],
+      bindUsage(candidate, ctx) {
+        if (candidate.layerOption !== 'parent')
+          return undefined
+        return ctx.text('src/Parent.src')?.includes('useParent') === true
+          ? { layer: 'file', file: 'src/Parent.src' }
+          : { layer: 'global' }
+      },
+    }
+    const host = createMemoryHost({
+      'locales/en.json': json({ k: 'Global' }),
+      'blocks/parent.json': json({ k: 'Parent' }),
+      'src/Parent.src': 'useParent',
+      'src/Child.src': 'parent(\'k\')',
+    })
+    const setup = await resolveConfig({
+      host,
+      config: {
+        sourceLocale: 'en',
+        locales: ['en'],
+        resources: [
+          { pattern: 'locales/{locale}.json' },
+        ],
+        plugins: [plugin],
+      },
+      builtins: {
+        plugins: [base],
+        presets: {},
+      },
+    })
+    const project = createProject({ host, setup })
+    await project.ready
+
+    const usage = () => project.usages().find(match => match.usage.path === 'src/Child.src')!.usage
+    expect(usage().layer).toBe('file')
+
+    host.files.delete('src/Parent.src')
+    await project.update([
+      { type: 'delete', path: 'src/Parent.src' },
+    ])
+    expect(usage().layer).toBe('global')
+    expect(usage().file).toBeUndefined()
+  })
+
+  it('downgrades a file binding when its target loses file-layer resources', async () => {
+    const plugin: Plugin = {
+      name: 'test-binding-resource',
+      scanners: [
+        {
+          id: 'parent-calls',
+          extensions: ['src'],
+          scan: file => ({
+            usages: [
+              ...file.text.matchAll(/parent\('([^']+)'\)/g),
+            ].map((match): UsageCandidate => ({
+              raw: match[1]!,
+              range: { start: match.index, end: match.index + match[0].length },
+              kind: 'call',
+              dynamic: false,
+              layer: 'global',
+              layerOption: 'parent',
+            })),
+          }),
+        },
+      ],
+      bindUsage(candidate) {
+        return candidate.layerOption === 'parent'
+          ? { layer: 'file', file: 'src/Parent.src' }
+          : undefined
+      },
+    }
+    const host = createMemoryHost({
+      'locales/en.json': json({ k: 'Global' }),
+      'blocks/parent.json': json({ k: 'Parent' }),
+      'src/Parent.src': 'useParent',
+      'src/Child.src': 'parent(\'k\')',
+    })
+    const setup = await resolveConfig({
+      host,
+      config: {
+        sourceLocale: 'en',
+        locales: ['en'],
+        resources: [
+          { pattern: 'locales/{locale}.json' },
+        ],
+        plugins: [plugin],
+      },
+      builtins: {
+        plugins: [base],
+        presets: {},
+      },
+    })
+    const project = createProject({ host, setup })
+    await project.ready
+
+    const usage = () => project.usages().find(match => match.usage.path === 'src/Child.src')!.usage
+    expect(usage().layer).toBe('file')
+    expect(usage().file).toBe('src/Parent.src')
+
+    host.files.delete('blocks/parent.json')
+    await project.update([
+      { type: 'delete', path: 'blocks/parent.json' },
+    ])
+    expect(usage().layer).toBe('global')
+    expect(usage().file).toBeUndefined()
+  })
 })

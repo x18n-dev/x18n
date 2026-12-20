@@ -2855,9 +2855,11 @@ export function createProject(options: CreateProjectOptions): Project {
         const deletedPaths = events.filter(event => event.type === 'delete' && deleteFileState(event.path)).map(event => event.path)
         const toScan = scanTargets.filter(path => events.some(event => event.path === path && event.type !== 'delete'))
         const scannedPaths = await scanPaths(toScan)
-        // A preset binder can bind a call to another file, so a source change re-resolves every dependent file.
+        // A preset binder can bind a call to another file, so a source, deletion or resource change re-resolves every dependent file.
         const scannedSet = new Set(scannedPaths)
-        const dependentRebuild = usageBinders.length > 0 && scannedPaths.length > 0
+        const dependentRebuild = usageBinders.length > 0
+          && dependentPaths.size > 0
+          && (scannedPaths.length > 0 || deletedPaths.length > 0 || resourceChange !== 'none')
           ? [...dependentPaths].filter(path => !scannedSet.has(path) && files.has(path))
           : []
         for (const path of dependentRebuild) {
