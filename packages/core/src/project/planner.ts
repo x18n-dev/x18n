@@ -2089,6 +2089,43 @@ export function createPlanner(options: PlannerOptions): Planner {
     return { type: 'delete', path: change.path }
   }
 
+  let applying = Promise.resolve()
+
+  async function applyOnce(plan: Plan, answers: Answers): Promise<ApplyResult> {
+    if (plan.revision !== options.state().revision)
+      throw errors.X18N4004()
+    const fresh = Object.keys(answers).length > 0
+      ? planWith(plan.ops, {
+          ...plan.answers,
+          ...answers,
+        })
+      : { plan, texts: texts.get(plan.id) ?? new Map() }
+    if (fresh.plan.decisions.length > 0) {
+      throw errors.X18N4003({
+        decisions: fresh.plan.decisions.map(d => d.message),
+      })
+    }
+    for (const change of fresh.plan.changes) {
+      const current = await options.host.readFile(change.path)
+      const expected = fresh.texts.get(change.path)
+      if ((change.type !== 'create' && expected !== undefined && current !== expected) || (change.type === 'create' && current !== undefined))
+        throw errors.X18N4004({ path: change.path })
+    }
+    const events: FileEvent[] = []
+    try {
+      for (const change of fresh.plan.changes)
+        events.push(await write(change))
+    }
+    catch (error) {
+      if (events.length > 0)
+        await options.update(events)
+      throw error
+    }
+    texts.delete(plan.id)
+    const result = await options.update(events)
+    return { revision: result?.revision ?? options.state().revision, changes: fresh.plan.changes }
+  }
+
   return {
     newKeyPaths(keys) {
       const state = options.state()
@@ -2113,32 +2150,10 @@ export function createPlanner(options: PlannerOptions): Planner {
       texts.set(result.plan.id, result.texts)
       return result.plan
     },
-    async apply(plan, answers) {
-      if (plan.revision !== options.state().revision)
-        throw errors.X18N4004()
-      const fresh = Object.keys(answers).length > 0
-        ? planWith(plan.ops, {
-            ...plan.answers,
-            ...answers,
-          })
-        : { plan, texts: texts.get(plan.id) ?? new Map() }
-      if (fresh.plan.decisions.length > 0) {
-        throw errors.X18N4003({
-          decisions: fresh.plan.decisions.map(d => d.message),
-        })
-      }
-      for (const change of fresh.plan.changes) {
-        const current = await options.host.readFile(change.path)
-        const expected = fresh.texts.get(change.path)
-        if ((change.type !== 'create' && expected !== undefined && current !== expected) || (change.type === 'create' && current !== undefined))
-          throw errors.X18N4004({ path: change.path })
-      }
-      const events: FileEvent[] = []
-      for (const change of fresh.plan.changes)
-        events.push(await write(change))
-      texts.delete(plan.id)
-      const result = await options.update(events)
-      return { revision: result?.revision ?? options.state().revision, changes: fresh.plan.changes }
+    apply(plan, answers) {
+      const run = applying.then(() => applyOnce(plan, answers))
+      applying = run.then(() => undefined, () => undefined)
+      return run
     },
   }
 }

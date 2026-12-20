@@ -1385,14 +1385,15 @@ export function createProject(options: CreateProjectOptions): Project {
   // ---- Scanning ----
 
   function setFileState(path: string, state: FileState): void {
-    const existed = files.has(path)
+    const previous = files.get(path)
+    const existed = previous !== undefined
     files.set(path, state)
     if (!existed)
       sortedFilePaths = undefined
     textRevision++
     const hadError = scanErrorPaths.has(path)
     const hasError = state.error !== undefined
-    if (hasError !== hadError) {
+    if (hasError !== hadError || (hasError && (previous?.error?.code !== state.error?.code || previous?.error?.message !== state.error?.message))) {
       if (hasError)
         scanErrorPaths.add(path)
       else
