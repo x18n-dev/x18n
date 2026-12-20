@@ -4,6 +4,7 @@ import { ftl } from '../formats/ftl'
 import { json } from '../formats/json'
 import { json5 } from '../formats/json5'
 import { yaml } from '../formats/yaml'
+import { loadParser } from '../scanners/shared/js'
 import { loadVueParser, parseSfc } from '../scanners/shared/vue-compiler'
 
 function compareByPath(a: { readonly path: string }, b: { readonly path: string }): number {
@@ -162,6 +163,10 @@ interface SfcBlock {
   readonly locale: string | undefined
   readonly lang: string | undefined
   readonly src: string | undefined
+  /** The `.vue` file that holds the block. */
+  readonly path?: string | undefined
+  /** Every block of the same component, so a preset can read block activation from the whole block set. */
+  readonly componentBlocks?: readonly SfcBlock[] | undefined
 }
 
 function insertBlockHook(tag: string, close: string, defaultFormat: Format, formatOf: (lang: string) => Format) {
@@ -195,10 +200,11 @@ function insertBlockHook(tag: string, close: string, defaultFormat: Format, form
 /** Options of the Vue SFC block finder. */
 export interface SfcBlocksOptions {
   /**
-   * The layer one block belongs to, from the preset's reading of its composer scope and block attributes. Undefined, and
-   * a scope that cannot be read statically, mean `global`.
+   * The layer one block belongs to, from the preset's reading of its composer scope and block attributes. `false` skips
+   * the block because its runtime activation is statically false. Undefined, and a scope that cannot be read
+   * statically, mean `global`.
    */
-  readonly layerOf?: ((scripts: readonly string[], block: SfcBlock, context: FinderContext) => MessageLayer) | undefined
+  readonly layerOf?: ((scripts: readonly string[], block: SfcBlock, context: FinderContext) => MessageLayer | false) | undefined
 }
 
 /**
@@ -226,14 +232,17 @@ export function sfcBlocks(options: SfcBlocksOptions = {}): Plugin {
         holdsBlock: text => text.includes('<i18n'),
         insertBlock,
         async find(ctx) {
-          const baseParse = await loadVueParser()
+          const [baseParse] = await Promise.all([
+            loadVueParser(),
+            loadParser(),
+          ])
           // Kept by the project, which owns the discovery: a change answers for the files it names.
           const known = ctx.cache.get('sfc-blocks:components', () => new Map<string, ParsedComponent>())
           const srcTexts = ctx.cache.get('sfc-blocks:sources', () => new Map<string, string | undefined>())
           const inlineCache = ctx.cache.get('sfc-blocks:inline', () => new Map<string, { readonly component: ParsedComponent, readonly candidates: readonly (readonly ResourceCandidate[])[] }>())
           const layerOf = options.layerOf === undefined
             ? undefined
-            : (scripts: readonly string[], block: SfcBlock): MessageLayer => options.layerOf!(scripts, block, ctx)
+            : (scripts: readonly string[], block: SfcBlock): MessageLayer | false => options.layerOf!(scripts, block, ctx)
           await refreshComponents(baseParse, ctx, known, srcTexts, inlineCache, layerOf)
           const components = [
             ...known.values(),
@@ -273,23 +282,42 @@ interface ParsedComponent {
 function parseComponent(
   baseParse: Awaited<ReturnType<typeof loadVueParser>>,
   { path, text }: { readonly path: string, readonly text: string },
-  layerOf: ((scripts: readonly string[], block: SfcBlock) => MessageLayer) | undefined,
+  layerOf: ((scripts: readonly string[], block: SfcBlock) => MessageLayer | false) | undefined,
 ): ParsedComponent {
   const { customBlocks, scripts } = parseSfc(baseParse, text)
   const contents = scripts.map(script => script.content)
-  const blocks: ParsedBlock[] = []
-  for (const [index, { type, attrs, content, range }] of customBlocks.entries()) {
+  const raw = customBlocks.flatMap(({ type, attrs, content, range }, index) => {
     if (type !== 'i18n')
+      return []
+    return [
+      {
+        content,
+        range,
+        block: {
+          tag: type,
+          attrs,
+          index,
+          locale: typeof attrs.locale === 'string'
+            ? attrs.locale
+            : undefined,
+          lang: typeof attrs.lang === 'string'
+            ? attrs.lang
+            : undefined,
+          src: typeof attrs.src === 'string'
+            ? attrs.src
+            : undefined,
+          path,
+        } satisfies SfcBlock,
+      },
+    ]
+  })
+  const componentBlocks = raw.map(item => item.block)
+  const blocks: ParsedBlock[] = []
+  for (const { content, range, block } of raw) {
+    const { index, lang, locale, src } = block
+    const layer = layerOf?.(contents, { ...block, componentBlocks }) ?? 'global'
+    if (layer === false)
       continue
-    const lang = typeof attrs.lang === 'string'
-      ? attrs.lang
-      : undefined
-    const locale = typeof attrs.locale === 'string'
-      ? attrs.locale
-      : undefined
-    const src = typeof attrs.src === 'string'
-      ? attrs.src
-      : undefined
     blocks.push({
       index,
       range,
@@ -297,14 +325,7 @@ function parseComponent(
       locale,
       content,
       src,
-      layer: layerOf?.(contents, {
-        tag: type,
-        attrs,
-        index,
-        locale,
-        lang,
-        src,
-      }) ?? 'global',
+      layer,
     })
   }
   return { path, blocks }
@@ -320,7 +341,7 @@ async function refreshComponents(
   known: Map<string, ParsedComponent>,
   srcTexts: Map<string, string | undefined>,
   inlineCache: Map<string, { readonly component: ParsedComponent, readonly candidates: readonly (readonly ResourceCandidate[])[] }>,
-  layerOf: ((scripts: readonly string[], block: SfcBlock) => MessageLayer) | undefined,
+  layerOf: ((scripts: readonly string[], block: SfcBlock) => MessageLayer | false) | undefined,
 ): Promise<void> {
   const paths = ctx.changed === undefined
     ? await ctx.host.glob(['**/*.vue'], { ignore: ctx.config.usage.exclude, gitignore: true })

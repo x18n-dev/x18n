@@ -40,6 +40,8 @@ interface Binding {
   readonly spec: CallSpec
   /** Which layer the usages of this binding read: `file` for a composer that reads its own component's messages. */
   readonly layer: MessageLayer
+  /** The literal value of the layer option: `null` when present but unreadable, undefined when omitted. */
+  readonly layerOption?: string | null | undefined
   /** Every spec the factory declares: a member such as `t.raw` can answer on its own (`CallSpec.text`). */
   readonly specs?: readonly CallSpec[] | undefined
   readonly namespace?: string | undefined
@@ -56,6 +58,8 @@ interface KeyBase {
   readonly keyPrefix: string | undefined
   /** `file` when the call reads the messages of its own file. */
   readonly layer: MessageLayer
+  /** The literal value of the layer option: `null` when present but unreadable, undefined when omitted. */
+  readonly layerOption?: string | null | undefined
   /** The description written beside the key (`CallSpec.description`). */
   readonly description?: string | undefined
   readonly unreadableNamespace?: boolean | undefined
@@ -264,6 +268,7 @@ function createKeyUsage(
     namespace: base.namespace,
     keyPrefix: base.keyPrefix,
     layer: base.layer,
+    layerOption: base.layerOption,
     unreadableNamespace: base.unreadableNamespace,
     unreadableKeyPrefix: base.unreadableKeyPrefix,
   }
@@ -580,6 +585,25 @@ class FileScan {
       : undefined
   }
 
+  /** The value of the layer option when the call writes it as a string literal or constant, `null` when it cannot be read. */
+  layerOptionArg(args: readonly ArgValue[], source: CallSpec['layer']): string | null | undefined {
+    if (source?.option === undefined)
+      return undefined
+    const raw = args[0]
+    if (!raw)
+      return undefined
+    if ('props' in raw)
+      return null
+    const node = unwrap(raw)
+    if (node.type !== 'ObjectExpression')
+      return null
+    const value = this.argValues(args, { arg: 0, property: source.option }, 0)[0]
+    if (value)
+      return this.stringArg(value) ?? null
+    const dynamic = node.properties.some(property => property.type === 'SpreadElement' || (property.type === 'Property' && property.computed))
+    return dynamic ? null : undefined
+  }
+
   /**
    * `file` when the call passes the layer option with one of the values that read the usage's own file, or when it passes no
    * option and the library's layer defaults to its own file. A value that cannot be read stays `global`.
@@ -590,11 +614,10 @@ class FileScan {
     const fallback = source.default ?? 'global'
     if (source.option === undefined)
       return fallback
-    const argument = this.argValues(args, { arg: 0, property: source.option }, 0)[0]
-    if (argument === undefined)
+    const layerOption = this.layerOptionArg(args, source)
+    if (layerOption === undefined)
       return fallback
-    const value = this.stringArg(argument)
-    return value !== undefined && source.file?.includes(value) === true
+    return layerOption !== null && source.file?.includes(layerOption) === true
       ? 'file'
       : 'global'
   }
@@ -978,6 +1001,7 @@ class FileScan {
     const base: KeyBase = {
       namespace: namespace ?? binding.namespace,
       layer: binding.layer,
+      layerOption: binding.layerOption,
       keyPrefix: keyPrefix ?? binding.keyPrefix,
       unreadableNamespace: binding.unreadableNamespace,
       unreadableKeyPrefix: binding.unreadableKeyPrefix,
@@ -1132,6 +1156,7 @@ class FileScan {
     const resolved = specs.map((spec) => {
       const namespace = this.namespaceArg(args, spec.namespace, 0)
       const layer = this.layerArg(args, spec.layer)
+      const layerOption = this.layerOptionArg(args, spec.layer)
       const keyPrefix = spec.keyPrefix
         ? this.stringArg(this.argValues(args, spec.keyPrefix, 0)[0])
         : undefined
@@ -1153,6 +1178,7 @@ class FileScan {
           namespace,
           keyPrefix,
           layer,
+          layerOption,
           unreadableNamespace,
           unreadableKeyPrefix,
         },

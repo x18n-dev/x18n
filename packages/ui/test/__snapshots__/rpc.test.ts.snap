@@ -1396,6 +1396,10 @@ exports[`rpc functions > explains the project 1`] = `
           ],
         },
         {
+          "id": "vue-i18n-component-options",
+          "resources": [],
+        },
+        {
           "id": "sfc-blocks",
           "resources": [],
         },
@@ -1560,6 +1564,7 @@ exports[`rpc functions > explains the project 1`] = `
         "x18n:reporters",
         "x18n:vue-i18n",
         "x18n:vue-i18n-legacy",
+        "x18n:vue-i18n-component-scope",
         "x18n:vue-i18n-resolution",
         "x18n:finder-sfc-blocks",
         "x18n:general",

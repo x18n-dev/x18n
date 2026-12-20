@@ -9,6 +9,7 @@ interface SfcScriptBlock {
   readonly content: string
   readonly lang: string | undefined
   readonly offset: number
+  readonly setup: boolean
 }
 
 interface SfcCustomBlock {
@@ -84,6 +85,7 @@ function readScriptBlock(node: ElementNode, attrs: Readonly<Record<string, strin
       ? attrs.lang
       : undefined,
     offset: body.range.start,
+    setup: attrs.setup !== undefined && attrs.setup !== 'false',
   }
 }
 
