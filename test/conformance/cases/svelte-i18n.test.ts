@@ -43,4 +43,44 @@ describe('svelte-i18n locale lookup cases', () => {
       runtimeValue: observed.missing ? undefined : observed.text,
     })
   })
+
+  it('tries active sub-locales before fallback locale sub-locales', async () => {
+    const messages = {
+      'fr-CA': {},
+      'fr': {},
+      'en-US': {},
+      'en': { greet: 'Hello EN' },
+    }
+    const fixture = {
+      sourceLocale: 'en',
+      locales: ['fr-CA', 'fr', 'en-US', 'en'],
+      fallbackLocale: 'en-US' as const,
+      messages,
+      files: {
+        'locales/fr-CA.json': json(messages['fr-CA']),
+        'locales/fr.json': json(messages.fr),
+        'locales/en-US.json': json(messages['en-US']),
+        'locales/en.json': json(messages.en),
+      },
+    }
+    const project = await fixtureProject(svelteI18nAdapter, fixture)
+    const runtime = await svelteI18nAdapter.create(fixture)
+    const observed = runtime.render({
+      key: 'greet',
+      locale: 'fr-CA',
+    })
+    const value = project.lookup('greet', 'fr-CA')?.value
+    expectConformance({
+      capability: 'lookup',
+      runtime: svelteI18nAdapter.id,
+      version: svelteI18nAdapter.version,
+      caseId: 'lookup-svelte-i18n-sub-locale-fallback-chain',
+      detail: 'fr-CA tries fr, then fallback en-US and en',
+      expected: 'Hello EN',
+      x18n: value === undefined || value === null
+        ? undefined
+        : String(value),
+      runtimeValue: observed.missing ? undefined : observed.text,
+    })
+  })
 })
