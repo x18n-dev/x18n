@@ -39,14 +39,22 @@ export function createUiServers(connection: Connection): UiServers {
           openBrowser: false,
         })
         servers.set(entry, server)
+        void server.catch(() => {
+          if (servers.get(entry) === server)
+            servers.delete(entry)
+        })
       }
-      return { url: `${(await server).origin}/`, token: getTempAuthCodeInfo().code }
+      const started = await server
+      if (servers.get(entry) !== server)
+        throw new Error('UI server was closed while starting')
+      return { url: `${started.origin}/`, token: getTempAuthCodeInfo().code }
     },
     async close() {
-      await Promise.all([
+      const current = [
         ...servers.values(),
-      ].map(async server => (await server).close()))
+      ]
       servers.clear()
+      await Promise.allSettled(current.map(async server => (await server).close()))
     },
   }
 }
