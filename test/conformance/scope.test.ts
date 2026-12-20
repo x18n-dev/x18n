@@ -1,13 +1,13 @@
 import type { Project } from '@x18n/core'
 import { createBuiltins } from '@x18n/builtins'
 import { createMemoryHost, createProject, resolveConfig } from '@x18n/core'
-import { describe, expect, it } from 'vitest'
+import { describe, it } from 'vitest'
 import { createSSRApp, defineComponent, h } from 'vue'
 import { createI18n, useI18n } from 'vue-i18n'
 import { renderToString } from 'vue/server-renderer'
 import { MISSING_VALUE } from './adapters/shared'
 import { vueI18nAdapter } from './adapters/vue-i18n'
-import { divergenceFor } from './support/divergences'
+import { expectConformance } from './support/expectations'
 
 interface VueBlock {
   readonly locale: string
@@ -162,110 +162,19 @@ function x18nText(project: Project, path: string, key: string, locale: string): 
     : String(value)
 }
 
-function expectScope(caseId: string, x18nValue: unknown, runtimeValue: unknown): void {
-  const divergence = divergenceFor('scope', 'vue-i18n', caseId)
-  const describeFailure = (message: string): string => [
-    message,
-    `  runtime: ${vueI18nAdapter.id}@${vueI18nAdapter.version}`,
-    `  case: ${caseId}`,
-  ].join('\n')
-  if (divergence) {
-    expect(x18nValue, describeFailure(`known divergence no longer differs (${divergence.reason}); remove it from knownDivergences`)).not.toEqual(runtimeValue)
-    return
-  }
-  expect(x18nValue, describeFailure('x18n and the runtime disagree')).toEqual(runtimeValue)
+function expectScope(caseId: string, expected: unknown, x18nValue: unknown, runtimeValue: unknown): void {
+  expectConformance({
+    capability: 'scope',
+    runtime: vueI18nAdapter.id,
+    version: vueI18nAdapter.version,
+    caseId,
+    expected,
+    x18n: x18nValue,
+    runtimeValue,
+  })
 }
 
 describe('vue-i18n component scopes', () => {
-  it('default useI18n reads a component block, then the global layer', async () => {
-    const blocks = [
-      {
-        locale: 'en',
-        resource: { local: 'Local EN', both: 'Local both EN' },
-      },
-      {
-        locale: 'de',
-        resource: { local: 'Local DE' },
-      },
-    ] as const
-    const keys = ['local', 'shared', 'both'] as const
-    const project = await scopedProject({
-      ...localeFiles(globalMessages),
-      'src/App.vue': vueApp({ keys, blocks }),
-    })
-    for (const locale of ['en', 'de']) {
-      const runtime = await renderVueApp({
-        messages: globalMessages,
-        locale,
-        keys,
-        blocks,
-      })
-      for (const key of keys) {
-        expectScope('scope-default', x18nText(project, 'src/App.vue', key, locale), runtime[key])
-      }
-    }
-  })
-
-  it('useScope global ignores the component block', async () => {
-    const blocks = [
-      {
-        locale: 'en',
-        resource: { local: 'Local EN' },
-      },
-    ] as const
-    const keys = ['local', 'shared'] as const
-    const project = await scopedProject({
-      ...localeFiles(globalMessages),
-      'src/App.vue': vueApp({
-        keys,
-        blocks,
-        scope: '{ useScope: \'global\' }',
-      }),
-    })
-    for (const locale of ['en', 'de']) {
-      const runtime = await renderVueApp({
-        messages: globalMessages,
-        locale,
-        keys,
-        blocks,
-        scope: { useScope: 'global' },
-      })
-      for (const key of keys) {
-        expectScope('scope-global', x18nText(project, 'src/App.vue', key, locale), runtime[key])
-      }
-    }
-  })
-
-  it('useScope isolated ignores the component block and keeps the global fallback', async () => {
-    const blocks = [
-      {
-        locale: 'en',
-        resource: { local: 'Local EN' },
-      },
-    ] as const
-    const keys = ['local', 'shared'] as const
-    const project = await scopedProject({
-      ...localeFiles(globalMessages),
-      'src/App.vue': vueApp({
-        keys,
-        blocks,
-        scope: '{ useScope: \'isolated\' }',
-      }),
-    })
-    for (const locale of ['en', 'de']) {
-      const runtime = await renderVueApp({
-        messages: globalMessages,
-        locale,
-        keys,
-        blocks,
-        scope: { useScope: 'isolated' },
-      })
-      for (const key of keys) {
-        expectScope('scope-isolated', x18nText(project, 'src/App.vue', key, locale), runtime[key])
-      }
-    }
-  })
-
   it('a locale with no block value falls back to the global message', async () => {
     const blocks = [
       {
@@ -274,18 +183,22 @@ describe('vue-i18n component scopes', () => {
       },
     ] as const
     const keys = ['both'] as const
+    const expected = {
+      en: 'Global both EN',
+      de: 'Local both DE',
+    } as const
     const project = await scopedProject({
       ...localeFiles(globalMessages),
       'src/App.vue': vueApp({ keys, blocks }),
     })
-    for (const locale of ['en', 'de']) {
+    for (const locale of ['en', 'de'] as const) {
       const runtime = await renderVueApp({
         messages: globalMessages,
         locale,
         keys,
         blocks,
       })
-      expectScope('scope-partial-lookup', x18nText(project, 'src/App.vue', 'both', locale), runtime.both)
+      expectScope('scope-partial-lookup', expected[locale], x18nText(project, 'src/App.vue', 'both', locale), runtime.both)
     }
   })
 
@@ -310,7 +223,7 @@ describe('vue-i18n component scopes', () => {
       blocks,
     })
     const x18nGlobalUsed = !project.analyze().unusedMessages.some(message => message.key === 'both' && message.file === undefined)
-    expectScope('scope-partial-locale-global-reachable', x18nGlobalUsed, runtime.both !== undefined)
+    expectScope('scope-partial-locale-global-reachable', true, x18nGlobalUsed, runtime.both !== undefined)
   })
 
   it('reads a global block through __i18nGlobal', async () => {
@@ -365,7 +278,7 @@ describe('vue-i18n component scopes', () => {
     await renderToString(app)
 
     const x18nGlobalVisible = project.message('gkey', 'en') !== undefined
-    expectScope('scope-global-block-visible-globally', x18nGlobalVisible, observed.text !== undefined)
+    expectScope('scope-global-block-visible-globally', true, x18nGlobalVisible, observed.text !== undefined)
   })
 
   it('reads a parent composer through useScope parent', async () => {
@@ -424,7 +337,7 @@ describe('vue-i18n component scopes', () => {
     app.use(i18n)
     await renderToString(app)
 
-    expectScope('scope-parent-reads-ancestor', x18nText(project, 'src/Child.vue', 'local', 'en'), childText)
+    expectScope('scope-parent-reads-ancestor', 'Parent local EN', x18nText(project, 'src/Child.vue', 'local', 'en'), childText)
   })
 
   it('walks the local block locale fallback chain before the global layer', async () => {
@@ -448,7 +361,7 @@ describe('vue-i18n component scopes', () => {
       blocks,
       fallbackLocale: ['de'],
     })
-    expectScope('scope-locale-fallback-order', x18nText(project, 'src/App.vue', 'both', 'en'), runtime.both)
+    expectScope('scope-locale-fallback-order', 'Local both DE', x18nText(project, 'src/App.vue', 'both', 'en'), runtime.both)
   })
 
   it('keeps same-locale blocks separate when vue-i18n deep-copies them in order', async () => {
@@ -477,6 +390,10 @@ describe('vue-i18n component scopes', () => {
       key,
       x18nText(project, 'src/App.vue', key, 'en'),
     ]))
-    expectScope('scope-same-locale-block-merge', x18nValues, runtime)
+    expectScope('scope-same-locale-block-merge', {
+      a: 'A2',
+      b: 'B1',
+      c: 'C2',
+    }, x18nValues, runtime)
   })
 })

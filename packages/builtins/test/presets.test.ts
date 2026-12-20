@@ -134,6 +134,16 @@ describe('tier 1 presets', () => {
     expect(project.usages().map(m => m.usage.key)).toEqual(['page.body', 'page.title'])
   })
 
+  it('svelte-i18n: sub-locale lookup falls back to the base locale', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('svelte-i18n', 'svelte'),
+      'src/locales/en.json': json({ greet: 'Hello EN' }),
+      'src/locales/en-US.json': json({}),
+      'src/App.svelte': `<script>\n  import { _ } from 'svelte-i18n'\n</script>\n<p>{$_('greet')}</p>`,
+    })
+    expect(project.lookup('greet', 'en-US')?.value).toBe('Hello EN')
+  })
+
   it('svelte-i18n: get(_), its aliases and renamed stores', async () => {
     const { project } = await createTestProject({
       'package.json': pkg('svelte-i18n', 'svelte'),

@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createNodeHost, loadWorkspace } from '../src'
 
 let root: string
@@ -153,6 +153,48 @@ describe('createNodeHost', () => {
 
     const after = (await stat(cacheFile)).mtimeMs
     expect(after).toBe(before)
+  })
+
+  it('re-reads the cache when another process rewrites it inside the stat window', async () => {
+    const cacheDir = join(root, '.cache')
+    const seed = createNodeHost(root, { cacheDir })
+    await seed.cache!.set('scan:a', 'old')
+    await seed.flush()
+
+    const [bucket] = await readdir(cacheDir)
+    const cacheFile = join(cacheDir, bucket!, 'cache.v3')
+    const base = new Date(Date.now() - 10_000)
+    await utimes(cacheFile, base, base)
+    const sizeBefore = (await stat(cacheFile)).size
+
+    vi.useFakeTimers()
+    try {
+      // The cache is loaded while its mtime is still inside the safety window.
+      vi.setSystemTime(base.getTime() + 400)
+      const host = createNodeHost(root, { cacheDir })
+      expect(await host.cache!.get('scan:a')).toBe('old')
+
+      // Another process rewrites the same entry with a same-size value, and coarse mtime resolution
+      // leaves the stat unchanged.
+      const other = createNodeHost(root, { cacheDir })
+      expect(await other.cache!.get('scan:a')).toBe('old')
+      await other.cache!.set('scan:a', 'new')
+      await other.flush()
+      expect((await stat(cacheFile)).size).toBe(sizeBefore)
+      await utimes(cacheFile, base, base)
+
+      // After the window has passed, the first host flushes its own entry and must merge the disk copy.
+      vi.setSystemTime(base.getTime() + 1500)
+      await host.cache!.set('translate:a', 'Speichern')
+      await host.flush()
+    }
+    finally {
+      vi.useRealTimers()
+    }
+
+    const next = createNodeHost(root, { cacheDir })
+    expect(await next.cache!.get('scan:a')).toBe('new')
+    expect(await next.cache!.get('translate:a')).toBe('Speichern')
   })
 
   it('ignores a corrupt cache file and rebuilds it on flush', async () => {

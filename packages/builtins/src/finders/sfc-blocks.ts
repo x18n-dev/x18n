@@ -542,13 +542,27 @@ export function sfcFluentBlocks(options: SfcFluentBlocksOptions = {}): Plugin {
           matched.sort(compareByPath)
           const baseParse = await loadVueParser()
           const out: ResourceCandidate[] = []
+          interface FluentSrcReference {
+            readonly path: string
+            readonly locale: string
+            readonly hosts: Set<string>
+            global: boolean
+          }
+          const srcReferences = new Map<string, FluentSrcReference>()
           for (const { path, text } of matched) {
             const sfc = parseSfc(baseParse, text)
             const scripts = sfc.scripts.map(script => script.content)
+            const lastLocaleBlock = new Map<string, number>()
+            sfc.customBlocks.forEach((block, index) => {
+              if (block.type === 'fluent' && typeof block.attrs.locale === 'string')
+                lastLocaleBlock.set(block.attrs.locale, index)
+            })
             sfc.customBlocks.forEach((block, index) => {
               if (block.type !== 'fluent' || typeof block.attrs.locale !== 'string')
                 return
               const locale = block.attrs.locale
+              if (lastLocaleBlock.get(locale) !== index)
+                return
               const layer = options.layerOf?.(scripts, {
                 tag: block.type,
                 attrs: block.attrs,
@@ -561,6 +575,23 @@ export function sfcFluentBlocks(options: SfcFluentBlocksOptions = {}): Plugin {
                   ? block.attrs.src
                   : undefined,
               }, ctx) ?? 'file'
+              const src = typeof block.attrs.src === 'string'
+                ? resolveSrc(path, block.attrs.src)
+                : undefined
+              if (src !== undefined) {
+                const key = `${src}\u0000${locale}`
+                const reference = srcReferences.get(key) ?? {
+                  path: src,
+                  locale,
+                  hosts: new Set<string>(),
+                  global: false,
+                }
+                reference.hosts.add(path)
+                if (layer === 'global')
+                  reference.global = true
+                srcReferences.set(key, reference)
+                return
+              }
               out.push({
                 path,
                 locale,
@@ -572,6 +603,25 @@ export function sfcFluentBlocks(options: SfcFluentBlocksOptions = {}): Plugin {
                 format: 'ftl',
                 block: { index, range: block.range, lang: 'ftl' },
               })
+            })
+          }
+          for (const reference of srcReferences.values()) {
+            if (await ctx.host.readFile(reference.path) === undefined)
+              continue
+            const hosts = [...reference.hosts].sort()
+            out.push({
+              path: reference.path,
+              locale: reference.locale,
+              namespace: undefined,
+              layer: reference.global ? 'global' : 'file',
+              file: !reference.global && hosts.length === 1
+                ? hosts[0]
+                : undefined,
+              hosts: !reference.global && hosts.length > 1
+                ? hosts
+                : undefined,
+              format: 'ftl',
+              block: undefined,
             })
           }
           return out

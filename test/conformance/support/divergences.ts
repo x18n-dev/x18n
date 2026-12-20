@@ -3,6 +3,7 @@ export interface KnownDivergence {
   readonly runtime: string
   readonly caseId: string
   readonly reason: string
+  readonly expectedMatches: 'x18n' | 'runtime'
   readonly issue?: string | undefined
 }
 
@@ -34,6 +35,7 @@ const knownDivergences: readonly KnownDivergence[] = [
     runtime,
     caseId: 'syntax-icu-bare-closing-brace',
     reason: 'x18n reports a bare closing brace as invalid syntax, while the ICU parser accepts it as literal text.',
+    expectedMatches: 'runtime' as const,
     issue: trackingIssue,
   })),
   {
@@ -41,6 +43,7 @@ const knownDivergences: readonly KnownDivergence[] = [
     runtime: 'lingui',
     caseId: 'static-icu-quoted-tag',
     reason: 'x18n treats ICU quoted `<` as a literal, while Lingui keeps the quotes around a tag-like text.',
+    expectedMatches: 'x18n',
     issue: trackingIssue,
   },
   {
@@ -48,6 +51,7 @@ const knownDivergences: readonly KnownDivergence[] = [
     runtime: 'lingui',
     caseId: 'syntax-icu-plural-without-other',
     reason: 'x18n requires an `other` plural case, while @messageformat/parser accepts a plural without one.',
+    expectedMatches: 'x18n',
     issue: trackingIssue,
   },
   {
@@ -55,6 +59,15 @@ const knownDivergences: readonly KnownDivergence[] = [
     runtime: 'vue-i18n',
     caseId: 'scope-parent-reads-ancestor',
     reason: 'x18n reads `useScope: parent` as the global layer, while vue-i18n resolves it through the component tree.',
+    expectedMatches: 'runtime',
+    issue: '#203',
+  },
+  {
+    capability: 'scope',
+    runtime: 'vue-i18n',
+    caseId: 'scope-vue-i18n-mixed-global-block-default',
+    reason: 'x18n reads an `<i18n global>` block as a global resource regardless of composer setup, while vue-i18n merges the global block only when an explicit global composer or the legacy mixin runs; a component with both local and global blocks using the default local composer does not activate it.',
+    expectedMatches: 'runtime',
     issue: '#203',
   },
   {
@@ -62,6 +75,7 @@ const knownDivergences: readonly KnownDivergence[] = [
     runtime: 'vue-i18n',
     caseId: 'scope-same-locale-block-merge',
     reason: 'x18n keeps same-locale component blocks as separate resources and reports overlapping keys, while vue-i18n deep-copies them in order and a later block overrides the earlier value.',
+    expectedMatches: 'runtime',
     issue: '#203',
   },
   {
@@ -69,6 +83,7 @@ const knownDivergences: readonly KnownDivergence[] = [
     runtime: 'fluent-vue',
     caseId: 'scope-fluent-vue-root-bundle-locale',
     reason: 'x18n treats a component `<fluent>` block as a file layer without preset root-bundle locale data, while fluent-vue only merges the block into root bundles whose locales include the block locale.',
+    expectedMatches: 'runtime',
     issue: '#203',
   },
   ...i18nextRuntimes.flatMap(runtime => i18nextZeroLocales.map(locale => ({
@@ -76,13 +91,71 @@ const knownDivergences: readonly KnownDivergence[] = [
     runtime,
     caseId: `plural-${runtime}-${locale}`,
     reason: 'i18next selects the optional _zero suffix for count 0 whenever it exists, while x18n reports the CLDR categories of the locale.',
+    expectedMatches: 'x18n' as const,
     issue: trackingIssue,
   }))),
+  {
+    capability: 'plural',
+    runtime: 'polyglot',
+    caseId: 'plural-polyglot-forms',
+    reason: 'x18n keeps the raw plural phrase text, while polyglot splits it on `||||` and selects a form from smart_count.',
+    expectedMatches: 'runtime',
+    issue: trackingIssue,
+  },
+  {
+    capability: 'plural',
+    runtime: 'vue-i18n',
+    caseId: 'plural-vue-i18n-pipe-forms',
+    reason: 'x18n keeps the raw pipe plural message text, while vue-i18n compiles and selects one plural form at format time.',
+    expectedMatches: 'runtime',
+    issue: trackingIssue,
+  },
+  {
+    capability: 'plural',
+    runtime: 'gravity-ui-i18n',
+    caseId: 'plural-gravity-ui-i18n-zero-en',
+    reason: 'Gravity UI selects the `zero` plural form for count 0 even when the locale has no zero category, while x18n reports the CLDR categories of the locale.',
+    expectedMatches: 'x18n',
+    issue: trackingIssue,
+  },
+  {
+    capability: 'keysets',
+    runtime: 'gravity-ui-i18n',
+    caseId: 'keysets-gravity-ui-i18n-nesting-reference',
+    reason: 'x18n keeps a `$t{keyset::key}` nesting reference as literal message text, while Gravity UI resolves it to another keyset at format time.',
+    expectedMatches: 'runtime',
+    issue: trackingIssue,
+  },
+  {
+    capability: 'lookup',
+    runtime: 'polyglot',
+    caseId: 'lookup-polyglot-default-option',
+    reason: 'x18n reports a missing flat key, while polyglot.t returns the `options._` default text when the key is absent.',
+    expectedMatches: 'runtime',
+    issue: trackingIssue,
+  },
+  {
+    capability: 'lookup',
+    runtime: 'react-intl',
+    caseId: 'lookup-react-intl-default-message',
+    reason: 'x18n reports a missing flat key, while react-intl formatMessage returns the call defaultMessage when the id is absent.',
+    expectedMatches: 'runtime',
+    issue: trackingIssue,
+  },
+  {
+    capability: 'static',
+    runtime: 'fluent-vue',
+    caseId: 'static-fluent-vue-term-reference',
+    reason: 'x18n keeps a Fluent term reference as literal message text, while @fluent/bundle resolves the term at format time.',
+    expectedMatches: 'runtime',
+    issue: trackingIssue,
+  },
   {
     capability: 'plural',
     runtime: 'next-international',
     caseId: 'plural-next-international-zero',
     reason: 'next-international selects the `#zero` form whenever count is 0 regardless of the locale CLDR categories, while x18n reports the CLDR categories of the locale.',
+    expectedMatches: 'x18n',
     issue: trackingIssue,
   },
   {
@@ -90,6 +163,7 @@ const knownDivergences: readonly KnownDivergence[] = [
     runtime: 'next-international',
     caseId: 'plural-next-international-scoped-other-fallback',
     reason: 'next-international falls back to the unscoped `#other` key when a scoped plural form is missing, while x18n requires the scoped key.',
+    expectedMatches: 'x18n',
     issue: trackingIssue,
   },
 ]

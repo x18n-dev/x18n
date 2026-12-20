@@ -151,6 +151,21 @@ describe('every i18n-ally framework is detected and understood', () => {
     expect(project.analyze().diagnostics.map(d => `${d.code}:${d.key}`)).toContain('placeholder-mismatch:hello')
   })
 
+  it('reads a <fluent src> block from the referenced file for each referencing component', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('fluent-vue'),
+      'locales/en.ftl': '',
+      'shared/en.ftl': 'shared = Shared EN\n',
+      'src/A.vue': '<template><p>{{ $t(\'shared\') }}</p></template>\n<fluent locale="en" src="../shared/en.ftl"></fluent>\n',
+      'src/B.vue': '<template><p>{{ $t(\'shared\') }}</p></template>\n<fluent locale="en" src="../shared/en.ftl"></fluent>\n',
+      'src/C.vue': '<template><p>{{ $t(\'shared\') }}</p></template>\n',
+    })
+    expect(detected(project)).toEqual(['fluent-vue'])
+    expect(project.message('shared', 'en', 'src/A.vue')?.value).toBe('Shared EN')
+    expect(project.message('shared', 'en', 'src/B.vue')?.value).toBe('Shared EN')
+    expect(project.message('shared', 'en', 'src/C.vue')).toBeUndefined()
+  })
+
   it('keeps a <fluent> block out of the shared ftl messages', async () => {
     const { project } = await createTestProject({
       'package.json': pkg('fluent-vue'),
@@ -161,6 +176,27 @@ describe('every i18n-ally framework is detected and understood', () => {
     expect(project.analyze().diagnostics.filter(d => d.code === 'key-conflict')).toEqual([])
     expect(project.message('hello', 'en')?.value).toBe('Hello')
     expect(project.message('hello', 'en', 'src/App.vue')?.value).toBe('Local hello')
+  })
+
+  it('keeps the last same-locale <fluent> block', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('fluent-vue'),
+      'locales/en.ftl': 'shared = Root EN\n',
+      'src/App.vue': [
+        '<template><p>{{ $t(\'shared\') }}</p></template>',
+        '<fluent locale="en">',
+        'shared = First EN',
+        'firstOnly = First only',
+        '</fluent>',
+        '<fluent locale="en">',
+        'shared = Second EN',
+        '</fluent>',
+        '',
+      ].join('\n'),
+    })
+    expect(detected(project)).toEqual(['fluent-vue'])
+    expect(project.message('shared', 'en', 'src/App.vue')?.value).toBe('Second EN')
+    expect(project.message('firstOnly', 'en', 'src/App.vue')).toBeUndefined()
   })
 
   it('inserts a <fluent> block through the finder hook', async () => {

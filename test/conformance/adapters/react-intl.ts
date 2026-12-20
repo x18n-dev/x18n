@@ -55,7 +55,12 @@ export const reactIntlAdapter: RuntimeAdapter = {
           }
         }
         try {
-          const text = String(intl.formatMessage({ id: query.key }, query.params))
+          const text = String(intl.formatMessage({
+            id: query.key,
+            ...(query.defaultMessage === undefined
+              ? {}
+              : { defaultMessage: query.defaultMessage }),
+          }, query.params))
           return {
             text,
             missing: !Object.hasOwn(intl.messages, query.key),
