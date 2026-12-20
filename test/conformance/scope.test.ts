@@ -284,19 +284,25 @@ describe('vue-i18n component scopes', () => {
   it('reads a parent composer through useScope parent', async () => {
     const project = await scopedProject({
       ...localeFiles(emptyGlobalMessages()),
-      'src/Parent.vue': vueApp({
-        keys: ['local'],
-        blocks: [
-          {
-            locale: 'en',
-            resource: { local: 'Parent local EN' },
-          },
-        ],
-      }),
-      'src/Child.vue': vueApp({
-        keys: ['local'],
-        scope: '{ useScope: \'parent\' }',
-      }),
+      'src/Parent.vue': [
+        '<script setup lang="ts">',
+        'import Child from \'./Child.vue\'',
+        'import { useI18n } from \'vue-i18n\'',
+        'const { t } = useI18n()',
+        't(\'local\')',
+        '</script>',
+        '<template><Child /></template>',
+        '<i18n locale="en">{ "local": "Parent local EN" }</i18n>',
+        '',
+      ].join('\n'),
+      'src/Child.vue': [
+        '<script setup lang="ts">',
+        'import { useI18n } from \'vue-i18n\'',
+        'const { t } = useI18n({ useScope: \'parent\' })',
+        't(\'local\')',
+        '</script>',
+        '',
+      ].join('\n'),
     })
 
     let childText: string | undefined
