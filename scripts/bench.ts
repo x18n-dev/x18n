@@ -33,7 +33,7 @@ const budgets = {
  * only speaks when both sides ran this one. CI takes the baseline from the base branch, which is why a fixture change
  * has to be a version of its own rather than a difference measured against the old shape.
  */
-const fixture = 4
+const fixture = 5
 
 async function generate(): Promise<void> {
   await rm(root, { recursive: true, force: true })
@@ -76,14 +76,28 @@ async function generate(): Promise<void> {
       // One in ten components reads its own `<i18n>` block, with a block for every locale and a call for every key, so a
       // block is neither untranslated nor dead. A template `$t` cannot be a local call, so the template keeps shared keys.
       const local = i % 10 === 0
+      // One in ten components reads a parent local composer through `useScope: 'parent'`, so the benchmark builds and
+      // invalidates the static Vue component graph and re-resolves project-dependent files.
+      const parentScoped = i % 10 === 2
+      const parent = parentScoped
+        ? i - 2
+        : undefined
+      const parentImport = parent === undefined
+        ? ''
+        : `../f${parent % 100}/Component${parent}.vue`
       const localKeys = Array.from({ length: 10 }, (_, j) => `local${i}k${j}`)
       const block = local
         ? locales.map(locale => `\n<i18n locale="${locale}">\n${JSON.stringify(Object.fromEntries(localKeys.map((k, j) => [k, `${locale} local ${j}`])), null, 2)}\n</i18n>`).join('')
         : ''
       const script = local
         ? `const { t } = useI18n({ useScope: 'local' })\nconst label = [${localKeys.map(k => `t('${k}')`).join(', ')}]`
-        : `const { t } = useI18n()\nconst label = t('${used[0]}')`
-      await writeFile(join(dir, `Component${i}.vue`), `<script setup lang="ts">\n${script}\n</script>\n\n<template>\n  <div>\n    <h1>{{ $t('${used[1]}') }}</h1>\n    <p :title="$t('${used[2]}')">{{ $t('${used[3]}', { name }) }}</p>\n    <span>Some hard string ${i}</span>\n  </div>\n</template>\n${block}`)
+        : parent === undefined
+          ? `const { t } = useI18n()\nconst label = t('${used[0]}')`
+          : `import Parent from '${parentImport}'\nconst { t } = useI18n({ useScope: 'parent' })\nconst label = t('local${parent}k0')`
+      const templateStart = parent === undefined
+        ? '  <div>\n'
+        : '  <div>\n    <Parent />\n'
+      await writeFile(join(dir, `Component${i}.vue`), `<script setup lang="ts">\n${script}\n</script>\n\n<template>\n${templateStart}    <h1>{{ $t('${used[1]}') }}</h1>\n    <p :title="$t('${used[2]}')">{{ $t('${used[3]}', { name }) }}</p>\n    <span>Some hard string ${i}</span>\n  </div>\n</template>\n${block}`)
     }
     else {
       await writeFile(join(dir, `module${i}.ts`), `import { useI18n } from 'vue-i18n'\n\nexport function use${i}() {\n  const { t } = useI18n()\n  return [${used.map(k => `t('${k}')`).join(', ')}, t(\`section${i % 60}.\${'x'}\`)]\n}\n`)
