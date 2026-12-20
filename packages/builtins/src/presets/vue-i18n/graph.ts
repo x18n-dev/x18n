@@ -147,6 +147,22 @@ function analyzePrograms(programs: readonly Program[], hasLocalBlock: boolean): 
   return behaviorOfScopes(scopes)
 }
 
+const renderHelpers = new Set(['h', 'createVNode', 'jsx', 'jsxDEV'])
+
+/** Scripts that create components outside a template cannot feed template edges into the static graph. */
+function hasRenderComponentCreation(programs: readonly Program[]): boolean {
+  let found = false
+  for (const program of programs) {
+    walkNode(program, (node) => {
+      if (found)
+        return
+      if (node.type === 'JSXElement' || node.type === 'JSXFragment' || (node.type === 'CallExpression' && node.callee.type === 'Identifier' && renderHelpers.has(node.callee.name)))
+        found = true
+    })
+  }
+  return found
+}
+
 function parsePrograms(parseJs: NonNullable<ReturnType<typeof loadedParser>>, scripts: readonly { readonly content: string, readonly lang: string | undefined }[]): { readonly programs: Program[], readonly complete: boolean } {
   const programs: Program[] = []
   let complete = true
@@ -407,7 +423,7 @@ function parseComponent(path: string, text: string, state: GraphBuildState): Cac
   const edges = new Set<string>()
   const sfc = parseSfc(state.baseParse, text)
   const { programs, complete: scriptsComplete } = parsePrograms(state.parseJs, sfc.scripts)
-  if (!scriptsComplete)
+  if (!scriptsComplete || hasRenderComponentCreation(programs))
     complete.value = false
   const localBlock = hasLocalBlock(sfc.customBlocks.map(block => ({
     tag: block.type,

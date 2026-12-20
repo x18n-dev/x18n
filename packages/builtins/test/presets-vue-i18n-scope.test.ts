@@ -132,6 +132,60 @@ describe('vue-i18n component scope graph', () => {
     expect(usageOf(project, 'src/Child.vue', 'local').file).toBeUndefined()
   })
 
+  it('keeps parent scope conservative when another parent renders children with h()', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({}),
+      'src/Parent.vue': vue({
+        script: 'import Child from \'./Child.vue\'\nimport { useI18n } from \'vue-i18n\'\nuseI18n()',
+        template: '<Child />',
+        blocks: '<i18n locale="en">{ "local": "Parent local" }</i18n>',
+      }),
+      'src/RenderParent.vue': [
+        '<script setup lang="ts">',
+        'import Child from \'./Child.vue\'',
+        'import { h } from \'vue\'',
+        'useI18n({ useScope: \'local\' })',
+        'const render = () => h(Child)',
+        '</script>',
+        '<i18n locale="en">{ "local": "Render parent local" }</i18n>',
+        '',
+      ].join('\n'),
+      'src/Child.vue': vue({
+        script: 'import { useI18n } from \'vue-i18n\'\nconst { t } = useI18n({ useScope: \'parent\' })',
+        template: '<p>{{ t(\'local\') }}</p>',
+      }),
+    })
+    expect(usageOf(project, 'src/Child.vue', 'local').layer).toBe('global')
+  })
+
+  it('keeps parent scope conservative when another parent renders children as JSX', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({}),
+      'src/Parent.vue': vue({
+        script: 'import Child from \'./Child.vue\'\nimport { useI18n } from \'vue-i18n\'\nuseI18n()',
+        template: '<Child />',
+        blocks: '<i18n locale="en">{ "local": "Parent local" }</i18n>',
+      }),
+      'src/JsxParent.vue': [
+        '<script setup lang="jsx">',
+        'import Child from \'./Child.vue\'',
+        'useI18n({ useScope: \'local\' })',
+        'const view = <Child />',
+        '</script>',
+        '<template><p>empty</p></template>',
+        '<i18n locale="en">{ "local": "JSX parent local" }</i18n>',
+        '',
+      ].join('\n'),
+      'src/Child.vue': vue({
+        script: 'import { useI18n } from \'vue-i18n\'\nconst { t } = useI18n({ useScope: \'parent\' })',
+        template: '<p>{{ t(\'local\') }}</p>',
+      }),
+    })
+    expect(usageOf(project, 'src/Child.vue', 'local').layer).toBe('global')
+  })
+
   it('skips a parent that only reads the global composer', async () => {
     const { project } = await createTestProject({
       'package.json': pkg('vue-i18n'),
