@@ -268,8 +268,11 @@ function createFileCache(dir: string): CacheStore & { flush: () => Promise<void>
   let storedStat: FileStatMeta | undefined
   const used = new Set<string>()
   const written = new Map<string, string>()
-  const pruned = new Set<string>()
+  const writtenSeq = new Map<string, number>()
+  const pruned = new Map<string, number>()
+  let seq = 0
   let dirty = false
+  let flushing: Promise<void> | undefined
   const readDisk = (): { entries: Map<string, string>, stat: FileStatMeta | undefined } => {
     try {
       const stat = readStatSync(file)
@@ -304,6 +307,68 @@ function createFileCache(dir: string): CacheStore & { flush: () => Promise<void>
     }
     return stored
   }
+  const readBase = (): Map<string, string> => {
+    const diskStat = readStatSync(file)
+    if (stored && diskStat && statMatches(diskStat, storedStat))
+      return new Map(stored)
+    if (!diskStat)
+      return new Map<string, string>()
+    // Merged into a fresh read: another command can have written since this one started.
+    return readDisk().entries
+  }
+
+  const applyBatch = (merged: Map<string, string>, snapWritten: ReadonlyMap<string, string>, snapPruned: readonly string[]): boolean => {
+    let changed = false
+    if (snapPruned.length > 0) {
+      for (const key of merged.keys()) {
+        if (!used.has(key) && snapPruned.some(prefix => key.startsWith(prefix))) {
+          merged.delete(key)
+          changed = true
+        }
+      }
+    }
+    for (const [key, value] of snapWritten) {
+      if (merged.get(key) !== value) {
+        merged.set(key, value)
+        changed = true
+      }
+    }
+    return changed
+  }
+
+  const clearFlushed = (snapWritten: ReadonlyMap<string, string>, snapPruned: readonly string[], flushSeq: number): boolean => {
+    for (const key of snapWritten.keys()) {
+      if ((writtenSeq.get(key) ?? 0) <= flushSeq) {
+        written.delete(key)
+        writtenSeq.delete(key)
+      }
+    }
+    // A prune is spent by the flush that applied it, so a later flush keeps what another process wrote meanwhile.
+    for (const prefix of snapPruned) {
+      if ((pruned.get(prefix) ?? 0) <= flushSeq)
+        pruned.delete(prefix)
+    }
+    return written.size > 0 || pruned.size > 0
+  }
+
+  const drain = async (): Promise<void> => {
+    while (dirty) {
+      const flushSeq = seq
+      const snapWritten = new Map(written)
+      const snapPruned = [
+        ...pruned.keys(),
+      ]
+      const merged = readBase()
+      if (applyBatch(merged, snapWritten, snapPruned)) {
+        await mkdir(dir, { recursive: true })
+        await writeFile(file, serializeCacheBuffer(merged))
+        storedStat = readStatSync(file)
+      }
+      stored = merged
+      dirty = clearFlushed(snapWritten, snapPruned, flushSeq)
+    }
+  }
+
   return {
     async get(key) {
       if (written.has(key)) {
@@ -322,6 +387,7 @@ function createFileCache(dir: string): CacheStore & { flush: () => Promise<void>
       if (!written.has(key) && load().get(key) === value)
         return
       written.set(key, value)
+      writtenSeq.set(key, ++seq)
       dirty = true
     },
     async prune(prefix) {
@@ -335,50 +401,17 @@ function createFileCache(dir: string): CacheStore & { flush: () => Promise<void>
       }
       if (!hasStale)
         return
-      pruned.add(prefix)
+      pruned.set(prefix, ++seq)
       dirty = true
     },
     async flush() {
-      if (!dirty)
-        return
-      const diskStat = readStatSync(file)
-      let merged: Map<string, string>
-      if (stored && diskStat && statMatches(diskStat, storedStat)) {
-        merged = stored
+      const pending = (): boolean => dirty || flushing !== undefined
+      while (pending()) {
+        flushing ??= drain().finally(() => {
+          flushing = undefined
+        })
+        await flushing
       }
-      else if (!diskStat) {
-        merged = new Map<string, string>()
-      }
-      else {
-        // Merged into a fresh read: another command can have written since this one started.
-        merged = readDisk().entries
-      }
-      let changed = false
-      if (pruned.size > 0) {
-        const prefixes = [...pruned]
-        for (const key of merged.keys()) {
-          if (!used.has(key) && prefixes.some(prefix => key.startsWith(prefix))) {
-            merged.delete(key)
-            changed = true
-          }
-        }
-      }
-      for (const [key, value] of written) {
-        if (merged.get(key) !== value) {
-          merged.set(key, value)
-          changed = true
-        }
-      }
-      if (changed) {
-        await mkdir(dir, { recursive: true })
-        await writeFile(file, serializeCacheBuffer(merged))
-        storedStat = readStatSync(file)
-      }
-      stored = merged
-      written.clear()
-      // A prune is spent by the flush that applied it, so a later flush keeps what another process wrote meanwhile.
-      pruned.clear()
-      dirty = false
     },
   }
 }
@@ -482,6 +515,8 @@ export function createNodeHost(root: string, options: NodeHostOptions = {}): Nod
       let disposed = false
       let watcher: { close: () => Promise<void> } | undefined
       const push = (type: FileEvent['type']) => (file: string): void => {
+        if (disposed)
+          return
         treeCache = undefined
         const path = toPosix(relative(absoluteRoot, file))
         if (path.startsWith('..') || path.includes('node_modules/') || path.startsWith('.git/'))
@@ -489,6 +524,8 @@ export function createNodeHost(root: string, options: NodeHostOptions = {}): Nod
         pending.push({ type, path })
         clearTimeout(timer)
         timer = setTimeout(() => {
+          if (disposed)
+            return
           const events = pending
           pending = []
           onChange(events)
