@@ -169,7 +169,7 @@ export interface Usage {
   readonly locale: LocaleCode | undefined
   /** `file` when the translate function came from a composer that reads the messages of its own file. */
   readonly layer: MessageLayer
-  /** The source file whose messages a `file` layer usage reads. Always the file the usage was found in. */
+  /** The source file whose messages a `file` layer usage reads. Usually the file the usage was found in; a preset can bind another host, such as a parent component. */
   readonly file: string | undefined
   /** Namespace that came from a scope or a factory, not from the raw text. */
   readonly scopeNamespace: string | undefined

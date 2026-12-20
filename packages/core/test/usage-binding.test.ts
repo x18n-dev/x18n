@@ -1,0 +1,118 @@
+import type { MessageTree, Plugin, UsageCandidate } from '../src'
+import { describe, expect, it } from 'vitest'
+import { createMemoryHost, createProject, resolveConfig } from '../src'
+
+function json(value: object): string {
+  return `${JSON.stringify(value, null, 2)}\n`
+}
+
+const base: Plugin = {
+  name: 'test-binding-base',
+  localeFinders: [
+    {
+      id: 'locales',
+      find: async ({ host }) => [
+        ...(await host.glob(['locales/*.json'])).map(path => ({
+          path,
+          locale: path.slice('locales/'.length, -'.json'.length),
+          namespace: undefined,
+        })),
+        ...(await host.glob(['blocks/*.json'])).map(path => ({
+          path,
+          locale: 'en',
+          namespace: undefined,
+          layer: 'file' as const,
+          file: 'src/Parent.src',
+        })),
+      ],
+    },
+  ],
+  formats: [
+    {
+      id: 'json',
+      extensions: ['json'],
+      parse: text => ({
+        tree: JSON.parse(text) as MessageTree,
+      }),
+    },
+  ],
+}
+
+describe('preset usage binding', () => {
+  it('binds a call to another file layer and re-resolves it when project source changes', async () => {
+    const plugin: Plugin = {
+      name: 'test-binding',
+      scanners: [
+        {
+          id: 'parent-calls',
+          extensions: ['src'],
+          scan: file => ({
+            usages: [
+              ...file.text.matchAll(/parent\('([^']+)'\)/g),
+            ].map((match): UsageCandidate => ({
+              raw: match[1]!,
+              range: { start: match.index, end: match.index + match[0].length },
+              kind: 'call',
+              dynamic: false,
+              layer: 'global',
+              layerOption: 'parent',
+            })),
+          }),
+        },
+      ],
+      bindUsage(candidate, ctx) {
+        if (candidate.layerOption !== 'parent')
+          return undefined
+        return ctx.text('src/Parent.src')?.includes('useParent') === true
+          ? {
+              layer: 'file',
+              file: 'src/Parent.src',
+            }
+          : { layer: 'global' }
+      },
+    }
+    const host = createMemoryHost({
+      'locales/en.json': json({ k: 'Global' }),
+      'blocks/parent.json': json({ k: 'Parent' }),
+      'src/Parent.src': 'useParent',
+      'src/Child.src': 'parent(\'k\')',
+    })
+    const setup = await resolveConfig({
+      host,
+      config: {
+        sourceLocale: 'en',
+        locales: ['en'],
+        resources: [
+          { pattern: 'locales/{locale}.json' },
+        ],
+        plugins: [plugin],
+      },
+      builtins: {
+        plugins: [base],
+        presets: {},
+      },
+    })
+    const project = createProject({ host, setup })
+    await project.ready
+
+    const usage = () => project.usages().find(match => match.usage.path === 'src/Child.src')!.usage
+    expect(usage().layer).toBe('file')
+    expect(usage().file).toBe('src/Parent.src')
+    expect(project.lookup('k', 'en', 'src/Parent.src')?.value).toBe('Parent')
+
+    host.files.set('src/Parent.src', 'noParent')
+    await project.update([
+      { type: 'change', path: 'src/Parent.src' },
+    ])
+    expect(usage().layer).toBe('global')
+    expect(usage().file).toBeUndefined()
+    expect(usage().binding).toEqual({ layer: 'global' })
+
+    host.files.set('src/Parent.src', 'useParent')
+    await project.update([
+      { type: 'change', path: 'src/Parent.src' },
+    ])
+    expect(usage().layer).toBe('file')
+    expect(usage().file).toBe('src/Parent.src')
+  })
+})
