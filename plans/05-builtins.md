@@ -112,7 +112,7 @@ Detection uses the dependencies listed. "Parity" means the i18n-ally framework w
 
 ### Runtime conformance
 
-The conformance suite in `test/conformance/` checks a preset's message and lookup behavior against the real runtime package. The adapters are the manifest of covered runtimes and tested baseline majors. Each case stores a normative expected result, and the suite asserts both layers independently: x18n equals the expected result and x18n equals the runtime observation. Baseline versions are pinned exactly in the `runtime` catalog; compatibility matrices are separate. Failures print the layer classification and resolved runtime version.
+The conformance suite in `test/conformance/` checks a preset's message and lookup behavior against the real runtime package. The adapters are the manifest of covered runtimes and tested baseline majors. Each case stores a normative expected result, and the suite asserts both layers independently: x18n equals the expected result and x18n equals the runtime observation. Fixture resources may be async loaders, and adapters may load locales through the runtime's async API; the suite waits for loaders, async creation and runtime `ready` before comparing steady-state results. Baseline versions are pinned exactly in the `runtime` catalog; compatibility matrices are separate. Failures print the layer classification and resolved runtime version.
 
 | Preset | Runtime package | Baseline major | Coverage |
 | --- | --- | --- | --- |
@@ -123,7 +123,7 @@ The conformance suite in `test/conformance/` checks a preset's message and looku
 | `next-intl` | `use-intl` | 4 | Real use-intl core; namespace strictness cases |
 | `react-intl` | `@formatjs/intl` (parser from `@formatjs/icu-messageformat-parser`) | 6 | Real ICU engine; React provider scope is not covered |
 | `ember-intl`, `adonisjs` | `@formatjs/intl` | 6 | Alias: shared ICU engine only; Ember/AdonisJS bindings and providers are not covered |
-| `svelte-i18n` | `svelte-i18n` (parser from `intl-messageformat` 10) | 4 | Real runtime, fallback and fresh-module isolation |
+| `svelte-i18n` | `svelte-i18n` (parser from `intl-messageformat` 10) | 4 | Real runtime, async locale loaders, fallback and fresh-module isolation |
 | `lingui` | `@lingui/core` (parser from `@messageformat/parser`) | 6 | Real runtime message engine; no namespace/scope layer |
 | `fluent-vue` | `@fluent/bundle` | 0 | Base Fluent engine only; Vue root-bundle matching, file layer and `src` behavior are not covered |
 | `fluent-react` | `@fluent/bundle` | 0 | Alias: base Fluent engine only; `@fluent/react` 0.15.2 `LocalizationProvider`/`l10n` context is not covered |

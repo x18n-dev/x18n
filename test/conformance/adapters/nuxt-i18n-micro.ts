@@ -1,4 +1,4 @@
-import type { Fixture, RenderQuery, RenderResult, RuntimeAdapter, RuntimeInstance } from './types'
+import type { RenderQuery, RenderResult, ResolvedFixture, RuntimeAdapter, RuntimeInstance } from './types'
 import { interpolate, tokenize, TranslationHelper } from '@i18n-micro/core'
 import { packageVersion } from './version'
 
@@ -28,7 +28,7 @@ export const nuxtI18nMicroAdapter: RuntimeAdapter = {
       placeholders: microPlaceholders(message),
     }
   },
-  create(fixture: Fixture): RuntimeInstance {
+  create(fixture: ResolvedFixture): RuntimeInstance {
     const helper = new TranslationHelper()
     const fallback = fixture.fallbackLocale || undefined
     for (const locale of fixture.locales) {

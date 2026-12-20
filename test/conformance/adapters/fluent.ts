@@ -1,4 +1,4 @@
-import type { Fixture, RenderQuery, RenderResult, RuntimeAdapter, RuntimeInstance } from './types'
+import type { RenderQuery, RenderResult, ResolvedFixture, RuntimeAdapter, RuntimeInstance } from './types'
 import { FluentBundle, FluentResource } from '@fluent/bundle'
 import { flattenMessages, isRecord } from './shared'
 import { packageVersion } from './version'
@@ -72,7 +72,7 @@ export const fluentAdapter: RuntimeAdapter = {
       }
     }
   },
-  create(fixture: Fixture): RuntimeInstance {
+  create(fixture: ResolvedFixture): RuntimeInstance {
     const runtimes = new Map<string, FluentRuntime>()
     for (const locale of fixture.locales) {
       try {

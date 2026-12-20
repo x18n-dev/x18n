@@ -1,4 +1,4 @@
-import type { Fixture, RenderQuery, RenderResult, RuntimeAdapter, RuntimeInstance } from './types'
+import type { RenderQuery, RenderResult, ResolvedFixture, RuntimeAdapter, RuntimeInstance } from './types'
 import { I18n } from 'laravel-vue-i18n'
 import { flattenMessages } from './shared'
 import { packageVersion } from './version'
@@ -31,7 +31,7 @@ export const laravelVueI18nAdapter: RuntimeAdapter = {
   parseMessage: message => ({
     placeholders: colonPlaceholders(message),
   }),
-  create(fixture: Fixture): RuntimeInstance {
+  create(fixture: ResolvedFixture): RuntimeInstance {
     const flattened = new Map<string, Record<string, string>>()
     for (const locale of fixture.locales)
       flattened.set(locale, flattenMessages(fixture.messages[locale] ?? {}))

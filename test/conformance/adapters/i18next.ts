@@ -1,4 +1,4 @@
-import type { Fixture, LookupOptions, RenderQuery, RenderResult, RuntimeAdapter, RuntimeInstance } from './types'
+import type { LookupOptions, RenderQuery, RenderResult, ResolvedFixture, RuntimeAdapter, RuntimeInstance } from './types'
 import i18next from 'i18next'
 import { packageVersion } from './version'
 
@@ -48,7 +48,7 @@ interface I18nOptions {
   readonly nsSeparator: string | false
 }
 
-function optionsOf(fixture: Fixture): I18nOptions {
+function optionsOf(fixture: ResolvedFixture): I18nOptions {
   const namespace = fixture.config?.namespace
   return {
     defaultNS: namespace?.default ?? 'translation',
@@ -58,7 +58,7 @@ function optionsOf(fixture: Fixture): I18nOptions {
   }
 }
 
-function fixtureResources(fixture: Fixture, options: I18nOptions): {
+function fixtureResources(fixture: ResolvedFixture, options: I18nOptions): {
   readonly resources: Record<string, Record<string, Readonly<Record<string, unknown>>>>
   readonly namespaceList: string[]
 } {
@@ -94,7 +94,7 @@ function queryKey(key: string, keyPrefix: string | undefined, keySeparator: stri
   return `${keyPrefix}${separator}${key}`
 }
 
-function createI18nInstance(fixture: Fixture): {
+function createI18nInstance(fixture: ResolvedFixture): {
   readonly instance: ReturnType<typeof i18next.createInstance>
   readonly options: I18nOptions
 } {

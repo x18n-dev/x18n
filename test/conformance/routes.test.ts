@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { nuxtI18nMicroAdapter } from './adapters/nuxt-i18n-micro'
 import { expectConformance } from './support/expectations'
 import { fixtureProject } from './support/project'
+import { createRuntime } from './support/runtime'
 
 function json(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`
@@ -59,7 +60,7 @@ describe('nuxt-i18n-micro route chunks', () => {
       },
     }
     const project = await fixtureProject(nuxtI18nMicroAdapter, fixture)
-    const runtime = await nuxtI18nMicroAdapter.create(fixture)
+    const runtime = await createRuntime(nuxtI18nMicroAdapter, fixture)
     const usages = new Map(project.usages().map(match => [
       `${match.usage.path}:${match.usage.raw}`,
       match.usage.key,
@@ -68,7 +69,7 @@ describe('nuxt-i18n-micro route chunks', () => {
     expect(usages.get('pages/about.vue:link.back')).toBe('link.back')
     expect(usages.get('components/SiteHeader.vue:title')).toBe('title')
 
-    const aboutTitle = runtime.render({ key: 'title', locale: 'en', route: 'about' })
+    const aboutTitle = await runtime.render({ key: 'title', locale: 'en', route: 'about' })
     expect(aboutTitle).toEqual({ text: 'Page A', missing: false })
     expectConformance({
       capability: 'routes',
@@ -80,7 +81,7 @@ describe('nuxt-i18n-micro route chunks', () => {
       runtimeValue: aboutTitle.text,
     })
 
-    const aboutBack = runtime.render({ key: 'link.back', locale: 'en', route: 'about' })
+    const aboutBack = await runtime.render({ key: 'link.back', locale: 'en', route: 'about' })
     expect(aboutBack).toEqual({ text: 'Back', missing: false })
     expectConformance({
       capability: 'routes',
@@ -92,7 +93,7 @@ describe('nuxt-i18n-micro route chunks', () => {
       runtimeValue: aboutBack.text,
     })
 
-    const rootTitle = runtime.render({ key: 'title', locale: 'en' })
+    const rootTitle = await runtime.render({ key: 'title', locale: 'en' })
     expect(rootTitle).toEqual({ text: 'Site', missing: false })
     expectConformance({
       capability: 'routes',
@@ -155,17 +156,17 @@ describe('nuxt-i18n-micro route chunks', () => {
       },
     }
     const project = await fixtureProject(nuxtI18nMicroAdapter, fixture)
-    const runtime = await nuxtI18nMicroAdapter.create(fixture)
+    const runtime = await createRuntime(nuxtI18nMicroAdapter, fixture)
     const usages = new Map(project.usages().map(match => [
       `${match.usage.path}:${match.usage.raw}`,
       match.usage.key,
     ]))
 
     const observed = {
-      pageOnly: runtime.render({ key: 'pageOnly', locale: 'de', route: 'about' }),
-      shared: runtime.render({ key: 'shared', locale: 'de', route: 'about' }),
-      rootOnly: runtime.render({ key: 'rootOnly', locale: 'de', route: 'about' }),
-      rootFallback: runtime.render({ key: 'rootFallback', locale: 'de', route: 'about' }),
+      pageOnly: await runtime.render({ key: 'pageOnly', locale: 'de', route: 'about' }),
+      shared: await runtime.render({ key: 'shared', locale: 'de', route: 'about' }),
+      rootOnly: await runtime.render({ key: 'rootOnly', locale: 'de', route: 'about' }),
+      rootFallback: await runtime.render({ key: 'rootFallback', locale: 'de', route: 'about' }),
     } as const
     const expected = {
       pageOnly: 'Page EN',

@@ -2,6 +2,7 @@ import { describe, it } from 'vitest'
 import { svelteI18nAdapter } from '../adapters/svelte-i18n'
 import { expectConformance } from '../support/expectations'
 import { fixtureProject } from '../support/project'
+import { createRuntime } from '../support/runtime'
 
 function json(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`
@@ -24,8 +25,8 @@ describe('svelte-i18n locale lookup cases', () => {
       },
     }
     const project = await fixtureProject(svelteI18nAdapter, fixture)
-    const runtime = await svelteI18nAdapter.create(fixture)
-    const observed = runtime.render({
+    const runtime = await createRuntime(svelteI18nAdapter, fixture)
+    const observed = await runtime.render({
       key: 'greet',
       locale: 'en-US',
     })
@@ -64,8 +65,8 @@ describe('svelte-i18n locale lookup cases', () => {
       },
     }
     const project = await fixtureProject(svelteI18nAdapter, fixture)
-    const runtime = await svelteI18nAdapter.create(fixture)
-    const observed = runtime.render({
+    const runtime = await createRuntime(svelteI18nAdapter, fixture)
+    const observed = await runtime.render({
       key: 'greet',
       locale: 'fr-CA',
     })

@@ -2,6 +2,7 @@ import { describe, it } from 'vitest'
 import { vueI18nAdapter } from '../adapters/vue-i18n'
 import { expectConformance } from '../support/expectations'
 import { fixtureProject } from '../support/project'
+import { createRuntime } from '../support/runtime'
 
 function json(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`
@@ -22,13 +23,13 @@ describe('vue-i18n plural cases', () => {
       },
     }
     const project = await fixtureProject(vueI18nAdapter, fixture)
-    const runtime = await vueI18nAdapter.create(fixture)
-    const singular = runtime.render({
+    const runtime = await createRuntime(vueI18nAdapter, fixture)
+    const singular = await runtime.render({
       key: 'items',
       locale: 'en',
       params: { count: 1 },
     })
-    const plural = runtime.render({
+    const plural = await runtime.render({
       key: 'items',
       locale: 'en',
       params: { count: 2 },

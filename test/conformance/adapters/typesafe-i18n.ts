@@ -1,4 +1,4 @@
-import type { Fixture, RenderQuery, RenderResult, RuntimeAdapter, RuntimeInstance } from './types'
+import type { RenderQuery, RenderResult, ResolvedFixture, RuntimeAdapter, RuntimeInstance } from './types'
 import { i18n } from 'typesafe-i18n'
 import { isRecord } from './shared'
 import { packageVersion } from './version'
@@ -39,7 +39,7 @@ export const typesafeI18nAdapter: RuntimeAdapter = {
   parseMessage: message => ({
     placeholders: placeholdersOf(message),
   }),
-  create(fixture: Fixture): RuntimeInstance {
+  create(fixture: ResolvedFixture): RuntimeInstance {
     const translations = Object.fromEntries(fixture.locales.map(locale => [
       locale,
       fixture.messages[locale] ?? {},

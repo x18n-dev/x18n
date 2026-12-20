@@ -2,6 +2,7 @@ import { describe, it } from 'vitest'
 import { reactIntlAdapter } from '../adapters/react-intl'
 import { expectConformance } from '../support/expectations'
 import { fixtureProject } from '../support/project'
+import { createRuntime } from '../support/runtime'
 
 function json(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`
@@ -27,8 +28,8 @@ describe('react-intl lookup cases', () => {
       },
     }
     const project = await fixtureProject(reactIntlAdapter, fixture)
-    const runtime = await reactIntlAdapter.create(fixture)
-    const observed = runtime.render({
+    const runtime = await createRuntime(reactIntlAdapter, fixture)
+    const observed = await runtime.render({
       key: 'app.missing',
       locale: 'en',
       defaultMessage: 'Fallback text',

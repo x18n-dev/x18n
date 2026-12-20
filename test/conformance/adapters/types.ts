@@ -5,22 +5,36 @@ type MessageNode = string | { readonly [key: string]: MessageNode }
 type LocaleMessages = Readonly<Record<string, Readonly<Record<string, MessageNode>>>>
 type LocaleMessageGroups = Readonly<Record<string, Readonly<Record<string, Readonly<Record<string, MessageNode>>>>>>
 
-export interface Fixture {
+/** Static fixture data or a loader that resolves the data for a fixture resource. */
+export type FixtureSource<T> = T | (() => T | Promise<T>)
+
+interface FixtureBase {
   readonly sourceLocale: string
   readonly locales: readonly string[]
   readonly fallbackLocale?: string | false | undefined
-  /** Message tree of each locale for the default namespace, root route chunk or default keyset. */
-  readonly messages: LocaleMessages
-  /** Named namespaces per locale, keyed by locale and namespace. */
-  readonly namespaces?: LocaleMessageGroups | undefined
-  /** Named keysets per locale, keyed by locale and keyset. */
-  readonly keysets?: LocaleMessageGroups | undefined
-  /** Route chunks per locale, keyed by locale and route. The `index` chunk is the root. */
-  readonly routes?: LocaleMessageGroups | undefined
   /** x18n config overrides for the fixture project. */
   readonly config?: Omit<UserConfig, 'sourceLocale' | 'locales' | 'presets'> | undefined
   /** Extra files for the fixture project, merged over the generated locale files. */
   readonly files?: Readonly<Record<string, string>> | undefined
+}
+
+export interface Fixture extends FixtureBase {
+  /** Message tree of each locale for the default namespace, root route chunk or default keyset. */
+  readonly messages: FixtureSource<LocaleMessages>
+  /** Named namespaces per locale, keyed by locale and namespace. */
+  readonly namespaces?: FixtureSource<LocaleMessageGroups> | undefined
+  /** Named keysets per locale, keyed by locale and keyset. */
+  readonly keysets?: FixtureSource<LocaleMessageGroups> | undefined
+  /** Route chunks per locale, keyed by locale and route. The `index` chunk is the root. */
+  readonly routes?: FixtureSource<LocaleMessageGroups> | undefined
+}
+
+/** Fixture with async resource loaders resolved. Adapters receive steady resource data. */
+export interface ResolvedFixture extends FixtureBase {
+  readonly messages: LocaleMessages
+  readonly namespaces?: LocaleMessageGroups | undefined
+  readonly keysets?: LocaleMessageGroups | undefined
+  readonly routes?: LocaleMessageGroups | undefined
 }
 
 type ParamValue = string | number | Date
@@ -62,9 +76,11 @@ export interface ParseObservation {
 }
 
 export interface RuntimeInstance {
-  render: (query: RenderQuery) => RenderResult
+  render: (query: RenderQuery) => RenderResult | Promise<RenderResult>
   /** Whether the runtime finds the key in exactly this locale, without locale fallback. */
-  has: (key: string, locale: string, options?: LookupOptions) => boolean
+  has: (key: string, locale: string, options?: LookupOptions) => boolean | Promise<boolean>
+  /** Resolves when asynchronous resource loading has finished and the runtime is at steady state. */
+  readonly ready?: Promise<void> | undefined
 }
 
 export type RuntimeFamily = 'vue-i18n' | 'braces' | 'i18next' | 'icu' | 'fluent' | 'polyglot' | 'gravity' | 'colon' | 'angular'
@@ -81,5 +97,5 @@ export interface RuntimeAdapter {
   readonly supportsSyntaxValidation: boolean
   readonly supportsPluralCategories: boolean
   parseMessage: (message: string, locale: string) => ParseObservation
-  create: (fixture: Fixture) => RuntimeInstance | Promise<RuntimeInstance>
+  create: (fixture: ResolvedFixture) => RuntimeInstance | Promise<RuntimeInstance>
 }

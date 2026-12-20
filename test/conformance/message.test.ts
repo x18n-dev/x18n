@@ -4,6 +4,7 @@ import { adapters } from './adapters'
 import { messageCases } from './corpus/messages'
 import { expectConformance } from './support/expectations'
 import { fixtureProject } from './support/project'
+import { createRuntime } from './support/runtime'
 
 function supports(adapter: (typeof adapters)[number], messageCase: MessageCase): boolean {
   if (messageCase.family !== undefined && messageCase.family !== adapter.family)
@@ -35,7 +36,7 @@ describe.each(cases)('$id', ({ adapter, messageCase }) => {
       },
     }
     const project = await fixtureProject(adapter, fixture)
-    const runtime = await adapter.create(fixture)
+    const runtime = await createRuntime(adapter, fixture)
     return { locale, project, runtime }
   }
 
@@ -78,7 +79,7 @@ describe.each(cases)('$id', ({ adapter, messageCase }) => {
     if (messageCase.capability === 'static') {
       const staticText = project.staticText('message', locale)
       expect(staticText, describeFailure('x18n could not resolve a static message')).toBeDefined()
-      const rendered = runtime.render({ key: 'message', locale })
+      const rendered = await runtime.render({ key: 'message', locale })
       expect(rendered.error, describeFailure('runtime failed to render')).toBeUndefined()
       expect(rendered.missing, describeFailure('runtime reported a missing message')).toBe(false)
       expectConformance({

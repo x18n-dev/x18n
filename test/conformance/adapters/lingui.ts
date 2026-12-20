@@ -1,4 +1,4 @@
-import type { Fixture, RenderQuery, RenderResult, RuntimeAdapter, RuntimeInstance } from './types'
+import type { RenderQuery, RenderResult, ResolvedFixture, RuntimeAdapter, RuntimeInstance } from './types'
 import { setupI18n } from '@lingui/core'
 import { parse } from '@messageformat/parser'
 import { flattenMessages, isRecord } from './shared'
@@ -51,7 +51,7 @@ export const linguiAdapter: RuntimeAdapter = {
       }
     }
   },
-  create(fixture: Fixture): RuntimeInstance {
+  create(fixture: ResolvedFixture): RuntimeInstance {
     const messages: Record<string, Record<string, string>> = {}
     for (const locale of fixture.locales)
       messages[locale] = flattenMessages(fixture.messages[locale] ?? {})

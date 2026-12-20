@@ -1,6 +1,6 @@
-import type { Fixture, RenderQuery, RenderResult, RuntimeAdapter, RuntimeInstance } from './types'
+import type { RenderQuery, RenderResult, ResolvedFixture, RuntimeAdapter, RuntimeInstance } from './types'
 import { IntlMessageFormat } from 'intl-messageformat'
-import { addMessages, locale as currentLocale, dictionary, init, t } from 'svelte-i18n'
+import { locale as currentLocale, dictionary, init, register, t, waitLocale } from 'svelte-i18n'
 import { get } from 'svelte/store'
 import { icuPlaceholders } from './icu'
 import { MISSING_VALUE } from './shared'
@@ -32,23 +32,27 @@ export const svelteI18nAdapter: RuntimeAdapter = {
       }
     }
   },
-  create(fixture: Fixture): RuntimeInstance {
-    // svelte-i18n keeps its dictionary at module level; clear it so fixtures never share messages or lookup cache.
+  async create(fixture: ResolvedFixture): Promise<RuntimeInstance> {
+    // svelte-i18n keeps its dictionary, lookup cache and locale loader queue at module level;
+    // clear the dictionary and await fresh loaders so fixtures never share messages or pending loads.
     dictionary.set({})
     for (const locale of fixture.locales)
-      addMessages(locale, fixture.messages[locale] ?? {})
+      register(locale, async () => fixture.messages[locale] ?? {})
     const fallback = fixture.fallbackLocale || ''
+    const initOptions = (allowFallback: boolean): Parameters<typeof init>[0] => ({
+      initialLocale: fixture.sourceLocale,
+      fallbackLocale: allowFallback ? fallback : '',
+      handleMissingMessage: () => undefined,
+    })
+    await init(initOptions(true))
+    await Promise.all(fixture.locales.map(locale => waitLocale(locale)))
     function configure(allowFallback: boolean): void {
-      init({
-        initialLocale: fixture.sourceLocale,
-        fallbackLocale: allowFallback ? fallback : '',
-        handleMissingMessage: () => undefined,
-      })
+      void init(initOptions(allowFallback))
     }
     function query(key: string, locale: string, params: RenderQuery['params'], allowFallback: boolean): RenderResult {
       configure(allowFallback)
       // svelte-i18n formats with the current locale, while the query names the locale explicitly.
-      currentLocale.set(locale)
+      void currentLocale.set(locale)
       // svelte-i18n skips ICU formatting without a values object, so pass an empty one for static messages.
       const text = String(get(t)(key, {
         locale,
@@ -60,7 +64,6 @@ export const svelteI18nAdapter: RuntimeAdapter = {
         missing: text === MISSING_VALUE,
       }
     }
-    configure(true)
     return {
       has(key, locale) {
         return !query(key, locale, undefined, false).missing

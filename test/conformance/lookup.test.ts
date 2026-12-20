@@ -2,6 +2,7 @@ import { describe, it } from 'vitest'
 import { adapters } from './adapters'
 import { expectConformance } from './support/expectations'
 import { fixtureProject } from './support/project'
+import { createRuntime } from './support/runtime'
 
 const directFixture = {
   sourceLocale: 'en',
@@ -49,11 +50,11 @@ const directExpected: Readonly<Record<'en' | 'fr', Readonly<Record<typeof direct
 describe.each(adapters)('$id key lookup', (adapter) => {
   it('finds the keys of each locale where x18n and the runtime claim they exist', async () => {
     const project = await fixtureProject(adapter, directFixture)
-    const runtime = await adapter.create(directFixture)
+    const runtime = await createRuntime(adapter, directFixture)
     for (const locale of ['en', 'fr'] as const) {
       for (const key of directKeys) {
         const x18nHas = project.message(key, locale) !== undefined
-        const runtimeHas = runtime.has(key, locale)
+        const runtimeHas = await runtime.has(key, locale)
         expectConformance({
           capability: 'lookup',
           runtime: adapter.id,
@@ -97,12 +98,12 @@ const missingExpected = {
 describe.each(adapters)('$id missing messages without locale fallback', (adapter) => {
   it('reports a missing key where x18n and the runtime expect it', async () => {
     const project = await fixtureProject(adapter, missingFixture)
-    const runtime = await adapter.create(missingFixture)
+    const runtime = await createRuntime(adapter, missingFixture)
     const coverage = new Map(project.analyze().coverage.map(item => [item.locale, item]))
     for (const locale of ['en', 'fr'] as const) {
       for (const key of fallbackKeys) {
         const x18nMissing = coverage.get(locale)?.missing.includes(key) ?? true
-        const runtimeMissing = runtime.render({ key, locale }).missing
+        const runtimeMissing = (await runtime.render({ key, locale })).missing
         expectConformance({
           capability: 'lookup',
           runtime: adapter.id,
@@ -137,12 +138,12 @@ const fallbackExpected = {
 describe.each(adapters.filter(adapter => adapter.supportsLocaleFallback))('$id locale fallback', (adapter) => {
   it('resolves a key through the fallback locale where x18n and the runtime expect it', async () => {
     const project = await fixtureProject(adapter, fallbackFixture)
-    const runtime = await adapter.create(fallbackFixture)
+    const runtime = await createRuntime(adapter, fallbackFixture)
     const coverage = new Map(project.analyze().coverage.map(item => [item.locale, item]))
     for (const locale of ['en', 'fr'] as const) {
       for (const key of fallbackKeys) {
         const x18nMissing = coverage.get(locale)?.missing.includes(key) ?? true
-        const runtimeMissing = runtime.render({ key, locale }).missing
+        const runtimeMissing = (await runtime.render({ key, locale })).missing
         expectConformance({
           capability: 'lookup',
           runtime: adapter.id,

@@ -2,6 +2,7 @@ import { describe, it } from 'vitest'
 import { nextIntlAdapter } from '../adapters/next-intl'
 import { expectConformance } from '../support/expectations'
 import { fixtureProject } from '../support/project'
+import { createRuntime } from '../support/runtime'
 
 type NamespaceKind = 'none' | 'common' | 'common.nested'
 type ProbeKey = 'root' | 'greet' | 'label' | 'missing'
@@ -68,9 +69,9 @@ describe('next-intl namespace cases', () => {
       it(`${namespace} namespace reads ${key}`, async () => {
         const source = fixture()
         const project = await fixtureProject(nextIntlAdapter, source)
-        const runtime = await nextIntlAdapter.create(source)
+        const runtime = await createRuntime(nextIntlAdapter, source)
         const path = pathFor(namespace, key)
-        const observed = runtime.render({
+        const observed = await runtime.render({
           key,
           locale: 'en',
           ...(namespace === 'none'

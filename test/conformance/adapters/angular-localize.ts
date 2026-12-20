@@ -1,4 +1,4 @@
-import type { Fixture, RenderQuery, RenderResult, RuntimeAdapter, RuntimeInstance } from './types'
+import type { RenderQuery, RenderResult, ResolvedFixture, RuntimeAdapter, RuntimeInstance } from './types'
 import { clearTranslations, ɵcomputeMsgId as computeMsgId, loadTranslations, ɵ$localize as localize } from '@angular/localize'
 import { flattenMessages } from './shared'
 import { packageVersion } from './version'
@@ -33,7 +33,7 @@ export const angularLocalizeAdapter: RuntimeAdapter = {
   parseMessage: message => ({
     placeholders: angularPlaceholders(message),
   }),
-  create(fixture: Fixture): RuntimeInstance {
+  create(fixture: ResolvedFixture): RuntimeInstance {
     const flattened = new Map<string, Record<string, string>>()
     for (const locale of fixture.locales)
       flattened.set(locale, flattenMessages(fixture.messages[locale] ?? {}))

@@ -1,4 +1,4 @@
-import type { Fixture, RenderQuery, RenderResult, RuntimeAdapter, RuntimeInstance } from './types'
+import type { RenderQuery, RenderResult, ResolvedFixture, RuntimeAdapter, RuntimeInstance } from './types'
 import { createT, flattenLocale } from 'next-international'
 import { packageVersion } from './version'
 
@@ -68,7 +68,7 @@ export const nextInternationalAdapter: RuntimeAdapter = {
   parseMessage: message => ({
     placeholders: bracesPlaceholders(message),
   }),
-  create(fixture: Fixture): RuntimeInstance {
+  create(fixture: ResolvedFixture): RuntimeInstance {
     const flattened = new Map<string, Record<string, string>>()
     for (const locale of fixture.locales)
       flattened.set(locale, flattenLocale(fixture.messages[locale] ?? {}) as Record<string, string>)

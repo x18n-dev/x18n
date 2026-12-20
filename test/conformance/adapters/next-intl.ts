@@ -1,10 +1,10 @@
-import type { Fixture, LookupOptions, RenderQuery, RenderResult, RuntimeAdapter, RuntimeInstance } from './types'
+import type { LookupOptions, RenderQuery, RenderResult, ResolvedFixture, RuntimeAdapter, RuntimeInstance } from './types'
 import { parse } from '@formatjs/icu-messageformat-parser'
 import { createTranslator } from 'use-intl/core'
 import { icuPlaceholders } from './icu'
 import { packageVersion } from './version'
 
-function translatorFor(fixture: Fixture, locale: string, namespace: string | undefined): ReturnType<typeof createTranslator> | undefined {
+function translatorFor(fixture: ResolvedFixture, locale: string, namespace: string | undefined): ReturnType<typeof createTranslator> | undefined {
   const messages = fixture.messages[locale]
   if (messages === undefined)
     return undefined
@@ -42,7 +42,7 @@ export const nextIntlAdapter: RuntimeAdapter = {
       }
     }
   },
-  create(fixture: Fixture): RuntimeInstance {
+  create(fixture: ResolvedFixture): RuntimeInstance {
     const translators = new Map<string, ReturnType<typeof createTranslator>>()
     function translator(locale: string, namespace: string | undefined): ReturnType<typeof createTranslator> | undefined {
       const key = `${locale}\u0000${namespace ?? ''}`

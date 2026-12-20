@@ -4,6 +4,7 @@ import { i18nextAdapter } from './adapters/i18next'
 import { nextIntlAdapter } from './adapters/next-intl'
 import { nuxtI18nMicroAdapter } from './adapters/nuxt-i18n-micro'
 import { fixtureProject } from './support/project'
+import { createRuntime } from './support/runtime'
 
 describe('fixture inputs', () => {
   it('applies fixture files and config to the x18n project', async () => {
@@ -23,7 +24,7 @@ describe('fixture inputs', () => {
   })
 
   it('resolves i18next namespaces, fallbackNS and keyPrefix', async () => {
-    const runtime = await i18nextAdapter.create({
+    const runtime = await createRuntime(i18nextAdapter, {
       sourceLocale: 'en',
       locales: ['en'],
       fallbackLocale: false,
@@ -44,18 +45,18 @@ describe('fixture inputs', () => {
         },
       },
     })
-    expect(runtime.has('greet', 'en', { namespace: 'common' })).toBe(true)
-    expect(runtime.has('greet', 'en', { namespace: 'common', keyPrefix: 'nested' })).toBe(true)
-    expect(runtime.has('own', 'en')).toBe(true)
-    expect(runtime.render({ key: 'greet', locale: 'en', namespace: 'common' })).toEqual({
+    expect(await runtime.has('greet', 'en', { namespace: 'common' })).toBe(true)
+    expect(await runtime.has('greet', 'en', { namespace: 'common', keyPrefix: 'nested' })).toBe(true)
+    expect(await runtime.has('own', 'en')).toBe(true)
+    expect(await runtime.render({ key: 'greet', locale: 'en', namespace: 'common' })).toEqual({
       text: 'Hello',
       missing: false,
     })
-    expect(runtime.render({ key: 'greet', locale: 'en' })).toEqual({
+    expect(await runtime.render({ key: 'greet', locale: 'en' })).toEqual({
       text: 'Hello',
       missing: false,
     })
-    expect(runtime.render({
+    expect(await runtime.render({
       key: 'greet',
       locale: 'en',
       namespace: 'common',
@@ -67,7 +68,7 @@ describe('fixture inputs', () => {
   })
 
   it('keeps next-intl lookups inside the selected namespace', async () => {
-    const runtime = await nextIntlAdapter.create({
+    const runtime = await createRuntime(nextIntlAdapter, {
       sourceLocale: 'en',
       locales: ['en'],
       fallbackLocale: false,
@@ -78,17 +79,17 @@ describe('fixture inputs', () => {
         },
       },
     })
-    expect(runtime.has('greet', 'en', { namespace: 'common' })).toBe(true)
-    expect(runtime.has('root', 'en', { namespace: 'common' })).toBe(false)
-    expect(runtime.render({ key: 'greet', locale: 'en', namespace: 'common' })).toEqual({
+    expect(await runtime.has('greet', 'en', { namespace: 'common' })).toBe(true)
+    expect(await runtime.has('root', 'en', { namespace: 'common' })).toBe(false)
+    expect(await runtime.render({ key: 'greet', locale: 'en', namespace: 'common' })).toEqual({
       text: 'Hello',
       missing: false,
     })
-    expect(runtime.render({ key: 'root', locale: 'en', namespace: 'common' }).missing).toBe(true)
+    expect((await runtime.render({ key: 'root', locale: 'en', namespace: 'common' })).missing).toBe(true)
   })
 
   it('resolves gravity-ui keysets and their fallback language', async () => {
-    const runtime = await gravityUiAdapter.create({
+    const runtime = await createRuntime(gravityUiAdapter, {
       sourceLocale: 'en',
       locales: ['en', 'fr'],
       fallbackLocale: 'en',
@@ -106,9 +107,9 @@ describe('fixture inputs', () => {
         },
       },
     })
-    expect(runtime.has('title', 'en', { keyset: 'app' })).toBe(true)
-    expect(runtime.has('title', 'en', { keyset: 'other' })).toBe(true)
-    expect(runtime.render({
+    expect(await runtime.has('title', 'en', { keyset: 'app' })).toBe(true)
+    expect(await runtime.has('title', 'en', { keyset: 'other' })).toBe(true)
+    expect(await runtime.render({
       key: 'nested.label',
       locale: 'en',
       keyset: 'app',
@@ -116,7 +117,7 @@ describe('fixture inputs', () => {
       text: 'Nested',
       missing: false,
     })
-    expect(runtime.render({
+    expect(await runtime.render({
       key: 'title',
       locale: 'fr',
       keyset: 'app',
@@ -127,7 +128,7 @@ describe('fixture inputs', () => {
   })
 
   it('resolves nuxt-i18n-micro route chunks before root chunks and falls back by locale', async () => {
-    const runtime = await nuxtI18nMicroAdapter.create({
+    const runtime = await createRuntime(nuxtI18nMicroAdapter, {
       sourceLocale: 'en',
       locales: ['en', 'fr'],
       fallbackLocale: 'en',
@@ -149,7 +150,7 @@ describe('fixture inputs', () => {
         },
       },
     })
-    expect(runtime.render({
+    expect(await runtime.render({
       key: 'routeOnly',
       locale: 'en',
       route: 'about',
@@ -157,7 +158,7 @@ describe('fixture inputs', () => {
       text: 'Route EN',
       missing: false,
     })
-    expect(runtime.render({
+    expect(await runtime.render({
       key: 'routeOnly',
       locale: 'fr',
       route: 'about',
@@ -165,7 +166,7 @@ describe('fixture inputs', () => {
       text: 'Route EN',
       missing: false,
     })
-    expect(runtime.render({
+    expect(await runtime.render({
       key: 'rootOnly',
       locale: 'fr',
       route: 'about',
@@ -173,7 +174,7 @@ describe('fixture inputs', () => {
       text: 'Root EN',
       missing: false,
     })
-    expect(runtime.render({
+    expect(await runtime.render({
       key: 'shared',
       locale: 'fr',
       route: 'about',
@@ -181,7 +182,7 @@ describe('fixture inputs', () => {
       text: 'Root FR',
       missing: false,
     })
-    expect(runtime.has('routeOnly', 'fr', { route: 'about' })).toBe(false)
-    expect(runtime.has('shared', 'fr', { route: 'about' })).toBe(true)
+    expect(await runtime.has('routeOnly', 'fr', { route: 'about' })).toBe(false)
+    expect(await runtime.has('shared', 'fr', { route: 'about' })).toBe(true)
   })
 })
