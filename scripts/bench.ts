@@ -115,12 +115,16 @@ async function generate(): Promise<void> {
     const text = await readFile(path, 'utf8')
     await writeFile(path, `${text}\n<i18n locale="en">\n{\n  "local20k0": "en local duplicate"\n}\n</i18n>\n`)
   }
-  // A global block read by a shared `$t` call.
+  // A global block read by a shared `$t` call, activated by the component's global composer.
   {
     const path = join(root, 'src/features/f30/Component30.vue')
     const text = await readFile(path, 'utf8')
+    const active = text.replace(
+      'const { t } = useI18n({ useScope: \'local\' })',
+      'const { t } = useI18n({ useScope: \'local\' })\nuseI18n({ useScope: \'global\' })',
+    )
     const globals = locales.map(locale => `<i18n global locale="${locale}">\n{\n  "global30": "${locale} global 30"\n}\n</i18n>`).join('\n')
-    await writeFile(path, `${text.replace('</template>', '  <h2>{{ $t(\'global30\') }}</h2>\n</template>')}\n${globals}\n`)
+    await writeFile(path, `${active.replace('</template>', '  <h2>{{ $t(\'global30\') }}</h2>\n</template>')}\n${globals}\n`)
   }
 }
 
