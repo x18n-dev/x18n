@@ -96,6 +96,22 @@ const knownDivergences: readonly KnownDivergence[] = [
   }))),
   {
     capability: 'plural',
+    runtime: 'gravity-ui-i18n',
+    caseId: 'plural-gravity-ui-i18n-zero-en',
+    reason: 'Gravity UI selects the `zero` plural form for count 0 even when the locale has no zero category, while x18n reports the CLDR categories of the locale.',
+    expectedMatches: 'x18n',
+    issue: trackingIssue,
+  },
+  {
+    capability: 'keysets',
+    runtime: 'gravity-ui-i18n',
+    caseId: 'keysets-gravity-ui-i18n-nesting-reference',
+    reason: 'x18n keeps a `$t{keyset::key}` nesting reference as literal message text, while Gravity UI resolves it to another keyset at format time.',
+    expectedMatches: 'x18n',
+    issue: trackingIssue,
+  },
+  {
+    capability: 'plural',
     runtime: 'next-international',
     caseId: 'plural-next-international-zero',
     reason: 'next-international selects the `#zero` form whenever count is 0 regardless of the locale CLDR categories, while x18n reports the CLDR categories of the locale.',

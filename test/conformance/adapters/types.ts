@@ -42,6 +42,8 @@ export interface RenderQuery extends LookupOptions {
   readonly key: string
   readonly locale: string
   readonly params?: Readonly<Record<string, ParamValue>> | undefined
+  /** Select the ordinal plural category, for runtimes with ordinal suffixes. */
+  readonly ordinal?: boolean | undefined
 }
 
 export interface RenderResult {

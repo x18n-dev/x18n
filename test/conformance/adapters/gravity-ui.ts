@@ -1,7 +1,39 @@
+import type { KeysData, KeysetData, PluralValue } from '@gravity-ui/i18n'
 import type { Fixture, LookupOptions, RenderQuery, RenderResult, RuntimeAdapter, RuntimeInstance } from './types'
 import { I18N } from '@gravity-ui/i18n'
-import { flattenMessages } from './shared'
+import { isRecord } from './shared'
 import { packageVersion } from './version'
+
+const pluralForms = new Set([
+  'zero',
+  'one',
+  'two',
+  'few',
+  'many',
+  'other',
+])
+
+function isPluralValue(value: unknown): value is PluralValue {
+  if (!isRecord(value))
+    return false
+  const entries = Object.entries(value)
+  return entries.length > 0 && entries.every(([key, form]) => pluralForms.has(key) && typeof form === 'string')
+}
+
+function flattenGravityMessages(tree: unknown, prefix = '', out: KeysData = {}): KeysData {
+  if (!isRecord(tree))
+    return out
+  for (const [key, value] of Object.entries(tree)) {
+    const id = prefix
+      ? `${prefix}.${key}`
+      : key
+    if (typeof value === 'string' || isPluralValue(value))
+      out[id] = value
+    else if (isRecord(value))
+      flattenGravityMessages(value, id, out)
+  }
+  return out
+}
 
 function gravityPlaceholders(message: string): string[] {
   const i18n = new I18N()
@@ -28,14 +60,14 @@ function gravityPlaceholders(message: string): string[] {
   return [...names].sort()
 }
 
-function keysetsOf(fixture: Fixture, locale: string): Record<string, Record<string, string>> {
+function keysetsOf(fixture: Fixture, locale: string): KeysetData {
   const groups = fixture.keysets?.[locale]
-  const keysets: Record<string, Record<string, string>> = {
-    default: flattenMessages(fixture.messages[locale] ?? {}),
+  const keysets: KeysetData = {
+    default: flattenGravityMessages(fixture.messages[locale] ?? {}),
   }
   if (groups) {
     for (const [name, tree] of Object.entries(groups))
-      keysets[name] = flattenMessages(tree)
+      keysets[name] = flattenGravityMessages(tree)
   }
   return keysets
 }

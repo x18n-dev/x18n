@@ -154,6 +154,9 @@ export const i18nextAdapter: RuntimeAdapter = {
           const resolved = queryKey(query.key, query.keyPrefix, options.keySeparator)
           const text = String(instance.t(resolved, {
             ...query.params,
+            ...(query.ordinal
+              ? { ordinal: true }
+              : {}),
             lng: query.locale,
             ns: namespace,
           }))
