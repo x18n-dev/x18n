@@ -40,4 +40,41 @@ describe('polyglot lookup cases', () => {
       runtimeValue: observed.text,
     })
   })
+
+  it('selects singular and plural forms from a polyglot plural phrase', async () => {
+    const message = '%{smart_count} item |||| %{smart_count} items'
+    const fixture = {
+      sourceLocale: 'en',
+      locales: ['en'],
+      fallbackLocale: false as const,
+      messages: {
+        en: { items: message },
+      },
+      files: {
+        'locales/en.json': json({ items: message }),
+      },
+    }
+    const project = await fixtureProject(polyglotAdapter, fixture)
+    const runtime = await polyglotAdapter.create(fixture)
+    const singular = runtime.render({
+      key: 'items',
+      locale: 'en',
+      params: { smart_count: 1 },
+    })
+    const plural = runtime.render({
+      key: 'items',
+      locale: 'en',
+      params: { smart_count: 2 },
+    })
+    expectConformance({
+      capability: 'plural',
+      runtime: polyglotAdapter.id,
+      version: polyglotAdapter.version,
+      caseId: 'plural-polyglot-forms',
+      detail: 'singular and plural polyglot forms',
+      expected: ['1 item', '2 items'],
+      x18n: project.message('items', 'en')?.value,
+      runtimeValue: [singular.text, plural.text],
+    })
+  })
 })

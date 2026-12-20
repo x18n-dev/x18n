@@ -96,6 +96,22 @@ const knownDivergences: readonly KnownDivergence[] = [
   }))),
   {
     capability: 'plural',
+    runtime: 'polyglot',
+    caseId: 'plural-polyglot-forms',
+    reason: 'x18n keeps the raw plural phrase text, while polyglot splits it on `||||` and selects a form from smart_count.',
+    expectedMatches: 'runtime',
+    issue: trackingIssue,
+  },
+  {
+    capability: 'plural',
+    runtime: 'vue-i18n',
+    caseId: 'plural-vue-i18n-pipe-forms',
+    reason: 'x18n keeps the raw pipe plural message text, while vue-i18n compiles and selects one plural form at format time.',
+    expectedMatches: 'runtime',
+    issue: trackingIssue,
+  },
+  {
+    capability: 'plural',
     runtime: 'gravity-ui-i18n',
     caseId: 'plural-gravity-ui-i18n-zero-en',
     reason: 'Gravity UI selects the `zero` plural form for count 0 even when the locale has no zero category, while x18n reports the CLDR categories of the locale.',
