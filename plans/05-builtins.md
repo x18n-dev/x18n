@@ -112,7 +112,7 @@ Detection uses the dependencies listed. "Parity" means the i18n-ally framework w
 
 ### Runtime conformance
 
-The conformance suite in `test/conformance/` checks a preset's message and lookup behavior against the real runtime package. The adapters are the manifest of covered runtimes and tested baseline majors. Each case stores a normative expected result, and the suite asserts both layers independently: x18n equals the expected result and x18n equals the runtime observation. Baseline versions are pinned exactly in the `runtime` catalog; compatibility matrices are separate. Failures print the layer classification and resolved runtime version.
+The conformance suite in `test/conformance/` checks a preset's message and lookup behavior against the real runtime package. The adapters are the manifest of covered runtimes and tested baseline majors. Each case stores a normative expected result, and the suite asserts both layers independently: x18n equals the expected result and x18n equals the runtime observation. Baseline versions are pinned exactly in the `runtime` catalog; testing other runtime versions happens in separate upgrade runs. Failures print the layer classification and resolved runtime version.
 
 | Preset | Runtime package | Baseline major | Coverage |
 | --- | --- | --- | --- |
