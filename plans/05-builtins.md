@@ -74,7 +74,7 @@ Detection uses the dependencies listed. "Parity" means the i18n-ally framework w
 
 | Preset | Detect | Adds | Tier |
 | --- | --- | --- | --- |
-| `vue-i18n` | vue-i18n, vuex-i18n, @intlify/*, petite-vue-i18n | `$t`, `t`, `tc`, `te`, `d`, `n`, `v-t`, `<i18n-t>`, `useI18n` factory, linked messages `@:key`, literal interpolation `{'@'}` and `\@`, `sfc-blocks` | 1 |
+| `vue-i18n` | vue-i18n, vuex-i18n, @intlify/*, petite-vue-i18n | `$t`, `t`, `tc`, `te`, `d`, `n`, `v-t`, `<i18n-t>`, `useI18n` factory, linked messages `@:key`, literal interpolation `{'@'}` and `\@`, `sfc-blocks`, static SFC component graph for parent scopes, mixed block activation and legacy component `i18n` options | 1 |
 | `nuxt-i18n` | @nuxtjs/i18n | `vue-i18n` + Nuxt `langDir` from `nuxt.config` when static, `i18n/locales` default | 1 |
 | `nuxt-i18n-micro` | nuxt-i18n-micro | `$t`, `$ts`, `$tc`, `$has`, `useI18n` / `useNuxtApp` factories, `translationDir` from `nuxt.config` (`locales` default), page files as `pages.{route}` keys that a page component's usages prefer over global keys | 2 |
 | `i18next` | i18next | `t`, the selector form `t($ => $.a.b)`, namespaces `ns:key` (folder namespaces keep `/`), plural and context suffixes, `{{x}}` placeholders; reads an i18next-cli `i18next.config.*` statically (locales, output pattern, namespaces, extra calls, ignore) | 1 |
@@ -116,7 +116,7 @@ The conformance suite in `test/conformance/` checks a preset's message and looku
 
 | Preset | Runtime package | Baseline major | Coverage |
 | --- | --- | --- | --- |
-| `vue-i18n` | `vue-i18n` (parser from `@intlify/message-compiler`) | 11 | Real vue-i18n runtime, including component scope cases |
+| `vue-i18n` | `vue-i18n` (parser from `@intlify/message-compiler`) | 11 | Real vue-i18n runtime, including component scope cases, static parent scopes, mixed block activation and legacy component options |
 | `nuxt-i18n` | `vue-i18n` | 11 | Alias: vue-i18n engine only; Nuxt config, routing and SFC blocks are not executed |
 | `i18next` | `i18next` | 27 | Real i18next engine; namespace, fallbackNS and keyPrefix cases |
 | `react-i18next`, `svelte-i18next`, `angular-i18next` | `i18next` | 27 | Alias: base i18next engine only; React, Svelte and Angular bindings, providers and templates are not covered |
