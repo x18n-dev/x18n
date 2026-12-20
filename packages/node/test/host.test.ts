@@ -111,6 +111,26 @@ describe('createNodeHost', () => {
     expect(await next.cache!.get('translate:a')).toBe('Speichern')
   })
 
+  it('preserves set and prune calls that arrive while flush is writing to disk', async () => {
+    const seed = createNodeHost(root)
+    await seed.cache!.set('scan:stale', 'old')
+    await seed.flush()
+
+    const host = createNodeHost(root)
+    await host.cache!.set('k1', 'v1')
+    // Start flush, then immediately enqueue another set and a prune while mkdir/writeFile are awaiting.
+    const flushing = host.flush()
+    await host.cache!.set('k2', 'v2')
+    await host.cache!.prune!('scan:')
+    await flushing
+    await host.flush()
+
+    const next = createNodeHost(root)
+    expect(await next.cache!.get('k1')).toBe('v1')
+    expect(await next.cache!.get('k2')).toBe('v2')
+    expect(await next.cache!.get('scan:stale')).toBeUndefined()
+  })
+
   it('skips rewriting the disk cache when prune finds no stale entries and nothing changed', async () => {
     const cacheDir = join(root, '.cache')
     const seed = createNodeHost(root, { cacheDir })
