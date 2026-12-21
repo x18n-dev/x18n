@@ -18,7 +18,7 @@ export function nuxtI18n(options: VueI18nOptions = {}): Preset {
   return {
     name: 'nuxt-i18n',
     plugins: [
-      ...vueI18nPlugins(options, context => scopes.get(context.host.root)),
+      ...vueI18nPlugins(options, root => scopes.get(root)),
       {
         name: 'x18n:nuxt-i18n',
         async config(draft, ctx) {

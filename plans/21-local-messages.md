@@ -88,9 +88,10 @@ The layer is a property of the **resource**, not of the usage:
   block therefore never merges into the shared messages.
 - `useScope: 'parent'` resolves a call to the nearest ancestor component's composer (an ancestor with a local scope),
   and to the global composer when no ancestor has one (`NOT_FOUND_PARENT_SCOPE` in dev). A component with `parent` scope
-  creates no composer of its own, so its own block is not registered and stays an unread message set of its file. Which
-  ancestor a call reads is the component tree, a non-goal here: a `parent` call reads the shared layer, so a key that
-  only an ancestor's local block holds is reported missing.
+  creates no composer of its own, so its own block is not registered and stays an unread message set of its file. The
+  vue-i18n preset builds a static component graph from SFC imports and template component usage: when that graph is
+  complete, a `parent` call binds to the nearest ancestor file layer whose component registers a local composer, and
+  otherwise it reads the shared layer conservatively.
 - `global` and `isolated` never register the component's own block either, so its messages stay the component's own and
   a call on those scopes reads another composer instead, which leaves the block unused. That is the truth.
 - A locale file on disk is always a global layer resource.
@@ -213,6 +214,7 @@ Lookup costs one extra map read, only for calls on the file layer. Memory grows 
 Two things must hold:
 
 - **Invalidation stays per file.** Analysis recomputes from dependency versions. A block change MUST invalidate the file's own table and the keys it touches, not the whole analysis. Without that, the 50 ms budget is gone.
+- **Preset usage bindings are project-dependent.** A call can bind to another file's layer through `bindUsage`; a source, deletion or resource change re-resolves the files whose usages are project-dependent. Parsed Vue component graph entries are cached per file, so unchanged SFCs are not re-parsed, but a change still rebuilds graph edges and re-resolves dependent usages across the project. Splitting that invalidation by target file is a follow-up.
 - **The bench fixture must grow.** Today it writes 2500 `.vue` files with `useI18n()` and no `<i18n>` block, so the file layer is empty and this code path is never measured. Add a set of components with blocks, for example 500 components with 10 local keys each, or the gate measures nothing new.
 
 One implementation rule: lookup is two map reads. A loop over the resources of a locale inside a read path would break the UI and completion budgets at once.
@@ -286,24 +288,27 @@ Known limits, each a follow-up:
   offers. A dynamic, subtree, derived or referenced key still marks every layer of the spelling as used, because those
   reach a key without naming its layer.
 - A block always reads as the component's own message set; the composer a call reads follows `useScope`, and a value
-  that cannot be read stays `global`. A `global`, `isolated` or `parent` block is reported unused when nothing else reads it.
+  that cannot be read stays `global`. A `global` block is a resource only when its component's static composer setup
+  activates it (an explicit global composer, default global scope without a local block, or the legacy mixin); a
+  `global`, `isolated` or `parent` block is reported unused when nothing else reads it.
 - An inline block has no history (its position in old file versions is unknown), so it is absent from the change groups
   and the hover's changed marks. Coverage's `outdated` stays per key, even when only one layer is stale.
 - The Options API instance is read from the entry file that calls `createI18n`, with a textual test for `legacy: false`.
   A project that builds its instance somewhere else keeps the Composition API reading: a `$t` call in a component with a
   block is then a shared call.
-- `useScope: 'parent'` calls read as the shared layer, since which ancestor composer they resolve to is the component
-  tree. A key that only an ancestor's local block holds is therefore reported missing, and a parent-scope component's own
-  `<i18n>` block is never read (vue-i18n does not register it). The component tree would settle both, and it is a
-  non-goal.
+- `useScope: 'parent'` calls resolve through the static component graph where SFC imports and template usage make the
+  ancestor chain complete. Dynamic components, router views, mixins and runtime composer options leave the call on the
+  shared layer conservatively, so a key that only an ancestor's local block holds is reported missing there. A
+  parent-scope component's own `<i18n>` block is never read (vue-i18n does not register it).
 - The resource index is rebuilt as a whole when one of its blocks changes, so the cost of a block edit follows the size
   of the project rather than the size of the file.
 
 ## Non-goals
 
 - No evaluation of runtime values. A composer received from a composable, a variable, or an object built at runtime is not read.
-- No tracking of which component renders which child, which is why `useScope: 'parent'` reads as the shared layer. Only the
-  calling file matters.
+- No runtime component resolution. The preset tracks static SFC imports and template component usage for parent scope,
+  mixed block activation and legacy component options, while dynamic components, router views, mixins and runtime
+  composers stay conservative divergences.
 - No custom named scope that another file can address by name. Every library that offers that shape does it with a namespace, which already exists.
 - No change to the `src` rule beyond D5 and the multi-host update in D54.
 

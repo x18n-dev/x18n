@@ -1,31 +1,74 @@
-import type { CallSpec, ConfigContext, ConfigDraft, FinderContext, KeyContext, Plugin } from '@x18n/core'
+import type { CallSpec, ConfigContext, ConfigDraft, KeyContext, Plugin, ResolvedConfig } from '@x18n/core'
 // Detection and syntax adapted from i18n-ally (MIT), src/frameworks/*
 import type { SfcBlocksOptions } from '../../finders/sfc-blocks'
 import type { VueI18nOptions } from './index'
 import { createLibraryPlugin } from '@x18n/core'
 import { sfcBlocks } from '../../finders/sfc-blocks'
 import { braces, linked, messageLiteral } from '../../placeholders'
+import { buildVueComponentGraph, globalBlockActive, hasLocalBlock, resolveParentScope } from './graph'
+import { vueI18nLegacyOptions } from './legacy-options'
 
 const globalAttribute = /^(?:true)?$/i
+
+interface VueI18nProjectState {
+  readonly legacy: boolean
+  readonly rootPaths: ReadonlySet<string>
+}
+
+interface VueComponentGraphCache {
+  revision: number
+  value: ReturnType<typeof buildVueComponentGraph>
+}
+
+function resolveSrc(from: string, src: string): string | undefined {
+  const parts = src.startsWith('/')
+    ? []
+    : from.split('/').slice(0, -1)
+  for (const part of src.split('/')) {
+    if (part === '..') {
+      if (parts.pop() === undefined)
+        return undefined
+    }
+    else if (part && part !== '.') {
+      parts.push(part)
+    }
+  }
+  return parts.join('/')
+}
 
 /**
  * The layer of one `<i18n>` block.
  *
  * A normal block is component-local; `<i18n global>` and every block under `globalSFCScope` target the shared layer.
- * vue-i18n's runtime activation of a global block beside local blocks can depend on the composer setup, which is a
- * documented divergence; the resource layer still records where the block writes.
+ * A global block is a resource only when the component's static composer setup activates it; an inactive block is skipped.
  */
 function blockLayer(
   options: VueI18nOptions,
-  scopeOf?: (context: FinderContext) => boolean | undefined,
+  projectOf: (config: ResolvedConfig) => VueI18nProjectState,
+  scopeOf?: (root: string) => boolean | undefined,
 ): NonNullable<SfcBlocksOptions['layerOf']> {
-  return (_scripts, block, context) => {
+  return (scripts, block, context) => {
+    const allGlobal = (options.globalSFCScope ?? scopeOf?.(context.host.root)) === true
     const attr = block.attrs.global
-    if (attr !== undefined && (attr === true || globalAttribute.test(attr)))
+    const isGlobal = attr !== undefined && (attr === true || globalAttribute.test(attr))
+    const project = projectOf(context.config)
+    if (isGlobal || allGlobal) {
+      if (project.legacy)
+        return 'global'
+      const componentHasLocal = hasLocalBlock(block.componentBlocks?.map(item => ({
+        tag: item.tag,
+        attrs: item.attrs,
+      })) ?? [], allGlobal)
+      return globalBlockActive(scripts.map((content, index) => ({ content, lang: block.scriptLangs?.[index] })), {
+        hasLocalBlock: componentHasLocal,
+        legacy: false,
+      })
+        ? 'global'
+        : false
+    }
+    if (project.legacy && block.path !== undefined && project.rootPaths.has(block.path))
       return 'global'
-    return (options.globalSFCScope ?? scopeOf?.(context)) === true
-      ? 'global'
-      : 'file'
+    return 'file'
   }
 }
 
@@ -48,15 +91,38 @@ const entryFiles = [
 /**
  * Whether the project builds the Options API instance, which is `createI18n` without `legacy: false`. There a component
  * reads its own `<i18n>` block through `$t`, and one without a composer call resolves it through its `$i18n`.
+ * Also reads statically mounted root components so a root component's messages merge into the shared layer.
  */
-async function legacyInstance(host: ConfigContext['host']): Promise<boolean> {
+async function legacyProjectInfo(host: ConfigContext['host']): Promise<{ readonly legacy: boolean, readonly rootPaths: ReadonlySet<string> }> {
+  let legacy = false
+  let foundInstance = false
+  const rootPaths = new Set<string>()
   for (const path of entryFiles) {
     const text = await host.readFile(path)
-    if (text === undefined || !text.includes('createI18n'))
+    if (text === undefined)
       continue
-    return !/legacy\s*:\s*false/.test(text)
+    if (!foundInstance && text.includes('createI18n')) {
+      foundInstance = true
+      legacy = !/legacy\s*:\s*false/.test(text)
+    }
+    const imports = new Map<string, string>()
+    for (const match of text.matchAll(/import\s+([A-Za-z_$][\w$]*)\s+from\s+['"]([^'"]+)['"]/g)) {
+      const resolved = resolveSrc(path, match[2]!)
+      if (resolved === undefined)
+        continue
+      const target = resolved.endsWith('.vue')
+        ? resolved
+        : `${resolved}.vue`
+      if (target === resolved || await host.readFile(target) !== undefined)
+        imports.set(match[1]!, target)
+    }
+    for (const match of text.matchAll(/(?:createApp|createSSRApp)\s*\(\s*(?:h\s*\(\s*)?([A-Za-z_$][\w$]*)/g)) {
+      const target = imports.get(match[1]!)
+      if (target !== undefined)
+        rootPaths.add(target)
+    }
   }
-  return false
+  return { legacy, rootPaths }
 }
 
 type Piece = { segment: string, end: number } | undefined
@@ -150,14 +216,21 @@ const vueI18nParams: NonNullable<CallSpec['params']> = {
 
 const vueI18nCalls: CallSpec[] = [
   {
+    // Options API component instance APIs; legacy mode maps these to the component block.
     callee: [
       '$t',
+      '$tc',
+      '$i18n.t',
+      '$i18n.tc',
+    ],
+    params: vueI18nParams,
+  },
+  {
+    callee: [
       't',
       'tc',
-      '$tc',
       'i18n.t',
       'i18n.global.t',
-      '$i18n.t',
       'i18n.tc',
     ],
     params: vueI18nParams,
@@ -165,22 +238,34 @@ const vueI18nCalls: CallSpec[] = [
   {
     // `te` answers whether a key exists, so it renders nothing and takes no message params.
     callee: [
-      'te',
       '$te',
+      '$i18n.te',
+    ],
+    text: false,
+  },
+  {
+    callee: [
+      'te',
       'i18n.te',
       'i18n.global.te',
-      '$i18n.te',
     ],
     text: false,
   },
   {
     // `tm` returns the messages under the key, such as a list: they count as used, and none of them is the text.
     callee: [
-      'tm',
       '$tm',
+      '$i18n.tm',
+    ],
+    params: vueI18nParams,
+    subtree: true,
+    text: false,
+  },
+  {
+    callee: [
+      'tm',
       'i18n.tm',
       'i18n.global.tm',
-      '$i18n.tm',
     ],
     params: vueI18nParams,
     subtree: true,
@@ -223,10 +308,40 @@ const vueI18nCalls: CallSpec[] = [
   },
 ]
 
+const legacyFileCallees = new Set([
+  '$t',
+  '$tc',
+  '$te',
+  '$tm',
+  '$i18n.t',
+  '$i18n.tc',
+  '$i18n.te',
+  '$i18n.tm',
+  'this.$t',
+  'this.$tc',
+  'this.$te',
+  'this.$tm',
+  'this.$i18n.t',
+  'this.$i18n.tc',
+  'this.$i18n.te',
+  'this.$i18n.tm',
+])
+
+const projectStateKey = Symbol('x18n:vue-i18n-project-state')
+
+function stateOf(config: ResolvedConfig): VueI18nProjectState | undefined {
+  // SAFETY: the preset attaches the state as an enumerable symbol on its config draft; core copies it onto the frozen config.
+  return Object.getOwnPropertyDescriptor(config, projectStateKey)?.value as VueI18nProjectState | undefined
+}
+
 export function vueI18nPlugins(
   options: VueI18nOptions = {},
-  scopeOf?: (context: FinderContext) => boolean | undefined,
+  scopeOf?: (root: string) => boolean | undefined,
 ): Plugin[] {
+  const projectOf = (config: ResolvedConfig): VueI18nProjectState => stateOf(config) ?? {
+    legacy: false,
+    rootPaths: new Set(),
+  }
   return [
     createLibraryPlugin({
       name: 'x18n:vue-i18n',
@@ -263,8 +378,21 @@ export function vueI18nPlugins(
     }),
     {
       name: 'x18n:vue-i18n-legacy',
+      localeFinders: [
+        vueI18nLegacyOptions(projectOf),
+      ],
       async config(draft: ConfigDraft, ctx) {
-        if (!await legacyInstance(ctx.host))
+        const info = await legacyProjectInfo(ctx.host)
+        const state: VueI18nProjectState = {
+          legacy: info.legacy,
+          rootPaths: info.rootPaths,
+        }
+        Object.defineProperty(draft, projectStateKey, {
+          value: state,
+          enumerable: true,
+          configurable: true,
+        })
+        if (!info.legacy)
           return
         // `$t` in a component of the Options API instance reads the block that component declares.
         draft.usage = {
@@ -275,7 +403,7 @@ export function vueI18nPlugins(
             const callees = [
               call.callee,
             ].flat()
-            if (!callees.some(name => name === '$t' || name === 'this.$t'))
+            if (!callees.every(name => legacyFileCallees.has(name)))
               return call
             return {
               ...call,
@@ -283,6 +411,41 @@ export function vueI18nPlugins(
             }
           }),
         }
+      },
+    },
+    // A static component graph resolves parent scope where imports and template usage make the tree complete.
+    {
+      name: 'x18n:vue-i18n-component-scope',
+      bindUsage(candidate, ctx) {
+        if (candidate.layerOption !== 'parent')
+          return undefined
+        const cache = ctx.cache.get<VueComponentGraphCache>('vue-i18n:component-graph', () => ({
+          revision: -1,
+          value: undefined,
+        }))
+        let graph = cache.revision === ctx.revision
+          ? cache.value
+          : undefined
+        if (cache.revision !== ctx.revision) {
+          const allBlocksGlobal = (options.globalSFCScope ?? scopeOf?.(ctx.host.root)) === true
+          graph = buildVueComponentGraph({
+            paths: ctx.sourcePaths(),
+            text: ctx.text,
+            allBlocksGlobal,
+            previous: cache.value,
+          })
+          cache.revision = ctx.revision
+          cache.value = graph
+        }
+        const target = graph
+          ? resolveParentScope(graph, ctx.path)
+          : undefined
+        return target === undefined
+          ? { layer: 'global' }
+          : {
+              layer: 'file',
+              file: target,
+            }
       },
     },
     // A local composer walks the whole locale fallback chain in the file layer before the global composer.
@@ -311,7 +474,7 @@ export function vueI18nPlugins(
     },
     // vue-i18n passes `n` and `count` to plural messages.
     sfcBlocks({
-      layerOf: blockLayer(options, scopeOf),
+      layerOf: blockLayer(options, projectOf, scopeOf),
     }),
   ]
 }

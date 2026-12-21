@@ -1,0 +1,618 @@
+import type { ElementNode, TemplateChildNode } from '@vue/compiler-core'
+import type { Node, ObjectExpression, Program } from 'oxc-parser'
+import { loadedParser } from '../../scanners/shared/js'
+import { loadedVueParser, parseSfc } from '../../scanners/shared/vue-compiler'
+
+type ComposerScope = 'local' | 'global' | 'parent' | 'isolated' | 'unknown'
+
+interface ComponentBehavior {
+  readonly registersLocal: boolean
+  readonly composerUnknown: boolean
+  readonly activatesGlobalBlock: boolean
+}
+
+const globalAttribute = /^(?:true)?$/i
+const vueBuiltins = new Set([
+  'transition',
+  'transition-group',
+  'transitiongroup',
+  'keep-alive',
+  'keepalive',
+  'teleport',
+  'suspense',
+  'i18n-t',
+  'i18n',
+])
+
+function isNode(value: unknown): value is Node {
+  return value !== null && typeof value === 'object' && typeof (value as { readonly type?: unknown }).type === 'string'
+}
+
+function walkNode(value: unknown, visit: (node: Node) => void): void {
+  if (Array.isArray(value)) {
+    for (const item of value)
+      walkNode(item, visit)
+    return
+  }
+  if (!isNode(value))
+    return
+  visit(value)
+  for (const [key, child] of Object.entries(value)) {
+    if (key === 'loc' || key === 'range' || key === 'start' || key === 'end' || key === 'type')
+      continue
+    walkNode(child, visit)
+  }
+}
+
+function unwrapNode(node: Node): Node {
+  let current = node
+  while (current.type === 'TSAsExpression' || current.type === 'TSSatisfiesExpression' || current.type === 'TSNonNullExpression' || current.type === 'ParenthesizedExpression') {
+    if (!('expression' in current))
+      break
+    current = current.expression
+  }
+  return current
+}
+
+function stringValue(node: Node): string | undefined {
+  const value = unwrapNode(node)
+  if (value.type === 'Literal' && typeof value.value === 'string')
+    return value.value
+  return undefined
+}
+
+function propertyKey(property: Node): string | undefined {
+  if (property.type !== 'Property' || property.computed)
+    return undefined
+  const key = property.key
+  if (key.type === 'Identifier')
+    return key.name
+  if (key.type === 'Literal' && typeof key.value === 'string')
+    return key.value
+  return undefined
+}
+
+function objectProperty(object: ObjectExpression, name: string): Node | undefined {
+  for (const property of object.properties) {
+    if (property.type === 'Property' && propertyKey(property) === name)
+      return property.value
+  }
+  return undefined
+}
+
+function hasDynamicKeys(object: ObjectExpression): boolean {
+  return object.properties.some(property => property.type === 'SpreadElement' || (property.type === 'Property' && property.computed))
+}
+
+function scopeOfCall(args: readonly Node[], hasLocalBlock: boolean): ComposerScope {
+  const first = args[0]
+  if (!first)
+    return hasLocalBlock ? 'local' : 'global'
+  const arg = unwrapNode(first)
+  if (arg.type !== 'ObjectExpression')
+    return 'unknown'
+  if (arg.properties.length === 0)
+    return hasLocalBlock ? 'local' : 'global'
+  const value = objectProperty(arg, 'useScope')
+  if (value !== undefined) {
+    const scope = stringValue(value)
+    return scope === 'local' || scope === 'global' || scope === 'parent' || scope === 'isolated'
+      ? scope
+      : 'unknown'
+  }
+  return hasDynamicKeys(arg)
+    ? 'unknown'
+    : 'local'
+}
+
+function behaviorOfScopes(scopes: readonly ComposerScope[]): ComponentBehavior {
+  const composerUnknown = scopes.includes('unknown')
+  return {
+    registersLocal: scopes.includes('local'),
+    composerUnknown,
+    activatesGlobalBlock: composerUnknown || scopes.includes('global'),
+  }
+}
+
+interface UseI18nReferences {
+  readonly callees: ReadonlySet<string>
+  readonly namespaces: ReadonlySet<string>
+}
+
+function useI18nReferences(programs: readonly Program[]): UseI18nReferences {
+  const callees = new Set(['useI18n'])
+  const namespaces = new Set<string>()
+  for (const program of programs) {
+    for (const statement of program.body) {
+      if (statement.type !== 'ImportDeclaration' || statement.source.value !== 'vue-i18n')
+        continue
+      for (const specifier of statement.specifiers) {
+        if (specifier.type === 'ImportNamespaceSpecifier') {
+          namespaces.add(specifier.local.name)
+          continue
+        }
+        if (specifier.type !== 'ImportSpecifier')
+          continue
+        const imported = specifier.imported.type === 'Identifier'
+          ? specifier.imported.name
+          : specifier.imported.value
+        if (imported === 'useI18n')
+          callees.add(specifier.local.name)
+      }
+    }
+  }
+  return { callees, namespaces }
+}
+
+function isUseI18nCallee(callee: Node, references: UseI18nReferences): boolean {
+  if (callee.type === 'Identifier')
+    return references.callees.has(callee.name)
+  if (callee.type !== 'MemberExpression' || callee.object.type !== 'Identifier' || !references.namespaces.has(callee.object.name))
+    return false
+  const property = callee.property
+  if (property.type === 'Identifier')
+    return property.name === 'useI18n'
+  return property.type === 'Literal' && property.value === 'useI18n'
+}
+
+function analyzePrograms(programs: readonly Program[], hasLocalBlock: boolean): ComponentBehavior {
+  const references = useI18nReferences(programs)
+  const scopes: ComposerScope[] = []
+  for (const program of programs) {
+    walkNode(program, (node) => {
+      if (node.type !== 'CallExpression' || !isUseI18nCallee(node.callee, references))
+        return
+      scopes.push(scopeOfCall(node.arguments as readonly Node[], hasLocalBlock))
+    })
+  }
+  return behaviorOfScopes(scopes)
+}
+
+const renderHelpers = new Set(['h', 'createVNode', 'jsx', 'jsxDEV'])
+
+/** Scripts that create components outside a template cannot feed template edges into the static graph. */
+function hasRenderComponentCreation(programs: readonly Program[]): boolean {
+  let found = false
+  for (const program of programs) {
+    walkNode(program, (node) => {
+      if (found)
+        return
+      if (node.type === 'JSXElement' || node.type === 'JSXFragment' || (node.type === 'CallExpression' && node.callee.type === 'Identifier' && renderHelpers.has(node.callee.name)))
+        found = true
+    })
+  }
+  return found
+}
+
+function parsePrograms(parseJs: NonNullable<ReturnType<typeof loadedParser>>, scripts: readonly { readonly content: string, readonly lang: string | undefined }[]): { readonly programs: Program[], readonly complete: boolean } {
+  const programs: Program[] = []
+  let complete = true
+  for (const script of scripts) {
+    const extension = script.lang === 'tsx' || script.lang === 'jsx'
+      ? 'tsx'
+      : script.lang === 'ts'
+        ? 'ts'
+        : 'js'
+    const parsed = parseJs(`script.${extension}`, script.content, {
+      sourceType: 'module',
+      range: false,
+    })
+    if (parsed.errors.length > 0)
+      complete = false
+    programs.push(parsed.program)
+  }
+  return { programs, complete }
+}
+
+/** Whether a component's global SFC block is merged into the global composer under its static composer calls. */
+export function globalBlockActive(scripts: readonly { readonly content: string, readonly lang: string | undefined }[], options: {
+  readonly hasLocalBlock: boolean
+  readonly legacy: boolean
+}): boolean {
+  if (options.legacy)
+    return true
+  const parseJs = loadedParser()
+  if (!parseJs)
+    return true
+  const { programs, complete } = parsePrograms(parseJs, scripts)
+  // A script that cannot be parsed could build a global composer; keep the block instead of dropping messages.
+  if (!complete)
+    return true
+  return analyzePrograms(programs, options.hasLocalBlock).activatesGlobalBlock
+}
+
+/** Whether a component has a local SFC block, given the project's globalSFCScope setting. */
+export function hasLocalBlock(blocks: readonly { readonly tag: string, readonly attrs: Readonly<Record<string, string | true>> }[], allBlocksGlobal: boolean): boolean {
+  if (allBlocksGlobal)
+    return false
+  return blocks.some((block) => {
+    if (block.tag !== 'i18n')
+      return false
+    const attr = block.attrs.global
+    return !(attr !== undefined && (attr === true || globalAttribute.test(attr)))
+  })
+}
+
+interface VueComponentNode {
+  readonly registersLocal: boolean
+  readonly composerUnknown: boolean
+}
+
+export interface VueComponentGraph {
+  readonly complete: boolean
+  readonly components: ReadonlyMap<string, VueComponentNode>
+  readonly parents: ReadonlyMap<string, ReadonlySet<string>>
+}
+
+function resolveImport(from: string, source: string, paths: ReadonlySet<string>): string | undefined {
+  const parts = source.startsWith('/')
+    ? []
+    : from.split('/').slice(0, -1)
+  for (const part of source.split('/')) {
+    if (part === '..') {
+      if (parts.pop() === undefined)
+        return undefined
+    }
+    else if (part && part !== '.') {
+      parts.push(part)
+    }
+  }
+  const base = parts.join('/')
+  if (paths.has(base))
+    return base
+  if (!base.endsWith('.vue') && paths.has(`${base}.vue`))
+    return `${base}.vue`
+  if (paths.has(`${base}/index.vue`))
+    return `${base}/index.vue`
+  return undefined
+}
+
+function optionsObjectOf(program: Program): ObjectExpression | undefined {
+  for (const statement of program.body) {
+    if (statement.type !== 'ExportDefaultDeclaration')
+      continue
+    const declaration = unwrapNode(statement.declaration as Node)
+    if (declaration.type === 'ObjectExpression')
+      return declaration
+    if (declaration.type === 'CallExpression') {
+      const first = declaration.arguments[0] as Node | undefined
+      const argument = first
+        ? unwrapNode(first)
+        : undefined
+      if (argument?.type === 'ObjectExpression')
+        return argument
+    }
+  }
+  return undefined
+}
+
+function defaultImportsOf(program: Program, path: string, paths: ReadonlySet<string>, complete: { value: boolean }): Map<string, string> {
+  const imports = new Map<string, string>()
+  for (const statement of program.body) {
+    if (statement.type !== 'ImportDeclaration' || typeof statement.source.value !== 'string')
+      continue
+    const source = statement.source.value
+    if (!source.startsWith('.') && !source.startsWith('/'))
+      continue
+    const resolves = source.endsWith('.vue') || source.includes('.vue/') || paths.has(resolveImport(path, source, paths) ?? '')
+    if (!resolves)
+      continue
+    const target = resolveImport(path, source, paths)
+    for (const specifier of statement.specifiers) {
+      if (specifier.type !== 'ImportDefaultSpecifier')
+        continue
+      if (!target) {
+        complete.value = false
+        continue
+      }
+      imports.set(specifier.local.name, target)
+    }
+  }
+  return imports
+}
+
+function registerComponentOption(object: ObjectExpression, imports: ReadonlyMap<string, string>, registered: Map<string, string>, complete: { value: boolean }): void {
+  for (const property of object.properties) {
+    if (property.type !== 'Property')
+      continue
+    const name = propertyKey(property)
+    const value = unwrapNode(property.value)
+    const target = name === undefined || value.type !== 'Identifier'
+      ? undefined
+      : imports.get(value.name)
+    if (name === undefined || target === undefined) {
+      complete.value = false
+      continue
+    }
+    registered.set(name, target)
+  }
+}
+
+function registerOptions(program: Program, imports: ReadonlyMap<string, string>, registered: Map<string, string>, complete: { value: boolean }): void {
+  const options = optionsObjectOf(program)
+  if (!options)
+    return
+  if (objectProperty(options, 'mixins') !== undefined || objectProperty(options, 'extends') !== undefined)
+    complete.value = false
+  const components = objectProperty(options, 'components')
+  if (components === undefined)
+    return
+  const object = unwrapNode(components)
+  if (object.type !== 'ObjectExpression') {
+    complete.value = false
+    return
+  }
+  registerComponentOption(object, imports, registered, complete)
+}
+
+function registrationMap(programs: readonly Program[], setup: boolean, imports: ReadonlyMap<string, string>, complete: { value: boolean }): Map<string, string> {
+  const registered = new Map<string, string>()
+  if (setup) {
+    for (const [name, target] of imports)
+      registered.set(name, target)
+  }
+  for (const program of programs)
+    registerOptions(program, imports, registered, complete)
+  return registered
+}
+
+function kebab(name: string): string {
+  return name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()
+}
+
+function matchTag(tag: string, registered: ReadonlyMap<string, string>): string | undefined {
+  const exact = registered.get(tag)
+  if (exact)
+    return exact
+  for (const [name, target] of registered) {
+    if (name.toLowerCase() === tag.toLowerCase() || kebab(name) === tag)
+      return target
+  }
+  return undefined
+}
+
+function isCustomComponentTag(tag: string): boolean {
+  const lower = tag.toLowerCase()
+  if (vueBuiltins.has(lower))
+    return false
+  return tag !== lower || tag.includes('-')
+}
+
+interface TemplateVisit {
+  readonly children: readonly TemplateChildNode[] | undefined
+  readonly owner: string
+}
+
+function visitTemplate(children: readonly TemplateChildNode[] | undefined, owner: string, visit: (node: ElementNode, owner: string) => TemplateVisit | undefined): void {
+  if (!children)
+    return
+  for (const child of children) {
+    if (typeof child !== 'object' || child.type !== 1)
+      continue
+    const next = visit(child, owner)
+    if (next)
+      visitTemplate(next.children, next.owner, visit)
+  }
+}
+
+interface GraphBuildState {
+  readonly parseJs: NonNullable<ReturnType<typeof loadedParser>>
+  readonly baseParse: NonNullable<ReturnType<typeof loadedVueParser>>
+  readonly paths: ReadonlySet<string>
+  readonly allBlocksGlobal: boolean
+}
+
+interface CachedComponent {
+  readonly text: string
+  readonly node: VueComponentNode
+  readonly edges: readonly (readonly [parent: string, child: string])[]
+  readonly complete: boolean
+}
+
+interface GraphCache {
+  readonly paths: readonly string[]
+  readonly allBlocksGlobal: boolean
+  readonly entries: ReadonlyMap<string, CachedComponent>
+}
+
+const graphCaches = new WeakMap<VueComponentGraph, GraphCache>()
+
+function templateOwner(element: ElementNode, owner: string, state: { readonly registered: ReadonlyMap<string, string>, readonly addEdge: (parent: string, child: string) => void, readonly complete: { value: boolean } }): string {
+  const tag = element.tag
+  if (tag === 'component') {
+    state.complete.value = false
+    return owner
+  }
+  const target = matchTag(tag, state.registered)
+  if (target) {
+    state.addEdge(owner, target)
+    return target
+  }
+  const lower = tag.toLowerCase()
+  if (vueBuiltins.has(lower) || (tag === lower && !tag.includes('-')))
+    return owner
+  if (!isCustomComponentTag(tag)) {
+    state.complete.value = false
+    return owner
+  }
+  state.complete.value = false
+  return owner
+}
+
+function parseComponent(path: string, text: string, state: GraphBuildState): CachedComponent {
+  const complete = { value: true }
+  const edges = new Map<string, readonly [parent: string, child: string]>()
+  const sfc = parseSfc(state.baseParse, text, { consume: true })
+  const { programs, complete: scriptsComplete } = parsePrograms(state.parseJs, sfc.scripts)
+  if (!scriptsComplete || sfc.templateUnsupported || hasRenderComponentCreation(programs))
+    complete.value = false
+  const localBlock = hasLocalBlock(sfc.customBlocks.map(block => ({
+    tag: block.type,
+    attrs: block.attrs,
+  })), state.allBlocksGlobal)
+  const behavior = analyzePrograms(programs, localBlock)
+  const imports = new Map<string, string>()
+  for (const program of programs) {
+    for (const [name, target] of defaultImportsOf(program, path, state.paths, complete))
+      imports.set(name, target)
+  }
+  const registered = registrationMap(programs, sfc.scripts.some(script => script.setup), imports, complete)
+  visitTemplate(sfc.templateChildren, path, (element, owner) => ({
+    children: element.children,
+    owner: templateOwner(element, owner, {
+      registered,
+      addEdge: (parent, child) => {
+        if (parent === child)
+          complete.value = false
+        else
+          edges.set(`${parent}\u0000${child}`, [parent, child])
+      },
+      complete,
+    }),
+  }))
+  return {
+    text,
+    node: {
+      registersLocal: behavior.registersLocal,
+      composerUnknown: behavior.composerUnknown,
+    },
+    edges: [
+      ...edges.values(),
+    ],
+    complete: complete.value,
+  }
+}
+
+/** Builds the static Vue component graph from SFC imports and template component usage. */
+export function buildVueComponentGraph(input: {
+  readonly paths: readonly string[]
+  readonly text: (path: string) => string | undefined
+  readonly allBlocksGlobal: boolean
+  readonly previous?: VueComponentGraph | undefined
+}): VueComponentGraph | undefined {
+  const parseJs = loadedParser()
+  const baseParse = loadedVueParser()
+  if (!parseJs || !baseParse)
+    return undefined
+  const paths = [
+    ...new Set(input.paths.filter(path => path.endsWith('.vue'))),
+  ].sort()
+  const previous = input.previous
+    ? graphCaches.get(input.previous)
+    : undefined
+  const reusable = previous !== undefined
+    && previous.allBlocksGlobal === input.allBlocksGlobal
+    && previous.paths.length === paths.length
+    && previous.paths.every((path, index) => path === paths[index])
+  const pathSet = new Set(paths)
+  const entries = new Map<string, CachedComponent>()
+  const state: GraphBuildState = {
+    parseJs,
+    baseParse,
+    paths: pathSet,
+    allBlocksGlobal: input.allBlocksGlobal,
+  }
+  let graphComplete = true
+  for (const path of paths) {
+    const text = input.text(path)
+    if (text === undefined) {
+      graphComplete = false
+      continue
+    }
+    const cached = reusable
+      ? previous.entries.get(path)
+      : undefined
+    const entry = cached !== undefined && cached.text === text
+      ? cached
+      : parseComponent(path, text, state)
+    entries.set(path, entry)
+    if (!entry.complete)
+      graphComplete = false
+  }
+  const components = new Map<string, VueComponentNode>()
+  const parents = new Map<string, Set<string>>()
+  for (const [path, entry] of entries)
+    components.set(path, entry.node)
+  for (const entry of entries.values()) {
+    for (const [parent, child] of entry.edges) {
+      let set = parents.get(child)
+      if (!set) {
+        set = new Set()
+        parents.set(child, set)
+      }
+      set.add(parent)
+    }
+  }
+  const graph: VueComponentGraph = {
+    complete: graphComplete,
+    components,
+    parents,
+  }
+  graphCaches.set(graph, {
+    paths,
+    allBlocksGlobal: input.allBlocksGlobal,
+    entries,
+  })
+  return graph
+}
+
+function ancestorTargets(graph: VueComponentGraph, path: string, visited: ReadonlySet<string>): Set<string | null> | undefined {
+  if (visited.has(path))
+    return undefined
+  const component = graph.components.get(path)
+  if (!component || component.composerUnknown)
+    return undefined
+  if (component.registersLocal)
+    return new Set([path])
+  const parents = graph.parents.get(path)
+  if (!parents || parents.size === 0)
+    return new Set([null])
+  const nextVisited = new Set(visited)
+  nextVisited.add(path)
+  const out = new Set<string | null>()
+  for (const parent of parents) {
+    const targets = ancestorTargets(graph, parent, nextVisited)
+    if (!targets)
+      return undefined
+    for (const target of targets)
+      out.add(target)
+  }
+  return out
+}
+
+const parentScopeCache = new WeakMap<VueComponentGraph, Map<string, string | undefined>>()
+
+/** The file layer host a `useScope: 'parent'` call in `path` reads, or undefined when the graph leaves it to the global layer. */
+export function resolveParentScope(graph: VueComponentGraph, path: string): string | undefined {
+  let cache = parentScopeCache.get(graph)
+  if (!cache) {
+    cache = new Map()
+    parentScopeCache.set(graph, cache)
+  }
+  if (cache.has(path))
+    return cache.get(path)
+  const result = resolveParentScopeUncached(graph, path)
+  cache.set(path, result)
+  return result
+}
+
+function resolveParentScopeUncached(graph: VueComponentGraph, path: string): string | undefined {
+  if (!graph.complete)
+    return undefined
+  const parents = graph.parents.get(path)
+  if (!parents || parents.size === 0)
+    return undefined
+  const visited = new Set([path])
+  const targets = new Set<string | null>()
+  for (const parent of parents) {
+    const result = ancestorTargets(graph, parent, visited)
+    if (!result)
+      return undefined
+    for (const target of result)
+      targets.add(target)
+  }
+  if (targets.size !== 1)
+    return undefined
+  const [target] = targets
+  return target ?? undefined
+}

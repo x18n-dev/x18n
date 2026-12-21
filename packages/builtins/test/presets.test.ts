@@ -2708,7 +2708,7 @@ describe('vue-i18n <i18n src> blocks', () => {
   it('reads a global block as global and a normal block as file in one component', async () => {
     const { project } = await createTestProject({
       'package.json': pkg('vue-i18n'),
-      'src/A.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('g') }}{{ t('l') }}</p></template>\n<i18n global locale="en">{ "g": "Global" }</i18n>\n<i18n locale="en">{ "l": "Local" }</i18n>\n`,
+      'src/A.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'global' })\n</script>\n<template><p>{{ t('g') }}{{ t('l') }}</p></template>\n<i18n global locale="en">{ "g": "Global" }</i18n>\n<i18n locale="en">{ "l": "Local" }</i18n>\n`,
     })
     expect(project.resources.filter(r => r.path === 'src/A.vue').map(r => [r.id, r.layer, r.file, r.hosts])).toEqual([
       [
@@ -2814,7 +2814,7 @@ describe('vue-i18n <i18n src> blocks', () => {
     const { project, files } = await createTestProject({
       'package.json': pkg('vue-i18n'),
       'locales/en.json': json({ dup: 'File', move: 'File move' }),
-      'src/A.vue': '<i18n global locale="en">{ "dup": "Block", "move": "Block move" }</i18n>\n',
+      'src/A.vue': '<script setup>\nimport { useI18n } from \'vue-i18n\'\nuseI18n({ useScope: \'global\' })\n</script>\n<i18n global locale="en">{ "dup": "Block", "move": "Block move" }</i18n>\n',
     })
     expect(project.analyze().diagnostics.filter(d => d.code === 'key-conflict').map(d => d.key)).toContain('dup')
     const blockResource = project.resources.find(r => r.path === 'src/A.vue' && r.layer === 'global')!

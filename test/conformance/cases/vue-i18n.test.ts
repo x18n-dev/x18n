@@ -171,7 +171,7 @@ async function renderVueApp(block: BlockKind, composer: ComposerKind): Promise<R
     legacy: false,
     locale: 'en',
     fallbackLocale: false,
-    messages: globalMessages,
+    messages: structuredClone(globalMessages),
     missingWarn: false,
     fallbackWarn: false,
   })
@@ -199,10 +199,11 @@ function x18nText(project: Project, path: string, key: string, locale: string): 
 function expectedFor(block: BlockKind, composer: ComposerKind, key: ProbeKey): string | undefined {
   const hasLocal = block === 'local' || block === 'mixed'
   const hasGlobalBlock = block === 'global' || block === 'mixed'
+  const globalBlockActive = hasGlobalBlock && (composer === 'global' || (composer === 'default' && !hasLocal))
   const globalLayer: Readonly<Record<ProbeKey, string | undefined>> = {
     globalOnly: 'Global only EN',
     localOnly: undefined,
-    globalBlockOnly: hasGlobalBlock ? 'Global block only EN' : undefined,
+    globalBlockOnly: globalBlockActive ? 'Global block only EN' : undefined,
     both: 'Global both EN',
   }
   if (composer === 'global' || composer === 'isolated')
@@ -324,7 +325,7 @@ describe('vue-i18n legacy Options API', () => {
 })
 
 describe('vue-i18n mixed component blocks', () => {
-  async function mixedProject(): Promise<Project> {
+  async function mixedProject(composer: 'default' | 'global'): Promise<Project> {
     const host = createMemoryHost({
       'package.json': JSON.stringify({
         dependencies: { 'vue': '*', 'vue-i18n': '*' },
@@ -332,7 +333,7 @@ describe('vue-i18n mixed component blocks', () => {
       'locales/en.json': '{}\n',
       'src/App.vue': `${vueApp({
         keys: ['localOnly'],
-        composer: 'default',
+        composer,
         blocks: localBlocks,
         globalBlocks,
       })}\n`,
@@ -402,8 +403,7 @@ describe('vue-i18n mixed component blocks', () => {
   }
 
   it('merges a global block only for an explicit global composer', async () => {
-    const project = await mixedProject()
-    const x18n = x18nText(project, 'src/Reader.vue', 'globalBlockOnly', 'en')
+    const defaultProject = await mixedProject('default')
     expectConformance({
       capability: 'scope',
       runtime: vueI18nAdapter.id,
@@ -411,9 +411,10 @@ describe('vue-i18n mixed component blocks', () => {
       caseId: 'scope-vue-i18n-mixed-global-block-default',
       detail: 'mixed local and global blocks with default local useI18n',
       expected: undefined,
-      x18n,
+      x18n: x18nText(defaultProject, 'src/Reader.vue', 'globalBlockOnly', 'en'),
       runtimeValue: await renderMixed('default'),
     })
+    const globalProject = await mixedProject('global')
     expectConformance({
       capability: 'scope',
       runtime: vueI18nAdapter.id,
@@ -421,7 +422,7 @@ describe('vue-i18n mixed component blocks', () => {
       caseId: 'scope-vue-i18n-mixed-global-block-global',
       detail: 'mixed local and global blocks with explicit global useI18n',
       expected: 'Global block only EN',
-      x18n,
+      x18n: x18nText(globalProject, 'src/Reader.vue', 'globalBlockOnly', 'en'),
       runtimeValue: await renderMixed('global'),
     })
   })

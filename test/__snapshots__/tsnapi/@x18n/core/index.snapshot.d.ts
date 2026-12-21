@@ -680,6 +680,7 @@ export interface Plugin {
   readonly reviewStores?: readonly ReviewStore[] | undefined;
   readonly normalizeKey?: ((_: string, _: KeyContext) => string | undefined) | undefined;
   readonly resolveMessage?: MessageResolver | undefined;
+  readonly bindUsage?: UsageBinder | undefined;
   readonly derivedKeys?: readonly string[] | undefined;
   readonly transformResource?: ResourceTransform | undefined;
   readonly translatePrompt?: ((_: PromptDraft, _: PromptContext) => void) | undefined;
@@ -748,6 +749,7 @@ export interface PluginRegistry {
   readonly reviewStores: readonly ReviewStore[];
   readonly translators: ReadonlyMap<string, Translator>;
   readonly messageResolvers: readonly MessageResolver[];
+  readonly usageBinders: readonly UsageBinder[];
   readonly conflicts: readonly CapabilityConflict[];
   readonly formatFor: (_: string, _?: string) => Format | undefined;
   readonly formatIdFor: (_: string, _?: string) => string | undefined;
@@ -1596,6 +1598,19 @@ export interface Usage {
   readonly scopePrefix: string | undefined;
   readonly binding?: CallBinding | undefined;
 }
+export interface UsageBinding {
+  readonly layer?: MessageLayer | undefined;
+  readonly file?: string | undefined;
+}
+export interface UsageBindingContext {
+  readonly path: string;
+  readonly config: ResolvedConfig;
+  readonly host: Host;
+  readonly cache: FinderCache;
+  readonly revision: number;
+  readonly text: (_: string) => string | undefined;
+  readonly sourcePaths: () => readonly string[];
+}
 export interface UsageCandidate {
   readonly raw: string;
   readonly range: TextRange;
@@ -1609,6 +1624,8 @@ export interface UsageCandidate {
   readonly kind: UsageKind;
   readonly dynamic: false | "prefix" | "unknown";
   readonly layer?: MessageLayer | undefined;
+  readonly file?: string | undefined;
+  readonly layerOption?: string | null | undefined;
   readonly namespace?: string | undefined;
   readonly keyPrefix?: string | undefined;
   readonly unreadableNamespace?: boolean | undefined;
@@ -1841,6 +1858,7 @@ export type TranslationEvent = {
 };
 export type TranslationSkipReason = "unsupported-pair" | "read-only" | "limit" | "budget" | "cached-rejection" | "cancelled" | "kept";
 export type TranslationWrite = "value" | "suggestion" | "none";
+export type UsageBinder = (_: UsageCandidate, _: UsageBindingContext) => UsageBinding | undefined;
 export type UsageKind = "call" | "selector" | "accessor" | "constant" | "marker";
 export type X18nError = Diagnostic$1 & {
   readonly name: ErrorCode;

@@ -164,7 +164,7 @@ export function createUsageResolver(
         locale: candidate.locale,
         layer: candidate.layer ?? 'global',
         file: candidate.layer === 'file'
-          ? path
+          ? candidate.file ?? path
           : undefined,
         scopeNamespace,
         scopePrefix,

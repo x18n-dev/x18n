@@ -165,6 +165,30 @@ export interface ResolutionContext {
 /** Supplies the ordered steps a message lookup walks for a query. The first plugin that returns steps wins. */
 export type MessageResolver = (query: ResolutionQuery, ctx: ResolutionContext) => readonly ResolutionStep[] | undefined
 
+/** A binding a preset resolves for one call: its layer and, for a `file` layer, the host file whose messages it reads. */
+export interface UsageBinding {
+  readonly layer?: MessageLayer | undefined
+  readonly file?: string | undefined
+}
+
+/** Project data a preset reads to bind calls whose target depends on more than the calling file, such as Vue component scope. */
+export interface UsageBindingContext {
+  readonly path: string
+  readonly config: ResolvedConfig
+  readonly host: Host
+  /** State that lasts between binding resolutions of this project, like `FinderContext.cache`. */
+  readonly cache: FinderCache
+  /** Changes when any scanned source file text changes. Presets can use it to cache derived project data. */
+  readonly revision: number
+  /** Text of a scanned source file, when the project scanned it. */
+  readonly text: (path: string) => string | undefined
+  /** Sorted paths of the scanned source files. */
+  readonly sourcePaths: () => readonly string[]
+}
+
+/** Resolves the binding of one usage candidate. Returning a binding marks the calling file as dependent on project source data. */
+export type UsageBinder = (candidate: UsageCandidate, ctx: UsageBindingContext) => UsageBinding | undefined
+
 /** The file of one key, from a locale finder's `resolveKey`. */
 export interface KeyFile {
   readonly path: string
@@ -279,6 +303,10 @@ export interface UsageCandidate {
   readonly dynamic: false | 'prefix' | 'unknown'
   /** `file` when the translate function reads the messages of its own file. Default `global`. */
   readonly layer?: MessageLayer | undefined
+  /** Host file of a `file` layer usage; defaults to the file the usage was found in. */
+  readonly file?: string | undefined
+  /** Value of the layer option (`CallSpec.layer.option`) when readable: `null` when present but unreadable, undefined when the call omits it. */
+  readonly layerOption?: string | null | undefined
   readonly namespace?: string | undefined
   readonly keyPrefix?: string | undefined
   /** The namespace comes from code the scanner cannot read: only a key written with its namespace (`ns:key`) resolves. */
@@ -699,6 +727,8 @@ export interface Plugin {
   readonly normalizeKey?: ((raw: string, ctx: KeyContext) => string | undefined) | undefined
   /** Supplies the ordered message resolution chain. The first plugin that returns steps wins. */
   readonly resolveMessage?: MessageResolver | undefined
+  /** Resolves the layer or target file of a call against project-provided data such as a component graph. */
+  readonly bindUsage?: UsageBinder | undefined
   readonly derivedKeys?: readonly string[] | undefined
   readonly transformResource?: ResourceTransform | undefined
   readonly translatePrompt?: ((draft: PromptDraft, ctx: PromptContext) => void) | undefined

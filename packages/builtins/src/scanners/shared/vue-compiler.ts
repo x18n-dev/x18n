@@ -9,6 +9,7 @@ interface SfcScriptBlock {
   readonly content: string
   readonly lang: string | undefined
   readonly offset: number
+  readonly setup: boolean
 }
 
 interface SfcCustomBlock {
@@ -21,6 +22,7 @@ interface SfcCustomBlock {
 interface ParsedSfc {
   readonly scripts: readonly SfcScriptBlock[]
   readonly templateChildren: readonly TemplateChildNode[] | undefined
+  readonly templateUnsupported: boolean
   readonly customBlocks: readonly SfcCustomBlock[]
 }
 
@@ -84,6 +86,7 @@ function readScriptBlock(node: ElementNode, attrs: Readonly<Record<string, strin
       ? attrs.lang
       : undefined,
     offset: body.range.start,
+    setup: attrs.setup !== undefined && attrs.setup !== 'false',
   }
 }
 
@@ -142,6 +145,7 @@ export function parseSfc(baseParse: BaseParse, source: string, options?: { reado
   })
   const scripts: SfcScriptBlock[] = []
   let templateChildren: readonly TemplateChildNode[] | undefined
+  let templateUnsupported = false
   const customBlocks: SfcCustomBlock[] = []
   for (const child of ast.children) {
     if (child.type !== ELEMENT || child.tag === 'style')
@@ -153,7 +157,10 @@ export function parseSfc(baseParse: BaseParse, source: string, options?: { reado
         scripts.push(script)
     }
     else if (child.tag === 'template') {
-      templateChildren ??= readTemplateChildren(child, attrs)
+      const children = readTemplateChildren(child, attrs)
+      if (children === undefined)
+        templateUnsupported = true
+      templateChildren ??= children
     }
     else {
       customBlocks.push(readCustomBlock(child, attrs, source))
@@ -162,6 +169,7 @@ export function parseSfc(baseParse: BaseParse, source: string, options?: { reado
   const parsed: ParsedSfc = {
     scripts,
     templateChildren,
+    templateUnsupported,
     customBlocks,
   }
   if (!options?.consume) {

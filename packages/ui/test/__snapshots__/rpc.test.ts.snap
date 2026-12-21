@@ -1224,12 +1224,31 @@ exports[`rpc functions > explains the project 1`] = `
             {
               "callee": [
                 "$t",
+                "$tc",
+                "$i18n.t",
+                "$i18n.tc",
+              ],
+              "params": {
+                "arg": [
+                  1,
+                  2,
+                ],
+                "options": [
+                  "locale",
+                  "fallbackLocale",
+                  "default",
+                  "missing",
+                  "plural",
+                  "escapeParameter",
+                ],
+              },
+            },
+            {
+              "callee": [
                 "t",
                 "tc",
-                "$tc",
                 "i18n.t",
                 "i18n.global.t",
-                "$i18n.t",
                 "i18n.tc",
               ],
               "params": {
@@ -1249,21 +1268,46 @@ exports[`rpc functions > explains the project 1`] = `
             },
             {
               "callee": [
-                "te",
                 "$te",
-                "i18n.te",
-                "i18n.global.te",
                 "$i18n.te",
               ],
               "text": false,
             },
             {
               "callee": [
-                "tm",
+                "te",
+                "i18n.te",
+                "i18n.global.te",
+              ],
+              "text": false,
+            },
+            {
+              "callee": [
                 "$tm",
+                "$i18n.tm",
+              ],
+              "params": {
+                "arg": [
+                  1,
+                  2,
+                ],
+                "options": [
+                  "locale",
+                  "fallbackLocale",
+                  "default",
+                  "missing",
+                  "plural",
+                  "escapeParameter",
+                ],
+              },
+              "subtree": true,
+              "text": false,
+            },
+            {
+              "callee": [
+                "tm",
                 "i18n.tm",
                 "i18n.global.tm",
-                "$i18n.tm",
               ],
               "params": {
                 "arg": [
@@ -1394,6 +1438,10 @@ exports[`rpc functions > explains the project 1`] = `
             "src/locales/de.json",
             "src/locales/en.json",
           ],
+        },
+        {
+          "id": "vue-i18n-component-options",
+          "resources": [],
         },
         {
           "id": "sfc-blocks",
@@ -1560,6 +1608,7 @@ exports[`rpc functions > explains the project 1`] = `
         "x18n:reporters",
         "x18n:vue-i18n",
         "x18n:vue-i18n-legacy",
+        "x18n:vue-i18n-component-scope",
         "x18n:vue-i18n-resolution",
         "x18n:finder-sfc-blocks",
         "x18n:general",

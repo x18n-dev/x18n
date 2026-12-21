@@ -370,6 +370,8 @@ export function createProject(options: CreateProjectOptions): Project {
   /** Resource paths whose message ranges may have shifted, for refreshing auto-located diagnostics. */
   let changedResourcePaths: 'all' | Set<string> | undefined = 'all'
   let resolved = new WeakMap<FileState, Usage[]>()
+  /** Source files whose bindings depend on project data from a usage binder, so a source change re-resolves them. */
+  const dependentPaths = new Set<string>()
   const reviewFile = config.review.file
   let reviewText: string | undefined
   let reviewData: ReviewData = noReviews
@@ -395,6 +397,7 @@ export function createProject(options: CreateProjectOptions): Project {
     return host.readFile(path)
   }
   const activeCalls = config.usage.calls.filter(spec => ![spec.callee].flat().some(name => config.usage.ignoreCallees.includes(name)))
+  const usageBinders = registry.usageBinders
   /** The finders that read blocks out of a file, so a change can ask whether a file gained its first one. */
   const blockFinders = registry.finders.filter(finder => finder.holdsBlock !== undefined)
 
@@ -424,7 +427,7 @@ export function createProject(options: CreateProjectOptions): Project {
     namespace: config.namespace,
     scanners: registry.scanners.map(s => s.id),
     version,
-    v: 1,
+    v: 2,
   }))
   const localeFilter = (code: LocaleCode): boolean =>
     (!config.locales || config.locales.includes(code)) && !config.ignoreLocales.includes(code)
@@ -1412,6 +1415,7 @@ export function createProject(options: CreateProjectOptions): Project {
   function deleteFileState(path: string): boolean {
     if (!files.delete(path))
       return false
+    dependentPaths.delete(path)
     sortedFilePaths = undefined
     textRevision++
     if (scanErrorPaths.delete(path))
@@ -1908,12 +1912,41 @@ export function createProject(options: CreateProjectOptions): Project {
     let list = resolved.get(state)
     if (!list) {
       const scopes = state.result.scopes ?? []
-      // A call reads its own file only where that file holds a message of its own; without one it reads the shared messages.
-      const ownsLayer = resIdx().files.has(path)
+      const bindingContext = usageBinders.length === 0
+        ? undefined
+        : {
+            path,
+            config,
+            host,
+            cache: finderCacheApi,
+            revision: textRevision,
+            text: (file: string) => files.get(file)?.text,
+            sourcePaths: () => getSortedFilePaths(),
+          }
+      let projectDependent = false
       list = state.result.usages.map((candidate) => {
-        const usage = resolver.resolve(candidate, scopes, path, 'scanner', key => hasIndexedKey(key, candidate.layer === 'file'
-          ? path
-          : undefined))
+        let bound = candidate
+        if (bindingContext !== undefined) {
+          for (const binder of usageBinders) {
+            const binding = binder(bound, bindingContext)
+            if (binding === undefined)
+              continue
+            bound = {
+              ...bound,
+              ...binding,
+              ...binding.layer === 'global'
+                ? { file: undefined }
+                : {},
+            }
+            projectDependent = true
+          }
+        }
+        const target = bound.layer === 'file'
+          ? bound.file ?? path
+          : undefined
+        const usage = resolver.resolve(bound, scopes, path, 'scanner', key => hasIndexedKey(key, target))
+        // A call reads its own file only where that file holds a message of its own; without one it reads the shared messages.
+        const ownsLayer = usage.layer === 'file' && resIdx().files.has(usage.file ?? path)
         const resolvedUsage = usage.layer === 'file' && !ownsLayer
           ? {
               ...usage,
@@ -1926,6 +1959,10 @@ export function createProject(options: CreateProjectOptions): Project {
           binding: callBindingOf(resolvedUsage),
         }
       })
+      if (projectDependent)
+        dependentPaths.add(path)
+      else
+        dependentPaths.delete(path)
       resolved.set(state, list)
     }
     return list
@@ -2818,7 +2855,25 @@ export function createProject(options: CreateProjectOptions): Project {
           : undefined
         const deletedPaths = events.filter(event => event.type === 'delete' && deleteFileState(event.path)).map(event => event.path)
         const toScan = scanTargets.filter(path => events.some(event => event.path === path && event.type !== 'delete'))
-        const changedSourcePaths = await scanPaths(toScan)
+        const scannedPaths = await scanPaths(toScan)
+        // A preset binder can bind a call to another file, so a source, deletion or resource change re-resolves every dependent file.
+        const scannedSet = new Set(scannedPaths)
+        const dependentRebuild = usageBinders.length > 0
+          && dependentPaths.size > 0
+          && (scannedPaths.length > 0 || deletedPaths.length > 0 || resourceChange !== 'none')
+          ? [...dependentPaths].filter(path => !scannedSet.has(path) && files.has(path))
+          : []
+        for (const path of dependentRebuild) {
+          const state = files.get(path)
+          if (state)
+            resolved.delete(state)
+        }
+        const changedSourcePaths = dependentRebuild.length > 0
+          ? [
+              ...scannedPaths,
+              ...dependentRebuild,
+            ]
+          : scannedPaths
         if (deletedPaths.length > 0 || changedSourcePaths.length > 0) {
           invalidateReach([
             ...deletedPaths,
