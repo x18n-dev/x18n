@@ -114,32 +114,53 @@ function behaviorOfScopes(scopes: readonly ComposerScope[]): ComponentBehavior {
   }
 }
 
-function useI18nCalleeNames(programs: readonly Program[]): ReadonlySet<string> {
-  const names = new Set(['useI18n'])
+interface UseI18nReferences {
+  readonly callees: ReadonlySet<string>
+  readonly namespaces: ReadonlySet<string>
+}
+
+function useI18nReferences(programs: readonly Program[]): UseI18nReferences {
+  const callees = new Set(['useI18n'])
+  const namespaces = new Set<string>()
   for (const program of programs) {
     for (const statement of program.body) {
       if (statement.type !== 'ImportDeclaration' || statement.source.value !== 'vue-i18n')
         continue
       for (const specifier of statement.specifiers) {
+        if (specifier.type === 'ImportNamespaceSpecifier') {
+          namespaces.add(specifier.local.name)
+          continue
+        }
         if (specifier.type !== 'ImportSpecifier')
           continue
         const imported = specifier.imported.type === 'Identifier'
           ? specifier.imported.name
           : specifier.imported.value
         if (imported === 'useI18n')
-          names.add(specifier.local.name)
+          callees.add(specifier.local.name)
       }
     }
   }
-  return names
+  return { callees, namespaces }
+}
+
+function isUseI18nCallee(callee: Node, references: UseI18nReferences): boolean {
+  if (callee.type === 'Identifier')
+    return references.callees.has(callee.name)
+  if (callee.type !== 'MemberExpression' || callee.object.type !== 'Identifier' || !references.namespaces.has(callee.object.name))
+    return false
+  const property = callee.property
+  if (property.type === 'Identifier')
+    return property.name === 'useI18n'
+  return property.type === 'Literal' && property.value === 'useI18n'
 }
 
 function analyzePrograms(programs: readonly Program[], hasLocalBlock: boolean): ComponentBehavior {
-  const callees = useI18nCalleeNames(programs)
+  const references = useI18nReferences(programs)
   const scopes: ComposerScope[] = []
   for (const program of programs) {
     walkNode(program, (node) => {
-      if (node.type !== 'CallExpression' || node.callee.type !== 'Identifier' || !callees.has(node.callee.name))
+      if (node.type !== 'CallExpression' || !isUseI18nCallee(node.callee, references))
         return
       scopes.push(scopeOfCall(node.arguments as readonly Node[], hasLocalBlock))
     })

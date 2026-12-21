@@ -108,6 +108,23 @@ describe('vue-i18n component scope graph', () => {
     expect(usageOf(project, 'src/Child.vue', 'local').file).toBe('src/Parent.vue')
   })
 
+  it('follows a namespace useI18n import in component scope analysis', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({}),
+      'src/Parent.vue': vue({
+        script: 'import Child from \'./Child.vue\'\nimport * as vueI18n from \'vue-i18n\'\nvueI18n.useI18n()',
+        template: '<Child />',
+        blocks: '<i18n locale="en">{ "local": "Parent local" }</i18n>',
+      }),
+      'src/Child.vue': vue({
+        script: 'import { useI18n } from \'vue-i18n\'\nconst { t } = useI18n({ useScope: \'parent\' })',
+        template: '<p>{{ t(\'local\') }}</p>',
+      }),
+    })
+    expect(usageOf(project, 'src/Child.vue', 'local').file).toBe('src/Parent.vue')
+  })
+
   it('clears a parent binding when the parent component is deleted', async () => {
     const { project, files } = await createTestProject({
       'package.json': pkg('vue-i18n'),
@@ -349,6 +366,26 @@ describe('vue-i18n mixed block activation', () => {
       'src/locales/en.json': json({}),
       'src/App.vue': vue({
         script: 'import Reader from \'./Reader.vue\'\nimport { useI18n as use } from \'vue-i18n\'\nuse({ useScope: \'global\' })',
+        template: '<Reader />',
+        blocks: [
+          '<i18n locale="en">{ "localOnly": "Local" }</i18n>',
+          '<i18n global locale="en">{ "globalBlockOnly": "Global block" }</i18n>',
+        ].join('\n'),
+      }),
+      'src/Reader.vue': vue({
+        script: 'import { useI18n } from \'vue-i18n\'\nconst { t } = useI18n()',
+        template: '<p>{{ t(\'globalBlockOnly\') }}</p>',
+      }),
+    })
+    expect(project.message('globalBlockOnly', 'en')?.value).toBe('Global block')
+  })
+
+  it('recognizes a namespace useI18n global composer for block activation', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({}),
+      'src/App.vue': vue({
+        script: 'import Reader from \'./Reader.vue\'\nimport * as vueI18n from \'vue-i18n\'\nvueI18n.useI18n({ useScope: \'global\' })',
         template: '<Reader />',
         blocks: [
           '<i18n locale="en">{ "localOnly": "Local" }</i18n>',
