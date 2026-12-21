@@ -298,12 +298,15 @@ Known limits, each a follow-up:
   `input` values. Root components and SFC imports follow statically readable tsconfig/jsconfig `paths`/`baseUrl` (local
   `extends`/`references`) and Vite `resolve.alias` values, including legacy root imports through those aliases. Malformed
   or unsupported config shapes, conflicting alias definitions and inline-only HTML entries keep path aliases or entries
-  opaque. A project that builds its instance or root somewhere else keeps the conservative reading: a `$t` call in a
-  component with a block is then a shared call.
-- `useScope: 'parent'` calls resolve through the static component graph where SFC imports and template usage make the
-  ancestor chain complete. Dynamic components, router views, mixins, runtime composer options and unreadable path alias
-  config leave the call on the shared layer conservatively, so a key that only an ancestor's local block holds is
-  reported missing there. A parent-scope component's own `<i18n>` block is never read (vue-i18n does not register it).
+  opaque. Entry files also contribute static `app.component('Name', ImportedComponent)` registrations for globally
+  registered tags. A project that builds its instance or root somewhere else keeps the conservative reading: a `$t`
+  call in a component with a block is then a shared call.
+- `useScope: 'parent'` calls resolve through the static component graph where the queried component chain is complete,
+  including statically registered global components. An unrelated unknown tag in another component does not disable the
+  chain. Dynamic components, dynamic or unreadable global component registration, router views, mixins, runtime composer
+  options and unreadable path alias config leave the call on the shared layer conservatively, so a key that only an
+  ancestor's local block holds is reported missing there. A parent-scope component's own `<i18n>` block is never read
+  (vue-i18n does not register it).
 - The resource index is rebuilt as a whole when one of its blocks changes, so the cost of a block edit follows the size
   of the project rather than the size of the file.
 

@@ -243,12 +243,13 @@ export function hasLocalBlock(blocks: readonly { readonly tag: string, readonly 
 interface VueComponentNode {
   readonly registersLocal: boolean
   readonly composerUnknown: boolean
+  readonly complete: boolean
 }
 
 export interface VueComponentGraph {
-  readonly complete: boolean
   readonly components: ReadonlyMap<string, VueComponentNode>
   readonly parents: ReadonlyMap<string, ReadonlySet<string>>
+  readonly potentialTargets: ReadonlySet<string>
 }
 
 function resolveImport(from: string, source: string, paths: ReadonlySet<string>, importConfig: VueImportConfig): { readonly target?: string, readonly matched: boolean } {
@@ -392,6 +393,7 @@ interface GraphBuildState {
   readonly paths: ReadonlySet<string>
   readonly allBlocksGlobal: boolean
   readonly importConfig: VueImportConfig
+  readonly globalComponents: ReadonlyMap<string, string>
 }
 
 interface CachedComponent {
@@ -399,20 +401,24 @@ interface CachedComponent {
   readonly node: VueComponentNode
   readonly edges: readonly (readonly [parent: string, child: string])[]
   readonly complete: boolean
+  readonly potentialTargets: readonly string[] | 'all'
 }
 
 interface GraphCache {
   readonly paths: readonly string[]
   readonly allBlocksGlobal: boolean
   readonly importConfig: VueImportConfig
+  readonly globalComponents: ReadonlyMap<string, string>
+  readonly globalRegistryComplete: boolean
   readonly entries: ReadonlyMap<string, CachedComponent>
 }
 
 const graphCaches = new WeakMap<VueComponentGraph, GraphCache>()
 
-function templateOwner(element: ElementNode, owner: string, state: { readonly registered: ReadonlyMap<string, string>, readonly addEdge: (parent: string, child: string) => void, readonly complete: { value: boolean } }): string {
+function templateOwner(element: ElementNode, owner: string, state: { readonly registered: ReadonlyMap<string, string>, readonly addEdge: (parent: string, child: string) => void, readonly complete: { value: boolean }, readonly markDynamic: () => void }): string {
   const tag = element.tag
   if (tag === 'component') {
+    state.markDynamic()
     state.complete.value = false
     return owner
   }
@@ -619,6 +625,8 @@ function fastTemplateScan(content: string, path: string, registered: ReadonlyMap
     const tag = fastTemplateTag(body)
     if (!tag)
       return undefined
+    if (tag.tag.toLowerCase() === 'component')
+      return undefined
     if (tag.closing) {
       const top = stack.pop()
       if (!top || top.tag !== tag.tag)
@@ -764,10 +772,12 @@ function fastComponent(path: string, text: string, state: GraphBuildState): Cach
   const setup = script !== undefined && /\bsetup\b/.test(script[1]!)
   if (!setup && parsed.imports.size > 0)
     return undefined
+  const localRegistered = setup
+    ? parsed.imports
+    : new Map<string, string>()
+  const registered = registrationWithGlobals(localRegistered, state.globalComponents)
   const templateScan = template
-    ? fastTemplateScan(template[2]!, path, setup
-        ? parsed.imports
-        : new Map())
+    ? fastTemplateScan(template[2]!, path, registered)
     : { edges: [], complete: true }
   if (!templateScan)
     return undefined
@@ -777,18 +787,70 @@ function fastComponent(path: string, text: string, state: GraphBuildState): Cach
     node: {
       registersLocal: behavior.registersLocal,
       composerUnknown: behavior.composerUnknown,
+      complete: templateScan.complete,
     },
     edges: templateScan.edges,
     complete: templateScan.complete,
+    potentialTargets: [],
+  }
+}
+
+function registrationWithGlobals(local: ReadonlyMap<string, string>, globals: ReadonlyMap<string, string>): ReadonlyMap<string, string> {
+  if (globals.size === 0)
+    return local
+  return new Map([
+    ...globals,
+    ...local,
+  ])
+}
+
+function potentialTargetsFor(scriptsComplete: boolean, uncertain: boolean, imports: ReadonlyMap<string, string>, globals: ReadonlyMap<string, string>): readonly string[] | 'all' {
+  if (!scriptsComplete)
+    return 'all'
+  if (!uncertain)
+    return []
+  return [
+    ...new Set([
+      ...imports.values(),
+      ...globals.values(),
+    ]),
+  ]
+}
+
+function collectTemplateEdges(path: string, children: Parameters<typeof visitTemplate>[0], registered: ReadonlyMap<string, string>, complete: { value: boolean }): { readonly edges: readonly (readonly [string, string])[], readonly uncertain: boolean } {
+  const edges = new Map<string, readonly [parent: string, child: string]>()
+  let uncertain = false
+  visitTemplate(children, path, (element, owner) => ({
+    children: element.children,
+    owner: templateOwner(element, owner, {
+      registered,
+      addEdge: (parent, child) => {
+        if (parent === child)
+          complete.value = false
+        else
+          edges.set(`${parent}\u0000${child}`, [parent, child])
+      },
+      complete,
+      markDynamic: () => {
+        uncertain = true
+      },
+    }),
+  }))
+  return {
+    edges: [
+      ...edges.values(),
+    ],
+    uncertain,
   }
 }
 
 function parseComponent(path: string, text: string, state: GraphBuildState): CachedComponent {
   const complete = { value: true }
-  const edges = new Map<string, readonly [parent: string, child: string]>()
   const sfc = parseSfc(state.baseParse, text, { consume: true })
   const { programs, complete: scriptsComplete } = parsePrograms(state.parseJs, sfc.scripts)
-  if (!scriptsComplete || sfc.templateUnsupported || hasRenderComponentCreation(programs))
+  const renderCreation = hasRenderComponentCreation(programs)
+  const uncertain = Boolean(sfc.templateUnsupported || renderCreation)
+  if (!scriptsComplete || sfc.templateUnsupported || renderCreation)
     complete.value = false
   const localBlock = hasLocalBlock(sfc.customBlocks.map(block => ({
     tag: block.type,
@@ -800,83 +862,24 @@ function parseComponent(path: string, text: string, state: GraphBuildState): Cac
     for (const [name, target] of defaultImportsOf(program, path, state.paths, state.importConfig, complete))
       imports.set(name, target)
   }
-  const registered = registrationMap(programs, sfc.scripts.some(script => script.setup), imports, complete)
-  visitTemplate(sfc.templateChildren, path, (element, owner) => ({
-    children: element.children,
-    owner: templateOwner(element, owner, {
-      registered,
-      addEdge: (parent, child) => {
-        if (parent === child)
-          complete.value = false
-        else
-          edges.set(`${parent}\u0000${child}`, [parent, child])
-      },
-      complete,
-    }),
-  }))
+  const localRegistered = registrationMap(programs, sfc.scripts.some(script => script.setup), imports, complete)
+  const registered = registrationWithGlobals(localRegistered, state.globalComponents)
+  const collected = collectTemplateEdges(path, sfc.templateChildren, registered, complete)
+  const potentialTargets = potentialTargetsFor(scriptsComplete, uncertain || collected.uncertain, imports, state.globalComponents)
   return {
     text,
     node: {
       registersLocal: behavior.registersLocal,
       composerUnknown: behavior.composerUnknown,
+      complete: complete.value,
     },
-    edges: [
-      ...edges.values(),
-    ],
+    edges: collected.edges,
     complete: complete.value,
+    potentialTargets,
   }
 }
 
-/** Builds the static Vue component graph from SFC imports and template component usage. */
-export function buildVueComponentGraph(input: {
-  readonly paths: readonly string[]
-  readonly text: (path: string) => string | undefined
-  readonly allBlocksGlobal: boolean
-  readonly importConfig?: VueImportConfig | undefined
-  readonly previous?: VueComponentGraph | undefined
-}): VueComponentGraph | undefined {
-  const parseJs = loadedParser()
-  const baseParse = loadedVueParser()
-  if (!parseJs || !baseParse)
-    return undefined
-  const paths = [
-    ...new Set(input.paths.filter(path => path.endsWith('.vue'))),
-  ].sort()
-  const previous = input.previous
-    ? graphCaches.get(input.previous)
-    : undefined
-  const importConfig = input.importConfig ?? emptyVueImportConfig
-  const reusable = previous !== undefined
-    && previous.allBlocksGlobal === input.allBlocksGlobal
-    && previous.importConfig === importConfig
-    && previous.paths.length === paths.length
-    && previous.paths.every((path, index) => path === paths[index])
-  const pathSet = new Set(paths)
-  const entries = new Map<string, CachedComponent>()
-  const state: GraphBuildState = {
-    parseJs,
-    baseParse,
-    paths: pathSet,
-    allBlocksGlobal: input.allBlocksGlobal,
-    importConfig,
-  }
-  let graphComplete = true
-  for (const path of paths) {
-    const text = input.text(path)
-    if (text === undefined) {
-      graphComplete = false
-      continue
-    }
-    const cached = reusable
-      ? previous.entries.get(path)
-      : undefined
-    const entry = cached !== undefined && cached.text === text
-      ? cached
-      : fastComponent(path, text, state) ?? parseComponent(path, text, state)
-    entries.set(path, entry)
-    if (!entry.complete)
-      graphComplete = false
-  }
+function buildGraphIndex(entries: ReadonlyMap<string, CachedComponent>): { readonly components: Map<string, VueComponentNode>, readonly parents: Map<string, Set<string>> } {
   const components = new Map<string, VueComponentNode>()
   const parents = new Map<string, Set<string>>()
   for (const [path, entry] of entries)
@@ -891,15 +894,112 @@ export function buildVueComponentGraph(input: {
       set.add(parent)
     }
   }
+  return { components, parents }
+}
+
+function collectPotentialTargets(entries: ReadonlyMap<string, CachedComponent>, potentialAll: boolean): Set<string> {
+  const targets = new Set<string>()
+  let all = potentialAll
+  for (const entry of entries.values()) {
+    if (entry.potentialTargets === 'all') {
+      all = true
+    }
+    else {
+      for (const target of entry.potentialTargets)
+        targets.add(target)
+    }
+  }
+  if (all) {
+    for (const path of entries.keys())
+      targets.add(path)
+  }
+  return targets
+}
+
+function graphCacheReusable(previous: GraphCache | undefined, input: {
+  readonly paths: readonly string[]
+  readonly allBlocksGlobal: boolean
+  readonly importConfig: VueImportConfig
+  readonly globalComponents: ReadonlyMap<string, string>
+  readonly globalRegistryComplete: boolean
+}): boolean {
+  return previous !== undefined
+    && previous.allBlocksGlobal === input.allBlocksGlobal
+    && previous.importConfig === input.importConfig
+    && previous.globalComponents === input.globalComponents
+    && previous.globalRegistryComplete === input.globalRegistryComplete
+    && previous.paths.length === input.paths.length
+    && previous.paths.every((path, index) => path === input.paths[index])
+}
+
+/** Builds the static Vue component graph from SFC imports and template component usage. */
+export function buildVueComponentGraph(input: {
+  readonly paths: readonly string[]
+  readonly text: (path: string) => string | undefined
+  readonly allBlocksGlobal: boolean
+  readonly importConfig?: VueImportConfig | undefined
+  readonly globalComponents?: ReadonlyMap<string, string> | undefined
+  readonly globalRegistryComplete?: boolean | undefined
+  readonly previous?: VueComponentGraph | undefined
+}): VueComponentGraph | undefined {
+  const parseJs = loadedParser()
+  const baseParse = loadedVueParser()
+  if (!parseJs || !baseParse)
+    return undefined
+  const paths = [
+    ...new Set(input.paths.filter(path => path.endsWith('.vue'))),
+  ].sort()
+  const previous = input.previous
+    ? graphCaches.get(input.previous)
+    : undefined
+  const importConfig = input.importConfig ?? emptyVueImportConfig
+  const globalComponents = input.globalComponents ?? new Map<string, string>()
+  const globalRegistryComplete = input.globalRegistryComplete ?? true
+  const reusable = graphCacheReusable(previous, {
+    paths,
+    allBlocksGlobal: input.allBlocksGlobal,
+    importConfig,
+    globalComponents,
+    globalRegistryComplete,
+  })
+  const pathSet = new Set(paths)
+  const entries = new Map<string, CachedComponent>()
+  const state: GraphBuildState = {
+    parseJs,
+    baseParse,
+    paths: pathSet,
+    allBlocksGlobal: input.allBlocksGlobal,
+    importConfig,
+    globalComponents,
+  }
+  let potentialAll = !globalRegistryComplete
+  for (const path of paths) {
+    const text = input.text(path)
+    if (text === undefined) {
+      potentialAll = true
+      continue
+    }
+    const cached = reusable && previous !== undefined
+      ? previous.entries.get(path)
+      : undefined
+    const entry = cached !== undefined && cached.text === text
+      ? cached
+      : fastComponent(path, text, state) ?? parseComponent(path, text, state)
+    entries.set(path, entry)
+  }
+  const { components, parents } = buildGraphIndex(entries)
+  const potentialTargets = collectPotentialTargets(entries, potentialAll)
   const graph: VueComponentGraph = {
-    complete: graphComplete,
     components,
     parents,
+    potentialTargets,
   }
   graphCaches.set(graph, {
     paths,
     allBlocksGlobal: input.allBlocksGlobal,
     importConfig,
+    globalComponents,
+    globalRegistryComplete,
     entries,
   })
   return graph
@@ -912,10 +1012,17 @@ export function canReuseVueComponentGraph(
   text: (path: string) => string | undefined,
   allBlocksGlobal: boolean,
   importConfig: VueImportConfig,
+  globalComponents: ReadonlyMap<string, string>,
+  globalRegistryComplete: boolean,
 ): boolean {
   const cache = graphCaches.get(graph)
-  if (!cache || cache.allBlocksGlobal !== allBlocksGlobal || cache.importConfig !== importConfig)
+  if (!cache
+    || cache.allBlocksGlobal !== allBlocksGlobal
+    || cache.importConfig !== importConfig
+    || cache.globalComponents !== globalComponents
+    || cache.globalRegistryComplete !== globalRegistryComplete) {
     return false
+  }
   const vuePaths = [
     ...new Set(paths.filter(path => path.endsWith('.vue'))),
   ].sort()
@@ -949,6 +1056,8 @@ export function vueComponentGraphSignature(graph: VueComponentGraph): string {
       ? 1
       : 0}${node.composerUnknown
       ? 1
+      : 0}${node.complete
+      ? 1
       : 0}`)
   const parents = [
     ...graph.parents.entries(),
@@ -959,16 +1068,14 @@ export function vueComponentGraphSignature(graph: VueComponentGraph): string {
         ? 1
         : 0)
     .map(([child, list]) => `${child}<-${[...list].sort().join(',')}`)
-  return `${graph.complete
-    ? '1'
-    : '0'}|${components.join('|')}|${parents.join('|')}`
+  return `${components.join('|')}|${parents.join('|')}|${[...graph.potentialTargets].sort().join(',')}`
 }
 
 function ancestorTargets(graph: VueComponentGraph, path: string, visited: ReadonlySet<string>): Set<string | null> | undefined {
   if (visited.has(path))
     return undefined
   const component = graph.components.get(path)
-  if (!component || component.composerUnknown)
+  if (!component || !component.complete || component.composerUnknown)
     return undefined
   if (component.registersLocal)
     return new Set([path])
@@ -1005,7 +1112,10 @@ export function resolveParentScope(graph: VueComponentGraph, path: string): stri
 }
 
 function resolveParentScopeUncached(graph: VueComponentGraph, path: string): string | undefined {
-  if (!graph.complete)
+  if (graph.potentialTargets.has(path))
+    return undefined
+  const component = graph.components.get(path)
+  if (!component || !component.complete || component.composerUnknown)
     return undefined
   const parents = graph.parents.get(path)
   if (!parents || parents.size === 0)
