@@ -405,6 +405,7 @@ export function createProject(options: CreateProjectOptions): Project {
   const activeCalls = config.usage.calls.filter(spec => ![spec.callee].flat().some(name => config.usage.ignoreCallees.includes(name)))
   const usageBinders = registry.usageBinders
   const usageRevisions = registry.usageRevisions
+  const hasUnversionedUsageBinder = registry.plugins.some(plugin => plugin.bindUsage !== undefined && plugin.usageRevision === undefined)
   /** The finders that read blocks out of a file, so a change can ask whether a file gained its first one. */
   const blockFinders = registry.finders.filter(finder => finder.holdsBlock !== undefined)
 
@@ -2895,9 +2896,13 @@ export function createProject(options: CreateProjectOptions): Project {
   ): boolean {
     if (usageBinders.length === 0)
       return false
+    const changed = scannedPaths.length > 0 || deletedPaths.length > 0 || resourceChange !== 'none'
+    const revisionChanged = usageRevisions.length > 0 && refreshUsageRevision()
+    if (hasUnversionedUsageBinder)
+      return changed || revisionChanged
     if (usageRevisions.length > 0)
-      return refreshUsageRevision()
-    return scannedPaths.length > 0 || deletedPaths.length > 0 || resourceChange !== 'none'
+      return revisionChanged
+    return changed
   }
 
   function dependentRebuildPaths(
