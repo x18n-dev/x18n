@@ -37,10 +37,10 @@ function walkNode(value: unknown, visit: (node: Node) => void): void {
   if (!isNode(value))
     return
   visit(value)
-  for (const [key, child] of Object.entries(value)) {
+  for (const key in value) {
     if (key === 'loc' || key === 'range' || key === 'start' || key === 'end' || key === 'type')
       continue
-    walkNode(child, visit)
+    walkNode(Reflect.get(value, key), visit)
   }
 }
 
@@ -439,6 +439,359 @@ function templateOwner(element: ElementNode, owner: string, state: { readonly re
   return owner
 }
 
+function fastScope(arg: string, hasLocalBlock: boolean): ComposerScope | undefined {
+  const trimmed = arg.trim()
+  if (trimmed === '' || trimmed === '{}')
+    return hasLocalBlock ? 'local' : 'global'
+  const match = /^\{\s*useScope\s*:\s*['"](local|global|parent|isolated)['"]\s*\}$/.exec(trimmed)
+  return match
+    ? match[1] as ComposerScope
+    : undefined
+}
+
+interface FastAttributes {
+  readonly global: boolean
+  readonly selfClosing: boolean
+}
+
+function skipFastSpaces(text: string, index: number): number {
+  while (index < text.length && /\s/.test(text.charAt(index)))
+    index++
+  return index
+}
+
+function fastAttrName(attrs: string, start: number): { readonly name: string, readonly end: number } | undefined {
+  let index = start
+  while (index < attrs.length && !/[\s=/>]/.test(attrs.charAt(index)))
+    index++
+  return index === start
+    ? undefined
+    : {
+        name: attrs.slice(start, index),
+        end: index,
+      }
+}
+
+function fastAttrValue(attrs: string, start: number): { readonly value: string | true, readonly end: number } | undefined {
+  if (attrs.charAt(start) !== '=')
+    return { value: true, end: start }
+  let index = skipFastSpaces(attrs, start + 1)
+  const quote = attrs.charAt(index)
+  if (quote === '"' || quote === '\'') {
+    const close = attrs.indexOf(quote, index + 1)
+    return close < 0
+      ? undefined
+      : {
+          value: attrs.slice(index + 1, close),
+          end: close + 1,
+        }
+  }
+  const valueStart = index
+  while (index < attrs.length && !/\s/.test(attrs.charAt(index)))
+    index++
+  if (index === valueStart)
+    return undefined
+  const value = attrs.slice(valueStart, index)
+  return value.includes('<')
+    ? undefined
+    : { value, end: index }
+}
+
+function fastAttributes(attrs: string): FastAttributes | undefined {
+  let index = 0
+  let global: string | true | undefined
+  let selfClosing = false
+  while (index < attrs.length) {
+    index = skipFastSpaces(attrs, index)
+    if (index >= attrs.length)
+      break
+    const char = attrs.charAt(index)
+    if (char === '/') {
+      if (attrs.slice(index).trim() !== '/')
+        return undefined
+      selfClosing = true
+      break
+    }
+    if (char === '<' || char === '"' || char === '\'')
+      return undefined
+    const name = fastAttrName(attrs, index)
+    if (!name)
+      return undefined
+    const value = fastAttrValue(attrs, skipFastSpaces(attrs, name.end))
+    if (!value)
+      return undefined
+    if (name.name === 'global')
+      global = value.value
+    index = value.end
+  }
+  return {
+    global: global !== undefined && (global === true || globalAttribute.test(global)),
+    selfClosing,
+  }
+}
+
+function tagEnd(content: string, start: number): number | undefined {
+  let cursor = start + 1
+  let quote: string | undefined
+  while (cursor < content.length) {
+    const char = content[cursor]!
+    if (quote !== undefined) {
+      if (char === quote)
+        quote = undefined
+    }
+    else if (char === '"' || char === '\'') {
+      quote = char
+    }
+    else if (char === '<') {
+      return undefined
+    }
+    else if (char === '>') {
+      return cursor
+    }
+    cursor++
+  }
+  return undefined
+}
+
+interface FastTemplateTag {
+  readonly closing: boolean
+  readonly selfClosing: boolean
+  readonly tag: string
+}
+
+function fastTemplateTag(body: string): FastTemplateTag | undefined {
+  if (body.startsWith('/')) {
+    const close = /^\/([A-Z][\w-]*)\s*$/i.exec(body)
+    return close
+      ? {
+          closing: true,
+          selfClosing: false,
+          tag: close[1]!,
+        }
+      : undefined
+  }
+  const selfClosing = /\/\s*$/.test(body)
+  const normalized = selfClosing
+    ? body.replace(/\/\s*$/, '').trim()
+    : body
+  const match = /^([A-Z][\w-]*)(?:\s|$)/i.exec(normalized)
+  return match
+    ? {
+        closing: false,
+        selfClosing,
+        tag: match[1]!,
+      }
+    : undefined
+}
+
+function fastTemplateOwner(
+  tag: string,
+  owner: string,
+  registered: ReadonlyMap<string, string>,
+  edges: Map<string, readonly [parent: string, child: string]>,
+  complete: { value: boolean },
+): string {
+  if (tag === 'component') {
+    complete.value = false
+    return owner
+  }
+  const target = matchTag(tag, registered)
+  if (target) {
+    if (owner === target)
+      complete.value = false
+    else
+      edges.set(`${owner}\u0000${target}`, [owner, target])
+    return target
+  }
+  if (isCustomComponentTag(tag))
+    complete.value = false
+  return owner
+}
+
+function fastTemplateScan(content: string, path: string, registered: ReadonlyMap<string, string>): { readonly edges: readonly (readonly [parent: string, child: string])[], readonly complete: boolean } | undefined {
+  if (content.includes('<template') || content.includes('<!--'))
+    return undefined
+  const edges = new Map<string, readonly [parent: string, child: string]>()
+  const complete = { value: true }
+  const stack: { readonly tag: string, readonly owner: string }[] = []
+  let owner = path
+  let index = 0
+  while (index < content.length) {
+    const start = content.indexOf('<', index)
+    if (start < 0)
+      break
+    const end = tagEnd(content, start)
+    if (end === undefined)
+      return undefined
+    const body = content.slice(start + 1, end).trim()
+    index = end + 1
+    const tag = fastTemplateTag(body)
+    if (!tag)
+      return undefined
+    if (tag.closing) {
+      const top = stack.pop()
+      if (!top || top.tag !== tag.tag)
+        return undefined
+      owner = top.owner
+      continue
+    }
+    const nextOwner = fastTemplateOwner(tag.tag, owner, registered, edges, complete)
+    if (!tag.selfClosing) {
+      stack.push({ tag: tag.tag, owner })
+      owner = nextOwner
+    }
+  }
+  return stack.length > 0
+    ? undefined
+    : {
+        edges: [
+          ...edges.values(),
+        ],
+        complete: complete.value,
+      }
+}
+
+function fastHasLocalBlock(text: string, allBlocksGlobal: boolean): boolean | undefined {
+  if (allBlocksGlobal)
+    return false
+  let hasLocal = false
+  let index = 0
+  while (index < text.length) {
+    while (index < text.length && /\s/.test(text.charAt(index)))
+      index++
+    if (index >= text.length)
+      break
+    if (text.charAt(index) !== '<')
+      return undefined
+    if (text.startsWith('<!--', index))
+      return undefined
+    const end = tagEnd(text, index)
+    if (end === undefined)
+      return undefined
+    const body = text.slice(index + 1, end)
+    const nameMatch = /^([a-z][\w-]*)/i.exec(body)
+    if (!nameMatch)
+      return undefined
+    const tag = nameMatch[1]!
+    const attrs = fastAttributes(body.slice(nameMatch[0].length))
+    if (!attrs)
+      return undefined
+    if (tag.toLowerCase() === 'i18n' && !attrs.global)
+      hasLocal = true
+    if (attrs.selfClosing) {
+      index = end + 1
+      continue
+    }
+    const close = new RegExp(`</${tag}\\s*>`, 'gi')
+    close.lastIndex = end + 1
+    const match = close.exec(text)
+    if (!match)
+      return undefined
+    index = match.index + match[0].length
+  }
+  return hasLocal
+}
+
+interface FastScript {
+  readonly scopes: readonly ComposerScope[]
+  readonly imports: ReadonlyMap<string, string>
+}
+
+function fastScript(path: string, content: string, hasLocalBlock: boolean, paths: ReadonlySet<string>): FastScript | undefined {
+  if (/\b(?:export|function|class|render|createVNode|jsx|jsxDEV)\b|=>|[<>]/.test(content) || /\bh\s*\(/.test(content))
+    return undefined
+  const scopes: ComposerScope[] = []
+  const imports = new Map<string, string>()
+  let calls = 0
+  let importLines = 0
+  for (const rawLine of content.split('\n')) {
+    const line = rawLine.trim()
+    if (!line)
+      continue
+    const importMatch = /^import\s+([A-Za-z_$][\w$]*)\s+from\s+['"]([^'"]+\.vue)['"]$/.exec(line)
+    if (importMatch) {
+      const target = resolveImport(path, importMatch[2]!, paths)
+      if (!target)
+        return undefined
+      imports.set(importMatch[1]!, target)
+      importLines++
+      continue
+    }
+    const match = /^(?:const\s+\{\s*t\s*\}\s*=\s*)?useI18n\(([^)]*)\)$/.exec(line)
+    if (match) {
+      const scope = fastScope(match[1]!, hasLocalBlock)
+      if (!scope)
+        return undefined
+      scopes.push(scope)
+      calls++
+      continue
+    }
+    if (/^const\s+label\s*=[^<>]*$/.test(line) && !/useI18n|\b(?:import|export)\b/.test(line))
+      continue
+    return undefined
+  }
+  if ((content.match(/\bimport\b/g) ?? []).length !== importLines)
+    return undefined
+  if ((content.match(/\buseI18n\b/g) ?? []).length !== calls)
+    return undefined
+  return { scopes, imports }
+}
+
+/** Fast path for simple SFCs without complex scripts, render helpers or unsupported template syntax. */
+function fastComponent(path: string, text: string, state: GraphBuildState): CachedComponent | undefined {
+  const scripts = [
+    ...text.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g),
+  ]
+  if (scripts.length > 1)
+    return undefined
+  const script = scripts[0]
+  if (script && (/\bsrc\s*=/.test(script[1]!) || /\blang\s*=\s*['"](?:jsx|tsx)['"]/.test(script[1]!)))
+    return undefined
+  const templates = [
+    ...text.matchAll(/<template\b([^>]*)>([\s\S]*?)<\/template>/g),
+  ]
+  if (templates.length > 1)
+    return undefined
+  const template = templates[0]
+  if (template && /\b(?:lang|src)\b/.test(template[1]!))
+    return undefined
+
+  const withoutBlocks = text
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '')
+    .replace(/<template\b[^>]*>[\s\S]*?<\/template>/g, '')
+  const hasLocalBlock = fastHasLocalBlock(withoutBlocks, state.allBlocksGlobal)
+  if (hasLocalBlock === undefined)
+    return undefined
+  const parsed = script
+    ? fastScript(path, script[2]!, hasLocalBlock, state.paths)
+    : {
+        scopes: [],
+        imports: new Map<string, string>(),
+      }
+  if (!parsed)
+    return undefined
+  const setup = script !== undefined && /\bsetup\b/.test(script[1]!)
+  if (!setup && parsed.imports.size > 0)
+    return undefined
+  const templateScan = template
+    ? fastTemplateScan(template[2]!, path, setup
+        ? parsed.imports
+        : new Map())
+    : { edges: [], complete: true }
+  if (!templateScan)
+    return undefined
+  const behavior = behaviorOfScopes(parsed.scopes)
+  return {
+    text,
+    node: {
+      registersLocal: behavior.registersLocal,
+      composerUnknown: behavior.composerUnknown,
+    },
+    edges: templateScan.edges,
+    complete: templateScan.complete,
+  }
+}
+
 function parseComponent(path: string, text: string, state: GraphBuildState): CachedComponent {
   const complete = { value: true }
   const edges = new Map<string, readonly [parent: string, child: string]>()
@@ -524,7 +877,7 @@ export function buildVueComponentGraph(input: {
       : undefined
     const entry = cached !== undefined && cached.text === text
       ? cached
-      : parseComponent(path, text, state)
+      : fastComponent(path, text, state) ?? parseComponent(path, text, state)
     entries.set(path, entry)
     if (!entry.complete)
       graphComplete = false
@@ -554,6 +907,64 @@ export function buildVueComponentGraph(input: {
     entries,
   })
   return graph
+}
+
+/** Whether the cached graph still matches every `.vue` text and the global block mode. */
+export function canReuseVueComponentGraph(
+  graph: VueComponentGraph,
+  paths: readonly string[],
+  text: (path: string) => string | undefined,
+  allBlocksGlobal: boolean,
+): boolean {
+  const cache = graphCaches.get(graph)
+  if (!cache || cache.allBlocksGlobal !== allBlocksGlobal)
+    return false
+  const vuePaths = [
+    ...new Set(paths.filter(path => path.endsWith('.vue'))),
+  ].sort()
+  if (cache.paths.length !== vuePaths.length || !cache.paths.every((path, index) => path === vuePaths[index]))
+    return false
+  for (const path of vuePaths) {
+    const entry = cache.entries.get(path)
+    const value = text(path)
+    if (entry === undefined) {
+      if (value !== undefined)
+        return false
+      continue
+    }
+    if (entry.text !== value)
+      return false
+  }
+  return true
+}
+
+/** A stable signature of the graph structure and component behavior, ignoring SFC block content. */
+export function vueComponentGraphSignature(graph: VueComponentGraph): string {
+  const components = [
+    ...graph.components.entries(),
+  ]
+    .sort(([a], [b]) => a < b
+      ? -1
+      : a > b
+        ? 1
+        : 0)
+    .map(([path, node]) => `${path}:${node.registersLocal
+      ? 1
+      : 0}${node.composerUnknown
+      ? 1
+      : 0}`)
+  const parents = [
+    ...graph.parents.entries(),
+  ]
+    .sort(([a], [b]) => a < b
+      ? -1
+      : a > b
+        ? 1
+        : 0)
+    .map(([child, list]) => `${child}<-${[...list].sort().join(',')}`)
+  return `${graph.complete
+    ? '1'
+    : '0'}|${components.join('|')}|${parents.join('|')}`
 }
 
 function ancestorTargets(graph: VueComponentGraph, path: string, visited: ReadonlySet<string>): Set<string | null> | undefined {

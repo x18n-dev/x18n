@@ -125,6 +125,45 @@ describe('vue-i18n component scope graph', () => {
     expect(usageOf(project, 'src/Child.vue', 'local').file).toBe('src/Parent.vue')
   })
 
+  it('treats another attribute name containing global as a local block in the fast path', async () => {
+    for (const script of ['import Child from \'./Child.vue\'\nuseI18n()', 'import Child from \'./Child.vue\'\nimport { useI18n } from \'vue-i18n\'\nuseI18n()']) {
+      const { project } = await createTestProject({
+        'package.json': pkg('vue-i18n'),
+        'src/locales/en.json': json({}),
+        'src/Parent.vue': vue({
+          script,
+          template: '<Child />',
+          blocks: '<i18n data-global="true" locale="en">{ "local": "Parent local" }</i18n>',
+        }),
+        'src/Child.vue': vue({
+          script: 'import { useI18n } from \'vue-i18n\'\nconst { t } = useI18n({ useScope: \'parent\' })',
+          template: '<p>{{ t(\'local\') }}</p>',
+        }),
+      })
+      expect(usageOf(project, 'src/Child.vue', 'local').file).toBe('src/Parent.vue')
+    }
+  })
+
+  it('treats a src path containing global as a local block in the fast path', async () => {
+    for (const script of ['import Child from \'./Child.vue\'\nuseI18n()', 'import Child from \'./Child.vue\'\nimport { useI18n } from \'vue-i18n\'\nuseI18n()']) {
+      const { project } = await createTestProject({
+        'package.json': pkg('vue-i18n'),
+        'src/locales/en.json': json({}),
+        'src/locales/global.json': json({ local: 'Parent local' }),
+        'src/Parent.vue': vue({
+          script,
+          template: '<Child />',
+          blocks: '<i18n src="./locales/global.json"></i18n>',
+        }),
+        'src/Child.vue': vue({
+          script: 'import { useI18n } from \'vue-i18n\'\nconst { t } = useI18n({ useScope: \'parent\' })',
+          template: '<p>{{ t(\'local\') }}</p>',
+        }),
+      })
+      expect(usageOf(project, 'src/Child.vue', 'local').file).toBe('src/Parent.vue')
+    }
+  })
+
   it('clears a parent binding when the parent component is deleted', async () => {
     const { project, files } = await createTestProject({
       'package.json': pkg('vue-i18n'),

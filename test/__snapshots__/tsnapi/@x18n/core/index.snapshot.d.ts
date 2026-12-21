@@ -681,6 +681,7 @@ export interface Plugin {
   readonly normalizeKey?: ((_: string, _: KeyContext) => string | undefined) | undefined;
   readonly resolveMessage?: MessageResolver | undefined;
   readonly bindUsage?: UsageBinder | undefined;
+  readonly usageRevision?: UsageRevision | undefined;
   readonly derivedKeys?: readonly string[] | undefined;
   readonly transformResource?: ResourceTransform | undefined;
   readonly translatePrompt?: ((_: PromptDraft, _: PromptContext) => void) | undefined;
@@ -750,6 +751,7 @@ export interface PluginRegistry {
   readonly translators: ReadonlyMap<string, Translator>;
   readonly messageResolvers: readonly MessageResolver[];
   readonly usageBinders: readonly UsageBinder[];
+  readonly usageRevisions: readonly UsageRevision[];
   readonly conflicts: readonly CapabilityConflict[];
   readonly formatFor: (_: string, _?: string) => Format | undefined;
   readonly formatIdFor: (_: string, _?: string) => string | undefined;
@@ -1859,7 +1861,9 @@ export type TranslationEvent = {
 export type TranslationSkipReason = "unsupported-pair" | "read-only" | "limit" | "budget" | "cached-rejection" | "cancelled" | "kept";
 export type TranslationWrite = "value" | "suggestion" | "none";
 export type UsageBinder = (_: UsageCandidate, _: UsageBindingContext) => UsageBinding | undefined;
+export type UsageBindingProjectContext = Omit<UsageBindingContext, "path">;
 export type UsageKind = "call" | "selector" | "accessor" | "constant" | "marker";
+export type UsageRevision = (_: UsageBindingProjectContext) => string | number | undefined;
 export type X18nError = Diagnostic$1 & {
   readonly name: ErrorCode;
   readonly code: ErrorCode;

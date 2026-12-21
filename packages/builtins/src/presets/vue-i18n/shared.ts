@@ -1,11 +1,11 @@
-import type { CallSpec, ConfigContext, ConfigDraft, KeyContext, Plugin, ResolvedConfig } from '@x18n/core'
+import type { CallSpec, ConfigContext, ConfigDraft, KeyContext, Plugin, ResolvedConfig, UsageBindingProjectContext } from '@x18n/core'
 // Detection and syntax adapted from i18n-ally (MIT), src/frameworks/*
 import type { SfcBlocksOptions } from '../../finders/sfc-blocks'
 import type { VueI18nOptions } from './index'
 import { createLibraryPlugin } from '@x18n/core'
 import { sfcBlocks } from '../../finders/sfc-blocks'
 import { braces, linked, messageLiteral } from '../../placeholders'
-import { buildVueComponentGraph, globalBlockActive, hasLocalBlock, resolveParentScope } from './graph'
+import { buildVueComponentGraph, canReuseVueComponentGraph, globalBlockActive, hasLocalBlock, resolveParentScope, vueComponentGraphSignature } from './graph'
 import { vueI18nLegacyOptions } from './legacy-options'
 
 const globalAttribute = /^(?:true)?$/i
@@ -16,8 +16,30 @@ interface VueI18nProjectState {
 }
 
 interface VueComponentGraphCache {
-  revision: number
-  value: ReturnType<typeof buildVueComponentGraph>
+  graph?: ReturnType<typeof buildVueComponentGraph> | undefined
+  signature?: string | undefined
+}
+
+function componentGraphCache(ctx: UsageBindingProjectContext): VueComponentGraphCache {
+  return ctx.cache.get<VueComponentGraphCache>('vue-i18n:component-graph', () => ({}))
+}
+
+function refreshComponentGraphCache(options: VueI18nOptions, scopeOf: ((root: string) => boolean | undefined) | undefined, ctx: UsageBindingProjectContext): VueComponentGraphCache {
+  const cache = componentGraphCache(ctx)
+  const allBlocksGlobal = (options.globalSFCScope ?? scopeOf?.(ctx.host.root)) === true
+  const paths = ctx.sourcePaths()
+  if (!cache.graph || !canReuseVueComponentGraph(cache.graph, paths, ctx.text, allBlocksGlobal)) {
+    cache.graph = buildVueComponentGraph({
+      paths,
+      text: ctx.text,
+      allBlocksGlobal,
+      previous: cache.graph,
+    })
+    cache.signature = cache.graph === undefined
+      ? undefined
+      : vueComponentGraphSignature(cache.graph)
+  }
+  return cache
 }
 
 function resolveSrc(from: string, src: string): string | undefined {
@@ -416,27 +438,14 @@ export function vueI18nPlugins(
     // A static component graph resolves parent scope where imports and template usage make the tree complete.
     {
       name: 'x18n:vue-i18n-component-scope',
+      usageRevision(ctx) {
+        return refreshComponentGraphCache(options, scopeOf, ctx).signature
+      },
       bindUsage(candidate, ctx) {
         if (candidate.layerOption !== 'parent')
           return undefined
-        const cache = ctx.cache.get<VueComponentGraphCache>('vue-i18n:component-graph', () => ({
-          revision: -1,
-          value: undefined,
-        }))
-        let graph = cache.revision === ctx.revision
-          ? cache.value
-          : undefined
-        if (cache.revision !== ctx.revision) {
-          const allBlocksGlobal = (options.globalSFCScope ?? scopeOf?.(ctx.host.root)) === true
-          graph = buildVueComponentGraph({
-            paths: ctx.sourcePaths(),
-            text: ctx.text,
-            allBlocksGlobal,
-            previous: cache.value,
-          })
-          cache.revision = ctx.revision
-          cache.value = graph
-        }
+        const cache = componentGraphCache(ctx)
+        const graph = cache.graph ?? refreshComponentGraphCache(options, scopeOf, ctx).graph
         const target = graph
           ? resolveParentScope(graph, ctx.path)
           : undefined

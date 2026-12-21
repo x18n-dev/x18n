@@ -370,8 +370,14 @@ export function createProject(options: CreateProjectOptions): Project {
   /** Resource paths whose message ranges may have shifted, for refreshing auto-located diagnostics. */
   let changedResourcePaths: 'all' | Set<string> | undefined = 'all'
   let resolved = new WeakMap<FileState, Usage[]>()
-  /** Source files whose bindings depend on project data from a usage binder, so a source change re-resolves them. */
-  const dependentPaths = new Set<string>()
+  /** Source files whose bindings depend on project data from a usage binder, so a project revision change re-resolves them. */
+  const projectDependents = new Set<string>()
+  /** Source files whose bindings depend on another file-layer target, keyed by that target. */
+  const targetDependents = new Map<string, Set<string>>()
+  /** Targets each project-dependent source file is bound to. */
+  const dependentTargets = new Map<string, Set<string>>()
+  let usageRevisionReady = false
+  let lastUsageRevision: readonly (string | number | undefined)[] = []
   const reviewFile = config.review.file
   let reviewText: string | undefined
   let reviewData: ReviewData = noReviews
@@ -398,6 +404,8 @@ export function createProject(options: CreateProjectOptions): Project {
   }
   const activeCalls = config.usage.calls.filter(spec => ![spec.callee].flat().some(name => config.usage.ignoreCallees.includes(name)))
   const usageBinders = registry.usageBinders
+  const usageRevisions = registry.usageRevisions
+  const hasUnversionedUsageBinder = registry.plugins.some(plugin => plugin.bindUsage !== undefined && plugin.usageRevision === undefined)
   /** The finders that read blocks out of a file, so a change can ask whether a file gained its first one. */
   const blockFinders = registry.finders.filter(finder => finder.holdsBlock !== undefined)
 
@@ -1412,10 +1420,63 @@ export function createProject(options: CreateProjectOptions): Project {
       hardStringsRevision++
   }
 
+  function clearUsageDependencies(path: string): void {
+    const targets = dependentTargets.get(path)
+    if (targets) {
+      for (const target of targets) {
+        const dependents = targetDependents.get(target)
+        if (!dependents)
+          continue
+        dependents.delete(path)
+        if (dependents.size === 0)
+          targetDependents.delete(target)
+      }
+      dependentTargets.delete(path)
+    }
+    projectDependents.delete(path)
+  }
+
+  function setUsageDependencies(path: string, targets: ReadonlySet<string>, projectDependent: boolean): void {
+    clearUsageDependencies(path)
+    if (targets.size > 0) {
+      dependentTargets.set(path, new Set(targets))
+      for (const target of targets) {
+        let dependents = targetDependents.get(target)
+        if (!dependents) {
+          dependents = new Set()
+          targetDependents.set(target, dependents)
+        }
+        dependents.add(path)
+      }
+    }
+    if (projectDependent)
+      projectDependents.add(path)
+  }
+
+  function refreshUsageRevision(): boolean {
+    if (usageRevisions.length === 0)
+      return false
+    const context = {
+      config,
+      host,
+      cache: finderCacheApi,
+      revision: textRevision,
+      text: (file: string) => files.get(file)?.text,
+      sourcePaths: () => getSortedFilePaths(),
+    }
+    const next = usageRevisions.map(revision => revision(context))
+    const changed = !usageRevisionReady
+      || next.length !== lastUsageRevision.length
+      || next.some((value, index) => !Object.is(value, lastUsageRevision[index]))
+    usageRevisionReady = true
+    lastUsageRevision = next
+    return changed
+  }
+
   function deleteFileState(path: string): boolean {
     if (!files.delete(path))
       return false
-    dependentPaths.delete(path)
+    clearUsageDependencies(path)
     sortedFilePaths = undefined
     textRevision++
     if (scanErrorPaths.delete(path))
@@ -1911,6 +1972,8 @@ export function createProject(options: CreateProjectOptions): Project {
   function resolveFileUsages(path: string, state: FileState): Usage[] {
     let list = resolved.get(state)
     if (!list) {
+      if (usageBinders.length > 0 && usageRevisions.length > 0 && !usageRevisionReady)
+        refreshUsageRevision()
       const scopes = state.result.scopes ?? []
       const bindingContext = usageBinders.length === 0
         ? undefined
@@ -1924,6 +1987,7 @@ export function createProject(options: CreateProjectOptions): Project {
             sourcePaths: () => getSortedFilePaths(),
           }
       let projectDependent = false
+      const fileTargets = new Set<string>()
       list = state.result.usages.map((candidate) => {
         let bound = candidate
         if (bindingContext !== undefined) {
@@ -1939,6 +2003,8 @@ export function createProject(options: CreateProjectOptions): Project {
                 : {},
             }
             projectDependent = true
+            if (binding.layer === 'file' && binding.file !== undefined && binding.file !== path)
+              fileTargets.add(binding.file)
           }
         }
         const target = bound.layer === 'file'
@@ -1959,10 +2025,7 @@ export function createProject(options: CreateProjectOptions): Project {
           binding: callBindingOf(resolvedUsage),
         }
       })
-      if (projectDependent)
-        dependentPaths.add(path)
-      else
-        dependentPaths.delete(path)
+      setUsageDependencies(path, fileTargets, projectDependent)
       resolved.set(state, list)
     }
     return list
@@ -2806,6 +2869,71 @@ export function createProject(options: CreateProjectOptions): Project {
     usageRevision++
   }
 
+  function resourceHostsForPaths(paths: ReadonlySet<string>): Set<string> {
+    const hosts = new Set<string>()
+    for (const state of resourceStates.values()) {
+      const resource = state.resource
+      const candidates = resource.file !== undefined
+        ? [resource.file]
+        : resource.hosts ?? []
+      if (candidates.length > 0 && (paths.has(resource.path) || candidates.some(host => paths.has(host)))) {
+        for (const host of candidates)
+          hosts.add(host)
+      }
+    }
+    return hosts
+  }
+
+  function addResourceHosts(target: Set<string>, paths: ReadonlySet<string>): void {
+    for (const host of resourceHostsForPaths(paths))
+      target.add(host)
+  }
+
+  function usageProjectInvalidated(
+    scannedPaths: readonly string[],
+    deletedPaths: readonly string[],
+    resourceChange: ResourceChangeKind,
+  ): boolean {
+    if (usageBinders.length === 0)
+      return false
+    const changed = scannedPaths.length > 0 || deletedPaths.length > 0 || resourceChange !== 'none'
+    const revisionChanged = usageRevisions.length > 0 && refreshUsageRevision()
+    if (hasUnversionedUsageBinder)
+      return changed || revisionChanged
+    if (usageRevisions.length > 0)
+      return revisionChanged
+    return changed
+  }
+
+  function dependentRebuildPaths(
+    scannedPaths: readonly string[],
+    deletedPaths: readonly string[],
+    affectedResourceHosts: ReadonlySet<string>,
+    projectInvalidated: boolean,
+  ): string[] {
+    if (usageBinders.length === 0)
+      return []
+    const scanned = new Set(scannedPaths)
+    const rebuild = new Set<string>()
+    for (const target of [
+      ...scannedPaths,
+      ...deletedPaths,
+      ...affectedResourceHosts,
+    ]) {
+      for (const source of targetDependents.get(target) ?? []) {
+        if (!scanned.has(source) && files.has(source))
+          rebuild.add(source)
+      }
+    }
+    if (projectInvalidated) {
+      for (const source of projectDependents) {
+        if (!scanned.has(source) && files.has(source))
+          rebuild.add(source)
+      }
+    }
+    return [...rebuild]
+  }
+
   let current = Promise.resolve()
   async function update(events: readonly FileEvent[]): Promise<ProjectChange | undefined> {
     const run = current.then(async () => {
@@ -2838,9 +2966,12 @@ export function createProject(options: CreateProjectOptions): Project {
         }
         const touchesResources = structural || [...paths].some(path => resourcePathsSet.has(path))
         const touched = new Set<KeyString>(reviewKeys)
+        const affectedResourceHosts = resourceHostsForPaths(paths)
         const resourceChange: ResourceChangeKind = touchesResources
           ? await reloadTouchedResources(structural, paths, touched)
           : 'none'
+        if (touchesResources)
+          addResourceHosts(affectedResourceHosts, paths)
         cachingDiscoverReads = false
         const scanTargets = [...paths].filter(path => usageEligible(path) || files.has(path))
         const oldUnindexed = !touchesResources && !usageIndex && scanTargets.length > 0
@@ -2856,13 +2987,9 @@ export function createProject(options: CreateProjectOptions): Project {
         const deletedPaths = events.filter(event => event.type === 'delete' && deleteFileState(event.path)).map(event => event.path)
         const toScan = scanTargets.filter(path => events.some(event => event.path === path && event.type !== 'delete'))
         const scannedPaths = await scanPaths(toScan)
-        // A preset binder can bind a call to another file, so a source, deletion or resource change re-resolves every dependent file.
-        const scannedSet = new Set(scannedPaths)
-        const dependentRebuild = usageBinders.length > 0
-          && dependentPaths.size > 0
-          && (scannedPaths.length > 0 || deletedPaths.length > 0 || resourceChange !== 'none')
-          ? [...dependentPaths].filter(path => !scannedSet.has(path) && files.has(path))
-          : []
+        // Re-resolve files whose bound target changed, and project-dependent files when the preset's project revision changed.
+        const projectInvalidated = usageProjectInvalidated(scannedPaths, deletedPaths, resourceChange)
+        const dependentRebuild = dependentRebuildPaths(scannedPaths, deletedPaths, affectedResourceHosts, projectInvalidated)
         for (const path of dependentRebuild) {
           const state = files.get(path)
           if (state)
