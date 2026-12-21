@@ -1990,27 +1990,30 @@ export function createProject(options: CreateProjectOptions): Project {
       const fileTargets = new Set<string>()
       list = state.result.usages.map((candidate) => {
         let bound = candidate
+        let host: string | undefined
         if (bindingContext !== undefined) {
           for (const binder of usageBinders) {
             const binding = binder(bound, bindingContext)
             if (binding === undefined)
               continue
+            const { file, ...rest } = binding
             bound = {
               ...bound,
-              ...binding,
-              ...binding.layer === 'global'
-                ? { file: undefined }
-                : {},
+              ...rest,
             }
+            if (binding.layer === 'global')
+              host = undefined
+            else if ('file' in binding)
+              host = file
             projectDependent = true
-            if (binding.layer === 'file' && binding.file !== undefined && binding.file !== path)
-              fileTargets.add(binding.file)
+            if (binding.layer === 'file' && file !== undefined && file !== path)
+              fileTargets.add(file)
           }
         }
         const target = bound.layer === 'file'
-          ? bound.file ?? path
+          ? host ?? path
           : undefined
-        const usage = resolver.resolve(bound, scopes, path, 'scanner', key => hasIndexedKey(key, target))
+        const usage = resolver.resolve(bound, scopes, path, 'scanner', key => hasIndexedKey(key, target), host)
         // A call reads its own file only where that file holds a message of its own; without one it reads the shared messages.
         const ownsLayer = usage.layer === 'file' && resIdx().files.has(usage.file ?? path)
         const resolvedUsage = usage.layer === 'file' && !ownsLayer

@@ -444,4 +444,76 @@ describe('preset usage binding', () => {
     expect(usage().layer).toBe('global')
     expect(usage().file).toBeUndefined()
   })
+
+  it('ignores a host file attached to a scanned candidate', async () => {
+    const plugin: Plugin = {
+      name: 'test-candidate-host',
+      localeFinders: [
+        {
+          id: 'locals',
+          find: async () => [
+            {
+              path: 'blocks/own.json',
+              locale: 'en',
+              namespace: undefined,
+              layer: 'file' as const,
+              file: 'src/Own.src',
+            },
+          ],
+        },
+      ],
+      formats: [
+        {
+          id: 'json',
+          extensions: ['json'],
+          parse: text => ({
+            tree: JSON.parse(text) as MessageTree,
+          }),
+        },
+      ],
+      scanners: [
+        {
+          id: 'own-calls',
+          extensions: ['src'],
+          scan: file => ({
+            usages: [
+              ...file.text.matchAll(/t\('([^']+)'\)/g),
+            ].map((match): UsageCandidate =>
+              Object.assign<UsageCandidate, object>({
+                raw: match[1]!,
+                range: { start: match.index, end: match.index + match[0].length },
+                kind: 'call',
+                dynamic: false,
+                layer: 'file',
+              }, { file: 'src/Other.src' })),
+          }),
+        },
+      ],
+    }
+    const host = createMemoryHost({
+      'blocks/own.json': json({ k: 'Own' }),
+      'src/Own.src': `t('k')`,
+      'src/Other.src': '',
+    })
+    const setup = await resolveConfig({
+      host,
+      config: {
+        sourceLocale: 'en',
+        locales: ['en'],
+        resources: [],
+        plugins: [plugin],
+      },
+      builtins: {
+        plugins: [],
+        presets: {},
+      },
+    })
+    const project = createProject({ host, setup })
+    await project.ready
+
+    const usage = project.usages().find(match => match.usage.path === 'src/Own.src')!.usage
+    expect(usage.layer).toBe('file')
+    expect(usage.file).toBe('src/Own.src')
+    expect(project.lookup('k', 'en', 'src/Own.src')?.value).toBe('Own')
+  })
 })
