@@ -37,10 +37,10 @@ function walkNode(value: unknown, visit: (node: Node) => void): void {
   if (!isNode(value))
     return
   visit(value)
-  for (const [key, child] of Object.entries(value)) {
+  for (const key in value) {
     if (key === 'loc' || key === 'range' || key === 'start' || key === 'end' || key === 'type')
       continue
-    walkNode(child, visit)
+    walkNode(Reflect.get(value, key), visit)
   }
 }
 
@@ -439,6 +439,252 @@ function templateOwner(element: ElementNode, owner: string, state: { readonly re
   return owner
 }
 
+function fastScope(arg: string, hasLocalBlock: boolean): ComposerScope | undefined {
+  const trimmed = arg.trim()
+  if (trimmed === '' || trimmed === '{}')
+    return hasLocalBlock ? 'local' : 'global'
+  const match = /^\{\s*useScope\s*:\s*['"](local|global|parent|isolated)['"]\s*\}$/.exec(trimmed)
+  return match
+    ? match[1] as ComposerScope
+    : undefined
+}
+
+function fastGlobalAttr(attrs: string): boolean {
+  const match = /\bglobal(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/.exec(attrs)
+  if (!match)
+    return false
+  return globalAttribute.test(match[1] ?? match[2] ?? match[3] ?? '')
+}
+
+function tagEnd(content: string, start: number): number | undefined {
+  let cursor = start + 1
+  let quote: string | undefined
+  while (cursor < content.length) {
+    const char = content[cursor]!
+    if (quote !== undefined) {
+      if (char === quote)
+        quote = undefined
+    }
+    else if (char === '"' || char === '\'') {
+      quote = char
+    }
+    else if (char === '<') {
+      return undefined
+    }
+    else if (char === '>') {
+      return cursor
+    }
+    cursor++
+  }
+  return undefined
+}
+
+interface FastTemplateTag {
+  readonly closing: boolean
+  readonly selfClosing: boolean
+  readonly tag: string
+}
+
+function fastTemplateTag(body: string): FastTemplateTag | undefined {
+  if (body.startsWith('/')) {
+    const close = /^\/([A-Z][\w-]*)\s*$/i.exec(body)
+    return close
+      ? {
+          closing: true,
+          selfClosing: false,
+          tag: close[1]!,
+        }
+      : undefined
+  }
+  const selfClosing = /\/\s*$/.test(body)
+  const normalized = selfClosing
+    ? body.replace(/\/\s*$/, '').trim()
+    : body
+  const match = /^([A-Z][\w-]*)(?:\s|$)/i.exec(normalized)
+  return match
+    ? {
+        closing: false,
+        selfClosing,
+        tag: match[1]!,
+      }
+    : undefined
+}
+
+function fastTemplateOwner(
+  tag: string,
+  owner: string,
+  registered: ReadonlyMap<string, string>,
+  edges: Map<string, readonly [parent: string, child: string]>,
+  complete: { value: boolean },
+): string {
+  if (tag === 'component') {
+    complete.value = false
+    return owner
+  }
+  const target = matchTag(tag, registered)
+  if (target) {
+    if (owner === target)
+      complete.value = false
+    else
+      edges.set(`${owner}\u0000${target}`, [owner, target])
+    return target
+  }
+  if (isCustomComponentTag(tag))
+    complete.value = false
+  return owner
+}
+
+function fastTemplateScan(content: string, path: string, registered: ReadonlyMap<string, string>): { readonly edges: readonly (readonly [parent: string, child: string])[], readonly complete: boolean } | undefined {
+  if (content.includes('<template') || content.includes('<!--'))
+    return undefined
+  const edges = new Map<string, readonly [parent: string, child: string]>()
+  const complete = { value: true }
+  const stack: { readonly tag: string, readonly owner: string }[] = []
+  let owner = path
+  let index = 0
+  while (index < content.length) {
+    const start = content.indexOf('<', index)
+    if (start < 0)
+      break
+    const end = tagEnd(content, start)
+    if (end === undefined)
+      return undefined
+    const body = content.slice(start + 1, end).trim()
+    index = end + 1
+    const tag = fastTemplateTag(body)
+    if (!tag)
+      return undefined
+    if (tag.closing) {
+      const top = stack.pop()
+      if (!top || top.tag !== tag.tag)
+        return undefined
+      owner = top.owner
+      continue
+    }
+    const nextOwner = fastTemplateOwner(tag.tag, owner, registered, edges, complete)
+    if (!tag.selfClosing) {
+      stack.push({ tag: tag.tag, owner })
+      owner = nextOwner
+    }
+  }
+  return stack.length > 0
+    ? undefined
+    : {
+        edges: [
+          ...edges.values(),
+        ],
+        complete: complete.value,
+      }
+}
+
+function fastHasLocalBlock(text: string, allBlocksGlobal: boolean): boolean {
+  if (allBlocksGlobal)
+    return false
+  for (const match of text.matchAll(/<i18n\b([^>]*)>/g)) {
+    if (!fastGlobalAttr(match[1]!))
+      return true
+  }
+  return false
+}
+
+interface FastScript {
+  readonly scopes: readonly ComposerScope[]
+  readonly imports: ReadonlyMap<string, string>
+}
+
+function fastScript(path: string, content: string, hasLocalBlock: boolean, paths: ReadonlySet<string>): FastScript | undefined {
+  if (/\b(?:export|function|class|render|createVNode|jsx|jsxDEV)\b|=>|[<>]/.test(content) || /\bh\s*\(/.test(content))
+    return undefined
+  const scopes: ComposerScope[] = []
+  const imports = new Map<string, string>()
+  let calls = 0
+  let importLines = 0
+  for (const rawLine of content.split('\n')) {
+    const line = rawLine.trim()
+    if (!line)
+      continue
+    const importMatch = /^import\s+([A-Za-z_$][\w$]*)\s+from\s+['"]([^'"]+\.vue)['"]$/.exec(line)
+    if (importMatch) {
+      const target = resolveImport(path, importMatch[2]!, paths)
+      if (!target)
+        return undefined
+      imports.set(importMatch[1]!, target)
+      importLines++
+      continue
+    }
+    const match = /^(?:const\s+\{\s*t\s*\}\s*=\s*)?useI18n\(([^)]*)\)$/.exec(line)
+    if (match) {
+      const scope = fastScope(match[1]!, hasLocalBlock)
+      if (!scope)
+        return undefined
+      scopes.push(scope)
+      calls++
+      continue
+    }
+    if (/^const\s+label\s*=[^<>]*$/.test(line) && !/useI18n|\b(?:import|export)\b/.test(line))
+      continue
+    return undefined
+  }
+  if ((content.match(/\bimport\b/g) ?? []).length !== importLines)
+    return undefined
+  if ((content.match(/\buseI18n\b/g) ?? []).length !== calls)
+    return undefined
+  return { scopes, imports }
+}
+
+/** Fast path for simple SFCs without complex scripts, render helpers or unsupported template syntax. */
+function fastComponent(path: string, text: string, state: GraphBuildState): CachedComponent | undefined {
+  const scripts = [
+    ...text.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g),
+  ]
+  if (scripts.length > 1)
+    return undefined
+  const script = scripts[0]
+  if (script && (/\bsrc\s*=/.test(script[1]!) || /\blang\s*=\s*['"](?:jsx|tsx)['"]/.test(script[1]!)))
+    return undefined
+  const templates = [
+    ...text.matchAll(/<template\b([^>]*)>([\s\S]*?)<\/template>/g),
+  ]
+  if (templates.length > 1)
+    return undefined
+  const template = templates[0]
+  if (template && /\b(?:lang|src)\b/.test(template[1]!))
+    return undefined
+
+  const withoutBlocks = text
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '')
+    .replace(/<template\b[^>]*>[\s\S]*?<\/template>/g, '')
+  const hasLocalBlock = fastHasLocalBlock(withoutBlocks, state.allBlocksGlobal)
+  const parsed = script
+    ? fastScript(path, script[2]!, hasLocalBlock, state.paths)
+    : {
+        scopes: [],
+        imports: new Map<string, string>(),
+      }
+  if (!parsed)
+    return undefined
+  const setup = script !== undefined && /\bsetup\b/.test(script[1]!)
+  if (!setup && parsed.imports.size > 0)
+    return undefined
+  const templateScan = template
+    ? fastTemplateScan(template[2]!, path, setup
+        ? parsed.imports
+        : new Map())
+    : { edges: [], complete: true }
+  if (!templateScan)
+    return undefined
+  const behavior = behaviorOfScopes(parsed.scopes)
+  return {
+    text,
+    node: {
+      registersLocal: behavior.registersLocal,
+      composerUnknown: behavior.composerUnknown,
+    },
+    edges: templateScan.edges,
+    complete: templateScan.complete,
+  }
+}
+
 function parseComponent(path: string, text: string, state: GraphBuildState): CachedComponent {
   const complete = { value: true }
   const edges = new Map<string, readonly [parent: string, child: string]>()
@@ -524,7 +770,7 @@ export function buildVueComponentGraph(input: {
       : undefined
     const entry = cached !== undefined && cached.text === text
       ? cached
-      : parseComponent(path, text, state)
+      : fastComponent(path, text, state) ?? parseComponent(path, text, state)
     entries.set(path, entry)
     if (!entry.complete)
       graphComplete = false
