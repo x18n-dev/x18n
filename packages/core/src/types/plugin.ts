@@ -186,8 +186,14 @@ export interface UsageBindingContext {
   readonly sourcePaths: () => readonly string[]
 }
 
+/** Project-level part of `UsageBindingContext`, passed to `usageRevision` hooks. */
+export type UsageBindingProjectContext = Omit<UsageBindingContext, 'path'>
+
 /** Resolves the binding of one usage candidate. Returning a binding marks the calling file as dependent on project source data. */
 export type UsageBinder = (candidate: UsageCandidate, ctx: UsageBindingContext) => UsageBinding | undefined
+
+/** A token for project data read by usage binders; when it changes, bound files are re-resolved. */
+export type UsageRevision = (ctx: UsageBindingProjectContext) => string | number | undefined
 
 /** The file of one key, from a locale finder's `resolveKey`. */
 export interface KeyFile {
@@ -729,6 +735,8 @@ export interface Plugin {
   readonly resolveMessage?: MessageResolver | undefined
   /** Resolves the layer or target file of a call against project-provided data such as a component graph. */
   readonly bindUsage?: UsageBinder | undefined
+  /** Returns a token for project data used by `bindUsage`; when it changes, bound usages are re-resolved. */
+  readonly usageRevision?: UsageRevision | undefined
   readonly derivedKeys?: readonly string[] | undefined
   readonly transformResource?: ResourceTransform | undefined
   readonly translatePrompt?: ((draft: PromptDraft, ctx: PromptContext) => void) | undefined

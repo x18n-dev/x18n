@@ -53,6 +53,8 @@ export interface PluginRegistry {
   readonly messageResolvers: readonly import('./types/plugin').MessageResolver[]
   /** Usage binding hooks, in plugin order. */
   readonly usageBinders: readonly import('./types/plugin').UsageBinder[]
+  /** Usage binding revision hooks, in plugin order. */
+  readonly usageRevisions: readonly import('./types/plugin').UsageRevision[]
   readonly conflicts: readonly CapabilityConflict[]
   /** The loaded format for a file path: config `formats` first, then the first format that claims the extension. */
   readonly formatFor: (path: string, hint?: string) => Format | undefined
@@ -118,6 +120,9 @@ export function createRegistry(input: readonly Plugin[], config: Pick<ResolvedCo
     : [])
   const usageBinders = plugins.flatMap(plugin => plugin.bindUsage
     ? [plugin.bindUsage]
+    : [])
+  const usageRevisions = plugins.flatMap(plugin => plugin.usageRevision
+    ? [plugin.usageRevision]
     : [])
   const conflicts: CapabilityConflict[] = []
 
@@ -225,6 +230,7 @@ export function createRegistry(input: readonly Plugin[], config: Pick<ResolvedCo
     translators,
     messageResolvers,
     usageBinders,
+    usageRevisions,
     conflicts,
     formatById,
     formatIdFor,

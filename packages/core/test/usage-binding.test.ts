@@ -297,4 +297,81 @@ describe('preset usage binding', () => {
     expect(seen.length).toBeGreaterThan(1)
     expect(seen[seen.length - 1]).not.toBe(firstCache)
   })
+
+  it('re-resolves only target dependents when usageRevision stays the same', async () => {
+    let bindings = 0
+    const plugin: Plugin = {
+      name: 'test-binding-revision',
+      scanners: [
+        {
+          id: 'parent-calls',
+          extensions: ['src'],
+          scan: file => ({
+            usages: [
+              ...file.text.matchAll(/parent\('([^']+)'\)/g),
+            ].map((match): UsageCandidate => ({
+              raw: match[1]!,
+              range: { start: match.index, end: match.index + match[0].length },
+              kind: 'call',
+              dynamic: false,
+              layer: 'global',
+              layerOption: 'parent',
+            })),
+          }),
+        },
+      ],
+      bindUsage(candidate) {
+        bindings++
+        return candidate.layerOption === 'parent'
+          ? { layer: 'file', file: 'src/Parent.src' }
+          : undefined
+      },
+      usageRevision(ctx) {
+        return ctx.text('src/Graph.src') ?? ''
+      },
+    }
+    const host = createMemoryHost({
+      'locales/en.json': json({ k: 'Global' }),
+      'blocks/parent.json': json({ k: 'Parent' }),
+      'src/Parent.src': 'useParent',
+      'src/Child.src': 'parent(\'k\')',
+      'src/Other.src': 'other',
+      'src/Graph.src': 'v1',
+    })
+    const setup = await resolveConfig({
+      host,
+      config: {
+        sourceLocale: 'en',
+        locales: ['en'],
+        resources: [
+          { pattern: 'locales/{locale}.json' },
+        ],
+        plugins: [plugin],
+      },
+      builtins: {
+        plugins: [base],
+        presets: {},
+      },
+    })
+    const project = createProject({ host, setup })
+    await project.ready
+
+    const usage = () => project.usages().find(match => match.usage.path === 'src/Child.src')!.usage
+    expect(usage().file).toBe('src/Parent.src')
+    expect(bindings).toBe(1)
+
+    host.files.set('src/Other.src', 'other changed')
+    await project.update([
+      { type: 'change', path: 'src/Other.src' },
+    ])
+    expect(usage().file).toBe('src/Parent.src')
+    expect(bindings).toBe(1)
+
+    host.files.set('src/Graph.src', 'v2')
+    await project.update([
+      { type: 'change', path: 'src/Graph.src' },
+    ])
+    expect(usage().file).toBe('src/Parent.src')
+    expect(bindings).toBe(2)
+  })
 })
