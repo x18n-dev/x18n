@@ -293,13 +293,17 @@ Known limits, each a follow-up:
   `global`, `isolated` or `parent` block is reported unused when nothing else reads it.
 - An inline block has no history (its position in old file versions is unknown), so it is absent from the change groups
   and the hover's changed marks. Coverage's `outdated` stays per key, even when only one layer is stale.
-- The Options API instance is read from the entry file that calls `createI18n`, with a textual test for `legacy: false`.
-  A project that builds its instance somewhere else keeps the Composition API reading: a `$t` call in a component with a
-  block is then a shared call.
+- The Options API instance is read from statically detectable entry files that call `createI18n`. Entry files come from
+  common paths, external `type="module"` scripts in `index.html` and static Vite `build.rollupOptions.input` / top-level
+  `input` values. Root components and SFC imports follow statically readable tsconfig/jsconfig `paths`/`baseUrl` (local
+  `extends`/`references`) and Vite `resolve.alias` values, including legacy root imports through those aliases. Malformed
+  or unsupported config shapes, conflicting alias definitions and inline-only HTML entries keep path aliases or entries
+  opaque. A project that builds its instance or root somewhere else keeps the conservative reading: a `$t` call in a
+  component with a block is then a shared call.
 - `useScope: 'parent'` calls resolve through the static component graph where SFC imports and template usage make the
-  ancestor chain complete. Dynamic components, router views, mixins and runtime composer options leave the call on the
-  shared layer conservatively, so a key that only an ancestor's local block holds is reported missing there. A
-  parent-scope component's own `<i18n>` block is never read (vue-i18n does not register it).
+  ancestor chain complete. Dynamic components, router views, mixins, runtime composer options and unreadable path alias
+  config leave the call on the shared layer conservatively, so a key that only an ancestor's local block holds is
+  reported missing there. A parent-scope component's own `<i18n>` block is never read (vue-i18n does not register it).
 - The resource index is rebuilt as a whole when one of its blocks changes, so the cost of a block edit follows the size
   of the project rather than the size of the file.
 

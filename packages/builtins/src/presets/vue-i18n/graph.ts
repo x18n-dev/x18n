@@ -1,7 +1,9 @@
 import type { ElementNode, TemplateChildNode } from '@vue/compiler-core'
 import type { Node, ObjectExpression, Program } from 'oxc-parser'
+import type { VueImportConfig } from './project-config'
 import { loadedParser } from '../../scanners/shared/js'
 import { loadedVueParser, parseSfc } from '../../scanners/shared/vue-compiler'
+import { emptyVueImportConfig, importBases } from './project-config'
 
 type ComposerScope = 'local' | 'global' | 'parent' | 'isolated' | 'unknown'
 
@@ -23,6 +25,11 @@ const vueBuiltins = new Set([
   'i18n-t',
   'i18n',
 ])
+const nativeElements = new Set(
+  `html,body,base,head,link,meta,style,title,address,article,aside,footer,header,hgroup,h1,h2,h3,h4,h5,h6,nav,section,div,dd,dl,dt,figcaption,figure,picture,hr,img,li,main,ol,p,pre,ul,a,b,abbr,bdi,bdo,br,cite,code,data,dfn,em,i,kbd,mark,q,rp,rt,ruby,s,samp,small,span,strong,sub,sup,time,u,var,wbr,area,audio,map,track,video,embed,object,param,source,canvas,script,noscript,del,ins,caption,col,colgroup,table,thead,tbody,td,th,tr,button,datalist,fieldset,form,input,label,legend,meter,optgroup,option,output,progress,select,textarea,details,dialog,menu,summary,template,slot,blockquote,iframe,tfoot,
+   svg,animate,animateMotion,animateTransform,circle,clipPath,color-profile,defs,desc,discard,ellipse,feBlend,feColorMatrix,feComponentTransfer,feComposite,feConvolveMatrix,feDiffuseLighting,feDisplacementMap,feDistantLight,feDropShadow,feFlood,feFuncA,feFuncB,feFuncG,feFuncR,feGaussianBlur,feImage,feMerge,feMergeNode,feMorphology,feOffset,fePointLight,feSpecularLighting,feSpotLight,feTile,feTurbulence,filter,foreignObject,g,hatch,hatchpath,image,line,linearGradient,marker,mask,mesh,meshgradient,meshpatch,meshrow,metadata,mpath,path,pattern,polygon,polyline,radialGradient,rect,set,solidcolor,stop,switch,symbol,text,textPath,title,tspan,unknown,use,view,
+   annotation,annotation-xml,maction,maligngroup,malignmark,math,menclose,merror,mfenced,mfrac,mfraction,mglyph,mi,mlabeledtr,mlongdiv,mmultiscripts,mn,mo,mover,mpadded,mphantom,mprescripts,mroot,mrow,ms,mscarries,mscarry,msgroup,msline,mspace,msqrt,msrow,mstack,mstyle,msub,msubsup,msup,mtable,mtd,mtext,mtr,munder,munderover,none,semantics`.split(/[\s,]+/).filter(tag => tag.length > 0),
+)
 
 function isNode(value: unknown): value is Node {
   return value !== null && typeof value === 'object' && typeof (value as { readonly type?: unknown }).type === 'string'
@@ -244,27 +251,17 @@ export interface VueComponentGraph {
   readonly parents: ReadonlyMap<string, ReadonlySet<string>>
 }
 
-function resolveImport(from: string, source: string, paths: ReadonlySet<string>): string | undefined {
-  const parts = source.startsWith('/')
-    ? []
-    : from.split('/').slice(0, -1)
-  for (const part of source.split('/')) {
-    if (part === '..') {
-      if (parts.pop() === undefined)
-        return undefined
-    }
-    else if (part && part !== '.') {
-      parts.push(part)
-    }
+function resolveImport(from: string, source: string, paths: ReadonlySet<string>, importConfig: VueImportConfig): { readonly target?: string, readonly matched: boolean } {
+  const { bases, matched } = importBases(from, source, importConfig)
+  for (const base of bases) {
+    if (paths.has(base))
+      return { target: base, matched }
+    if (!base.endsWith('.vue') && paths.has(`${base}.vue`))
+      return { target: `${base}.vue`, matched }
+    if (paths.has(`${base}/index.vue`))
+      return { target: `${base}/index.vue`, matched }
   }
-  const base = parts.join('/')
-  if (paths.has(base))
-    return base
-  if (!base.endsWith('.vue') && paths.has(`${base}.vue`))
-    return `${base}.vue`
-  if (paths.has(`${base}/index.vue`))
-    return `${base}/index.vue`
-  return undefined
+  return { matched }
 }
 
 function optionsObjectOf(program: Program): ObjectExpression | undefined {
@@ -286,26 +283,27 @@ function optionsObjectOf(program: Program): ObjectExpression | undefined {
   return undefined
 }
 
-function defaultImportsOf(program: Program, path: string, paths: ReadonlySet<string>, complete: { value: boolean }): Map<string, string> {
+function defaultImportsOf(program: Program, path: string, paths: ReadonlySet<string>, importConfig: VueImportConfig, complete: { value: boolean }): Map<string, string> {
   const imports = new Map<string, string>()
   for (const statement of program.body) {
     if (statement.type !== 'ImportDeclaration' || typeof statement.source.value !== 'string')
       continue
     const source = statement.source.value
-    if (!source.startsWith('.') && !source.startsWith('/'))
+    const resolved = resolveImport(path, source, paths, importConfig)
+    const relative = source.startsWith('.') || source.startsWith('/')
+    if (!relative && !resolved.matched)
       continue
-    const resolves = source.endsWith('.vue') || source.includes('.vue/') || paths.has(resolveImport(path, source, paths) ?? '')
-    if (!resolves)
+    const component = resolved.target !== undefined || source.endsWith('.vue') || source.includes('.vue/')
+    if (!component)
       continue
-    const target = resolveImport(path, source, paths)
     for (const specifier of statement.specifiers) {
       if (specifier.type !== 'ImportDefaultSpecifier')
         continue
-      if (!target) {
+      if (!resolved.target) {
         complete.value = false
         continue
       }
-      imports.set(specifier.local.name, target)
+      imports.set(specifier.local.name, resolved.target)
     }
   }
   return imports
@@ -371,13 +369,6 @@ function matchTag(tag: string, registered: ReadonlyMap<string, string>): string 
   return undefined
 }
 
-function isCustomComponentTag(tag: string): boolean {
-  const lower = tag.toLowerCase()
-  if (vueBuiltins.has(lower))
-    return false
-  return tag !== lower || tag.includes('-')
-}
-
 interface TemplateVisit {
   readonly children: readonly TemplateChildNode[] | undefined
   readonly owner: string
@@ -400,6 +391,7 @@ interface GraphBuildState {
   readonly baseParse: NonNullable<ReturnType<typeof loadedVueParser>>
   readonly paths: ReadonlySet<string>
   readonly allBlocksGlobal: boolean
+  readonly importConfig: VueImportConfig
 }
 
 interface CachedComponent {
@@ -412,6 +404,7 @@ interface CachedComponent {
 interface GraphCache {
   readonly paths: readonly string[]
   readonly allBlocksGlobal: boolean
+  readonly importConfig: VueImportConfig
   readonly entries: ReadonlyMap<string, CachedComponent>
 }
 
@@ -423,17 +416,13 @@ function templateOwner(element: ElementNode, owner: string, state: { readonly re
     state.complete.value = false
     return owner
   }
+  const lower = tag.toLowerCase()
+  if (vueBuiltins.has(lower) || nativeElements.has(tag))
+    return owner
   const target = matchTag(tag, state.registered)
   if (target) {
     state.addEdge(owner, target)
     return target
-  }
-  const lower = tag.toLowerCase()
-  if (vueBuiltins.has(lower) || (tag === lower && !tag.includes('-')))
-    return owner
-  if (!isCustomComponentTag(tag)) {
-    state.complete.value = false
-    return owner
   }
   state.complete.value = false
   return owner
@@ -595,6 +584,9 @@ function fastTemplateOwner(
     complete.value = false
     return owner
   }
+  const lower = tag.toLowerCase()
+  if (vueBuiltins.has(lower) || nativeElements.has(tag))
+    return owner
   const target = matchTag(tag, registered)
   if (target) {
     if (owner === target)
@@ -603,8 +595,7 @@ function fastTemplateOwner(
       edges.set(`${owner}\u0000${target}`, [owner, target])
     return target
   }
-  if (isCustomComponentTag(tag))
-    complete.value = false
+  complete.value = false
   return owner
 }
 
@@ -697,7 +688,7 @@ interface FastScript {
   readonly imports: ReadonlyMap<string, string>
 }
 
-function fastScript(path: string, content: string, hasLocalBlock: boolean, paths: ReadonlySet<string>): FastScript | undefined {
+function fastScript(path: string, content: string, hasLocalBlock: boolean, paths: ReadonlySet<string>, importConfig: VueImportConfig): FastScript | undefined {
   if (/\b(?:export|function|class|render|createVNode|jsx|jsxDEV)\b|=>|[<>]/.test(content) || /\bh\s*\(/.test(content))
     return undefined
   const scopes: ComposerScope[] = []
@@ -710,7 +701,7 @@ function fastScript(path: string, content: string, hasLocalBlock: boolean, paths
       continue
     const importMatch = /^import\s+([A-Za-z_$][\w$]*)\s+from\s+['"]([^'"]+\.vue)['"]$/.exec(line)
     if (importMatch) {
-      const target = resolveImport(path, importMatch[2]!, paths)
+      const { target } = resolveImport(path, importMatch[2]!, paths, importConfig)
       if (!target)
         return undefined
       imports.set(importMatch[1]!, target)
@@ -763,7 +754,7 @@ function fastComponent(path: string, text: string, state: GraphBuildState): Cach
   if (hasLocalBlock === undefined)
     return undefined
   const parsed = script
-    ? fastScript(path, script[2]!, hasLocalBlock, state.paths)
+    ? fastScript(path, script[2]!, hasLocalBlock, state.paths, state.importConfig)
     : {
         scopes: [],
         imports: new Map<string, string>(),
@@ -806,7 +797,7 @@ function parseComponent(path: string, text: string, state: GraphBuildState): Cac
   const behavior = analyzePrograms(programs, localBlock)
   const imports = new Map<string, string>()
   for (const program of programs) {
-    for (const [name, target] of defaultImportsOf(program, path, state.paths, complete))
+    for (const [name, target] of defaultImportsOf(program, path, state.paths, state.importConfig, complete))
       imports.set(name, target)
   }
   const registered = registrationMap(programs, sfc.scripts.some(script => script.setup), imports, complete)
@@ -841,6 +832,7 @@ export function buildVueComponentGraph(input: {
   readonly paths: readonly string[]
   readonly text: (path: string) => string | undefined
   readonly allBlocksGlobal: boolean
+  readonly importConfig?: VueImportConfig | undefined
   readonly previous?: VueComponentGraph | undefined
 }): VueComponentGraph | undefined {
   const parseJs = loadedParser()
@@ -853,8 +845,10 @@ export function buildVueComponentGraph(input: {
   const previous = input.previous
     ? graphCaches.get(input.previous)
     : undefined
+  const importConfig = input.importConfig ?? emptyVueImportConfig
   const reusable = previous !== undefined
     && previous.allBlocksGlobal === input.allBlocksGlobal
+    && previous.importConfig === importConfig
     && previous.paths.length === paths.length
     && previous.paths.every((path, index) => path === paths[index])
   const pathSet = new Set(paths)
@@ -864,6 +858,7 @@ export function buildVueComponentGraph(input: {
     baseParse,
     paths: pathSet,
     allBlocksGlobal: input.allBlocksGlobal,
+    importConfig,
   }
   let graphComplete = true
   for (const path of paths) {
@@ -904,6 +899,7 @@ export function buildVueComponentGraph(input: {
   graphCaches.set(graph, {
     paths,
     allBlocksGlobal: input.allBlocksGlobal,
+    importConfig,
     entries,
   })
   return graph
@@ -915,9 +911,10 @@ export function canReuseVueComponentGraph(
   paths: readonly string[],
   text: (path: string) => string | undefined,
   allBlocksGlobal: boolean,
+  importConfig: VueImportConfig,
 ): boolean {
   const cache = graphCaches.get(graph)
-  if (!cache || cache.allBlocksGlobal !== allBlocksGlobal)
+  if (!cache || cache.allBlocksGlobal !== allBlocksGlobal || cache.importConfig !== importConfig)
     return false
   const vuePaths = [
     ...new Set(paths.filter(path => path.endsWith('.vue'))),

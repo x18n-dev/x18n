@@ -141,6 +141,80 @@ describe('vue-i18n component graph parent scope', () => {
     })
   })
 
+  it('reads the nearest parent component through a path alias', async () => {
+    const project = await projectWith({
+      'tsconfig.json': JSON.stringify({
+        compilerOptions: {
+          paths: {
+            '@/*': ['./src/*'],
+          },
+        },
+      }),
+      'src/Parent.vue': [
+        '<script setup lang="ts">',
+        'import Child from \'@/Child.vue\'',
+        'import { useI18n } from \'vue-i18n\'',
+        'useI18n()',
+        '</script>',
+        '<template><Child /></template>',
+        '<i18n locale="en">{ "local": "Parent local EN" }</i18n>',
+        '',
+      ].join('\n'),
+      'src/Child.vue': [
+        '<script setup lang="ts">',
+        'import { useI18n } from \'vue-i18n\'',
+        'const { t } = useI18n({ useScope: \'parent\' })',
+        '</script>',
+        '<template><p>{{ t(\'local\') }}</p></template>',
+        '',
+      ].join('\n'),
+    })
+
+    let observed: string | undefined
+    const Child = defineComponent({
+      setup() {
+        const { t } = useI18n({ useScope: 'parent' })
+        observed = observedValue((t as Translate)('local', {}, { default: MISSING_VALUE }))
+        return () => h('span')
+      },
+    })
+    const Parent = defineComponent({
+      setup() {
+        useI18n()
+        return () => h('div', h(Child))
+      },
+    }) as ReturnType<typeof defineComponent> & { __i18n?: readonly VueBlock[] }
+    Parent.__i18n = [
+      {
+        locale: 'en',
+        resource: { local: 'Parent local EN' },
+      },
+    ]
+    const app = createSSRApp({
+      render: () => h(Parent),
+    })
+    app.use(createI18n({
+      legacy: false,
+      locale: 'en',
+      fallbackLocale: false,
+      messages: { en: {} },
+      missingWarn: false,
+      fallbackWarn: false,
+    }))
+    await renderToString(app)
+
+    expectConformance({
+      capability: 'scope',
+      runtime: vueI18nAdapter.id,
+      version: vueI18nAdapter.version,
+      caseId: 'scope-vue-i18n-parent-alias-import',
+      detail: 'useScope parent follows a component import through a tsconfig path alias',
+      expected: 'Parent local EN',
+      x18n: x18nText(project, 'src/Child.vue', 'local', 'en'),
+      runtimeValue: observed,
+    })
+  })
+
   it('skips an ancestor that only builds a global composer', async () => {
     const project = await projectWith({
       'src/Grand.vue': [
