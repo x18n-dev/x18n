@@ -556,6 +556,64 @@ export function buildVueComponentGraph(input: {
   return graph
 }
 
+/** Whether the cached graph still matches every `.vue` text and the global block mode. */
+export function canReuseVueComponentGraph(
+  graph: VueComponentGraph,
+  paths: readonly string[],
+  text: (path: string) => string | undefined,
+  allBlocksGlobal: boolean,
+): boolean {
+  const cache = graphCaches.get(graph)
+  if (!cache || cache.allBlocksGlobal !== allBlocksGlobal)
+    return false
+  const vuePaths = [
+    ...new Set(paths.filter(path => path.endsWith('.vue'))),
+  ].sort()
+  if (cache.paths.length !== vuePaths.length || !cache.paths.every((path, index) => path === vuePaths[index]))
+    return false
+  for (const path of vuePaths) {
+    const entry = cache.entries.get(path)
+    const value = text(path)
+    if (entry === undefined) {
+      if (value !== undefined)
+        return false
+      continue
+    }
+    if (entry.text !== value)
+      return false
+  }
+  return true
+}
+
+/** A stable signature of the graph structure and component behavior, ignoring SFC block content. */
+export function vueComponentGraphSignature(graph: VueComponentGraph): string {
+  const components = [
+    ...graph.components.entries(),
+  ]
+    .sort(([a], [b]) => a < b
+      ? -1
+      : a > b
+        ? 1
+        : 0)
+    .map(([path, node]) => `${path}:${node.registersLocal
+      ? 1
+      : 0}${node.composerUnknown
+      ? 1
+      : 0}`)
+  const parents = [
+    ...graph.parents.entries(),
+  ]
+    .sort(([a], [b]) => a < b
+      ? -1
+      : a > b
+        ? 1
+        : 0)
+    .map(([child, list]) => `${child}<-${[...list].sort().join(',')}`)
+  return `${graph.complete
+    ? '1'
+    : '0'}|${components.join('|')}|${parents.join('|')}`
+}
+
 function ancestorTargets(graph: VueComponentGraph, path: string, visited: ReadonlySet<string>): Set<string | null> | undefined {
   if (visited.has(path))
     return undefined
