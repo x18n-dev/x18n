@@ -105,12 +105,17 @@ async function legacyProjectInfo(host: ConfigContext['host']): Promise<{ readonl
       legacy = !/legacy\s*:\s*false/.test(text)
     }
     const imports = new Map<string, string>()
-    for (const match of text.matchAll(/import\s+([A-Za-z_$][\w$]*)\s+from\s+['"]([^'"]+\.vue)['"]/g)) {
-      const target = resolveSrc(path, match[2]!)
-      if (target !== undefined)
+    for (const match of text.matchAll(/import\s+([A-Za-z_$][\w$]*)\s+from\s+['"]([^'"]+)['"]/g)) {
+      const resolved = resolveSrc(path, match[2]!)
+      if (resolved === undefined)
+        continue
+      const target = resolved.endsWith('.vue')
+        ? resolved
+        : `${resolved}.vue`
+      if (target === resolved || await host.readFile(target) !== undefined)
         imports.set(match[1]!, target)
     }
-    for (const match of text.matchAll(/(?:createApp|createSSRApp)\s*\(\s*([A-Za-z_$][\w$]*)\s*\)/g)) {
+    for (const match of text.matchAll(/(?:createApp|createSSRApp)\s*\(\s*(?:h\s*\(\s*)?([A-Za-z_$][\w$]*)/g)) {
       const target = imports.get(match[1]!)
       if (target !== undefined)
         rootPaths.add(target)
@@ -302,6 +307,25 @@ const vueI18nCalls: CallSpec[] = [
   },
 ]
 
+const legacyFileCallees = new Set([
+  '$t',
+  '$tc',
+  '$te',
+  '$tm',
+  '$i18n.t',
+  '$i18n.tc',
+  '$i18n.te',
+  '$i18n.tm',
+  'this.$t',
+  'this.$tc',
+  'this.$te',
+  'this.$tm',
+  'this.$i18n.t',
+  'this.$i18n.tc',
+  'this.$i18n.te',
+  'this.$i18n.tm',
+])
+
 const projectStateKey = Symbol('x18n:vue-i18n-project-state')
 
 function stateOf(config: ResolvedConfig): VueI18nProjectState | undefined {
@@ -378,7 +402,7 @@ export function vueI18nPlugins(
             const callees = [
               call.callee,
             ].flat()
-            if (!callees.every(name => name.startsWith('$') || name.startsWith('this.$')))
+            if (!callees.every(name => legacyFileCallees.has(name)))
               return call
             return {
               ...call,

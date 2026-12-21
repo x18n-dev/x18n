@@ -384,7 +384,7 @@ interface GraphBuildState {
 interface CachedComponent {
   readonly text: string
   readonly node: VueComponentNode
-  readonly edges: readonly string[]
+  readonly edges: readonly (readonly [parent: string, child: string])[]
   readonly complete: boolean
 }
 
@@ -402,6 +402,11 @@ function templateOwner(element: ElementNode, owner: string, state: { readonly re
     state.complete.value = false
     return owner
   }
+  const target = matchTag(tag, state.registered)
+  if (target) {
+    state.addEdge(owner, target)
+    return target
+  }
   const lower = tag.toLowerCase()
   if (vueBuiltins.has(lower) || (tag === lower && !tag.includes('-')))
     return owner
@@ -409,21 +414,16 @@ function templateOwner(element: ElementNode, owner: string, state: { readonly re
     state.complete.value = false
     return owner
   }
-  const target = matchTag(tag, state.registered)
-  if (!target) {
-    state.complete.value = false
-    return owner
-  }
-  state.addEdge(owner, target)
-  return target
+  state.complete.value = false
+  return owner
 }
 
 function parseComponent(path: string, text: string, state: GraphBuildState): CachedComponent {
   const complete = { value: true }
-  const edges = new Set<string>()
+  const edges = new Map<string, readonly [parent: string, child: string]>()
   const sfc = parseSfc(state.baseParse, text)
   const { programs, complete: scriptsComplete } = parsePrograms(state.parseJs, sfc.scripts)
-  if (!scriptsComplete || hasRenderComponentCreation(programs))
+  if (!scriptsComplete || sfc.templateUnsupported || hasRenderComponentCreation(programs))
     complete.value = false
   const localBlock = hasLocalBlock(sfc.customBlocks.map(block => ({
     tag: block.type,
@@ -444,7 +444,7 @@ function parseComponent(path: string, text: string, state: GraphBuildState): Cac
         if (parent === child)
           complete.value = false
         else
-          edges.add(child)
+          edges.set(`${parent}\u0000${child}`, [parent, child])
       },
       complete,
     }),
@@ -455,7 +455,9 @@ function parseComponent(path: string, text: string, state: GraphBuildState): Cac
       registersLocal: behavior.registersLocal,
       composerUnknown: behavior.composerUnknown,
     },
-    edges: [...edges],
+    edges: [
+      ...edges.values(),
+    ],
     complete: complete.value,
   }
 }
@@ -508,15 +510,16 @@ export function buildVueComponentGraph(input: {
   }
   const components = new Map<string, VueComponentNode>()
   const parents = new Map<string, Set<string>>()
-  for (const [path, entry] of entries) {
+  for (const [path, entry] of entries)
     components.set(path, entry.node)
-    for (const child of entry.edges) {
+  for (const entry of entries.values()) {
+    for (const [parent, child] of entry.edges) {
       let set = parents.get(child)
       if (!set) {
         set = new Set()
         parents.set(child, set)
       }
-      set.add(path)
+      set.add(parent)
     }
   }
   const graph: VueComponentGraph = {
@@ -556,8 +559,23 @@ function ancestorTargets(graph: VueComponentGraph, path: string, visited: Readon
   return out
 }
 
+const parentScopeCache = new WeakMap<VueComponentGraph, Map<string, string | undefined>>()
+
 /** The file layer host a `useScope: 'parent'` call in `path` reads, or undefined when the graph leaves it to the global layer. */
 export function resolveParentScope(graph: VueComponentGraph, path: string): string | undefined {
+  let cache = parentScopeCache.get(graph)
+  if (!cache) {
+    cache = new Map()
+    parentScopeCache.set(graph, cache)
+  }
+  if (cache.has(path))
+    return cache.get(path)
+  const result = resolveParentScopeUncached(graph, path)
+  cache.set(path, result)
+  return result
+}
+
+function resolveParentScopeUncached(graph: VueComponentGraph, path: string): string | undefined {
   if (!graph.complete)
     return undefined
   const parents = graph.parents.get(path)

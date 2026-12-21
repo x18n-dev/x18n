@@ -186,6 +186,74 @@ describe('vue-i18n component scope graph', () => {
     expect(usageOf(project, 'src/Child.vue', 'local').layer).toBe('global')
   })
 
+  it('records nested layout parents as the child edge owner', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({}),
+      'src/Parent.vue': vue({
+        script: 'import Layout from \'./Layout.vue\'\nimport Child from \'./Child.vue\'\nimport { useI18n } from \'vue-i18n\'\nuseI18n()',
+        template: '<Layout><Child /></Layout>',
+        blocks: '<i18n locale="en">{ "local": "Parent local" }</i18n>',
+      }),
+      'src/Layout.vue': vue({
+        script: 'import { useI18n } from \'vue-i18n\'\nuseI18n()',
+        template: '<slot />',
+        blocks: '<i18n locale="en">{ "local": "Layout local" }</i18n>',
+      }),
+      'src/Child.vue': vue({
+        script: 'import { useI18n } from \'vue-i18n\'\nconst { t } = useI18n({ useScope: \'parent\' })',
+        template: '<p>{{ t(\'local\') }}</p>',
+      }),
+    })
+    expect(usageOf(project, 'src/Child.vue', 'local').file).toBe('src/Layout.vue')
+    expect(project.lookup('local', 'en', 'src/Layout.vue')?.value).toBe('Layout local')
+  })
+
+  it('records edges for lowercase registered component tags', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({}),
+      'src/Parent.vue': vue({
+        script: 'import Child from \'./Child.vue\'\nimport { useI18n } from \'vue-i18n\'\nuseI18n()',
+        template: '<child />',
+        blocks: '<i18n locale="en">{ "local": "Parent local" }</i18n>',
+      }),
+      'src/Child.vue': vue({
+        script: 'import { useI18n } from \'vue-i18n\'\nconst { t } = useI18n({ useScope: \'parent\' })',
+        template: '<p>{{ t(\'local\') }}</p>',
+      }),
+    })
+    expect(usageOf(project, 'src/Child.vue', 'local').file).toBe('src/Parent.vue')
+  })
+
+  it('keeps the graph incomplete for unsupported template languages', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({}),
+      'src/TemplateParent.vue': vue({
+        script: 'import Child from \'./Child.vue\'\nimport { useI18n } from \'vue-i18n\'\nuseI18n()',
+        template: '<Child />',
+        blocks: '<i18n locale="en">{ "local": "Template parent local" }</i18n>',
+      }),
+      'src/PugParent.vue': [
+        '<script setup lang="ts">',
+        'import Child from \'./Child.vue\'',
+        'useI18n({ useScope: \'local\' })',
+        '</script>',
+        '<template lang="pug">',
+        '  Child',
+        '</template>',
+        '<i18n locale="en">{ "local": "Pug parent local" }</i18n>',
+        '',
+      ].join('\n'),
+      'src/Child.vue': vue({
+        script: 'import { useI18n } from \'vue-i18n\'\nconst { t } = useI18n({ useScope: \'parent\' })',
+        template: '<p>{{ t(\'local\') }}</p>',
+      }),
+    })
+    expect(usageOf(project, 'src/Child.vue', 'local').layer).toBe('global')
+  })
+
   it('skips a parent that only reads the global composer', async () => {
     const { project } = await createTestProject({
       'package.json': pkg('vue-i18n'),
@@ -432,6 +500,46 @@ describe('vue-i18n legacy component i18n options', () => {
     expect(usageOf(project, 'src/Child.vue', 'i18nKey').file).toBe('src/Child.vue')
     expect(usageOf(project, 'src/Child.vue', 'globalKey').layer).toBe('global')
     expect(usageOf(project, 'src/Child.vue', 'globalKey').file).toBeUndefined()
+  })
+
+  it('does not remap other plugin dollar callees to the component file layer', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/main.ts': 'import { createI18n } from \'vue-i18n\'\ncreateI18n({ locale: \'en\' })\n',
+      'src/Child.vue': vue({
+        template: '<p>{{ $translate(\'foreign\') }}</p>',
+        blocks: '<i18n locale="en">{ "foreign": "Local" }</i18n>',
+      }),
+    }, {
+      usage: {
+        calls: [
+          { callee: '$translate' },
+        ],
+      },
+    })
+    expect(usageOf(project, 'src/Child.vue', 'foreign').layer).toBe('global')
+  })
+
+  it('merges a root component block imported without an extension through createApp(h(App))', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/main.ts': [
+        'import { createApp, h } from \'vue\'',
+        'import { createI18n } from \'vue-i18n\'',
+        'import App from \'./App\'',
+        'const i18n = createI18n({ locale: \'en\' })',
+        'createApp(h(App)).use(i18n)',
+      ].join('\n'),
+      'src/App.vue': vue({
+        template: '<Child />',
+        blocks: '<i18n locale="en">{ "rootBlock": "Root block" }</i18n>',
+      }),
+      'src/Child.vue': vue({
+        template: '<p>{{ $t(\'rootBlock\') }}</p>',
+      }),
+    })
+    expect(project.message('rootBlock', 'en')?.value).toBe('Root block')
+    expect(project.lookup('rootBlock', 'en', 'src/Child.vue')?.value).toBe('Root block')
   })
 
   it('merges a root component i18n option into the shared layer', async () => {
