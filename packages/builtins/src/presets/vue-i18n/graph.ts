@@ -449,11 +449,85 @@ function fastScope(arg: string, hasLocalBlock: boolean): ComposerScope | undefin
     : undefined
 }
 
-function fastGlobalAttr(attrs: string): boolean {
-  const match = /\bglobal(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/.exec(attrs)
-  if (!match)
-    return false
-  return globalAttribute.test(match[1] ?? match[2] ?? match[3] ?? '')
+interface FastAttributes {
+  readonly global: boolean
+  readonly selfClosing: boolean
+}
+
+function skipFastSpaces(text: string, index: number): number {
+  while (index < text.length && /\s/.test(text.charAt(index)))
+    index++
+  return index
+}
+
+function fastAttrName(attrs: string, start: number): { readonly name: string, readonly end: number } | undefined {
+  let index = start
+  while (index < attrs.length && !/[\s=/>]/.test(attrs.charAt(index)))
+    index++
+  return index === start
+    ? undefined
+    : {
+        name: attrs.slice(start, index),
+        end: index,
+      }
+}
+
+function fastAttrValue(attrs: string, start: number): { readonly value: string | true, readonly end: number } | undefined {
+  if (attrs.charAt(start) !== '=')
+    return { value: true, end: start }
+  let index = skipFastSpaces(attrs, start + 1)
+  const quote = attrs.charAt(index)
+  if (quote === '"' || quote === '\'') {
+    const close = attrs.indexOf(quote, index + 1)
+    return close < 0
+      ? undefined
+      : {
+          value: attrs.slice(index + 1, close),
+          end: close + 1,
+        }
+  }
+  const valueStart = index
+  while (index < attrs.length && !/\s/.test(attrs.charAt(index)))
+    index++
+  if (index === valueStart)
+    return undefined
+  const value = attrs.slice(valueStart, index)
+  return value.includes('<')
+    ? undefined
+    : { value, end: index }
+}
+
+function fastAttributes(attrs: string): FastAttributes | undefined {
+  let index = 0
+  let global: string | true | undefined
+  let selfClosing = false
+  while (index < attrs.length) {
+    index = skipFastSpaces(attrs, index)
+    if (index >= attrs.length)
+      break
+    const char = attrs.charAt(index)
+    if (char === '/') {
+      if (attrs.slice(index).trim() !== '/')
+        return undefined
+      selfClosing = true
+      break
+    }
+    if (char === '<' || char === '"' || char === '\'')
+      return undefined
+    const name = fastAttrName(attrs, index)
+    if (!name)
+      return undefined
+    const value = fastAttrValue(attrs, skipFastSpaces(attrs, name.end))
+    if (!value)
+      return undefined
+    if (name.name === 'global')
+      global = value.value
+    index = value.end
+  }
+  return {
+    global: global !== undefined && (global === true || globalAttribute.test(global)),
+    selfClosing,
+  }
 }
 
 function tagEnd(content: string, start: number): number | undefined {
@@ -577,14 +651,45 @@ function fastTemplateScan(content: string, path: string, registered: ReadonlyMap
       }
 }
 
-function fastHasLocalBlock(text: string, allBlocksGlobal: boolean): boolean {
+function fastHasLocalBlock(text: string, allBlocksGlobal: boolean): boolean | undefined {
   if (allBlocksGlobal)
     return false
-  for (const match of text.matchAll(/<i18n\b([^>]*)>/g)) {
-    if (!fastGlobalAttr(match[1]!))
-      return true
+  let hasLocal = false
+  let index = 0
+  while (index < text.length) {
+    while (index < text.length && /\s/.test(text.charAt(index)))
+      index++
+    if (index >= text.length)
+      break
+    if (text.charAt(index) !== '<')
+      return undefined
+    if (text.startsWith('<!--', index))
+      return undefined
+    const end = tagEnd(text, index)
+    if (end === undefined)
+      return undefined
+    const body = text.slice(index + 1, end)
+    const nameMatch = /^([a-z][\w-]*)/i.exec(body)
+    if (!nameMatch)
+      return undefined
+    const tag = nameMatch[1]!
+    const attrs = fastAttributes(body.slice(nameMatch[0].length))
+    if (!attrs)
+      return undefined
+    if (tag.toLowerCase() === 'i18n' && !attrs.global)
+      hasLocal = true
+    if (attrs.selfClosing) {
+      index = end + 1
+      continue
+    }
+    const close = new RegExp(`</${tag}\\s*>`, 'gi')
+    close.lastIndex = end + 1
+    const match = close.exec(text)
+    if (!match)
+      return undefined
+    index = match.index + match[0].length
   }
-  return false
+  return hasLocal
 }
 
 interface FastScript {
@@ -655,6 +760,8 @@ function fastComponent(path: string, text: string, state: GraphBuildState): Cach
     .replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '')
     .replace(/<template\b[^>]*>[\s\S]*?<\/template>/g, '')
   const hasLocalBlock = fastHasLocalBlock(withoutBlocks, state.allBlocksGlobal)
+  if (hasLocalBlock === undefined)
+    return undefined
   const parsed = script
     ? fastScript(path, script[2]!, hasLocalBlock, state.paths)
     : {
