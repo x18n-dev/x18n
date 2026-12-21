@@ -475,7 +475,7 @@ describe('vue-i18n dynamic component scope divergences', () => {
 
     const caseId = 'scope-vue-i18n-parent-dynamic-component'
     const divergence = divergenceFor('scope', vueI18nAdapter.id, caseId)
-    expect(divergence?.issue).toBe('#231')
+    expect(divergence?.issue).toBe('#203')
     expectConformance({
       capability: 'scope',
       runtime: vueI18nAdapter.id,

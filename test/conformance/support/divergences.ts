@@ -60,7 +60,7 @@ const knownDivergences: readonly KnownDivergence[] = [
     caseId: 'scope-vue-i18n-parent-dynamic-component',
     reason: 'a dynamic component hides the rendered child, so x18n keeps the parent call on the global layer while vue-i18n resolves the parent composer at runtime.',
     expectedMatches: 'runtime',
-    issue: '#231',
+    issue: '#203',
   },
   {
     capability: 'scope',
@@ -68,7 +68,7 @@ const knownDivergences: readonly KnownDivergence[] = [
     caseId: 'scope-vue-i18n-parent-router-view',
     reason: 'a router view can mount any routed component under a layout, so x18n keeps the parent call on the global layer while vue-i18n resolves the parent composer at runtime.',
     expectedMatches: 'runtime',
-    issue: '#231',
+    issue: '#203',
   },
   {
     capability: 'scope',
@@ -76,7 +76,7 @@ const knownDivergences: readonly KnownDivergence[] = [
     caseId: 'scope-vue-i18n-parent-runtime-composer',
     reason: 'the composer options are built at runtime, so x18n keeps the parent call on the global layer while vue-i18n reads the literal useScope at runtime.',
     expectedMatches: 'runtime',
-    issue: '#231',
+    issue: '#203',
   },
   {
     capability: 'scope',
@@ -84,7 +84,7 @@ const knownDivergences: readonly KnownDivergence[] = [
     caseId: 'scope-vue-i18n-parent-mixin',
     reason: 'a mixin can add component setup or i18n options that are not part of the SFC, so x18n keeps the parent call on the global layer while vue-i18n resolves the parent composer at runtime.',
     expectedMatches: 'runtime',
-    issue: '#231',
+    issue: '#203',
   },
   {
     capability: 'scope',
