@@ -421,7 +421,7 @@ function templateOwner(element: ElementNode, owner: string, state: { readonly re
 function parseComponent(path: string, text: string, state: GraphBuildState): CachedComponent {
   const complete = { value: true }
   const edges = new Map<string, readonly [parent: string, child: string]>()
-  const sfc = parseSfc(state.baseParse, text)
+  const sfc = parseSfc(state.baseParse, text, { consume: true })
   const { programs, complete: scriptsComplete } = parsePrograms(state.parseJs, sfc.scripts)
   if (!scriptsComplete || sfc.templateUnsupported || hasRenderComponentCreation(programs))
     complete.value = false
