@@ -1102,3 +1102,90 @@ describe('vue-i18n legacy component i18n options', () => {
     expect(usageOf(project, 'src/Child.vue', 'local').layer).toBe('global')
   })
 })
+
+describe('vue-i18n global component graph', () => {
+  it('resolves parent scope through a statically registered global component', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'tsconfig.json': json({
+        compilerOptions: {
+          paths: {
+            '@/*': ['./src/*'],
+          },
+        },
+      }),
+      'src/locales/en.json': json({}),
+      'src/main.ts': [
+        'import { createApp } from \'vue\'',
+        'import { createI18n } from \'vue-i18n\'',
+        'import App from \'./App.vue\'',
+        'import GlobalChild from \'@/Child.vue\'',
+        'const i18n = createI18n({ legacy: false, locale: \'en\' })',
+        'createApp(App).component(\'GlobalChild\', GlobalChild).use(i18n)',
+      ].join('\n'),
+      'src/App.vue': vue({
+        script: 'import { useI18n } from \'vue-i18n\'\nuseI18n()',
+        template: '<global-child />',
+        blocks: '<i18n locale="en">{ "local": "App local" }</i18n>',
+      }),
+      'src/Child.vue': vue({
+        script: 'import { useI18n } from \'vue-i18n\'\nconst { t } = useI18n({ useScope: \'parent\' })',
+        template: '<p>{{ t(\'local\') }}</p>',
+      }),
+    })
+    const usage = usageOf(project, 'src/Child.vue', 'local')
+    expect(usage.layer).toBe('file')
+    expect(usage.file).toBe('src/App.vue')
+  })
+
+  it('ignores unrelated unknown tags when resolving a parent scope', async () => {
+    for (const full of [false, true]) {
+      const { project } = await createTestProject({
+        'package.json': pkg('vue-i18n'),
+        'src/locales/en.json': json({}),
+        'src/Parent.vue': vue({
+          script: 'import Child from \'./Child.vue\'\nimport { useI18n } from \'vue-i18n\'\nuseI18n()',
+          template: '<Child />',
+          blocks: '<i18n locale="en">{ "local": "Parent local" }</i18n>',
+        }),
+        'src/Child.vue': vue({
+          script: 'import { useI18n } from \'vue-i18n\'\nconst { t } = useI18n({ useScope: \'parent\' })',
+          template: '<p>{{ t(\'local\') }}</p>',
+        }),
+        'src/Other.vue': vue({
+          ...(full
+            ? { script: 'export default {}' }
+            : {}),
+          template: '<UnknownWidget />',
+        }),
+      })
+      expect(usageOf(project, 'src/Child.vue', 'local').file).toBe('src/Parent.vue')
+    }
+  })
+
+  it('stays conservative when global registration is dynamic', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({}),
+      'src/main.ts': [
+        'import { createApp } from \'vue\'',
+        'import { createI18n } from \'vue-i18n\'',
+        'import App from \'./App.vue\'',
+        'import Child from \'./Child.vue\'',
+        'const name = \'DynamicChild\'',
+        'const i18n = createI18n({ legacy: false, locale: \'en\' })',
+        'createApp(App).component(name, Child).use(i18n)',
+      ].join('\n'),
+      'src/App.vue': vue({
+        script: 'import Child from \'./Child.vue\'\nimport { useI18n } from \'vue-i18n\'\nuseI18n()',
+        template: '<Child />',
+        blocks: '<i18n locale="en">{ "local": "App local" }</i18n>',
+      }),
+      'src/Child.vue': vue({
+        script: 'import { useI18n } from \'vue-i18n\'\nconst { t } = useI18n({ useScope: \'parent\' })',
+        template: '<p>{{ t(\'local\') }}</p>',
+      }),
+    })
+    expect(usageOf(project, 'src/Child.vue', 'local').layer).toBe('global')
+  })
+})

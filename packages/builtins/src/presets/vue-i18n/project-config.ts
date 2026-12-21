@@ -28,6 +28,8 @@ export interface VueProjectConfig {
   readonly legacy: boolean
   readonly rootPaths: ReadonlySet<string>
   readonly importConfig: VueImportConfig
+  readonly globalComponents: ReadonlyMap<string, string>
+  readonly globalRegistryComplete: boolean
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -1138,10 +1140,78 @@ async function resolveEntryImport(host: Host, from: string, source: string, conf
   return undefined
 }
 
-async function readLegacyInfo(host: Host, entries: readonly string[], importConfig: VueImportConfig): Promise<{ readonly legacy: boolean, readonly rootPaths: ReadonlySet<string> }> {
+function walkAst(value: unknown, visit: (node: Node) => void): void {
+  if (Array.isArray(value)) {
+    for (const item of value)
+      walkAst(item, visit)
+    return
+  }
+  if (!value || typeof value !== 'object' || typeof (value as { readonly type?: unknown }).type !== 'string')
+    return
+  const node = value as Node
+  visit(node)
+  for (const [key, child] of Object.entries(node)) {
+    if (key === 'loc' || key === 'range' || key === 'start' || key === 'end' || key === 'type')
+      continue
+    walkAst(child, visit)
+  }
+}
+
+interface GlobalComponentScan {
+  readonly components: Map<string, string>
+  complete: boolean
+}
+
+function scanGlobalComponentCalls(program: Program, imports: ReadonlyMap<string, string>, scan: GlobalComponentScan): void {
+  walkAst(program, (node) => {
+    if (node.type !== 'CallExpression' || node.callee.type !== 'MemberExpression' || memberPropertyName(node.callee) !== 'component')
+      return
+    const args = node.arguments as readonly Node[]
+    const name = args[0]
+      ? stringLiteral(args[0])
+      : undefined
+    const component = args[1]
+      ? unwrapNode(args[1])
+      : undefined
+    const target = component?.type === 'Identifier'
+      ? imports.get(component.name)
+      : undefined
+    if (name === undefined || target === undefined) {
+      scan.complete = false
+      return
+    }
+    const existing = scan.components.get(name)
+    if (existing !== undefined && existing !== target) {
+      scan.complete = false
+      return
+    }
+    scan.components.set(name, target)
+  })
+}
+
+async function readEntryGlobalComponents(path: string, text: string, imports: ReadonlyMap<string, string>, scan: GlobalComponentScan): Promise<void> {
+  if (!text.includes('.component'))
+    return
+  const parseJs = await loadParser()
+  const parsed = parseJs(path, text, {
+    sourceType: 'module',
+    range: false,
+  })
+  if (parsed.errors.length > 0) {
+    scan.complete = false
+    return
+  }
+  scanGlobalComponentCalls(parsed.program, imports, scan)
+}
+
+async function readLegacyInfo(host: Host, entries: readonly string[], importConfig: VueImportConfig): Promise<{ readonly legacy: boolean, readonly rootPaths: ReadonlySet<string>, readonly globalComponents: ReadonlyMap<string, string>, readonly globalRegistryComplete: boolean }> {
   let legacy = false
   let foundInstance = false
   const rootPaths = new Set<string>()
+  const globalScan: GlobalComponentScan = {
+    components: new Map(),
+    complete: true,
+  }
   const seen = new Set<string>()
   for (const path of entries) {
     const normalized = normalizeProjectPath(path)
@@ -1166,8 +1236,14 @@ async function readLegacyInfo(host: Host, entries: readonly string[], importConf
       if (target !== undefined)
         rootPaths.add(target)
     }
+    await readEntryGlobalComponents(normalized, text, imports, globalScan)
   }
-  return { legacy, rootPaths }
+  return {
+    legacy,
+    rootPaths,
+    globalComponents: globalScan.components,
+    globalRegistryComplete: globalScan.complete,
+  }
 }
 
 /** Reads legacy entry/root info and static path aliases from the project's config files. */
@@ -1189,6 +1265,8 @@ export async function loadVueProjectConfig(host: Host): Promise<VueProjectConfig
       legacy: false,
       rootPaths: new Set(),
       importConfig,
+      globalComponents: new Map(),
+      globalRegistryComplete: false,
     }
   }
   const htmlInputs = vite.entries.filter(path => /\.html?$/i.test(path))
@@ -1201,6 +1279,8 @@ export async function loadVueProjectConfig(host: Host): Promise<VueProjectConfig
       legacy: false,
       rootPaths: new Set(),
       importConfig,
+      globalComponents: new Map(),
+      globalRegistryComplete: false,
     }
   }
   const entries = vite.hasInput

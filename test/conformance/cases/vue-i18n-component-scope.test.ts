@@ -2,7 +2,7 @@ import type { Project } from '@x18n/core'
 import { createBuiltins } from '@x18n/builtins'
 import { createMemoryHost, createProject, resolveConfig } from '@x18n/core'
 import { describe, expect, it } from 'vitest'
-import { createSSRApp, defineComponent, h } from 'vue'
+import { createSSRApp, defineComponent, h, resolveComponent } from 'vue'
 import { createI18n, useI18n } from 'vue-i18n'
 import { renderToString } from 'vue/server-renderer'
 import { MISSING_VALUE } from '../adapters/shared'
@@ -209,6 +209,156 @@ describe('vue-i18n component graph parent scope', () => {
       version: vueI18nAdapter.version,
       caseId: 'scope-vue-i18n-parent-alias-import',
       detail: 'useScope parent follows a component import through a tsconfig path alias',
+      expected: 'Parent local EN',
+      x18n: x18nText(project, 'src/Child.vue', 'local', 'en'),
+      runtimeValue: observed,
+    })
+  })
+
+  it('reads the nearest parent through a statically registered global component', async () => {
+    const project = await projectWith({
+      'tsconfig.json': JSON.stringify({
+        compilerOptions: {
+          paths: {
+            '@/*': ['./src/*'],
+          },
+        },
+      }),
+      'src/main.ts': [
+        'import { createApp } from \'vue\'',
+        'import { createI18n } from \'vue-i18n\'',
+        'import App from \'./App.vue\'',
+        'import GlobalChild from \'@/Child.vue\'',
+        'const i18n = createI18n({ legacy: false, locale: \'en\' })',
+        'createApp(App).component(\'GlobalChild\', GlobalChild).use(i18n)',
+        '',
+      ].join('\n'),
+      'src/App.vue': [
+        '<script setup lang="ts">',
+        'import { useI18n } from \'vue-i18n\'',
+        'useI18n()',
+        '</script>',
+        '<template><global-child /></template>',
+        '<i18n locale="en">{ "local": "App local EN" }</i18n>',
+        '',
+      ].join('\n'),
+      'src/Child.vue': [
+        '<script setup lang="ts">',
+        'import { useI18n } from \'vue-i18n\'',
+        'const { t } = useI18n({ useScope: \'parent\' })',
+        '</script>',
+        '<template><p>{{ t(\'local\') }}</p></template>',
+        '',
+      ].join('\n'),
+    })
+
+    let observed: string | undefined
+    const Child = defineComponent({
+      setup() {
+        const { t } = useI18n({ useScope: 'parent' })
+        observed = observedValue((t as Translate)('local', {}, { default: MISSING_VALUE }))
+        return () => h('span')
+      },
+    })
+    const App = defineComponent({
+      setup() {
+        useI18n()
+        return () => h('div', h(resolveComponent('GlobalChild')))
+      },
+    }) as ReturnType<typeof defineComponent> & { __i18n?: readonly VueBlock[] }
+    App.__i18n = [
+      {
+        locale: 'en',
+        resource: { local: 'App local EN' },
+      },
+    ]
+    const app = createSSRApp(App)
+    app.component('GlobalChild', Child)
+    app.use(createI18n({
+      legacy: false,
+      locale: 'en',
+      fallbackLocale: false,
+      messages: { en: {} },
+      missingWarn: false,
+      fallbackWarn: false,
+    }))
+    await renderToString(app)
+
+    expectConformance({
+      capability: 'scope',
+      runtime: vueI18nAdapter.id,
+      version: vueI18nAdapter.version,
+      caseId: 'scope-vue-i18n-parent-global-component',
+      detail: 'useScope parent follows a component registered with app.component',
+      expected: 'App local EN',
+      x18n: x18nText(project, 'src/Child.vue', 'local', 'en'),
+      runtimeValue: observed,
+    })
+  })
+
+  it('keeps static parent scope when an unrelated component has an unknown tag', async () => {
+    const project = await projectWith({
+      'src/Parent.vue': [
+        '<script setup lang="ts">',
+        'import Child from \'./Child.vue\'',
+        'import { useI18n } from \'vue-i18n\'',
+        'useI18n()',
+        '</script>',
+        '<template><Child /></template>',
+        '<i18n locale="en">{ "local": "Parent local EN" }</i18n>',
+        '',
+      ].join('\n'),
+      'src/Child.vue': [
+        '<script setup lang="ts">',
+        'import { useI18n } from \'vue-i18n\'',
+        'const { t } = useI18n({ useScope: \'parent\' })',
+        '</script>',
+        '<template><p>{{ t(\'local\') }}</p></template>',
+        '',
+      ].join('\n'),
+      'src/Other.vue': [
+        '<template><UnknownWidget /></template>',
+        '',
+      ].join('\n'),
+    })
+
+    let observed: string | undefined
+    const Child = defineComponent({
+      setup() {
+        const { t } = useI18n({ useScope: 'parent' })
+        observed = observedValue((t as Translate)('local', {}, { default: MISSING_VALUE }))
+        return () => h('span')
+      },
+    })
+    const Parent = defineComponent({
+      setup() {
+        useI18n()
+        return () => h('div', h(Child))
+      },
+    }) as ReturnType<typeof defineComponent> & { __i18n?: readonly VueBlock[] }
+    Parent.__i18n = [
+      {
+        locale: 'en',
+        resource: { local: 'Parent local EN' },
+      },
+    ]
+    const app = createSSRApp(Parent)
+    app.use(createI18n({
+      legacy: false,
+      locale: 'en',
+      fallbackLocale: false,
+      messages: { en: {} },
+      missingWarn: false,
+      fallbackWarn: false,
+    }))
+    await renderToString(app)
+
+    expectConformance({
+      capability: 'scope',
+      runtime: vueI18nAdapter.id,
+      version: vueI18nAdapter.version,
+      caseId: 'scope-vue-i18n-parent-unrelated-unknown-tag',
+      detail: 'an unknown tag in an unrelated component does not disable parent scope',
       expected: 'Parent local EN',
       x18n: x18nText(project, 'src/Child.vue', 'local', 'en'),
       runtimeValue: observed,

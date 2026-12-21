@@ -16,7 +16,11 @@ interface VueI18nProjectState {
   readonly legacy: boolean
   readonly rootPaths: ReadonlySet<string>
   readonly importConfig: VueImportConfig
+  readonly globalComponents: ReadonlyMap<string, string>
+  readonly globalRegistryComplete: boolean
 }
+
+const emptyGlobalComponents: ReadonlyMap<string, string> = new Map()
 
 interface VueComponentGraphCache {
   graph?: ReturnType<typeof buildVueComponentGraph> | undefined
@@ -31,13 +35,15 @@ function refreshComponentGraphCache(options: VueI18nOptions, scopeOf: ((root: st
   const cache = componentGraphCache(ctx)
   const allBlocksGlobal = (options.globalSFCScope ?? scopeOf?.(ctx.host.root)) === true
   const paths = ctx.sourcePaths()
-  const importConfig = projectOf(ctx.config).importConfig
-  if (!cache.graph || !canReuseVueComponentGraph(cache.graph, paths, ctx.text, allBlocksGlobal, importConfig)) {
+  const project = projectOf(ctx.config)
+  if (!cache.graph || !canReuseVueComponentGraph(cache.graph, paths, ctx.text, allBlocksGlobal, project.importConfig, project.globalComponents, project.globalRegistryComplete)) {
     cache.graph = buildVueComponentGraph({
       paths,
       text: ctx.text,
       allBlocksGlobal,
-      importConfig,
+      importConfig: project.importConfig,
+      globalComponents: project.globalComponents,
+      globalRegistryComplete: project.globalRegistryComplete,
       previous: cache.graph,
     })
     cache.signature = cache.graph === undefined
@@ -300,6 +306,8 @@ export function vueI18nPlugins(
     legacy: false,
     rootPaths: new Set(),
     importConfig: emptyVueImportConfig,
+    globalComponents: emptyGlobalComponents,
+    globalRegistryComplete: true,
   }
   return [
     createLibraryPlugin({
@@ -346,6 +354,8 @@ export function vueI18nPlugins(
           legacy: info.legacy,
           rootPaths: info.rootPaths,
           importConfig: info.importConfig,
+          globalComponents: info.globalComponents,
+          globalRegistryComplete: info.globalRegistryComplete,
         }
         Object.defineProperty(draft, projectStateKey, {
           value: state,
