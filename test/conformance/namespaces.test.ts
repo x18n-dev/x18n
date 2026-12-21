@@ -5,6 +5,7 @@ import { linguiAdapter } from './adapters/lingui'
 import { reactIntlAdapter } from './adapters/react-intl'
 import { expectConformance } from './support/expectations'
 import { fixtureProject } from './support/project'
+import { createRuntime } from './support/runtime'
 
 function json(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`
@@ -69,16 +70,16 @@ describe('namespace and key containers', () => {
       },
     }
     const project = await fixtureProject(i18nextAdapter, fixture)
-    const runtime = await i18nextAdapter.create(fixture)
+    const runtime = await createRuntime(i18nextAdapter, fixture)
     const usages = new Map(project.usages().map(match => [match.usage.raw, match.usage]))
     expect(usages.get('own')?.key).toBe('translation:own')
     expect(usages.get('fallback')?.key).toBe('common:fallback')
     expect(usages.get('common:greet')?.key).toBe('common:greet')
     expect(usages.get('greet')?.key).toBe('common:nested.greet')
 
-    const expectSame = (x18nKey: string, query: Parameters<typeof runtime.render>[0], locale: string, expected: string): void => {
+    const expectSame = async (x18nKey: string, query: Parameters<typeof runtime.render>[0], locale: string, expected: string): Promise<void> => {
       const x18n = messageText(project, x18nKey, locale)
-      const result = runtime.render(query)
+      const result = await runtime.render(query)
       expect(result.missing, `${query.key} should exist`).toBe(false)
       expectConformance({
         capability: 'namespaces',
@@ -91,19 +92,19 @@ describe('namespace and key containers', () => {
       })
     }
 
-    expectSame('translation:own', { key: 'own', locale: 'en' }, 'en', 'Own EN')
-    expectSame('common:greet', { key: 'greet', locale: 'en', namespace: 'common' }, 'en', 'Hello EN')
-    expectSame('common:greet', { key: 'greet', locale: 'fr', namespace: 'common' }, 'fr', 'Bonjour FR')
+    await expectSame('translation:own', { key: 'own', locale: 'en' }, 'en', 'Own EN')
+    await expectSame('common:greet', { key: 'greet', locale: 'en', namespace: 'common' }, 'en', 'Hello EN')
+    await expectSame('common:greet', { key: 'greet', locale: 'fr', namespace: 'common' }, 'fr', 'Bonjour FR')
     // A lookup in the default namespace walks the configured fallback namespace at the preset's order.
     expect(project.lookup('translation:fallback', 'en')?.value).toBe('Fallback EN')
     expect(project.lookup('translation:missing', 'en')).toBeUndefined()
-    expectSame('common:nested.greet', {
+    await expectSame('common:nested.greet', {
       key: 'greet',
       locale: 'en',
       namespace: 'common',
       keyPrefix: 'nested',
     }, 'en', 'Nested EN')
-    expectSame(usages.get('fallback')!.key!, { key: 'fallback', locale: 'en' }, 'en', 'Fallback EN')
+    await expectSame(usages.get('fallback')!.key!, { key: 'fallback', locale: 'en' }, 'en', 'Fallback EN')
 
     expectConformance({
       capability: 'namespaces',
@@ -112,7 +113,7 @@ describe('namespace and key containers', () => {
       detail: 'common:own@en',
       expected: false,
       x18n: project.message('common:own', 'en') !== undefined,
-      runtimeValue: runtime.has('own', 'en', { namespace: 'common' }),
+      runtimeValue: await runtime.has('own', 'en', { namespace: 'common' }),
     })
   })
 
@@ -138,7 +139,7 @@ describe('namespace and key containers', () => {
       },
     }
     const project = await fixtureProject(reactIntlAdapter, fixture)
-    const runtime = await reactIntlAdapter.create(fixture)
+    const runtime = await createRuntime(reactIntlAdapter, fixture)
 
     const cases = [
       { key: 'app.title', expected: 'Title' },
@@ -146,7 +147,7 @@ describe('namespace and key containers', () => {
       { key: 'flat', expected: 'Flat' },
     ] as const
     for (const item of cases) {
-      const result = runtime.render({ key: item.key, locale: 'en' })
+      const result = await runtime.render({ key: item.key, locale: 'en' })
       expectConformance({
         capability: 'lookup',
         runtime: reactIntlAdapter.id,
@@ -176,7 +177,7 @@ describe('namespace and key containers', () => {
       },
     }
     const project = await fixtureProject(linguiAdapter, fixture)
-    const runtime = await linguiAdapter.create(fixture)
+    const runtime = await createRuntime(linguiAdapter, fixture)
 
     expect(project.config.keySeparator).toBe(false)
     const cases = [
@@ -185,7 +186,7 @@ describe('namespace and key containers', () => {
       { key: 'auth', expected: undefined },
     ] as const
     for (const item of cases) {
-      const result = runtime.render({ key: item.key, locale: 'en' })
+      const result = await runtime.render({ key: item.key, locale: 'en' })
       expectConformance({
         capability: 'lookup',
         runtime: linguiAdapter.id,

@@ -1,4 +1,4 @@
-import type { Fixture, RenderQuery, RenderResult, RuntimeAdapter, RuntimeInstance } from './types'
+import type { RenderQuery, RenderResult, ResolvedFixture, RuntimeAdapter, RuntimeInstance } from './types'
 import Polyglot from 'node-polyglot'
 import { flattenMessages } from './shared'
 import { packageVersion } from './version'
@@ -46,7 +46,7 @@ export const polyglotAdapter: RuntimeAdapter = {
       placeholders: polyglotPlaceholders(message),
     }
   },
-  create(fixture: Fixture): RuntimeInstance {
+  create(fixture: ResolvedFixture): RuntimeInstance {
     const instances = new Map<string, InterpolatingPolyglot>()
     for (const locale of fixture.locales)
       instances.set(locale, createPolyglot(locale, fixture.messages[locale] ?? {}))

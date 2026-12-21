@@ -1,4 +1,4 @@
-import type { Fixture, RenderQuery, RenderResult, RuntimeAdapter, RuntimeInstance } from './types'
+import type { RenderQuery, RenderResult, ResolvedFixture, RuntimeAdapter, RuntimeInstance } from './types'
 import { config, t } from '@vscode/l10n'
 import { flattenMessages } from './shared'
 import { packageVersion } from './version'
@@ -34,7 +34,7 @@ export const vscodeL10nAdapter: RuntimeAdapter = {
       placeholders: vscodePlaceholders(message),
     }
   },
-  create(fixture: Fixture): RuntimeInstance {
+  create(fixture: ResolvedFixture): RuntimeInstance {
     const bundles = new Map<string, Record<string, string>>()
     for (const locale of fixture.locales)
       bundles.set(locale, flattenMessages(fixture.messages[locale] ?? {}))

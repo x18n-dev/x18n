@@ -2,6 +2,7 @@ import { describe, it } from 'vitest'
 import { i18nextAdapter } from '../adapters/i18next'
 import { expectConformance } from '../support/expectations'
 import { fixtureProject } from '../support/project'
+import { createRuntime } from '../support/runtime'
 
 type NamespaceKind = 'default' | 'common'
 type FallbackKind = 'off' | 'common'
@@ -107,10 +108,10 @@ describe('i18next namespace and fallback cases', () => {
         it(`${namespace} namespace with fallbackNS ${fallbackNS} and keyPrefix ${keyPrefix}`, async () => {
           const fixture = fixtureFor(fallbackNS)
           const project = await fixtureProject(i18nextAdapter, fixture)
-          const runtime = await i18nextAdapter.create(fixture)
+          const runtime = await createRuntime(i18nextAdapter, fixture)
           for (const key of probeKeys) {
             const canonical = canonicalKeyFor(namespace, keyPrefix, key)
-            const observed = runtime.render({
+            const observed = await runtime.render({
               key,
               locale: 'en',
               ...(namespace === 'common'
@@ -168,8 +169,8 @@ describe('i18next custom separators', () => {
       },
     }
     const project = await fixtureProject(i18nextAdapter, fixture)
-    const runtime = await i18nextAdapter.create(fixture)
-    const observed = runtime.render({
+    const runtime = await createRuntime(i18nextAdapter, fixture)
+    const observed = await runtime.render({
       key: 'greet',
       locale: 'en',
       namespace: 'common',
@@ -224,8 +225,8 @@ describe('i18next namespace and locale fallback order', () => {
       },
     }
     const project = await fixtureProject(i18nextAdapter, fixture)
-    const runtime = await i18nextAdapter.create(fixture)
-    const observed = runtime.render({
+    const runtime = await createRuntime(i18nextAdapter, fixture)
+    const observed = await runtime.render({
       key: 'greet',
       locale: 'fr',
     })
@@ -263,18 +264,18 @@ describe('i18next derived message suffixes', () => {
       },
     }
     const project = await fixtureProject(i18nextAdapter, fixture)
-    const runtime = await i18nextAdapter.create(fixture)
-    const plural = runtime.render({
+    const runtime = await createRuntime(i18nextAdapter, fixture)
+    const plural = await runtime.render({
       key: 'item',
       locale: 'en',
       params: { count: 2 },
     })
-    const context = runtime.render({
+    const context = await runtime.render({
       key: 'role',
       locale: 'en',
       params: { context: 'male' },
     })
-    const ordinal = runtime.render({
+    const ordinal = await runtime.render({
       key: 'rank',
       locale: 'en',
       params: { count: 2 },

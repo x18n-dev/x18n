@@ -1,5 +1,5 @@
 import type { KeysData, KeysetData, PluralValue } from '@gravity-ui/i18n'
-import type { Fixture, LookupOptions, RenderQuery, RenderResult, RuntimeAdapter, RuntimeInstance } from './types'
+import type { LookupOptions, RenderQuery, RenderResult, ResolvedFixture, RuntimeAdapter, RuntimeInstance } from './types'
 import { I18N } from '@gravity-ui/i18n'
 import { isRecord } from './shared'
 import { packageVersion } from './version'
@@ -60,7 +60,7 @@ function gravityPlaceholders(message: string): string[] {
   return [...names].sort()
 }
 
-function keysetsOf(fixture: Fixture, locale: string): KeysetData {
+function keysetsOf(fixture: ResolvedFixture, locale: string): KeysetData {
   const groups = fixture.keysets?.[locale]
   const keysets: KeysetData = {
     default: flattenGravityMessages(fixture.messages[locale] ?? {}),
@@ -87,7 +87,7 @@ export const gravityUiAdapter: RuntimeAdapter = {
       placeholders: gravityPlaceholders(message),
     }
   },
-  create(fixture: Fixture): RuntimeInstance {
+  create(fixture: ResolvedFixture): RuntimeInstance {
     const fallback = fixture.fallbackLocale || undefined
     const i18n = new I18N({
       ...(fallback

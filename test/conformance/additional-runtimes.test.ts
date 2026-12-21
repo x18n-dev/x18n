@@ -6,6 +6,7 @@ import { nextInternationalAdapter } from './adapters/next-international'
 import { typesafeI18nAdapter } from './adapters/typesafe-i18n'
 import { expectConformance } from './support/expectations'
 import { fixtureProject } from './support/project'
+import { createRuntime } from './support/runtime'
 
 function json(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`
@@ -37,20 +38,20 @@ describe('additional runtimes', () => {
       },
     }
     const project = await fixtureProject(nextInternationalAdapter, fixture)
-    const runtime = await nextInternationalAdapter.create(fixture)
+    const runtime = await createRuntime(nextInternationalAdapter, fixture)
     expect(messageText(project, 'auth.login', 'en')).toBe('Login')
-    expect(runtime.render({ key: 'login', locale: 'en', scope: 'auth' })).toEqual({
+    expect(await runtime.render({ key: 'login', locale: 'en', scope: 'auth' })).toEqual({
       text: 'Login',
       missing: false,
     })
-    expect(runtime.render({ key: 'title', locale: 'en', scope: 'auth' })).toEqual({
+    expect(await runtime.render({ key: 'title', locale: 'en', scope: 'auth' })).toEqual({
       text: 'Title',
       missing: false,
     })
     expect(project.message('auth.root', 'en')).toBeUndefined()
-    expect(runtime.render({ key: 'root', locale: 'en', scope: 'auth' }).missing).toBe(true)
+    expect((await runtime.render({ key: 'root', locale: 'en', scope: 'auth' })).missing).toBe(true)
     expect(messageText(project, 'title', 'en')).toBe('Root')
-    expect(runtime.render({ key: 'title', locale: 'en' })).toEqual({
+    expect(await runtime.render({ key: 'title', locale: 'en' })).toEqual({
       text: 'Root',
       missing: false,
     })
@@ -69,8 +70,8 @@ describe('additional runtimes', () => {
         },
       },
     }
-    const pluralRuntime = await nextInternationalAdapter.create(pluralFixture)
-    expect(pluralRuntime.render({
+    const pluralRuntime = await createRuntime(nextInternationalAdapter, pluralFixture)
+    expect(await pluralRuntime.render({
       key: 'items',
       locale: 'en',
       params: { count: 0 },
@@ -78,7 +79,7 @@ describe('additional runtimes', () => {
       text: 'Zero',
       missing: false,
     })
-    expect(pluralRuntime.render({
+    expect(await pluralRuntime.render({
       key: 'items',
       locale: 'en',
       params: { count: 2 },
@@ -96,7 +97,7 @@ describe('additional runtimes', () => {
       [1, 'One'],
       [2, 'Other'],
     ] as const) {
-      const result = pluralRuntime.render({
+      const result = await pluralRuntime.render({
         key: 'items',
         locale: 'en',
         params: { count },
@@ -132,8 +133,8 @@ describe('additional runtimes', () => {
       },
     }
     const bugProject = await fixtureProject(nextInternationalAdapter, bugFixture)
-    const bugRuntime = await nextInternationalAdapter.create(bugFixture)
-    const runtimeText = bugRuntime.render({
+    const bugRuntime = await createRuntime(nextInternationalAdapter, bugFixture)
+    const runtimeText = await bugRuntime.render({
       key: 'items',
       locale: 'en',
       scope: 'auth',
@@ -172,13 +173,13 @@ describe('additional runtimes', () => {
       },
     }
     const project = await fixtureProject(typesafeI18nAdapter, fixture)
-    const runtime = await typesafeI18nAdapter.create(fixture)
+    const runtime = await createRuntime(typesafeI18nAdapter, fixture)
     expect(messageText(project, 'dashboard.title', 'en')).toBe('Dashboard')
-    expect(runtime.render({ key: 'dashboard.title', locale: 'en' })).toEqual({
+    expect(await runtime.render({ key: 'dashboard.title', locale: 'en' })).toEqual({
       text: 'Dashboard',
       missing: false,
     })
-    expect(runtime.render({
+    expect(await runtime.render({
       key: 'hello',
       locale: 'en',
       params: { name: 'Ada' },
@@ -209,14 +210,14 @@ describe('additional runtimes', () => {
       },
     }
     const project = await fixtureProject(laravelVueI18nAdapter, fixture)
-    const runtime = await laravelVueI18nAdapter.create(fixture)
+    const runtime = await createRuntime(laravelVueI18nAdapter, fixture)
     expect(messageText(project, 'auth.failed', 'en')).toBe('Failed')
-    expect(runtime.render({ key: 'auth/failed', locale: 'en' })).toEqual({
+    expect(await runtime.render({ key: 'auth/failed', locale: 'en' })).toEqual({
       text: 'Failed',
       missing: false,
     })
     const missingInFrench = new Map(project.analyze().coverage.map(item => [item.locale, item]))
-    const runtimeMissing = runtime.render({ key: 'fallback.only', locale: 'fr' }).missing
+    const runtimeMissing = (await runtime.render({ key: 'fallback.only', locale: 'fr' })).missing
     expectConformance({
       capability: 'lookup',
       runtime: laravelVueI18nAdapter.id,
@@ -243,13 +244,13 @@ describe('additional runtimes', () => {
       },
     }
     const project = await fixtureProject(angularLocalizeAdapter, fixture)
-    const runtime = await angularLocalizeAdapter.create(fixture)
+    const runtime = await createRuntime(angularLocalizeAdapter, fixture)
     expect(messageText(project, 'nested.label', 'en')).toBe('Nested')
-    expect(runtime.render({ key: 'nested.label', locale: 'en' })).toEqual({
+    expect(await runtime.render({ key: 'nested.label', locale: 'en' })).toEqual({
       text: 'Nested',
       missing: false,
     })
     expect(project.message('missing', 'en')).toBeUndefined()
-    expect(runtime.render({ key: 'missing', locale: 'en' }).missing).toBe(true)
+    expect((await runtime.render({ key: 'missing', locale: 'en' })).missing).toBe(true)
   })
 })

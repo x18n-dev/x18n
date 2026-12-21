@@ -1,4 +1,4 @@
-import type { Fixture, RenderQuery, RenderResult, RuntimeAdapter, RuntimeInstance } from './types'
+import type { RenderQuery, RenderResult, ResolvedFixture, RuntimeAdapter, RuntimeInstance } from './types'
 import { parse } from '@formatjs/icu-messageformat-parser'
 import { createIntl, createIntlCache } from '@formatjs/intl'
 import { icuPlaceholders } from './icu'
@@ -29,7 +29,7 @@ export const reactIntlAdapter: RuntimeAdapter = {
       }
     }
   },
-  create(fixture: Fixture): RuntimeInstance {
+  create(fixture: ResolvedFixture): RuntimeInstance {
     const intls = new Map<string, ReturnType<typeof createIntl>>()
     for (const locale of fixture.locales) {
       intls.set(locale, createIntl({

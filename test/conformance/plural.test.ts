@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { adapters } from './adapters'
 import { expectConformance } from './support/expectations'
 import { fixtureProject } from './support/project'
+import { createRuntime } from './support/runtime'
 
 const pluralLocales = [
   'en',
@@ -81,14 +82,14 @@ describe.each(pluralAdapters)('$id plural categories', (adapter) => {
     if (adapter.family === 'i18next') {
       const base = `plural_${locale}_item`
       const messages = Object.fromEntries(categories.map(category => [`${base}_${category}`, category]))
-      const runtime = await adapter.create({
+      const runtime = await createRuntime(adapter, {
         sourceLocale: locale,
         locales: [locale],
         fallbackLocale: false,
         messages: { [locale]: messages },
       })
       for (const count of pluralCounts) {
-        const result = runtime.render({
+        const result = await runtime.render({
           key: base,
           locale,
           params: { count },
@@ -100,7 +101,7 @@ describe.each(pluralAdapters)('$id plural categories', (adapter) => {
     else {
       const key = `plural_${locale}_msg`
       const prefix = `${locale}: `
-      const runtime = await adapter.create({
+      const runtime = await createRuntime(adapter, {
         sourceLocale: locale,
         locales: [locale],
         fallbackLocale: false,
@@ -111,7 +112,7 @@ describe.each(pluralAdapters)('$id plural categories', (adapter) => {
         },
       })
       for (const count of pluralCounts) {
-        const result = runtime.render({
+        const result = await runtime.render({
           key,
           locale,
           params: { count },

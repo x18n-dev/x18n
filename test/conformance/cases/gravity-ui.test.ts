@@ -2,6 +2,7 @@ import { describe, it } from 'vitest'
 import { gravityUiAdapter } from '../adapters/gravity-ui'
 import { expectConformance } from '../support/expectations'
 import { fixtureProject } from '../support/project'
+import { createRuntime } from '../support/runtime'
 
 function json(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`
@@ -31,8 +32,8 @@ describe('gravity-ui-i18n keyset cases', () => {
       },
     }
     const project = await fixtureProject(gravityUiAdapter, fixture)
-    const runtime = await gravityUiAdapter.create(fixture)
-    const observed = runtime.render({
+    const runtime = await createRuntime(gravityUiAdapter, fixture)
+    const observed = await runtime.render({
       key: 'title',
       locale: 'en',
       keyset: 'service',
@@ -69,10 +70,10 @@ describe('gravity-ui-i18n keyset cases', () => {
       },
     }
     const project = await fixtureProject(gravityUiAdapter, fixture)
-    const runtime = await gravityUiAdapter.create(fixture)
+    const runtime = await createRuntime(gravityUiAdapter, fixture)
     const observed = new Set<string>()
     for (const count of [0, 1, 2]) {
-      const result = runtime.render({
+      const result = await runtime.render({
         key: 'items',
         locale: 'en',
         params: { count },

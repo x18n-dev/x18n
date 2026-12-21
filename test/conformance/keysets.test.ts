@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { gravityUiAdapter } from './adapters/gravity-ui'
 import { expectConformance } from './support/expectations'
 import { fixtureProject } from './support/project'
+import { createRuntime } from './support/runtime'
 
 function json(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`
@@ -55,16 +56,16 @@ describe('gravity-ui keysets', () => {
       },
     }
     const project = await fixtureProject(gravityUiAdapter, fixture)
-    const runtime = await gravityUiAdapter.create(fixture)
+    const runtime = await createRuntime(gravityUiAdapter, fixture)
     expect(project.keys().sort()).toEqual([
       'app.fallback',
       'app.title',
       'other.title',
     ])
 
-    const expectSame = (key: string, keyset: string, locale: string, expected: string | undefined): void => {
+    const expectSame = async (key: string, keyset: string, locale: string, expected: string | undefined): Promise<void> => {
       const x18n = messageText(project, key, locale)
-      const result = runtime.render({
+      const result = await runtime.render({
         key: key.slice(keyset.length + 1),
         locale,
         keyset,
@@ -81,11 +82,11 @@ describe('gravity-ui keysets', () => {
       })
     }
 
-    expectSame('app.title', 'app', 'en', 'Title EN')
-    expectSame('app.fallback', 'app', 'en', 'Fallback EN')
-    expectSame('other.title', 'other', 'en', 'Other EN')
+    await expectSame('app.title', 'app', 'en', 'Title EN')
+    await expectSame('app.fallback', 'app', 'en', 'Fallback EN')
+    await expectSame('other.title', 'other', 'en', 'Other EN')
     expect(project.message('app.other.title', 'en')).toBeUndefined()
-    expect(runtime.render({ key: 'other.title', locale: 'en', keyset: 'app' }).missing).toBe(true)
+    expect((await runtime.render({ key: 'other.title', locale: 'en', keyset: 'app' })).missing).toBe(true)
 
     const missingInFrench = new Map(project.analyze().coverage.map(item => [item.locale, item]))
     for (const [key, keyset] of [
@@ -93,11 +94,11 @@ describe('gravity-ui keysets', () => {
       ['app.fallback', 'app'],
       ['other.title', 'other'],
     ] as const) {
-      const runtimeMissing = runtime.render({
+      const runtimeMissing = (await runtime.render({
         key: key.slice(keyset.length + 1),
         locale: 'fr',
         keyset,
-      }).missing
+      })).missing
       const x18nMissing = missingInFrench.get('fr')?.missing.includes(key) ?? true
       expectConformance({
         capability: 'lookup',
