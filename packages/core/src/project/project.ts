@@ -1918,6 +1918,7 @@ export function createProject(options: CreateProjectOptions): Project {
             path,
             config,
             host,
+            cache: finderCacheApi,
             revision: textRevision,
             text: (file: string) => files.get(file)?.text,
             sourcePaths: () => getSortedFilePaths(),

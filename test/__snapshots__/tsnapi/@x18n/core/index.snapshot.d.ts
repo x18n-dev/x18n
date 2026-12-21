@@ -1606,6 +1606,7 @@ export interface UsageBindingContext {
   readonly path: string;
   readonly config: ResolvedConfig;
   readonly host: Host;
+  readonly cache: FinderCache;
   readonly revision: number;
   readonly text: (_: string) => string | undefined;
   readonly sourcePaths: () => readonly string[];

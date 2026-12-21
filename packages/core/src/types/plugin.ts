@@ -176,6 +176,8 @@ export interface UsageBindingContext {
   readonly path: string
   readonly config: ResolvedConfig
   readonly host: Host
+  /** State that lasts between binding resolutions of this project, like `FinderContext.cache`. */
+  readonly cache: FinderCache
   /** Changes when any scanned source file text changes. Presets can use it to cache derived project data. */
   readonly revision: number
   /** Text of a scanned source file, when the project scanned it. */

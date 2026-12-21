@@ -13,10 +13,11 @@ const globalAttribute = /^(?:true)?$/i
 interface VueI18nProjectState {
   readonly legacy: boolean
   readonly rootPaths: ReadonlySet<string>
-  graph?: {
-    readonly revision: number
-    readonly value: ReturnType<typeof buildVueComponentGraph>
-  } | undefined
+}
+
+interface VueComponentGraphCache {
+  revision: number
+  value: ReturnType<typeof buildVueComponentGraph>
 }
 
 function resolveSrc(from: string, src: string): string | undefined {
@@ -418,22 +419,23 @@ export function vueI18nPlugins(
       bindUsage(candidate, ctx) {
         if (candidate.layerOption !== 'parent')
           return undefined
-        const project = projectOf(ctx.config)
-        let graph = project.graph?.revision === ctx.revision
-          ? project.graph.value
+        const cache = ctx.cache.get<VueComponentGraphCache>('vue-i18n:component-graph', () => ({
+          revision: -1,
+          value: undefined,
+        }))
+        let graph = cache.revision === ctx.revision
+          ? cache.value
           : undefined
-        if (project.graph?.revision !== ctx.revision) {
+        if (cache.revision !== ctx.revision) {
           const allBlocksGlobal = (options.globalSFCScope ?? scopeOf?.(ctx.host.root)) === true
           graph = buildVueComponentGraph({
             paths: ctx.sourcePaths(),
             text: ctx.text,
             allBlocksGlobal,
-            previous: project.graph?.value,
+            previous: cache.value,
           })
-          project.graph = {
-            revision: ctx.revision,
-            value: graph,
-          }
+          cache.revision = ctx.revision
+          cache.value = graph
         }
         const target = graph
           ? resolveParentScope(graph, ctx.path)

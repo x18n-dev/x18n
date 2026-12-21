@@ -242,4 +242,59 @@ describe('preset usage binding', () => {
     expect(usage().layer).toBe('global')
     expect(usage().file).toBeUndefined()
   })
+
+  it('gives each project its own usage binding cache', async () => {
+    const seen: object[] = []
+    const plugin: Plugin = {
+      name: 'test-binding-cache',
+      scanners: [
+        {
+          id: 'parent-calls',
+          extensions: ['src'],
+          scan: file => ({
+            usages: [
+              ...file.text.matchAll(/parent\('([^']+)'\)/g),
+            ].map((match): UsageCandidate => ({
+              raw: match[1]!,
+              range: { start: match.index, end: match.index + match[0].length },
+              kind: 'call',
+              dynamic: false,
+              layer: 'global',
+              layerOption: 'parent',
+            })),
+          }),
+        },
+      ],
+      bindUsage(candidate, ctx) {
+        seen.push(ctx.cache)
+        return undefined
+      },
+    }
+    const host1 = createMemoryHost({ 'src/Child.src': 'parent(\'k\')' })
+    const setup = await resolveConfig({
+      host: host1,
+      config: {
+        sourceLocale: 'en',
+        locales: ['en'],
+        resources: [],
+        plugins: [plugin],
+      },
+      builtins: {
+        plugins: [base],
+        presets: {},
+      },
+    })
+    const first = createProject({ host: host1, setup })
+    await first.ready
+    first.usages()
+    const firstCache = seen[0]
+
+    const host2 = createMemoryHost({ 'src/Child.src': 'parent(\'k\')' })
+    const second = createProject({ host: host2, setup })
+    await second.ready
+    second.usages()
+
+    expect(seen.length).toBeGreaterThan(1)
+    expect(seen[seen.length - 1]).not.toBe(firstCache)
+  })
 })
