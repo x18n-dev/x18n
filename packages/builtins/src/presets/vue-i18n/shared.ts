@@ -1,18 +1,21 @@
-import type { CallSpec, ConfigContext, ConfigDraft, KeyContext, Plugin, ResolvedConfig, UsageBindingProjectContext } from '@x18n/core'
+import type { CallSpec, ConfigDraft, KeyContext, Plugin, ResolvedConfig, UsageBindingProjectContext } from '@x18n/core'
 // Detection and syntax adapted from i18n-ally (MIT), src/frameworks/*
 import type { SfcBlocksOptions } from '../../finders/sfc-blocks'
 import type { VueI18nOptions } from './index'
+import type { VueImportConfig } from './project-config'
 import { createLibraryPlugin } from '@x18n/core'
 import { sfcBlocks } from '../../finders/sfc-blocks'
 import { braces, linked, messageLiteral } from '../../placeholders'
 import { buildVueComponentGraph, canReuseVueComponentGraph, globalBlockActive, hasLocalBlock, resolveParentScope, vueComponentGraphSignature } from './graph'
 import { vueI18nLegacyOptions } from './legacy-options'
+import { emptyVueImportConfig, loadVueProjectConfig } from './project-config'
 
 const globalAttribute = /^(?:true)?$/i
 
 interface VueI18nProjectState {
   readonly legacy: boolean
   readonly rootPaths: ReadonlySet<string>
+  readonly importConfig: VueImportConfig
 }
 
 interface VueComponentGraphCache {
@@ -24,15 +27,17 @@ function componentGraphCache(ctx: UsageBindingProjectContext): VueComponentGraph
   return ctx.cache.get<VueComponentGraphCache>('vue-i18n:component-graph', () => ({}))
 }
 
-function refreshComponentGraphCache(options: VueI18nOptions, scopeOf: ((root: string) => boolean | undefined) | undefined, ctx: UsageBindingProjectContext): VueComponentGraphCache {
+function refreshComponentGraphCache(options: VueI18nOptions, scopeOf: ((root: string) => boolean | undefined) | undefined, projectOf: (config: ResolvedConfig) => VueI18nProjectState, ctx: UsageBindingProjectContext): VueComponentGraphCache {
   const cache = componentGraphCache(ctx)
   const allBlocksGlobal = (options.globalSFCScope ?? scopeOf?.(ctx.host.root)) === true
   const paths = ctx.sourcePaths()
-  if (!cache.graph || !canReuseVueComponentGraph(cache.graph, paths, ctx.text, allBlocksGlobal)) {
+  const importConfig = projectOf(ctx.config).importConfig
+  if (!cache.graph || !canReuseVueComponentGraph(cache.graph, paths, ctx.text, allBlocksGlobal, importConfig)) {
     cache.graph = buildVueComponentGraph({
       paths,
       text: ctx.text,
       allBlocksGlobal,
+      importConfig,
       previous: cache.graph,
     })
     cache.signature = cache.graph === undefined
@@ -40,22 +45,6 @@ function refreshComponentGraphCache(options: VueI18nOptions, scopeOf: ((root: st
       : vueComponentGraphSignature(cache.graph)
   }
   return cache
-}
-
-function resolveSrc(from: string, src: string): string | undefined {
-  const parts = src.startsWith('/')
-    ? []
-    : from.split('/').slice(0, -1)
-  for (const part of src.split('/')) {
-    if (part === '..') {
-      if (parts.pop() === undefined)
-        return undefined
-    }
-    else if (part && part !== '.') {
-      parts.push(part)
-    }
-  }
-  return parts.join('/')
 }
 
 /**
@@ -92,59 +81,6 @@ function blockLayer(
       return 'global'
     return 'file'
   }
-}
-
-/** A `createI18n()` call takes its messages from anywhere, so the entry file is where its options are written. */
-const entryFiles = [
-  'src/main.ts',
-  'src/main.js',
-  'src/i18n.ts',
-  'src/i18n.js',
-  'src/app.ts',
-  'src/app.js',
-  'src/plugins/i18n.ts',
-  'src/plugins/i18n.js',
-  'main.ts',
-  'main.js',
-  'i18n.ts',
-  'i18n.js',
-]
-
-/**
- * Whether the project builds the Options API instance, which is `createI18n` without `legacy: false`. There a component
- * reads its own `<i18n>` block through `$t`, and one without a composer call resolves it through its `$i18n`.
- * Also reads statically mounted root components so a root component's messages merge into the shared layer.
- */
-async function legacyProjectInfo(host: ConfigContext['host']): Promise<{ readonly legacy: boolean, readonly rootPaths: ReadonlySet<string> }> {
-  let legacy = false
-  let foundInstance = false
-  const rootPaths = new Set<string>()
-  for (const path of entryFiles) {
-    const text = await host.readFile(path)
-    if (text === undefined)
-      continue
-    if (!foundInstance && text.includes('createI18n')) {
-      foundInstance = true
-      legacy = !/legacy\s*:\s*false/.test(text)
-    }
-    const imports = new Map<string, string>()
-    for (const match of text.matchAll(/import\s+([A-Za-z_$][\w$]*)\s+from\s+['"]([^'"]+)['"]/g)) {
-      const resolved = resolveSrc(path, match[2]!)
-      if (resolved === undefined)
-        continue
-      const target = resolved.endsWith('.vue')
-        ? resolved
-        : `${resolved}.vue`
-      if (target === resolved || await host.readFile(target) !== undefined)
-        imports.set(match[1]!, target)
-    }
-    for (const match of text.matchAll(/(?:createApp|createSSRApp)\s*\(\s*(?:h\s*\(\s*)?([A-Za-z_$][\w$]*)/g)) {
-      const target = imports.get(match[1]!)
-      if (target !== undefined)
-        rootPaths.add(target)
-    }
-  }
-  return { legacy, rootPaths }
 }
 
 type Piece = { segment: string, end: number } | undefined
@@ -363,6 +299,7 @@ export function vueI18nPlugins(
   const projectOf = (config: ResolvedConfig): VueI18nProjectState => stateOf(config) ?? {
     legacy: false,
     rootPaths: new Set(),
+    importConfig: emptyVueImportConfig,
   }
   return [
     createLibraryPlugin({
@@ -404,10 +341,11 @@ export function vueI18nPlugins(
         vueI18nLegacyOptions(projectOf),
       ],
       async config(draft: ConfigDraft, ctx) {
-        const info = await legacyProjectInfo(ctx.host)
+        const info = await loadVueProjectConfig(ctx.host)
         const state: VueI18nProjectState = {
           legacy: info.legacy,
           rootPaths: info.rootPaths,
+          importConfig: info.importConfig,
         }
         Object.defineProperty(draft, projectStateKey, {
           value: state,
@@ -439,13 +377,13 @@ export function vueI18nPlugins(
     {
       name: 'x18n:vue-i18n-component-scope',
       usageRevision(ctx) {
-        return refreshComponentGraphCache(options, scopeOf, ctx).signature
+        return refreshComponentGraphCache(options, scopeOf, projectOf, ctx).signature
       },
       bindUsage(candidate, ctx) {
         if (candidate.layerOption !== 'parent')
           return undefined
         const cache = componentGraphCache(ctx)
-        const graph = cache.graph ?? refreshComponentGraphCache(options, scopeOf, ctx).graph
+        const graph = cache.graph ?? refreshComponentGraphCache(options, scopeOf, projectOf, ctx).graph
         const target = graph
           ? resolveParentScope(graph, ctx.path)
           : undefined

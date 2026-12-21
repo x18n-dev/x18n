@@ -125,6 +125,149 @@ describe('vue-i18n component scope graph', () => {
     expect(usageOf(project, 'src/Child.vue', 'local').file).toBe('src/Parent.vue')
   })
 
+  it('resolves parent scope through tsconfig path aliases', async () => {
+    for (const script of ['import Child from \'@/Child.vue\'\nuseI18n()', 'import Child from \'@/Child.vue\'\nimport { useI18n } from \'vue-i18n\'\nuseI18n()']) {
+      const { project } = await createTestProject({
+        'package.json': pkg('vue-i18n'),
+        'tsconfig.json': json({
+          compilerOptions: {
+            baseUrl: '.',
+            paths: {
+              '@/*': ['./src/*'],
+            },
+          },
+        }),
+        'src/locales/en.json': json({}),
+        'src/Parent.vue': vue({
+          script,
+          template: '<Child />',
+          blocks: '<i18n locale="en">{ "local": "Parent local" }</i18n>',
+        }),
+        'src/Child.vue': vue({
+          script: 'import { useI18n } from \'vue-i18n\'\nconst { t } = useI18n({ useScope: \'parent\' })',
+          template: '<p>{{ t(\'local\') }}</p>',
+        }),
+      })
+      expect(usageOf(project, 'src/Child.vue', 'local').file).toBe('src/Parent.vue')
+    }
+  })
+
+  it('resolves parent scope through Vite aliases', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'vite.config.ts': [
+        'import { fileURLToPath, URL } from \'node:url\'',
+        'import { defineConfig } from \'vite\'',
+        'export default defineConfig({',
+        '  resolve: {',
+        '    alias: {',
+        '      \'@\': fileURLToPath(new URL(\'./src\', import.meta.url)),',
+        '      \'~\': \'./src\',',
+        '    },',
+        '  },',
+        '})',
+        '',
+      ].join('\n'),
+      'src/locales/en.json': json({}),
+      'src/Parent.vue': vue({
+        script: 'import Child from \'~/Child.vue\'\nimport { useI18n } from \'vue-i18n\'\nuseI18n()',
+        template: '<Child />',
+        blocks: '<i18n locale="en">{ "local": "Parent local" }</i18n>',
+      }),
+      'src/Child.vue': vue({
+        script: 'import { useI18n } from \'vue-i18n\'\nconst { t } = useI18n({ useScope: \'parent\' })',
+        template: '<p>{{ t(\'local\') }}</p>',
+      }),
+    })
+    expect(usageOf(project, 'src/Child.vue', 'local').file).toBe('src/Parent.vue')
+  })
+
+  it('detects a legacy root component imported through a path alias', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'tsconfig.json': json({
+        compilerOptions: {
+          paths: {
+            '@/*': ['./src/*'],
+          },
+        },
+      }),
+      'src/main.ts': [
+        'import { createApp } from \'vue\'',
+        'import { createI18n } from \'vue-i18n\'',
+        'import App from \'@/App.vue\'',
+        'const i18n = createI18n({ locale: \'en\' })',
+        'createApp(App).use(i18n)',
+      ].join('\n'),
+      'src/App.vue': vue({
+        template: '<Child />',
+        blocks: '<i18n locale="en">{ "rootBlock": "Root block" }</i18n>',
+      }),
+      'src/Child.vue': vue({
+        template: '<p>{{ $t(\'rootBlock\') }}</p>',
+      }),
+    })
+    expect(project.message('rootBlock', 'en')?.value).toBe('Root block')
+  })
+
+  it('detects a legacy root component from a custom Vite entry', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'vite.config.ts': [
+        'import path from \'node:path\'',
+        'import { defineConfig } from \'vite\'',
+        'export default defineConfig({',
+        '  build: {',
+        '    rollupOptions: {',
+        '      input: [path.resolve(__dirname, \'src/boot/client.ts\')],',
+        '    },',
+        '  },',
+        '  resolve: {',
+        '    alias: [{ find: \'@\', replacement: path.resolve(__dirname, \'src\') }],',
+        '  },',
+        '})',
+        '',
+      ].join('\n'),
+      'src/boot/client.ts': [
+        'import { createApp } from \'vue\'',
+        'import { createI18n } from \'vue-i18n\'',
+        'import App from \'@/App.vue\'',
+        'const i18n = createI18n({ locale: \'en\' })',
+        'createApp(App).use(i18n)',
+      ].join('\n'),
+      'src/App.vue': vue({
+        template: '<Child />',
+        blocks: '<i18n locale="en">{ "rootBlock": "Root block" }</i18n>',
+      }),
+      'src/Child.vue': vue({
+        template: '<p>{{ $t(\'rootBlock\') }}</p>',
+      }),
+    })
+    expect(project.message('rootBlock', 'en')?.value).toBe('Root block')
+  })
+
+  it('detects a legacy root component from an index.html script entry', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'index.html': '<script type="module" src="/src/boot/client.ts"></script>\n',
+      'src/boot/client.ts': [
+        'import { createApp } from \'vue\'',
+        'import { createI18n } from \'vue-i18n\'',
+        'import App from \'../App.vue\'',
+        'const i18n = createI18n({ locale: \'en\' })',
+        'createApp(App).use(i18n)',
+      ].join('\n'),
+      'src/App.vue': vue({
+        template: '<Child />',
+        blocks: '<i18n locale="en">{ "rootBlock": "Root block" }</i18n>',
+      }),
+      'src/Child.vue': vue({
+        template: '<p>{{ $t(\'rootBlock\') }}</p>',
+      }),
+    })
+    expect(project.message('rootBlock', 'en')?.value).toBe('Root block')
+  })
+
   it('treats another attribute name containing global as a local block in the fast path', async () => {
     for (const script of ['import Child from \'./Child.vue\'\nuseI18n()', 'import Child from \'./Child.vue\'\nimport { useI18n } from \'vue-i18n\'\nuseI18n()']) {
       const { project } = await createTestProject({
@@ -671,5 +814,291 @@ describe('vue-i18n legacy component i18n options', () => {
     })
     expect(project.message('rootBlock', 'en')?.value).toBe('Root block')
     expect(project.lookup('rootBlock', 'en', 'src/Child.vue')?.value).toBe('Root block')
+  })
+
+  it('keeps path aliases conservative when tsconfig cannot be read', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'tsconfig.json': '{ invalid json',
+      'src/locales/en.json': json({}),
+      'src/Parent.vue': vue({
+        script: 'import Child from \'@/Child.vue\'\nimport { useI18n } from \'vue-i18n\'\nuseI18n()',
+        template: '<Child />',
+        blocks: '<i18n locale="en">{ "local": "Parent local" }</i18n>',
+      }),
+      'src/Child.vue': vue({
+        script: 'import { useI18n } from \'vue-i18n\'\nconst { t } = useI18n({ useScope: \'parent\' })',
+        template: '<p>{{ t(\'local\') }}</p>',
+      }),
+    })
+    expect(usageOf(project, 'src/Child.vue', 'local').layer).toBe('global')
+  })
+
+  it('keeps aliases conservative when tsconfig extends cannot be resolved', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'tsconfig.json': json({
+        extends: './missing.json',
+        compilerOptions: {
+          paths: {
+            '@/*': ['./src/*'],
+          },
+        },
+      }),
+      'src/locales/en.json': json({}),
+      'src/Parent.vue': vue({
+        script: 'import Child from \'@/Child.vue\'\nimport { useI18n } from \'vue-i18n\'\nuseI18n()',
+        template: '<Child />',
+        blocks: '<i18n locale="en">{ "local": "Parent local" }</i18n>',
+      }),
+      'src/Child.vue': vue({
+        script: 'import { useI18n } from \'vue-i18n\'\nconst { t } = useI18n({ useScope: \'parent\' })',
+        template: '<p>{{ t(\'local\') }}</p>',
+      }),
+    })
+    expect(usageOf(project, 'src/Child.vue', 'local').layer).toBe('global')
+  })
+
+  it('keeps Vite aliases conservative when the alias shape is unsupported', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'vite.config.ts': [
+        'import path from \'node:path\'',
+        'const aliases = { \'@\': path.resolve(__dirname, \'src\') }',
+        'export default { resolve: { alias: { ...aliases, \'~\': path.resolve(__dirname, \'wrong\') } } }',
+        '',
+      ].join('\n'),
+      'src/locales/en.json': json({}),
+      'src/Parent.vue': vue({
+        script: 'import Child from \'@/Child.vue\'\nimport { useI18n } from \'vue-i18n\'\nuseI18n()',
+        template: '<Child />',
+        blocks: '<i18n locale="en">{ "local": "Parent local" }</i18n>',
+      }),
+      'src/Child.vue': vue({
+        script: 'import { useI18n } from \'vue-i18n\'\nconst { t } = useI18n({ useScope: \'parent\' })',
+        template: '<p>{{ t(\'local\') }}</p>',
+      }),
+      'wrong/Child.vue': vue({
+        script: 'import { useI18n } from \'vue-i18n\'\nconst { t } = useI18n({ useScope: \'parent\' })',
+        template: '<p>{{ t(\'local\') }}</p>',
+      }),
+    })
+    expect(usageOf(project, 'src/Child.vue', 'local').layer).toBe('global')
+    expect(usageOf(project, 'wrong/Child.vue', 'local').layer).toBe('global')
+  })
+
+  it('ignores scripts inside HTML comments and raw text elements', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'index.html': [
+        '<style>.x::before { content: "<script src=\'/src/fake.ts\'></script>"; }</style>',
+        '<!-- <script type="module" src="/src/fake.ts"></script> -->',
+        '<script type="module" src="/src/boot/client.ts"></script>',
+        '',
+      ].join('\n'),
+      'src/fake.ts': [
+        'import { createI18n } from \'vue-i18n\'',
+        'createI18n({ locale: \'en\' })',
+      ].join('\n'),
+      'src/boot/client.ts': [
+        'import { createApp } from \'vue\'',
+        'import { createI18n } from \'vue-i18n\'',
+        'import App from \'../App.vue\'',
+        'const i18n = createI18n({ legacy: false, locale: \'en\' })',
+        'createApp(App).use(i18n)',
+      ].join('\n'),
+      'src/App.vue': vue({
+        template: '<p>App</p>',
+        blocks: '<i18n locale="en">{ "rootOnly": "Root only" }</i18n>',
+      }),
+    })
+    expect(project.message('rootOnly', 'en')).toBeUndefined()
+  })
+
+  it('prefers native tags over same-named component imports', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'tsconfig.json': json({
+        compilerOptions: {
+          paths: {
+            '@/*': ['./src/*'],
+          },
+        },
+      }),
+      'src/locales/en.json': json({}),
+      'src/Header.vue': vue({
+        script: 'import { useI18n } from \'vue-i18n\'\nconst { t } = useI18n({ useScope: \'parent\' })',
+        template: '<p>{{ t(\'local\') }}</p>',
+      }),
+      'src/Root.vue': vue({
+        script: 'import Header from \'./Header.vue\'\nimport { useI18n } from \'vue-i18n\'\nuseI18n()',
+        template: '<Header />',
+        blocks: '<i18n locale="en">{ "local": "Root local" }</i18n>',
+      }),
+      'src/Survey.vue': vue({
+        script: 'import Header from \'@/Header.vue\'',
+        template: '<header>survey</header>',
+      }),
+    })
+    const usage = usageOf(project, 'src/Header.vue', 'local')
+    expect(usage.layer).toBe('file')
+    expect(usage.file).toBe('src/Root.vue')
+  })
+
+  it('reads a static Vite top-level input', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'vite.config.ts': 'export default { input: \'src/boot/client.ts\' }\n',
+      'index.html': '<script type="module" src="/src/other.ts"></script>\n',
+      'src/other.ts': [
+        'import { createI18n } from \'vue-i18n\'',
+        'createI18n({ legacy: false, locale: \'en\' })',
+      ].join('\n'),
+      'src/boot/client.ts': [
+        'import { createApp } from \'vue\'',
+        'import { createI18n } from \'vue-i18n\'',
+        'import App from \'../App.vue\'',
+        'const i18n = createI18n({ locale: \'en\' })',
+        'createApp(App).use(i18n)',
+      ].join('\n'),
+      'src/App.vue': vue({
+        template: '<p>App</p>',
+        blocks: '<i18n locale="en">{ "rootBlock": "Root block" }</i18n>',
+      }),
+    })
+    expect(project.message('rootBlock', 'en')?.value).toBe('Root block')
+  })
+
+  it('keeps entries conservative when an HTML entry has an inline module script', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'index.html': [
+        '<script type="module">',
+        'import { createI18n } from \'vue-i18n\'',
+        'createI18n({ legacy: false, locale: \'en\' })',
+        '</script>',
+        '<script type="module" src="/src/setup.ts"></script>',
+        '',
+      ].join('\n'),
+      'src/setup.ts': [
+        'import { createApp } from \'vue\'',
+        'import { createI18n } from \'vue-i18n\'',
+        'import App from \'./App.vue\'',
+        'const i18n = createI18n({ locale: \'en\' })',
+        'createApp(App).use(i18n)',
+      ].join('\n'),
+      'src/App.vue': vue({
+        template: '<p>App</p>',
+        blocks: '<i18n locale="en">{ "rootBlock": "Root block" }</i18n>',
+      }),
+    })
+    expect(project.message('rootBlock', 'en')).toBeUndefined()
+  })
+
+  it('uses the most specific tsconfig paths pattern', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'tsconfig.json': json({
+        compilerOptions: {
+          paths: {
+            '@/*': ['./src/*'],
+            '@/ui/*': ['./packages/ui/*'],
+          },
+        },
+      }),
+      'src/locales/en.json': json({}),
+      'src/Parent.vue': vue({
+        script: 'import Child from \'@/ui/Child.vue\'\nimport { useI18n } from \'vue-i18n\'\nuseI18n()',
+        template: '<Child />',
+        blocks: '<i18n locale="en">{ "local": "Parent local" }</i18n>',
+      }),
+      'src/ui/Child.vue': vue({
+        script: 'import { useI18n } from \'vue-i18n\'\nconst { t } = useI18n({ useScope: \'parent\' })',
+        template: '<p>{{ t(\'local\') }}</p>',
+      }),
+      'packages/ui/Child.vue': vue({
+        script: 'import { useI18n } from \'vue-i18n\'\nconst { t } = useI18n({ useScope: \'parent\' })',
+        template: '<p>{{ t(\'local\') }}</p>',
+      }),
+    })
+    expect(usageOf(project, 'packages/ui/Child.vue', 'local').file).toBe('src/Parent.vue')
+    expect(usageOf(project, 'src/ui/Child.vue', 'local').layer).toBe('global')
+  })
+
+  it('marks malformed compilerOptions as opaque', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'tsconfig.json': json({
+        extends: './tsconfig.base.json',
+        compilerOptions: 'bad',
+      }),
+      'tsconfig.base.json': json({
+        compilerOptions: {
+          paths: {
+            '@/*': ['./src/*'],
+          },
+        },
+      }),
+      'src/locales/en.json': json({}),
+      'src/Parent.vue': vue({
+        script: 'import Child from \'@/Child.vue\'\nimport { useI18n } from \'vue-i18n\'\nuseI18n()',
+        template: '<Child />',
+        blocks: '<i18n locale="en">{ "local": "Parent local" }</i18n>',
+      }),
+      'src/Child.vue': vue({
+        script: 'import { useI18n } from \'vue-i18n\'\nconst { t } = useI18n({ useScope: \'parent\' })',
+        template: '<p>{{ t(\'local\') }}</p>',
+      }),
+    })
+    expect(usageOf(project, 'src/Child.vue', 'local').layer).toBe('global')
+  })
+
+  it('skips HTML raw text tags and only reads real tag attributes', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'index.html': [
+        '<iframe><script type="module" src="/src/fake.ts"></script></iframe>',
+        '<script type="module" data-note=" src=\'/src/fake.ts\'" src="/src/main.ts"></script>',
+        '',
+      ].join('\n'),
+      'src/fake.ts': [
+        'import { createI18n } from \'vue-i18n\'',
+        'createI18n({ locale: \'en\' })',
+      ].join('\n'),
+      'src/main.ts': [
+        'import { createApp } from \'vue\'',
+        'import { createI18n } from \'vue-i18n\'',
+        'import App from \'./App.vue\'',
+        'const i18n = createI18n({ legacy: false, locale: \'en\' })',
+        'createApp(App).use(i18n)',
+      ].join('\n'),
+      'src/App.vue': vue({
+        template: '<p>App</p>',
+        blocks: '<i18n locale="en">{ "rootBlock": "Root block" }</i18n>',
+      }),
+    })
+    expect(project.message('rootBlock', 'en')).toBeUndefined()
+  })
+
+  it('does not treat arbitrary member calls as path helpers', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'vite.config.ts': [
+        'const helper = { resolve: () => \'src\' }',
+        'export default { resolve: { alias: { \'@\': helper.resolve() } } }',
+        '',
+      ].join('\n'),
+      'src/locales/en.json': json({}),
+      'src/Parent.vue': vue({
+        script: 'import Child from \'@/Child.vue\'\nimport { useI18n } from \'vue-i18n\'\nuseI18n()',
+        template: '<Child />',
+        blocks: '<i18n locale="en">{ "local": "Parent local" }</i18n>',
+      }),
+      'src/Child.vue': vue({
+        script: 'import { useI18n } from \'vue-i18n\'\nconst { t } = useI18n({ useScope: \'parent\' })',
+        template: '<p>{{ t(\'local\') }}</p>',
+      }),
+    })
+    expect(usageOf(project, 'src/Child.vue', 'local').layer).toBe('global')
   })
 })
