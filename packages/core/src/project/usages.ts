@@ -5,8 +5,8 @@ import { keyJoiner, pathMatcher } from '../keys'
 
 export interface UsageResolver {
   readonly scopeAt: (scopes: readonly Scope[], path: string, range: TextRange) => Omit<Scope, 'range'>
-  /** `has` tells whether a key exists, for optional key prefixes and the fallback namespaces. */
-  readonly resolve: (candidate: UsageCandidate, scopes: readonly Scope[], path: string, scanner: string, has: (key: KeyString) => boolean) => Usage
+  /** `has` tells whether a key exists, for optional key prefixes and the fallback namespaces. `host` is the file a file-layer usage reads, defaulting to `path`. */
+  readonly resolve: (candidate: UsageCandidate, scopes: readonly Scope[], path: string, scanner: string, has: (key: KeyString) => boolean, host?: string | undefined) => Usage
 }
 
 function innermost(scopes: readonly Scope[], range: TextRange): Scope | undefined {
@@ -98,7 +98,7 @@ export function createUsageResolver(
         prefixInFallback: scope?.prefixInFallback,
       }
     },
-    resolve(candidate, scopes, path, scanner, has) {
+    resolve(candidate, scopes, path, scanner, has, host) {
       const scope = innermost(scopes, candidate.range)
       let text = hasNormalizers
         ? normalize(candidate.raw, { path, keySeparator: config.keySeparator })
@@ -164,7 +164,7 @@ export function createUsageResolver(
         locale: candidate.locale,
         layer: candidate.layer ?? 'global',
         file: candidate.layer === 'file'
-          ? candidate.file ?? path
+          ? host ?? path
           : undefined,
         scopeNamespace,
         scopePrefix,

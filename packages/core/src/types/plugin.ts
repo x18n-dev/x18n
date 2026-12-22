@@ -309,8 +309,6 @@ export interface UsageCandidate {
   readonly dynamic: false | 'prefix' | 'unknown'
   /** `file` when the translate function reads the messages of its own file. Default `global`. */
   readonly layer?: MessageLayer | undefined
-  /** Host file of a `file` layer usage; defaults to the file the usage was found in. */
-  readonly file?: string | undefined
   /** Value of the layer option (`CallSpec.layer.option`) when readable: `null` when present but unreadable, undefined when the call omits it. */
   readonly layerOption?: string | null | undefined
   readonly namespace?: string | undefined

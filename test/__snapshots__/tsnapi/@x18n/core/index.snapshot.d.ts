@@ -1626,7 +1626,6 @@ export interface UsageCandidate {
   readonly kind: UsageKind;
   readonly dynamic: false | "prefix" | "unknown";
   readonly layer?: MessageLayer | undefined;
-  readonly file?: string | undefined;
   readonly layerOption?: string | null | undefined;
   readonly namespace?: string | undefined;
   readonly keyPrefix?: string | undefined;
