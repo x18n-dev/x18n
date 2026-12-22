@@ -4,10 +4,12 @@ import { computed, ref } from 'vue'
 import { NuxtLink } from '#components'
 import CodeSnippet from '../components/CodeSnippet.vue'
 import FilePath from '../components/FilePath.vue'
+import LayerHeader from '../components/LayerHeader.vue'
 import UiPage from '../components/ui/UiPage.vue'
 import UiSegmented from '../components/ui/UiSegmented.vue'
 import VirtualList from '../components/VirtualList.vue'
 import { t } from '../i18n'
+import { layerRows } from '../layer-rows'
 import { keyIdentity, keyRoute } from '../links'
 import { backend, projectName, useLive } from '../state'
 
@@ -17,22 +19,37 @@ const usages = useLive((b, project) => b.usages(project))
 const tab = ref<'missing' | 'unused' | 'dynamic' | 'all'>('missing')
 const filter = ref('')
 
-const undefinedByKey = computed(() => {
-  const groups = new Map<string, UsageView[]>()
+const collapsed = ref(new Set<string>())
+
+function toggleSection(id: string): void {
+  const next = new Set(collapsed.value)
+  if (!next.delete(id))
+    next.add(id)
+  collapsed.value = next
+}
+
+const missingGroups = computed(() => {
+  const groups = new Map<string, { key: string, file: string | undefined, usages: UsageView[] }>()
   for (const usage of analysis.value?.undefinedUsages ?? []) {
-    const list = groups.get(usage.key ?? usage.raw) ?? []
-    groups.set(usage.key ?? usage.raw, list)
-    list.push(usage)
+    const key = usage.key ?? usage.raw
+    const id = `${usage.file ?? ''}\u0000${key}`
+    const group = groups.get(id) ?? { key, file: usage.file, usages: [] }
+    groups.set(id, group)
+    group.usages.push(usage)
   }
-  return [...groups]
+  return Array.from(groups.values())
 })
+const missingRows = computed(() => layerRows('missing', missingGroups.value, group => group.file, group => `missing:${group.file ?? ''}:${group.key}`, collapsed.value))
 const dynamic = computed(() => (usages.value ?? []).filter(u => u.dynamic !== false))
+const dynamicRows = computed(() => layerRows('dynamic', dynamic.value, usage => usage.file, usage => `dynamic:${usage.path}:${usage.line}:${usage.column}:${usage.key ?? usage.raw}`, collapsed.value))
 const all = computed(() => (usages.value ?? []).filter(u => !filter.value || u.path.includes(filter.value) || (u.key ?? u.raw).includes(filter.value)))
+const allRows = computed(() => layerRows('all', all.value, usage => usage.file, usage => `all:${usage.path}:${usage.line}:${usage.column}:${usage.key ?? usage.raw}`, collapsed.value))
 /** One row per unused message: the key and the file that owns it (none for the shared layer). */
 const unused = computed(() => [
   ...(analysis.value?.unusedMessages ?? []),
 ]
   .sort((a, b) => a.key.localeCompare(b.key) || (a.file ?? '').localeCompare(b.file ?? '')))
+const unusedRows = computed(() => layerRows('unused', unused.value, item => item.file, item => `unused:${keyIdentity(item.key, item.file)}`, collapsed.value))
 const undefinedKeys = computed(() => new Set((analysis.value?.undefinedUsages ?? []).flatMap(u => u.key === undefined
   ? []
   : [u.key])))
@@ -69,7 +86,7 @@ async function confirmDeletion(): Promise<void> {
 const tabs = computed(() => [
   {
     value: 'missing' as const,
-    label: t('usages.missing', { count: undefinedByKey.value.length }),
+    label: t('usages.missing', { count: missingGroups.value.length }),
   },
   {
     value: 'unused' as const,
@@ -97,11 +114,12 @@ const tabs = computed(() => [
       <p class="border-b border-base px-4 py-2 text-xs color-muted">
         {{ t('usages.missingHint') }}
       </p>
-      <VirtualList :items="undefinedByKey" :estimate="160" :get-key="([k]) => k">
-        <template #default="{ item: [key, list] }">
-          <div class="grid gap-2 border-b border-base px-4 py-3">
-            <span class="font-mono font-medium color-error">{{ key }}</span>
-            <div v-for="(usage, i) in list" :key="i" class="grid gap-1">
+      <VirtualList :items="missingRows" :estimate="160" :get-key="row => row.key">
+        <template #default="{ item: row }">
+          <LayerHeader v-if="row.type === 'section'" :file="row.file" :count="row.count" :open="!collapsed.has(row.id)" @toggle="toggleSection(row.id)" />
+          <div v-else class="grid gap-2 border-b border-base px-4 py-3">
+            <span class="font-mono font-medium color-error">{{ row.item.key }}</span>
+            <div v-for="(usage, i) in row.item.usages" :key="i" class="grid gap-1">
               <FilePath :path="usage.path" :line="usage.line" :column="usage.column" />
               <CodeSnippet :usage="usage" />
             </div>
@@ -150,12 +168,12 @@ const tabs = computed(() => [
           </button>
         </div>
       </div>
-      <VirtualList :items="unused" :estimate="29" :get-key="ref => keyIdentity(ref.key, ref.file)">
-        <template #default="{ item: ref }">
-          <NuxtLink :to="keyRoute(ref.key, ref.file)" class="focus-ring flex items-center gap-2 border-b border-base px-4 py-1.5 font-mono text-xs transition-colors hover:bg-hover">
+      <VirtualList :items="unusedRows" :estimate="29" :get-key="row => row.key">
+        <template #default="{ item: row }">
+          <LayerHeader v-if="row.type === 'section'" :file="row.file" :count="row.count" :open="!collapsed.has(row.id)" @toggle="toggleSection(row.id)" />
+          <NuxtLink v-else :to="keyRoute(row.item.key, row.item.file)" class="focus-ring flex items-center gap-2 border-b border-base px-4 py-1.5 font-mono text-xs transition-colors hover:bg-hover">
             <span class="i-ph-ghost-duotone color-faint" />
-            <span class="truncate">{{ ref.key }}</span>
-            <span class="shrink-0 text-[10px] color-faint">{{ ref.file ?? t('detail.sharedLayer') }}</span>
+            <span class="truncate">{{ row.item.key }}</span>
           </NuxtLink>
         </template>
       </VirtualList>
@@ -165,30 +183,32 @@ const tabs = computed(() => [
       <p class="border-b border-base px-4 py-2 text-xs color-muted">
         {{ t('usages.dynamicHint') }}
       </p>
-      <VirtualList :items="dynamic" :estimate="140">
-        <template #default="{ item: usage }">
-          <div class="grid gap-1 border-b border-base px-4 py-3">
+      <VirtualList :items="dynamicRows" :estimate="140" :get-key="row => row.key">
+        <template #default="{ item: row }">
+          <LayerHeader v-if="row.type === 'section'" :file="row.file" :count="row.count" :open="!collapsed.has(row.id)" @toggle="toggleSection(row.id)" />
+          <div v-else class="grid gap-1 border-b border-base px-4 py-3">
             <div class="flex items-center gap-2">
-              <FilePath :path="usage.path" :line="usage.line" />
-              <code class="font-mono text-xs color-info">{{ usage.raw }}</code>
+              <FilePath :path="row.item.path" :line="row.item.line" />
+              <code class="font-mono text-xs color-info">{{ row.item.raw }}</code>
             </div>
-            <CodeSnippet :usage="usage" />
+            <CodeSnippet :usage="row.item" />
           </div>
         </template>
       </VirtualList>
     </template>
 
     <template v-else>
-      <VirtualList :items="all" :estimate="29">
-        <template #default="{ item: usage }">
-          <div class="grid grid-cols-[minmax(0,22rem)_1fr] items-center gap-4 border-b border-base px-4 py-1 transition-colors hover:bg-hover">
-            <FilePath :path="usage.path" :line="usage.line" />
+      <VirtualList :items="allRows" :estimate="29" :get-key="row => row.key">
+        <template #default="{ item: row }">
+          <LayerHeader v-if="row.type === 'section'" :file="row.file" :count="row.count" :open="!collapsed.has(row.id)" @toggle="toggleSection(row.id)" />
+          <div v-else class="grid grid-cols-[minmax(0,22rem)_1fr] items-center gap-4 border-b border-base px-4 py-1 transition-colors hover:bg-hover">
+            <FilePath :path="row.item.path" :line="row.item.line" />
             <div class="flex min-w-0 items-center gap-2">
-              <NuxtLink v-if="usage.key" :to="keyRoute(usage.key, usage.messageFile)" class="truncate font-mono text-xs hover:underline">
-                {{ usage.key }}
+              <NuxtLink v-if="row.item.key" :to="keyRoute(row.item.key, row.item.messageFile)" class="truncate font-mono text-xs hover:underline">
+                {{ row.item.key }}
               </NuxtLink>
-              <span v-else class="truncate font-mono text-xs color-muted">{{ usage.raw }}</span>
-              <span v-if="usage.key && !undefinedKeys.has(usage.key)" class="shrink-0 text-[10px] color-faint">{{ usage.messageFile ?? t('detail.sharedLayer') }}</span>
+              <span v-else class="truncate font-mono text-xs color-muted">{{ row.item.raw }}</span>
+              <span v-if="row.item.key && !undefinedKeys.has(row.item.key) && row.item.messageFile !== row.item.file" class="shrink-0 text-[10px] color-faint">{{ row.item.messageFile ?? t('detail.sharedLayer') }}</span>
             </div>
           </div>
         </template>

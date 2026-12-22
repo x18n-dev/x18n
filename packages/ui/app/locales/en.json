@@ -37,6 +37,7 @@
   },
   "overview": {
     "keys": "Keys",
+    "layerBreakdown": "{shared} shared, {scoped} in files",
     "resources": "Resources",
     "usages": "Usages",
     "locales": "Locales",
@@ -71,6 +72,8 @@
     "unused": "Unused",
     "withDiagnostics": "With problems",
     "count": "{shown} of {total} keys",
+    "collapseAll": "Collapse all",
+    "expandAll": "Expand all",
     "grid": "Keys and values per locale",
     "key": "Key",
     "unusedHint": "No code uses this key",

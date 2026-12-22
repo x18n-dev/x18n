@@ -68,6 +68,19 @@ function historyLayers(project: UiProject['project']): (string | undefined)[] {
   ]
 }
 
+/** One identity per message: the shared layer first, then each file that owns a message. */
+function messageRefs(project: UiProject['project']): MessageRef[] {
+  const refs: MessageRef[] = []
+  for (const file of historyLayers(project)) {
+    const keys = file === undefined
+      ? project.keys()
+      : project.keys({ file })
+    for (const key of keys)
+      refs.push({ key, file })
+  }
+  return refs
+}
+
 /** Files one change into its revision group, merging the locales of a key. */
 function recordHistory(groups: Map<string, GroupedKeys>, key: KeyString, file: string | undefined, locale: LocaleCode, change: MessageChange): void {
   const id = change.revision ?? 'local'
@@ -141,6 +154,10 @@ function countByCode(diagnostics: readonly Diagnostic[]): DiagnosticCount[] {
 
 export function summarize({ name, project }: UiProject): ProjectSummary {
   const analysis = project.analyze()
+  const messages = messageRefs(project)
+  const usages = project.usages()
+  const scopedKeys = messages.filter(ref => ref.file !== undefined).length
+  const scopedUsages = usages.filter(({ usage }) => usage.layer === 'file').length
   const count = (severities: readonly string[]): number => analysis.diagnostics.filter(d => severities.includes(d.severity)).length
   return {
     name,
@@ -165,8 +182,12 @@ export function summarize({ name, project }: UiProject): ProjectSummary {
       }
     }),
     resources: project.resources.length,
-    keys: project.keys().length,
-    usages: project.usages().length,
+    keys: messages.length,
+    sharedKeys: messages.length - scopedKeys,
+    scopedKeys,
+    usages: usages.length,
+    sharedUsages: usages.length - scopedUsages,
+    scopedUsages,
     diagnostics: {
       errors: count(['error']),
       warnings: count(['warning']),
@@ -232,15 +253,7 @@ export function keyTable({ name, project }: UiProject): KeyTable {
     source.dynamic ||= usage.dynamic !== false
   }
   // Global keys first, then the keys each component owns, so a block message is listed with its file.
-  const entries: MessageRef[] = [
-    ...project.keys().map(key => ({ key, file: undefined })),
-  ]
-  for (const file of new Set(project.resources.flatMap(r => r.layer === 'file'
-    ? resourceHosts(r)
-    : []))) {
-    for (const key of project.keys({ file }))
-      entries.push({ key, file })
-  }
+  const entries = messageRefs(project)
   const now = Date.now()
   const rows = entries.map((entry) => {
     const { key, file } = entry

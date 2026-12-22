@@ -7,6 +7,7 @@ import { fuzzyScore } from '@x18n/core'
 import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from '#imports'
 import ContextMenu from '../../components/ContextMenu.vue'
+import LayerHeader from '../../components/LayerHeader.vue'
 import LocaleFlag from '../../components/LocaleFlag.vue'
 import MessageText from '../../components/MessageText.vue'
 import ReviewComposer from '../../components/ReviewComposer.vue'
@@ -203,7 +204,159 @@ const rows = computed<KeyRow[]>((before) => {
     : result
 })
 
-const { list, containerProps, wrapperProps, scrollTo } = useVirtualList(rows, { itemHeight: ROW_HEIGHT, overscan: 12 })
+type DisplayRow = ({ readonly type: 'group', readonly id: string, readonly file: string | undefined, readonly count: number } | ({ readonly type: 'row', readonly id: string, readonly rowIndex: number } & KeyRow))
+
+/** Rows grouped by layer: the shared layer first, then each owning file. */
+interface DisplayGroup {
+  readonly id: string
+  readonly file: string | undefined
+  readonly count: number
+  /** Display index of the group header in the virtual list. */
+  readonly start: number
+}
+
+function groupIdOf(file: string | undefined): string {
+  return `group:${file ?? ''}`
+}
+
+const collapsed = ref(new Set<string>())
+
+const display = computed(() => {
+  const source = rows.value
+  const groups = new Map<string | undefined, number[]>()
+  for (const [index, row] of source.entries()) {
+    let group = groups.get(row.file)
+    if (!group) {
+      group = []
+      groups.set(row.file, group)
+    }
+    group.push(index)
+  }
+  const ordered = [...groups].sort(([a], [b]) => a === undefined
+    ? -1
+    : b === undefined
+      ? 1
+      : a.localeCompare(b))
+  const showHeaders = ordered.length > 0
+  const items: DisplayRow[] = []
+  const rowIndexes = new Map<number, number>()
+  const headers: DisplayGroup[] = []
+  for (const [file, indexes] of ordered) {
+    const id = groupIdOf(file)
+    if (showHeaders) {
+      const start = items.length
+      items.push({
+        type: 'group',
+        id,
+        file,
+        count: indexes.length,
+      })
+      headers.push({
+        id,
+        file,
+        count: indexes.length,
+        start,
+      })
+    }
+    if (collapsed.value.has(id))
+      continue
+    for (const index of indexes) {
+      const row = source[index]!
+      rowIndexes.set(index, items.length)
+      items.push({
+        ...row,
+        type: 'row',
+        id: `row:${rowId(row)}`,
+        rowIndex: index,
+      })
+    }
+  }
+  return { items, rowIndexes, headers }
+})
+const groupIds = computed(() => display.value.headers.map(header => header.id))
+const allCollapsed = computed(() => groupIds.value.length > 0 && groupIds.value.every(id => collapsed.value.has(id)))
+const displayRows = computed(() => display.value.items)
+const visibleRows = computed(() => display.value.items.flatMap(item => item.type === 'row'
+  ? [item.rowIndex]
+  : []))
+
+function viewIndex(row: number): number {
+  return display.value.rowIndexes.get(row) ?? -1
+}
+
+const { list, containerProps, wrapperProps, scrollTo } = useVirtualList(displayRows, { itemHeight: ROW_HEIGHT, overscan: 12 })
+
+const scrollTop = ref(0)
+useEventListener(containerProps.ref, 'scroll', (event) => {
+  scrollTop.value = (event.target as HTMLElement).scrollTop
+})
+
+/** The group header pinned under the sticky column header while its rows scroll. */
+const stickyGroup = computed<DisplayGroup | undefined>(() => {
+  const headers = display.value.headers
+  if (!headers.length)
+    return undefined
+  const at = Math.floor(scrollTop.value / ROW_HEIGHT)
+  let current = headers[0]
+  for (const header of headers) {
+    if (header.start > at)
+      break
+    current = header
+  }
+  return current
+})
+
+function toggleGroup(id: string): void {
+  const next = new Set(collapsed.value)
+  if (next.delete(id)) {
+    collapsed.value = next
+    return
+  }
+  next.add(id)
+  collapsed.value = next
+  const activeRow = rows.value[active.value.row]
+  if (activeRow && groupIdOf(activeRow.file) === id) {
+    const first = visibleRows.value[0]
+    active.value = {
+      row: first ?? 0,
+      col: active.value.col,
+    }
+  }
+}
+
+function collapseAll(): void {
+  const next = new Set(collapsed.value)
+  for (const id of groupIds.value)
+    next.add(id)
+  collapsed.value = next
+  const activeRow = rows.value[active.value.row]
+  if (activeRow && collapsed.value.has(groupIdOf(activeRow.file))) {
+    const first = visibleRows.value[0]
+    if (first !== undefined)
+      active.value = { row: first, col: active.value.col }
+  }
+}
+
+function expandAll(): void {
+  collapsed.value = new Set()
+}
+
+function moveVertical(delta: number): void {
+  const visible = visibleRows.value
+  if (!visible.length)
+    return
+  const at = visible.indexOf(active.value.row)
+  const next = at < 0
+    ? 0
+    : Math.max(0, Math.min(visible.length - 1, at + delta))
+  move(visible[next]!, active.value.col)
+}
+
+function scrollToRow(row: number): void {
+  const index = viewIndex(row)
+  if (index >= 0)
+    scrollTo(index)
+}
 
 // A key to put the cursor on once it shows up, after a rename.
 let follow: string | undefined
@@ -255,7 +408,7 @@ watch([rows, table], async ([next, current], [before, previous]) => {
   await nextTick()
   if (reveal) {
     // The new position may be beyond the old scroll height.
-    scrollTo(active.value.row)
+    scrollToRow(active.value.row)
     await nextTick()
   }
   movingEditor = false
@@ -272,8 +425,11 @@ const columns = computed(() => locales.value.length
   : '1fr')
 
 function inView(row: number): boolean {
+  const index = viewIndex(row)
+  if (index < 0)
+    return false
   const el = containerProps.ref.value
-  const top = row * ROW_HEIGHT
+  const top = index * ROW_HEIGHT
   // The sticky header takes up one row.
   return !!el && top >= el.scrollTop && top + ROW_HEIGHT * 2 <= el.scrollTop + el.clientHeight
 }
@@ -286,7 +442,7 @@ function move(row: number, col: number, reveal = true): void {
   }
   active.value = next
   if (reveal && !inView(next.row))
-    scrollTo(next.row)
+    scrollToRow(next.row)
 }
 
 // Blur can remove a row between mousedown and click. Keep both clicks of a
@@ -407,6 +563,8 @@ function open(row: KeyRow): void {
 }
 
 function activate(): void {
+  if (viewIndex(active.value.row) < 0)
+    return
   const row = rows.value[active.value.row]
   if (!row)
     return
@@ -418,21 +576,21 @@ function activate(): void {
 }
 
 const keymap: Record<string, () => void> = {
-  'ArrowDown': () => move(active.value.row + 1, active.value.col),
-  'ArrowUp': () => move(active.value.row - 1, active.value.col),
+  'ArrowDown': () => moveVertical(1),
+  'ArrowUp': () => moveVertical(-1),
   'ArrowRight': () => move(active.value.row, active.value.col + 1),
   'ArrowLeft': () => move(active.value.row, active.value.col - 1),
-  'PageDown': () => move(active.value.row + 20, active.value.col),
-  'PageUp': () => move(active.value.row - 20, active.value.col),
-  'Home': () => move(0, active.value.col),
-  'End': () => move(rows.value.length - 1, active.value.col),
+  'PageDown': () => moveVertical(20),
+  'PageUp': () => moveVertical(-20),
+  'Home': () => visibleRows.value[0] !== undefined && move(visibleRows.value[0]!, active.value.col),
+  'End': () => visibleRows.value.length && move(visibleRows.value.at(-1)!, active.value.col),
   'Enter': activate,
   'F2': activate,
-  'o': () => rows.value[active.value.row] && open(rows.value[active.value.row]!),
-  'j': () => move(active.value.row + 1, active.value.col),
-  'k': () => move(active.value.row - 1, active.value.col),
+  'o': () => viewIndex(active.value.row) >= 0 && rows.value[active.value.row] && open(rows.value[active.value.row]!),
+  'j': () => moveVertical(1),
+  'k': () => moveVertical(-1),
   '/': () => searchInput.value?.focus(),
-  'r': () => rows.value[active.value.row] && startRename(rows.value[active.value.row]!),
+  'r': () => viewIndex(active.value.row) >= 0 && rows.value[active.value.row] && startRename(rows.value[active.value.row]!),
 }
 
 function onKey(event: KeyboardEvent): void {
@@ -924,8 +1082,17 @@ function closeReview(): void {
         </UiToggle>
         <UiSegmented v-model="sort" :options="sorts" :label="t('keys.sort')" />
       </template>
-      <div class="flex-auto" />
-      <span class="font-mono text-xs color-muted tabular-nums">{{ t('keys.count', { shown: rows.length, total: table?.rows.length ?? 0 }) }}</span>
+      <div class="ms-auto flex shrink-0 items-center gap-3">
+        <div v-if="groupIds.length" class="flex items-center gap-1">
+          <button type="button" class="btn-outline h-7" :disabled="allCollapsed" @click="collapseAll">
+            {{ t('keys.collapseAll') }}
+          </button>
+          <button type="button" class="btn-outline h-7" :disabled="!collapsed.size" @click="expandAll">
+            {{ t('keys.expandAll') }}
+          </button>
+        </div>
+        <span class="font-mono text-xs color-muted tabular-nums">{{ t('keys.count', { shown: rows.length, total: table?.rows.length ?? 0 }) }}</span>
+      </div>
     </div>
 
     <p v-if="sourceFile?.dynamic" class="shrink-0 border-b border-base px-4 py-2 text-xs color-muted" role="status">
@@ -974,74 +1141,87 @@ function closeReview(): void {
           <span v-if="locale === currentProject?.sourceLocale" class="badge">{{ t('overview.source') }}</span>
         </div>
       </div>
+      <div v-if="stickyGroup" class="sticky top-8 z-10 h-0">
+        <LayerHeader
+          :file="stickyGroup.file"
+          :count="stickyGroup.count"
+          :open="!collapsed.has(stickyGroup.id)"
+          sticky
+          @toggle="toggleGroup(stickyGroup.id)"
+        />
+      </div>
       <div v-bind="wrapperProps">
-        <div
-          v-for="{ data: row, index } in list"
-          :key="rowId(row)"
-          class="grid border-b border-base"
-          :class="index === active.row ? 'bg-hover' : ''"
-          :style="{ gridTemplateColumns: columns, height: `${ROW_HEIGHT}px` }"
-          role="row"
-          :aria-rowindex="index + 1"
-          :data-key="row.key"
-          :data-row="index"
-        >
+        <template v-for="{ data: row } in list" :key="row.id">
+          <LayerHeader
+            v-if="row.type === 'group'"
+            :file="row.file"
+            :count="row.count"
+            :open="!collapsed.has(row.id)"
+            @toggle="toggleGroup(row.id)"
+          />
           <div
-            class="flex min-w-0 cursor-pointer items-center gap-1.5 px-4 font-mono text-xs"
-            :class="index === active.row && active.col === 0 ? 'outline outline-1 outline-[var(--x-fg)] -outline-offset-1' : ''"
-            role="gridcell"
-            data-col="0"
-            :title="titleOf(row)"
+            v-else
+            class="grid border-b border-base"
+            :class="row.rowIndex === active.row ? 'bg-hover' : ''"
+            :style="{ gridTemplateColumns: columns, height: `${ROW_HEIGHT}px` }"
+            role="row"
+            :aria-rowindex="row.rowIndex + 1"
+            :data-key="row.key"
+            :data-row="row.rowIndex"
           >
-            <input
-              v-if="renaming && rowId(renaming) === rowId(row)"
-              ref="renameInput"
-              v-model="renaming.draft"
-              class="w-full bg-transparent outline-none"
-              :aria-label="t('menu.renameLabel', { key: row.key })"
-              @keydown="onRenameKey"
-              @blur="!movingEditor && (renaming = undefined)"
-              @dblclick.stop
+            <div
+              class="flex min-w-0 cursor-pointer items-center gap-1.5 px-4 font-mono text-xs"
+              :class="row.rowIndex === active.row && active.col === 0 ? 'outline outline-1 outline-[var(--x-fg)] -outline-offset-1' : ''"
+              role="gridcell"
+              data-col="0"
             >
-            <template v-else>
-              <span dir="ltr" class="min-w-0 flex flex-col justify-center gap-px">
-                <span class="truncate text-start leading-tight">{{ nameOf(row) }}</span>
-                <span v-if="row.file" class="truncate font-mono text-[10px] leading-none color-faint" :title="row.file">{{ row.file }}</span>
-              </span>
-              <span v-if="row.unused" class="i-ph-ghost-duotone shrink-0 color-faint" :title="t('keys.unusedHint')" />
-              <span v-if="row.diagnostics" class="badge shrink-0 border-current color-error" :title="t('keys.diagnosticsHint')">{{ row.diagnostics }}</span>
-            </template>
-          </div>
-          <div
-            v-for="(locale, col) in locales"
-            :key="locale"
-            class="flex min-w-0 items-center border-s border-base px-3"
-            :class="index === active.row && active.col === col + 1 ? 'outline outline-1 outline-[var(--x-fg)] -outline-offset-1' : ''"
-            role="gridcell"
-            :data-locale="locale"
-            :data-col="col + 1"
-          >
-            <input
-              v-if="editing && rowId(editing) === rowId(row) && editing.locale === locale"
-              ref="editor"
-              v-model="editing.draft"
-              dir="auto"
-              class="w-full bg-transparent outline-none"
-              :aria-label="t('keys.editValue', { key: row.key, locale })"
-              @keydown="onEditorKey"
-              @blur="!movingEditor && commit('blur')"
-              @dblclick.stop
+              <input
+                v-if="renaming && rowId(renaming) === rowId(row)"
+                ref="renameInput"
+                v-model="renaming.draft"
+                class="w-full bg-transparent outline-none"
+                :aria-label="t('menu.renameLabel', { key: row.key })"
+                @keydown="onRenameKey"
+                @blur="!movingEditor && (renaming = undefined)"
+                @dblclick.stop
+              >
+              <template v-else>
+                <span dir="ltr" class="min-w-0 truncate text-start leading-tight" :title="titleOf(row)">{{ nameOf(row) }}</span>
+                <span v-if="row.unused" class="i-ph-ghost-duotone shrink-0 color-faint" :title="t('keys.unusedHint')" />
+                <span v-if="row.diagnostics" class="badge shrink-0 border-current color-error" :title="t('keys.diagnosticsHint')">{{ row.diagnostics }}</span>
+              </template>
+            </div>
+            <div
+              v-for="(locale, col) in locales"
+              :key="locale"
+              class="flex min-w-0 items-center border-s border-base px-3"
+              :class="row.rowIndex === active.row && active.col === col + 1 ? 'outline outline-1 outline-[var(--x-fg)] -outline-offset-1' : ''"
+              role="gridcell"
+              :data-locale="locale"
+              :data-col="col + 1"
             >
-            <template v-else>
-              <span class="truncate" dir="auto" :title="String(row.values[locale] ?? '')"><MessageText :value="row.values[locale]" inline /></span>
-              <span class="ms-auto flex shrink-0 gap-2 ps-2 empty:hidden">
-                <span v-if="row.states[locale]" :class="messageStates[row.states[locale]].color" :title="t(messageStates[row.states[locale]].label)"><span class="block" :class="messageStates[row.states[locale]].icon" /></span>
-                <span v-if="row.reviews[locale]" :class="reviewStates[row.reviews[locale]].color" :title="t(reviewStates[row.reviews[locale]].label)"><span class="block" :class="reviewStates[row.reviews[locale]].icon" /></span>
-                <span v-if="row.outdated.includes(locale)" class="color-warn" :title="t('history.outdatedHint')"><span class="i-ph-clock-counter-clockwise-duotone block" /></span>
-              </span>
-            </template>
+              <input
+                v-if="editing && rowId(editing) === rowId(row) && editing.locale === locale"
+                ref="editor"
+                v-model="editing.draft"
+                dir="auto"
+                class="w-full bg-transparent outline-none"
+                :aria-label="t('keys.editValue', { key: row.key, locale })"
+                @keydown="onEditorKey"
+                @blur="!movingEditor && commit('blur')"
+                @dblclick.stop
+              >
+              <template v-else>
+                <span class="truncate" dir="auto" :title="String(row.values[locale] ?? '')"><MessageText :value="row.values[locale]" inline /></span>
+                <span class="ms-auto flex shrink-0 gap-2 ps-2 empty:hidden">
+                  <span v-if="row.states[locale]" :class="messageStates[row.states[locale]].color" :title="t(messageStates[row.states[locale]].label)"><span class="block" :class="messageStates[row.states[locale]].icon" /></span>
+                  <span v-if="row.reviews[locale]" :class="reviewStates[row.reviews[locale]].color" :title="t(reviewStates[row.reviews[locale]].label)"><span class="block" :class="reviewStates[row.reviews[locale]].icon" /></span>
+                  <span v-if="row.outdated.includes(locale)" class="color-warn" :title="t('history.outdatedHint')"><span class="i-ph-clock-counter-clockwise-duotone block" /></span>
+                </span>
+              </template>
+            </div>
           </div>
-        </div>
+        </template>
       </div>
       <p v-if="table && !rows.length" class="p-4 color-muted">
         {{ sourcePath && !sourceFile ? t('keys.fileGone') : t('keys.empty') }}

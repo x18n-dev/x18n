@@ -593,6 +593,25 @@ const { t } = useI18n({ useScope: 'local' })
 })
 
 describe('local message layers', () => {
+  it('counts one key row per message layer in the summary', async () => {
+    await withLayers(layerFiles(), async (context, name) => {
+      const list = wire(await context.rpc.invokeLocal('x18n:project')) as {
+        projects: { name: string, keys: number, sharedKeys: number, scopedKeys: number, usages: number, sharedUsages: number, scopedUsages: number }[]
+      }
+      const table = wire(await context.rpc.invokeLocal('x18n:keys', { project: name })) as { rows: unknown[] }
+      expect(table.rows).toHaveLength(9)
+      const summary = list.projects.find(p => p.name === name)!
+      expect(summary).toMatchObject({
+        keys: table.rows.length,
+        sharedKeys: 4,
+        scopedKeys: 5,
+        usages: 7,
+        sharedUsages: 2,
+        scopedUsages: 5,
+      })
+    })
+  })
+
   it('lists one row per message with its own unused and diagnostic state', async () => {
     await withLayers(layerFiles(), async (context, name) => {
       const table = wire(await context.rpc.invokeLocal('x18n:keys', { project: name })) as {
