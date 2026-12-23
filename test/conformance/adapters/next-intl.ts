@@ -1,6 +1,6 @@
 import type { LookupOptions, RenderQuery, RenderResult, ResolvedFixture, RuntimeAdapter, RuntimeInstance } from './types'
 import { parse } from '@formatjs/icu-messageformat-parser'
-import { createTranslator } from 'use-intl/core'
+import { createTranslator } from 'next-intl'
 import { icuPlaceholders } from './icu'
 import { packageVersion } from './version'
 
@@ -21,9 +21,9 @@ function translatorFor(fixture: ResolvedFixture, locale: string, namespace: stri
 export const nextIntlAdapter: RuntimeAdapter = {
   id: 'next-intl',
   family: 'icu',
-  packageName: 'use-intl',
+  packageName: 'next-intl',
   preset: 'next-intl',
-  version: packageVersion('use-intl'),
+  version: packageVersion('next-intl'),
   placeholderSyntaxIds: ['icu'],
   supportsLocaleFallback: false,
   supportsSyntaxValidation: true,
