@@ -136,6 +136,22 @@ const knownDivergences: readonly KnownDivergence[] = [
   },
   {
     capability: 'plural',
+    runtime: 'typesafe-i18n',
+    caseId: 'plural-typesafe-i18n-two-forms',
+    reason: 'x18n keeps the raw typesafe-i18n plural message text, while typesafe-i18n selects one form from the count at format time.',
+    expectedMatches: 'runtime',
+    issue: trackingIssue,
+  },
+  {
+    capability: 'plural',
+    runtime: 'typesafe-i18n',
+    caseId: 'plural-typesafe-i18n-cldr-forms',
+    reason: 'x18n keeps the raw typesafe-i18n plural message text, while typesafe-i18n selects the CLDR category form for the locale and count at format time.',
+    expectedMatches: 'runtime',
+    issue: trackingIssue,
+  },
+  {
+    capability: 'plural',
     runtime: 'gravity-ui-i18n',
     caseId: 'plural-gravity-ui-i18n-zero-en',
     reason: 'Gravity UI selects the `zero` plural form for count 0 even when the locale has no zero category, while x18n reports the CLDR categories of the locale.',

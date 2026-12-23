@@ -1,6 +1,7 @@
 import type { Fixture, RenderResult, ResolvedFixture, RuntimeAdapter, RuntimeInstance } from './adapters/types'
 import { describe, expect, it } from 'vitest'
 import { i18nextAdapter } from './adapters/i18next'
+import { typesafeI18nAdapter } from './adapters/typesafe-i18n'
 import { expectConformance } from './support/expectations'
 import { fixtureProject, resolveFixture } from './support/project'
 import { createRuntime } from './support/runtime'
@@ -117,6 +118,37 @@ describe('async fixture resources', () => {
     const project = await pending
     expect(resolved).toBe(true)
     expect(project.message('greet', 'en')?.value).toBe('Hello')
+  })
+})
+
+describe('typesafe-i18n async loading', () => {
+  it('waits for async message loading before rendering', async () => {
+    const gate = deferred()
+    let resolved = false
+    const pending = createRuntime(typesafeI18nAdapter, {
+      sourceLocale: 'en',
+      locales: ['en'],
+      fallbackLocale: false,
+      messages: async () => {
+        await gate.promise
+        return {
+          en: { greet: 'Hello' },
+        }
+      },
+    }).then((runtime) => {
+      resolved = true
+      return runtime
+    })
+    await nextTask()
+    expect(resolved).toBe(false)
+
+    gate.resolve()
+    const runtime = await pending
+    expect(resolved).toBe(true)
+    expect(await runtime.render({ key: 'greet', locale: 'en' })).toEqual({
+      text: 'Hello',
+      missing: false,
+    })
   })
 })
 
