@@ -134,7 +134,7 @@ The conformance suite in `test/conformance/` checks a preset's message and looku
 | `nuxt-i18n-micro` | `@i18n-micro/core` | 2 | Real storage engine with locale fallback and route/index chunks |
 | `next-international` | `next-international` | 1 | Real flat locale runtime; scope, plural and fallback cases; React provider and middleware request locale |
 | `typesafe-i18n` | `typesafe-i18n` | 5 | Real runtime; namespace paths, typed placeholders and missing locale fallback; generated app adapters and async loading are not covered |
-| `laravel-vue-i18n` | `laravel-vue-i18n` | 2 | Real runtime engine; slash/dot keys, colon placeholders and fallback maps; Vite/Mix PHP compilation and reactive loading are not covered |
+| `laravel-vue-i18n` | `laravel-vue-i18n` | 2 | Real runtime engine; slash/dot keys, colon placeholders, fallback maps, `transChoice`, reactive `wTrans`/`wTransChoice` and Vite plugin PHP compilation; Mix plugin not covered |
 | `angular-localize` | `@angular/localize` | 22 | Real `$localize` message table and computed ids; Angular template compiler, XLIFF extraction and custom/legacy message-id metadata are not covered |
 
 Alias rows share their base engine's adapter. They cover message syntax, lookup, fallback and plural rules only, not the framework binding (provider, context, template, routing or file layer) that the preset detects. Real-binding coverage requires dedicated cases and is listed in the Coverage column.
