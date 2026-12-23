@@ -223,8 +223,8 @@ Observed vue-i18n 11.5.2 behavior and its conformance coverage:
 | Ownership | Same as vue-i18n; Nuxt layers contribute global locale files. A shared `<i18n src>` file is attached to each referencing component's local block, not promoted to global by multiple hosts. |
 | Static readability | `globalSFCScope`, `useScope`, block attributes, Nuxt config, SFC imports and template component usage are readable through the shared vue-i18n preset; static parent chains and mixed block activation resolve when the graph is complete, while runtime routing or request locale does not decide the message layer. |
 | Write behavior | Same as vue-i18n, with Nuxt locale files and layers as additional global targets. |
-| API consequence | The preset reads `globalSFCScope` and `langDir` from Nuxt config. `customBlocks.defaultSFCLang`, Nuxt routing and page locale stay preset or framework concerns, not core message-layer concepts; remaining Nuxt runtime coverage is tracked in [#230](https://github.com/x18n-dev/x18n/issues/230). |
-| Evidence | `@nuxtjs/i18n` 10.8.0 `dist/module.mjs` (custom block defaults and unplugin options), `dist/runtime/composables/index.js` (`useI18n` delegates to vue-i18n), bundled unplugin source. |
+| API consequence | The preset reads `globalSFCScope`, `langDir` and `customBlocks.defaultSFCLang` from Nuxt config. Nuxt routing and page locale stay preset or framework concerns, not core message-layer concepts; remaining Nuxt runtime coverage is tracked in [#230](https://github.com/x18n-dev/x18n/issues/230). |
+| Evidence | `@nuxtjs/i18n` 10.8.0 `dist/module.mjs` (custom block defaults and unplugin options), `dist/runtime/composables/index.js` (`useI18n` delegates to vue-i18n), bundled unplugin source; fixture coverage in `packages/builtins/test/presets.test.ts`. |
 
 ### fluent-vue 3.8.3
 
