@@ -94,4 +94,55 @@ describe('gravity-ui-i18n keyset cases', () => {
       runtimeValue: [...observed].sort(),
     })
   })
+
+  it('falls back to many or few when the other plural form is missing', async () => {
+    async function observe(forms: Record<string, string>) {
+      const fixture = {
+        sourceLocale: 'ru',
+        locales: ['ru'],
+        fallbackLocale: false as const,
+        messages: {
+          ru: { items: forms },
+        },
+        files: {
+          'locales/ru.json': json({ items: forms }),
+        },
+      }
+      const project = await fixtureProject(gravityUiAdapter, fixture)
+      const runtime = await createRuntime(gravityUiAdapter, fixture)
+      const observed = await runtime.render({
+        key: 'items',
+        locale: 'ru',
+        params: { count: 1.5 },
+      })
+      return {
+        x18n: project.lookup('items', 'ru')?.value,
+        runtime: observed.missing ? undefined : observed.text,
+      }
+    }
+
+    const many = await observe({ one: 'one', few: 'few', many: 'many' })
+    expectConformance({
+      capability: 'plural',
+      runtime: gravityUiAdapter.id,
+      version: gravityUiAdapter.version,
+      caseId: 'plural-gravity-ui-i18n-missing-other-many',
+      detail: 'ru items with count 1.5 falls back to many when other is absent',
+      expected: 'many',
+      x18n: many.x18n,
+      runtimeValue: many.runtime,
+    })
+
+    const few = await observe({ one: 'one', few: 'few' })
+    expectConformance({
+      capability: 'plural',
+      runtime: gravityUiAdapter.id,
+      version: gravityUiAdapter.version,
+      caseId: 'plural-gravity-ui-i18n-missing-other-few',
+      detail: 'ru items with count 1.5 falls back to few when many and other are absent',
+      expected: 'few',
+      x18n: few.x18n,
+      runtimeValue: few.runtime,
+    })
+  })
 })

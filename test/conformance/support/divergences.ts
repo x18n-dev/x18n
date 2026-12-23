@@ -127,6 +127,14 @@ const knownDivergences: readonly KnownDivergence[] = [
     issue: trackingIssue,
   },
   {
+    capability: 'plural',
+    runtime: 'gravity-ui-i18n',
+    caseId: 'plural-gravity-ui-i18n-missing-other-many',
+    reason: 'Gravity UI falls back to `many` when the selected `other` plural form is absent, while x18n lookup picks the shortest derived form `few`.',
+    expectedMatches: 'runtime',
+    issue: trackingIssue,
+  },
+  {
     capability: 'keysets',
     runtime: 'gravity-ui-i18n',
     caseId: 'keysets-gravity-ui-i18n-nesting-reference',
