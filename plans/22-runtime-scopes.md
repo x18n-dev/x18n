@@ -298,7 +298,7 @@ Surveyed on 2026-12-16 from package source and documentation (evidence level 1).
 | API consequence | Namespace selection is preset/call data and `keyPrefix` is a prefix binding. Provider instance/defaultNS changes are a tree-dependent divergence, not a new message layer. |
 | Evidence | `react-i18next` 18.0.3 `react-i18next.js` (`useTranslation`, `getFixedT`, `I18nextProvider`, `withTranslation`); current react-i18next preset. |
 
-### next-intl 4.17.3 (use-intl 4.16.2 core)
+### next-intl 4.17.5 (use-intl 4.16.2 core)
 
 | Field | Finding |
 | --- | --- |
@@ -311,8 +311,8 @@ Surveyed on 2026-12-16 from package source and documentation (evidence level 1).
 | Ownership | Messages live in the provider's message tree; a nested provider can replace the tree for a subtree. The same key in two providers is context-dependent. |
 | Static readability | Literal namespace and key paths are readable. Provider messages and request locale selection are tree- or request-dependent; a dynamic namespace is unknown. |
 | Write behavior | Writes go to locale message files under the namespace's nested path; no block insertion. |
-| API consequence | Namespace is a path prefix inside a message tree with strict subtree boundary semantics, not a separate namespace key space. The preset's `keyPrefix` reading must preserve the boundary and missing behavior. |
-| Evidence | `use-intl` 4.16.2 `dist/esm/production/core-Cxn36Mfw.js` and `react-2PCyGrJC.js` (nested path resolution, strict namespace error, provider message inheritance); current next-intl preset. |
+| API consequence | Namespace is a path prefix inside a message tree with strict subtree boundary semantics, not a separate namespace key space. The preset's `keyPrefix` reading must preserve the boundary and missing behavior. Conformance covers `NextIntlClientProvider`, nested provider locale overrides, localized pathname generation and middleware locale negotiation. |
+| Evidence | `use-intl` 4.16.2 `dist/esm/production/core-Cxn36Mfw.js` and `react-2PCyGrJC.js` (nested path resolution, strict namespace error, provider message inheritance); `next-intl` 4.17.5 `NextIntlClientProvider`, navigation and middleware; `test/conformance/cases/next-intl.test.ts`. |
 
 ### next-international 1.3.1
 

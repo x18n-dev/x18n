@@ -14,6 +14,7 @@ import { polyglotAdapter } from './polyglot'
 import { reactIntlAdapter } from './react-intl'
 import { aliasPreset } from './shared'
 import { svelteI18nAdapter } from './svelte-i18n'
+import { svelteI18nextAdapter } from './svelte-i18next'
 import { typesafeI18nAdapter } from './typesafe-i18n'
 import { vscodeL10nAdapter } from './vscode-l10n'
 import { vueI18nAdapter } from './vue-i18n'
@@ -24,7 +25,7 @@ export const adapters: readonly RuntimeAdapter[] = [
   nuxtI18nMicroAdapter,
   i18nextAdapter,
   aliasPreset(i18nextAdapter, 'react-i18next'),
-  aliasPreset(i18nextAdapter, 'svelte-i18next'),
+  svelteI18nextAdapter,
   aliasPreset(i18nextAdapter, 'angular-i18next'),
   nextInternationalAdapter,
   nextIntlAdapter,
