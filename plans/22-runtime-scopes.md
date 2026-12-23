@@ -223,7 +223,7 @@ Observed vue-i18n 11.5.2 behavior and its conformance coverage:
 | Ownership | Same as vue-i18n; Nuxt layers contribute global locale files. A shared `<i18n src>` file is attached to each referencing component's local block, not promoted to global by multiple hosts. |
 | Static readability | `globalSFCScope`, `useScope`, block attributes, Nuxt config, SFC imports and template component usage are readable through the shared vue-i18n preset; static parent chains and mixed block activation resolve when the graph is complete, while runtime routing or request locale does not decide the message layer. |
 | Write behavior | Same as vue-i18n, with Nuxt locale files and layers as additional global targets. |
-| API consequence | The preset reads `globalSFCScope`, `langDir` and `customBlocks.defaultSFCLang` from Nuxt config. Nuxt routing and page locale stay preset or framework concerns, not core message-layer concepts; remaining Nuxt runtime coverage is tracked in [#230](https://github.com/x18n-dev/x18n/issues/230). |
+| API consequence | The preset reads `globalSFCScope`, `langDir` and `customBlocks.defaultSFCLang` from Nuxt config. Nuxt routing and page locale stay preset or framework concerns, not core message-layer concepts; routing/pages runtime is not executed in Node conformance. |
 | Evidence | `@nuxtjs/i18n` 10.8.0 `dist/module.mjs` (custom block defaults and unplugin options), `dist/runtime/composables/index.js` (`useI18n` delegates to vue-i18n), bundled unplugin source; fixture coverage in `packages/builtins/test/presets.test.ts`. |
 
 ### fluent-vue 3.8.3
@@ -359,7 +359,7 @@ Surveyed on 2026-12-16 from package source and documentation (evidence level 1).
 | Ownership | Language to keyset map; the same key in different keysets is distinct; fallback looks in the same keyset under `fallbackLang`. |
 | Static readability | Keysets, keys, keyset arguments and literal nesting references are readable. Active/fallback language and runtime `registerKeyset(s)` calls are runtime state. |
 | Write behavior | Writes edit locale keyset JSON files; no block insertion; keyset name is a container/key prefix. |
-| API consequence | Keyset is a namespace-like container mapped by the preset to key prefix data. Zero-priority plural, `fallbackLang` and `$t{keyset::key}` nesting are preset rules/divergences. Keyset lookup, nesting and zero-priority cases are covered by `test/conformance/keysets.test.ts` and `test/conformance/cases/gravity-ui.test.ts`; the missing-`other` fallback to `many`/`few` remains in [#230](https://github.com/x18n-dev/x18n/issues/230). |
+| API consequence | Keyset is a namespace-like container mapped by the preset to key prefix data. Zero-priority plural, `fallbackLang` and `$t{keyset::key}` nesting are preset rules/divergences. Keyset lookup, nesting, zero-priority and missing-`other` fallback cases are covered by `test/conformance/keysets.test.ts` and `test/conformance/cases/gravity-ui.test.ts`; the missing-`other` fallback to `many`/`few` is a recorded runtime-matching divergence. |
 | Evidence | `@gravity-ui/i18n` 1.8.0 `build/esm/index.js` (`I18N`, `registerKeyset(s)`, `i18n`, `keyset`, `has`, `fallbackLang`, `I18NTranslation`, `replaceTranslationsInheritance`), `build/esm/plural/general.js` (`getPluralViaIntl`), `README.md`; current preset and conformance adapter. |
 
 ### react-intl 13.0.0 (@formatjs/intl 6.2.3)
@@ -652,5 +652,4 @@ Core exposes only runtime-neutral layers, resource identity, resolution steps, c
 
 ## Follow-ups
 
-- [#230](https://github.com/x18n-dev/x18n/issues/230): remaining conformance coverage (real framework bindings, missing cases and runtime version differences) and non-Node source-level evidence.
 - [#259](https://github.com/x18n-dev/x18n/issues/259): later Vue component scope optimizations (cache `globalBlockActive` per component or script, widen the Vue SFC fast path with parity tests and add a focused target-file edit benchmark).
