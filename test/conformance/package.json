@@ -31,6 +31,7 @@
     "laravel-vue-i18n": "catalog:runtime",
     "next": "catalog:runtime",
     "next-international": "catalog:runtime",
+    "next-intl": "catalog:runtime",
     "node-polyglot": "catalog:runtime",
     "react": "catalog:runtime",
     "react-dom": "catalog:runtime",
@@ -39,8 +40,8 @@
     "rxjs": "catalog:runtime",
     "svelte": "catalog:deps",
     "svelte-i18n": "catalog:runtime",
+    "svelte-i18next": "catalog:runtime",
     "typesafe-i18n": "catalog:runtime",
-    "use-intl": "catalog:runtime",
     "vue": "catalog:frontend",
     "vue-i18n": "catalog:runtime"
   }

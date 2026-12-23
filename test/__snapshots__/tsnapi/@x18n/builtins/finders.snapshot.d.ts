@@ -28,6 +28,7 @@ export declare const patternFinder: LocaleFinder;
 // #region Referenced (internal)
 interface SfcBlocksOptions {
   readonly layerOf?: ((_: readonly string[], _: SfcBlock, _: FinderContext) => MessageLayer | false) | undefined;
+  readonly defaultLang?: ((_: FinderContext) => string | undefined) | undefined;
 }
 interface SfcFluentBlocksOptions {
   readonly layerOf?: ((_: readonly string[], _: SfcBlock, _: FinderContext) => MessageLayer | false) | undefined;

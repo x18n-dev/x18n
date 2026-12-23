@@ -2759,6 +2759,16 @@ describe('vue-i18n <i18n src> blocks', () => {
     ])
   })
 
+  it('reads customBlocks.defaultSFCLang from nuxt config', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('@nuxtjs/i18n'),
+      'nuxt.config.ts': `export default defineNuxtConfig({ i18n: { customBlocks: { defaultSFCLang: 'json5' } } })\n`,
+      'src/A.vue': `<script setup>\nconst { t } = useI18n()\n</script>\n<template><p>{{ t('x') }}</p></template>\n<i18n locale="en">\n{\n  // JSON5 comment\n  x: 'X',\n}\n</i18n>\n`,
+    })
+    expect(project.resources.find(r => r.path === 'src/A.vue')?.format).toBe('json5')
+    expect(project.message('x', 'en', 'src/A.vue')?.value).toBe('X')
+  })
+
   it('lets explicit globalSFCScope: false override nuxt config', async () => {
     const { project } = await createTestProject({
       'package.json': pkg('@nuxtjs/i18n'),
