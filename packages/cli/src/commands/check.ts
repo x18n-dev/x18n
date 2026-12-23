@@ -9,6 +9,7 @@ import process from 'node:process'
 import { errors } from '@x18n/core'
 import { applyBaseline, createBaseline, readBaseline, writeBaseline } from '../baseline'
 import { answer, cwd, displayPath, formatPlan, openWorkspace, out, useColor } from '../context'
+import { migrateFlagIds } from '../legacy'
 
 export interface CheckOptions extends GlobalOptions {
   readonly watch?: boolean | undefined
@@ -30,6 +31,32 @@ function list(value: string | readonly string[] | undefined): string[] {
   return value === undefined
     ? []
     : [value].flat().flatMap(item => String(item).split(',')).map(item => item.trim()).filter(Boolean)
+}
+
+function migrateOptions(workspace: Workspace, options: CheckOptions): CheckOptions {
+  const checkIds = workspace.projects.flatMap(loaded => loaded.project.checkIds)
+  const reporterIds = workspace.projects.flatMap(loaded => [
+    ...loaded.project.reporters.keys(),
+  ])
+  const only = migrateFlagIds(list(options.only), checkIds, '--only')
+  const skip = migrateFlagIds(list(options.skip), checkIds, '--skip')
+  const reporters = migrateFlagIds(list(options.reporter), reporterIds, '--reporter')
+  return {
+    ...options,
+    ...options.only !== undefined
+      ? {
+          only: only.join(','),
+        }
+      : {},
+    ...options.skip !== undefined
+      ? {
+          skip: skip.join(','),
+        }
+      : {},
+    ...options.reporter !== undefined
+      ? { reporter: reporters }
+      : {},
+  }
 }
 
 // `x18n:missing-translation` reports one diagnostic per key at the source locale and names the target locales only in its
@@ -270,29 +297,30 @@ async function fix(workspace: Workspace, options: CheckOptions, scope: Scope, le
 export async function check(files: readonly string[], options: CheckOptions): Promise<number> {
   const level = fixLevel(options)
   const workspace = await openWorkspace(options)
+  const migrated = migrateOptions(workspace, options)
   const scope = scopeOf(workspace, files)
-  await Promise.all(workspace.projects.filter(loaded => needsHistory(loaded, options)).map(async (loaded) => {
-    await loaded.project.loadHistory({ watch: options.watch })
+  await Promise.all(workspace.projects.filter(loaded => needsHistory(loaded, migrated)).map(async (loaded) => {
+    await loaded.project.loadHistory({ watch: migrated.watch })
     return loaded.host.flush()
   }))
-  const fixes = level && await fix(workspace, options, scope, level)
-  const file = baselineFile(workspace, options)
+  const fixes = level && await fix(workspace, migrated, scope, level)
+  const file = baselineFile(workspace, migrated)
   // An invalid file is no reason to refuse writing a new one.
   let baseline = await readBaseline(file).catch((error: unknown) => {
-    if (options.updateBaseline)
+    if (migrated.updateBaseline)
       return undefined
     throw error
   })
-  if (options.updateBaseline)
-    baseline = await updateBaseline(workspace, options, scope, file, baseline)
-  const code = await report(workspace, options, scope, baseline, fixes)
-  if (!options.watch)
+  if (migrated.updateBaseline)
+    baseline = await updateBaseline(workspace, migrated, scope, file, baseline)
+  const code = await report(workspace, migrated, scope, baseline, fixes)
+  if (!migrated.watch)
     return code
   const rerun = async (): Promise<void> => {
     if (process.stdout.isTTY)
       process.stdout.write('\u001Bc')
     out(`[${new Date().toLocaleTimeString()}] File change detected. Checking...\n`)
-    await report(workspace, options, scope, baseline)
+    await report(workspace, migrated, scope, baseline)
   }
   for (const loaded of workspace.projects) {
     loaded.project.watch()

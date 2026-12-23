@@ -1432,6 +1432,7 @@ exports[`rpc functions > explains the project 1`] = `
           "sort": false,
         },
       },
+      "configMigrations": [],
       "conflicts": [],
       "duplicates": [],
       "errors": [],

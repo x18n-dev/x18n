@@ -1,9 +1,11 @@
+import type { LegacyIds } from './legacy'
 import type { PluginRegistry } from './plugins'
-import type { ConfigDraft, ConfigOrigin, PluginOption, PresetOption, ResolvedConfig, SerializableConfig, UserConfig } from './types/config'
+import type { CheckSetting, ConfigDraft, ConfigMigration, ConfigOrigin, PluginOption, PresetOption, ResolvedConfig, ResourceSpec, SerializableConfig, TranslateConfig, UserConfig } from './types/config'
 import type { Host } from './types/host'
 import type { JsonObject } from './types/model'
 import type { ConfigContext, DetectContext, ManifestReader, Plugin, Preset, PresetEntry } from './types/plugin'
 import { errors } from './errors'
+import { createLegacyIds, migrateLegacyId } from './legacy'
 import { createRegistry, isPreset } from './plugins'
 import { ConfigSchema, validate } from './schema'
 
@@ -39,6 +41,8 @@ export interface Setup {
   readonly presets: readonly PresetExplanation[]
   /** Plugins skipped because they cannot run in this runtime. */
   readonly skipped: readonly { readonly name: string, readonly reason: string }[]
+  /** Legacy bare built-in ids found in the user or parent config and mapped to `x18n:` ids. */
+  readonly configMigrations: readonly ConfigMigration[]
 }
 
 const defaultExclude = [
@@ -496,6 +500,175 @@ async function runConfigHooks(plugins: readonly Plugin[], draft: ConfigDraft, ct
   }
 }
 
+interface LegacyConfigIds {
+  readonly checks: LegacyIds
+  readonly formats: LegacyIds
+  readonly translators: LegacyIds
+}
+
+interface MigratedLayer {
+  readonly layer: UserConfig
+  readonly migrations: readonly ConfigMigration[]
+}
+
+type MutableUserConfig = { -readonly [K in keyof UserConfig]: UserConfig[K] }
+
+function legacyConfigIds(plugins: readonly Plugin[]): LegacyConfigIds {
+  return {
+    checks: createLegacyIds(plugins.flatMap(plugin => (plugin.checks ?? []).map(check => check.id))),
+    formats: createLegacyIds(plugins.flatMap(plugin => [
+      ...plugin.formats ?? [],
+      ...plugin.lazyFormats ?? [],
+    ].map(format => format.id))),
+    translators: createLegacyIds(plugins.flatMap(plugin => (plugin.translators ?? []).map(translator => translator.id))),
+  }
+}
+
+interface LegacyRecorder {
+  readonly ids: LegacyConfigIds
+  readonly origin: 'user' | 'parent'
+  readonly migrations: ConfigMigration[]
+}
+
+function mapId(rec: LegacyRecorder, value: string, legacy: LegacyIds, path: string): string {
+  const to = migrateLegacyId(value, legacy)
+  if (to === undefined)
+    return value
+  rec.migrations.push({
+    path,
+    from: value,
+    to,
+    origin: rec.origin,
+  })
+  return to
+}
+
+function migrateChecks(rec: LegacyRecorder, checks: Record<string, CheckSetting>): Record<string, CheckSetting> | undefined {
+  const original = new Set(Object.keys(checks))
+  const next: Record<string, CheckSetting> = {}
+  let changed = false
+  for (const [id, setting] of Object.entries(checks)) {
+    const to = migrateLegacyId(id, rec.ids.checks)
+    if (to === undefined) {
+      next[id] = setting
+      continue
+    }
+    changed = true
+    rec.migrations.push({
+      path: `checks.${id}`,
+      from: id,
+      to,
+      origin: rec.origin,
+    })
+    if (!original.has(to))
+      next[to] = setting
+  }
+  return changed ? next : undefined
+}
+
+function migrateFormats(rec: LegacyRecorder, formats: Record<string, string>): Record<string, string> | undefined {
+  let changed = false
+  const next: Record<string, string> = {}
+  for (const [extension, id] of Object.entries(formats)) {
+    const to = mapId(rec, id, rec.ids.formats, `formats.${extension}`)
+    next[extension] = to
+    if (to !== id)
+      changed = true
+  }
+  return changed ? next : undefined
+}
+
+function migrateResources(rec: LegacyRecorder, resources: readonly ResourceSpec[]): readonly ResourceSpec[] | undefined {
+  let changed = false
+  const next = resources.map((spec, index) => {
+    if (spec.format === undefined)
+      return spec
+    const to = mapId(rec, spec.format, rec.ids.formats, `resources[${index}].format`)
+    if (to === spec.format)
+      return spec
+    changed = true
+    return { ...spec, format: to }
+  })
+  return changed ? next : undefined
+}
+
+function migrateList(rec: LegacyRecorder, values: readonly string[], legacy: LegacyIds, path: string): string[] | undefined {
+  let changed = false
+  const next = values.map((value, index) => {
+    const to = mapId(rec, value, legacy, `${path}[${index}]`)
+    if (to !== value)
+      changed = true
+    return to
+  })
+  return changed ? next : undefined
+}
+
+function migrateTranslate(rec: LegacyRecorder, translate: TranslateConfig): TranslateConfig | undefined {
+  const translators = translate.translators === undefined
+    ? undefined
+    : migrateList(rec, translate.translators, rec.ids.translators, 'translate.translators')
+  let locales: Record<string, readonly string[]> | undefined
+  if (translate.locales !== undefined) {
+    let changed = false
+    const next: Record<string, readonly string[]> = {}
+    for (const [locale, values] of Object.entries(translate.locales)) {
+      const mapped = migrateList(rec, values, rec.ids.translators, `translate.locales.${locale}`)
+      next[locale] = mapped ?? values
+      if (mapped !== undefined)
+        changed = true
+    }
+    if (changed)
+      locales = next
+  }
+  if (translators === undefined && locales === undefined)
+    return undefined
+  return {
+    ...translate,
+    ...translators !== undefined
+      ? { translators }
+      : {},
+    ...locales !== undefined
+      ? { locales }
+      : {},
+  }
+}
+
+function migrateLayer(layer: UserConfig | undefined, ids: LegacyConfigIds, origin: 'user' | 'parent'): MigratedLayer | undefined {
+  if (layer === undefined)
+    return undefined
+  const rec: LegacyRecorder = { ids, origin, migrations: [] }
+  const patches: Partial<MutableUserConfig> = {}
+  if (layer.checks !== undefined) {
+    const checks = migrateChecks(rec, layer.checks)
+    if (checks !== undefined)
+      patches.checks = checks
+  }
+  if (layer.formats !== undefined) {
+    const formats = migrateFormats(rec, layer.formats)
+    if (formats !== undefined)
+      patches.formats = formats
+  }
+  if (layer.resources !== undefined) {
+    const resources = migrateResources(rec, layer.resources)
+    if (resources !== undefined)
+      patches.resources = resources
+  }
+  if (layer.translate !== undefined) {
+    const translate = migrateTranslate(rec, layer.translate)
+    if (translate !== undefined)
+      patches.translate = translate
+  }
+  return rec.migrations.length > 0
+    ? {
+        layer: {
+          ...layer,
+          ...patches,
+        },
+        migrations: rec.migrations,
+      }
+    : { layer, migrations: rec.migrations }
+}
+
 export async function resolveConfig(options: ResolveConfigOptions): Promise<Setup> {
   const { host, builtins } = options
   const user = options.config
@@ -537,21 +710,36 @@ export async function resolveConfig(options: ResolveConfigOptions): Promise<Setu
     return !skip
   })
 
+  const legacyIds = legacyConfigIds(finalPlugins)
+  const parentLayer = migrateLayer(options.parent, legacyIds, 'parent')
+  const userLayer = migrateLayer(user, legacyIds, 'user')!
+  const configMigrations = [
+    ...parentLayer?.migrations ?? [],
+    ...userLayer.migrations,
+  ]
+  for (const migration of configMigrations) {
+    host.logger?.warn(`legacy built-in id "${migration.from}" in ${migration.origin === 'parent'
+      ? 'parent config '
+      : ''}${migration.path} is deprecated; using "${migration.to}". Run \`x18n migrate builtin-ids\` to update the config.`)
+  }
+  const migratedParent = parentLayer?.layer
+  const migratedUser = userLayer.layer
+
   const draft = defaultDraft()
   const origins: Record<string, ConfigOrigin> = {}
   await runConfigHooks(finalPlugins, draft, {
     host,
-    user: serializablePart(user),
+    user: serializablePart(migratedUser),
     dependencies: detectCtx.dependencies,
     hasDependency: detectCtx.hasDependency,
   }, origins)
-  if (options.parent)
-    applyLayer(draft, options.parent, 'parent', origins)
-  applyLayer(draft, user, 'user', origins)
+  if (migratedParent)
+    applyLayer(draft, migratedParent, 'parent', origins)
+  applyLayer(draft, migratedUser, 'user', origins)
 
   const config: ResolvedConfig = Object.freeze({
     ...draft,
-    name: user.name ?? options.name ?? 'default',
+    name: migratedUser.name ?? options.name ?? 'default',
     usage: {
       ...draft.usage,
       derivedKeys: [
@@ -569,5 +757,6 @@ export async function resolveConfig(options: ResolveConfigOptions): Promise<Setu
     registry: createRegistry(finalPlugins, config),
     presets: expanded.explanations,
     skipped,
+    configMigrations,
   }
 }

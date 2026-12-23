@@ -6,6 +6,7 @@ export function applyMessageOps(_, _) {}
 export function applyTextEdits(_, _) {}
 export function buildTree(_) {}
 export function compareKeyPath(_, _) {}
+export function createLegacyIds(_) {}
 export function createLibraryPlugin(_) {}
 export function createLineIndex(_) {}
 export function createMemoryHost(_, _) {}
@@ -36,6 +37,7 @@ export function joinKey(_, _, _) {}
 export function keyMatcher(_, _) {}
 export function localeSpellingKey(_) {}
 export function maskPlaceholders(_, _, _) {}
+export function migrateLegacyId(_, _) {}
 export function parseLocaleInfo(_) {}
 export function parseMessageBatch(_, _) {}
 export function pathId(_) {}

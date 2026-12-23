@@ -194,7 +194,7 @@ export function createCli(): CAC {
     .option('--format <format>', 'ts (default), yml or json')
     .option('--force', 'Replace an existing config')
     .action(run('init', async (options: never) => (await setupCommands()).init(options)))
-  cli.command('migrate <source>', 'Convert i18n-ally settings: `migrate i18n-ally`')
+  cli.command('migrate <source>', 'Migrate `i18n-ally` settings or legacy built-in id suffixes (`migrate builtin-ids`)')
     .option('--format <format>', 'ts (default), yml or json')
     .option('--dry-run', 'Print the files instead of writing')
     .option('--force', 'Replace an existing config')

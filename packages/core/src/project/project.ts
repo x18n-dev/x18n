@@ -2779,6 +2779,7 @@ export function createProject(options: CreateProjectOptions): Project {
         ].filter(path => registry.scannersFor(path).includes(scanner)).length,
       })),
       conflicts: registry.conflicts,
+      configMigrations: setup.configMigrations,
       errors: [
         ...discoveryErrors,
         ...reviewError
@@ -3260,6 +3261,10 @@ export function createProject(options: CreateProjectOptions): Project {
       return namespaced
     },
     reporters: registry.reporters,
+    checkIds: [
+      ...registry.checks.keys(),
+    ],
+    formatIds: registry.formats.map(format => format.id),
     placeholderSyntaxes: registry.placeholders,
     messageSyntax: registry.messageSyntax,
     extractTemplates: [

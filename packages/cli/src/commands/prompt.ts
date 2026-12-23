@@ -2,6 +2,7 @@ import type { GlobalOptions } from '../context'
 import { readdir, readFile } from 'node:fs/promises'
 import { errors, renderPrompt } from '@x18n/core'
 import { openWorkspace, out, printJson, singleProject } from '../context'
+import { migrateFlagIds } from '../legacy'
 
 export interface PromptCommandOptions extends GlobalOptions {
   readonly to?: string | undefined
@@ -61,10 +62,12 @@ export async function prompt(kind: string, options: PromptCommandOptions): Promi
         : 'pass --locale <locale>',
     })
   }
-  const check = typeof options.check === 'string'
+  let check = typeof options.check === 'string'
     ? options.check.split(',').map(id => id.trim()).filter(Boolean)
     : options.check
   const { project, host } = singleProject(await openWorkspace(options))
+  if (Array.isArray(check))
+    check = migrateFlagIds(check, project.checkIds, '--check')
   // `x18n:stale-translation` reports only with history.
   if (options.stale || check === true || (Array.isArray(check) && check.includes('x18n:stale-translation'))) {
     await project.loadHistory()

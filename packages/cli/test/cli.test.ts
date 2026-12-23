@@ -781,6 +781,136 @@ const { t } = useI18n({ useScope: 'local' })
     expect(stdout).toContain('config: none (detection only)\npresets:\n  ✓ react-i18next (detected)')
   })
 
+  it('migrates legacy built-in ids in config and reports them', async () => {
+    const dir = await tempProject({
+      'locales/en.json': '{"save":"Save"}\n',
+      'x18n.config.json': `${JSON.stringify({
+        resources: [
+          { pattern: 'locales/{locale}.json', format: 'json' },
+        ],
+        checks: { 'unused-key': 'error' },
+      }, null, 2)}\n`,
+    })
+    const result = await x18n(dir, ['doctor', '--json'])
+    expect(result.code).toBe(0)
+    expect(result.stderr).toContain('warning: legacy built-in id "unused-key" in checks.unused-key is deprecated; using "x18n:unused-key"')
+    expect(result.stderr).toContain('warning: legacy built-in id "json" in resources[0].format is deprecated; using "x18n:json"')
+    const project = json(result).data.projects[0]
+    expect(project.config.checks).toEqual({ 'x18n:unused-key': 'error' })
+    expect(project.config.resources[0].format).toBe('x18n:json')
+    expect(project.configMigrations).toEqual([
+      {
+        path: 'checks.unused-key',
+        from: 'unused-key',
+        to: 'x18n:unused-key',
+        origin: 'user',
+      },
+      {
+        path: 'resources[0].format',
+        from: 'json',
+        to: 'x18n:json',
+        origin: 'user',
+      },
+    ])
+    const human = await x18n(dir, ['doctor'])
+    expect(human.stdout).toContain('config migrations:')
+    expect(human.stdout).toContain('checks.unused-key: unused-key -> x18n:unused-key')
+  })
+
+  it('migrates legacy built-in ids in CLI flags', async () => {
+    const dir = await fixture('vue-i18n')
+    const result = await x18n(dir, [
+      'check',
+      '--only',
+      'placeholder-mismatch',
+      '--skip',
+      'unused-key',
+      '--reporter',
+      'json',
+      '--json',
+    ])
+    expect(result.stderr).toContain('warning: legacy built-in id "placeholder-mismatch" in --only is deprecated; using "x18n:placeholder-mismatch"')
+    expect(result.stderr).toContain('warning: legacy built-in id "unused-key" in --skip is deprecated; using "x18n:unused-key"')
+    expect(result.stderr).toContain('warning: legacy built-in id "json" in --reporter is deprecated; using "x18n:json"')
+    expect(json(result).diagnostics.some((d: { code: string }) => d.code === 'x18n:placeholder-mismatch')).toBe(true)
+
+    const prompt = await x18n(dir, [
+      'prompt',
+      'translate',
+      '--to',
+      'de',
+      '--check',
+      'identical-to-source',
+      '--json',
+    ])
+    expect(prompt.stderr).toContain('warning: legacy built-in id "identical-to-source" in --check is deprecated; using "x18n:identical-to-source"')
+  })
+
+  it('migrate builtin-ids rewrites JSON configs, supports --dry-run and is idempotent', async () => {
+    const dir = await tempProject({
+      'locales/en.json': '{"save":"Save"}\n',
+      'x18n.config.json': `${JSON.stringify({
+        resources: [
+          { pattern: 'locales/{locale}.json', format: 'json' },
+        ],
+        checks: { 'unused-key': 'error' },
+      }, null, 2)}\n`,
+    })
+    const dry = await x18n(dir, [
+      'migrate',
+      'builtin-ids',
+      '--dry-run',
+      '--json',
+    ])
+    expect(dry.code).toBe(0)
+    expect(json(dry).data.written).toBe(false)
+    expect(json(dry).data.files).toHaveLength(1)
+    expect(await readFile(join(dir, 'x18n.config.json'), 'utf8')).toContain('"unused-key"')
+
+    const result = await x18n(dir, ['migrate', 'builtin-ids'])
+    expect(result.code).toBe(0)
+    expect(result.stdout).toContain('wrote x18n.config.json')
+    expect(result.stdout).toContain('x18n.config.json: checks.unused-key: unused-key -> x18n:unused-key')
+    expect(result.stdout).toContain('x18n.config.json: resources[0].format: json -> x18n:json')
+    const migrated = JSON.parse(await readFile(join(dir, 'x18n.config.json'), 'utf8')) as {
+      checks: Record<string, string>
+      resources: { format: string }[]
+    }
+    expect(migrated.checks).toEqual({ 'x18n:unused-key': 'error' })
+    expect(migrated.resources[0]?.format).toBe('x18n:json')
+
+    const again = await x18n(dir, ['migrate', 'builtin-ids'])
+    expect(again.stdout).toBe('No built-in ids to migrate.\n')
+  })
+
+  it('migrate builtin-ids reports TS configs without rewriting them', async () => {
+    const dir = await tempProject({
+      'locales/en.json': '{"save":"Save"}\n',
+      'x18n.config.ts': `export default {\n  resources: [{ pattern: 'locales/{locale}.json', format: 'json' }],\n  checks: { 'unused-key': 'error' },\n}\n`,
+    })
+    const result = await x18n(dir, ['migrate', 'builtin-ids', '--json'])
+    expect(result.code).toBe(0)
+    expect(json(result).data).toMatchObject({
+      files: [],
+      changes: [
+        {
+          file: 'x18n.config.ts',
+          path: 'checks.unused-key',
+          from: 'unused-key',
+          to: 'x18n:unused-key',
+        },
+        {
+          file: 'x18n.config.ts',
+          path: 'resources[0].format',
+          from: 'json',
+          to: 'x18n:json',
+        },
+      ],
+      notes: ['x18n.config.ts is a TypeScript or JavaScript config; update these ids manually.'],
+    })
+    expect(await readFile(join(dir, 'x18n.config.ts'), 'utf8')).toContain('\'unused-key\'')
+  })
+
   it('set, rename and delete write files; --dry-run does not', async () => {
     const dir = await fixture('vue-i18n')
     const en = join(dir, 'src/locales/en.json')
