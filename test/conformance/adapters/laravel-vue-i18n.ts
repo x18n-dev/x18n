@@ -65,7 +65,11 @@ export const laravelVueI18nAdapter: RuntimeAdapter = {
         activate(query.locale)
         const missing = !found(query.locale, query.key)
         try {
-          const text = String(instance.trans(query.key, (query.params ?? {}) as never))
+          const replacements = (query.params ?? {}) as never
+          const count = Number(query.params?.count ?? 0)
+          const text = query.choice
+            ? String(instance.transChoice(query.key, count, replacements))
+            : String(instance.trans(query.key, replacements))
           return {
             text,
             missing,
