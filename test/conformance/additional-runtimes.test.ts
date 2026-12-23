@@ -1,7 +1,12 @@
 import type { Project } from '@x18n/core'
 import { ɵcomputeMsgId as computeMsgId, ɵparseMetadata as parseMetadata } from '@angular/localize'
+import { FluentBundle, FluentResource } from '@fluent/bundle'
+import { LocalizationProvider, Localized, ReactLocalization, useLocalization } from '@fluent/react'
+import { createElement, Fragment } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { angularLocalizeAdapter } from './adapters/angular-localize'
+import { fluentReactAdapter } from './adapters/fluent-react'
 import { laravelVueI18nAdapter } from './adapters/laravel-vue-i18n'
 import { nextInternationalAdapter } from './adapters/next-international'
 import { typesafeI18nAdapter } from './adapters/typesafe-i18n'
@@ -354,5 +359,72 @@ describe('additional runtimes', () => {
       x18n: project.lookup('custom.id', 'fr')?.value,
       runtimeValue: legacy.missing ? undefined : legacy.text,
     })
+  })
+
+  it('matches fluent-react runtime, provider and Localized rendering', async () => {
+    const messages = {
+      en: {
+        hello: 'Hello',
+      },
+    }
+    const fixture = {
+      sourceLocale: 'en',
+      locales: ['en'],
+      fallbackLocale: false as const,
+      messages,
+      config: {
+        resources: [
+          { pattern: 'locales/{locale}.ftl' },
+        ],
+      },
+      files: {
+        'locales/en.ftl': 'hello = Hello\n    .title = Greeting\n',
+      },
+    }
+    const project = await fixtureProject(fluentReactAdapter, fixture)
+    const runtime = await createRuntime(fluentReactAdapter, fixture)
+    const observed = await runtime.render({ key: 'hello', locale: 'en' })
+    expectConformance({
+      capability: 'lookup',
+      runtime: fluentReactAdapter.id,
+      version: fluentReactAdapter.version,
+      caseId: 'lookup-fluent-react-real-runtime',
+      detail: 'root message through ReactLocalization',
+      expected: 'Hello',
+      x18n: project.lookup('hello', 'en')?.value,
+      runtimeValue: observed.missing ? undefined : observed.text,
+    })
+
+    const bundle = new FluentBundle('en')
+    bundle.addResource(new FluentResource('hello = Hello\n    .title = Greeting\n'))
+    const l10n = new ReactLocalization([bundle], null, () => {})
+    function Hello() {
+      const { l10n } = useLocalization()
+      return createElement(Fragment, null, l10n.getString('hello'))
+    }
+    const provider = renderToStaticMarkup(createElement(LocalizationProvider, {
+      l10n,
+      children: createElement(Hello),
+    }))
+    expectConformance({
+      capability: 'lookup',
+      runtime: fluentReactAdapter.id,
+      version: fluentReactAdapter.version,
+      caseId: 'lookup-fluent-react-provider',
+      detail: 'LocalizationProvider exposes ReactLocalization through useLocalization',
+      expected: 'Hello',
+      x18n: project.lookup('hello', 'en')?.value,
+      runtimeValue: provider,
+    })
+
+    const localized = renderToStaticMarkup(createElement(LocalizationProvider, {
+      l10n,
+      children: createElement(Localized, {
+        id: 'hello',
+        attrs: { title: true },
+        children: createElement('span', { title: 'Fallback' }, 'Fallback'),
+      }),
+    }))
+    expect(localized).toBe('<span title="Greeting">Hello</span>')
   })
 })

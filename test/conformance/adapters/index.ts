@@ -1,6 +1,7 @@
 import type { RuntimeAdapter } from './types'
 import { angularLocalizeAdapter } from './angular-localize'
 import { fluentAdapter } from './fluent'
+import { fluentReactAdapter } from './fluent-react'
 import { gravityUiAdapter } from './gravity-ui'
 import { i18nextAdapter } from './i18next'
 import { laravelVueI18nAdapter } from './laravel-vue-i18n'
@@ -32,7 +33,7 @@ export const adapters: readonly RuntimeAdapter[] = [
   svelteI18nAdapter,
   linguiAdapter,
   fluentAdapter,
-  aliasPreset(fluentAdapter, 'fluent-react'),
+  fluentReactAdapter,
   polyglotAdapter,
   gravityUiAdapter,
   typesafeI18nAdapter,

@@ -259,8 +259,8 @@ The preset detects `@fluent/react`, not the old `fluent-react` 0.9.0 package.
 | Ownership | The provider owns the context. The same key in two provider subtrees is runtime context state, not a static per-file resource. |
 | Static readability | Provider subtree scope is tree-dependent and not readable from the call site. x18n can read the `.ftl` resources but not which provider or bundle order a call reads. |
 | Write behavior | Writes go to `.ftl` files; there is no block insertion or component resource target. |
-| API consequence | Do not infer a component-local message layer from fluent-react. Provider/context scope is a documented divergence unless a future preset exposes a static scope hook. The conformance adapter currently tests `@fluent/bundle` only, not the React binding. |
-| Evidence | `@fluent/react` 0.15.2 `esm/provider.js`, `esm/use_localization.js`, `esm/localization.js`, `esm/localized.js`, `esm/with_localization.js`, `esm/index.js`; package README. Source-level, not executed in this pass. |
+| API consequence | Do not infer a component-local message layer from fluent-react. Provider/context scope is a documented divergence unless a future preset exposes a static scope hook; the conformance adapter exercises the real `ReactLocalization`, `LocalizationProvider`, `useLocalization` and `Localized` rendering. |
+| Evidence | `@fluent/react` 0.15.2 `esm/provider.js`, `esm/use_localization.js`, `esm/localization.js`, `esm/localized.js`, `esm/with_localization.js`, `esm/index.js`; package README. Conformance cases compare x18n with the real runtime in `test/conformance/additional-runtimes.test.ts`. |
 
 ## Phase 2 results: namespace and factory scope
 

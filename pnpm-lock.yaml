@@ -351,6 +351,9 @@ catalogs:
     '@fluent/bundle':
       specifier: 0.19.1
       version: 0.19.1
+    '@fluent/react':
+      specifier: 0.15.2
+      version: 0.15.2
     '@formatjs/icu-messageformat-parser':
       specifier: 3.5.23
       version: 3.5.23
@@ -396,6 +399,9 @@ catalogs:
     react:
       specifier: 19.3.1
       version: 19.3.1
+    react-dom:
+      specifier: 19.3.1
+      version: 19.3.1
     svelte-i18n:
       specifier: 4.0.1
       version: 4.0.1
@@ -431,6 +437,12 @@ catalogs:
     '@types/node-polyglot':
       specifier: ^2.5.0
       version: 2.5.0
+    '@types/react':
+      specifier: ^19.3.4
+      version: 19.3.4
+    '@types/react-dom':
+      specifier: ^19.3.0
+      version: 19.3.0
     '@types/vscode':
       specifier: ~1.140.0
       version: 1.140.0
@@ -858,6 +870,9 @@ importers:
       '@fluent/bundle':
         specifier: catalog:runtime
         version: 0.19.1
+      '@fluent/react':
+        specifier: catalog:runtime
+        version: 0.15.2(@fluent/bundle@0.19.1)(react@19.3.1)
       '@formatjs/icu-messageformat-parser':
         specifier: catalog:runtime
         version: 3.5.23
@@ -882,6 +897,12 @@ importers:
       '@types/node-polyglot':
         specifier: catalog:types
         version: 2.5.0
+      '@types/react':
+        specifier: catalog:types
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: catalog:types
+        version: 19.3.0(@types/react@19.3.4)
       '@vscode/l10n':
         specifier: catalog:runtime
         version: 0.0.18
@@ -912,6 +933,9 @@ importers:
       react:
         specifier: catalog:runtime
         version: 19.3.1
+      react-dom:
+        specifier: catalog:runtime
+        version: 19.3.1(react@19.3.1)
       svelte:
         specifier: catalog:deps
         version: 5.57.2(@typescript-eslint/types@8.71.2)
@@ -923,7 +947,7 @@ importers:
         version: 5.27.1(typescript@6.0.3)
       use-intl:
         specifier: catalog:runtime
-        version: 4.16.2(react@19.3.1)
+        version: 4.16.2(@types/react@19.3.4)(react@19.3.1)
       vue:
         specifier: catalog:frontend
         version: 3.5.44(typescript@6.0.3)
@@ -2062,6 +2086,19 @@ packages:
   '@fluent/bundle@0.19.1':
     resolution: {integrity: sha512-SWJLZrPamDPsJlFFOW1nkgN0j0rbPbmSdmK0XAoXlyqKieLtMVl4vzng3aR5pwKoUx0scug8+YY2oct3fdfy9A==}
     engines: {node: '>=18.0.0', npm: '>=7.0.0'}
+
+  '@fluent/react@0.15.2':
+    resolution: {integrity: sha512-M2klqXTUJTD8o2VDm6vEXApE/pSc16YtB7DSZ/Q8cPYF63FgDkvquVLHjzzG1PvrK9JlKJKPzl3wJ7hTAqSK4w==}
+    engines: {node: '>=14.0.0', npm: '>=7.0.0'}
+    peerDependencies:
+      '@fluent/bundle': '>=0.16.0'
+      react: '>=16.8.0'
+
+  '@fluent/sequence@0.8.0':
+    resolution: {integrity: sha512-eV5QlEEVV/wR3AFQLXO67x4yPRPQXyqke0c8yucyMSeW36B3ecZyVFlY1UprzrfFV8iPJB4TAehDy/dLGbvQ1Q==}
+    engines: {node: '>=14.0.0', npm: '>=7.0.0'}
+    peerDependencies:
+      '@fluent/bundle': '>= 0.13.0'
 
   '@formatjs/ecma402-abstract@2.3.6':
     resolution: {integrity: sha512-HJnTFeRM2kVFVr5gr5kH1XP6K0JcJtE7Lzvtr3FS/so5f1kpsqqqxy5JF+FRaO6H2qmcMfAUIox7AJteieRtVw==}
@@ -4859,6 +4896,14 @@ packages:
   '@types/node@26.6.5':
     resolution: {integrity: sha512-uMzsv9stDdofIZBx4UGh4Z9ZgXnGC9seRDscilBcTHAeOFk67MZg/k9bWVfO+bk4qZmG+l52hRnLwUiH2LnJTg==}
 
+  '@types/react-dom@19.3.0':
+    resolution: {integrity: sha512-ZI7bU42mZXXKHn/qNLEw2IrbiINU7X5+vfgdixBHkCNpYWXjKgfQ/P+uyGb5CjOLB9UcnTeg3rylQtV2hym44Q==}
+    peerDependencies:
+      '@types/react': ^19.3.0
+
+  '@types/react@19.3.4':
+    resolution: {integrity: sha512-T+yZThgNTZ3fbdj82vUZZMO8JtHd6YiHXHhd65LkIyi8wrWmc3rMXgQsFM0M7AqNqkr+A0Yvvg9+Do6MlK5GbA==}
+
   '@types/resolve@1.20.2':
     resolution: {integrity: sha512-60BCwRFOZCQhDncwQdxxeOEEkbc5dIMccYLwbxsS4TUNeVECQ/pBJ0j09mrHOl/JJvpRPGwO9SvE4nR2Nb/a4Q==}
 
@@ -5952,6 +5997,10 @@ packages:
 
   cacheable@2.5.0:
     resolution: {integrity: sha512-60cyAOytib/OzBw1JNSoSV/boK1AtHryDIjvVBk7XbN4ugfkM3+Sry7fEjNgPMGgOjuaZPAp8ruZ0Cxafwyq9g==}
+
+  cached-iterable@0.3.0:
+    resolution: {integrity: sha512-MDqM6TpBVebZD4UDtmlFp8EjVtRcsB6xt9aRdWymjk0fWVUUGgmt/V7o0H0gkI2Tkvv8B0ucjidZm4mLosdlWw==}
+    engines: {node: '>=8.9.0'}
 
   call-bind-apply-helpers@1.0.2:
     resolution: {integrity: sha512-Sp1ablJ0ivDkSzjcaJdxEunN5/XvksFJ2sMBFfq6x0ryhQV/2b/KwFe21cMpmHtPOSij8K99/wSfoEuTObmuMQ==}
@@ -11880,6 +11929,17 @@ snapshots:
 
   '@fluent/bundle@0.19.1': {}
 
+  '@fluent/react@0.15.2(@fluent/bundle@0.19.1)(react@19.3.1)':
+    dependencies:
+      '@fluent/bundle': 0.19.1
+      '@fluent/sequence': 0.8.0(@fluent/bundle@0.19.1)
+      cached-iterable: 0.3.0
+      react: 19.3.1
+
+  '@fluent/sequence@0.8.0(@fluent/bundle@0.19.1)':
+    dependencies:
+      '@fluent/bundle': 0.19.1
+
   '@formatjs/ecma402-abstract@2.3.6':
     dependencies:
       '@formatjs/fast-memoize': 2.2.7
@@ -14908,6 +14968,14 @@ snapshots:
     dependencies:
       undici-types: 8.9.0
 
+  '@types/react-dom@19.3.0(@types/react@19.3.4)':
+    dependencies:
+      '@types/react': 19.3.4
+
+  '@types/react@19.3.4':
+    dependencies:
+      csstype: 3.2.3
+
   '@types/resolve@1.20.2': {}
 
   '@types/unist@3.0.3': {}
@@ -16311,6 +16379,8 @@ snapshots:
       hookified: 1.15.1
       keyv: 5.6.0
       qified: 0.10.1
+
+  cached-iterable@0.3.0: {}
 
   call-bind-apply-helpers@1.0.2:
     dependencies:
@@ -21760,13 +21830,15 @@ snapshots:
 
   url-join@4.0.1: {}
 
-  use-intl@4.16.2(react@19.3.1):
+  use-intl@4.16.2(@types/react@19.3.4)(react@19.3.1):
     dependencies:
       '@eloqnt/icu-minify': 4.16.1
       '@formatjs/fast-memoize': 3.1.8
       '@schummar/icu-type-parser': 1.21.5
       intl-messageformat: 12.2.1
       react: 19.3.1
+    optionalDependencies:
+      '@types/react': 19.3.4
 
   util-deprecate@1.0.2: {}
 

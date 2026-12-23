@@ -126,7 +126,7 @@ The conformance suite in `test/conformance/` checks a preset's message and looku
 | `svelte-i18n` | `svelte-i18n` (parser from `intl-messageformat` 10) | 4 | Real runtime, async locale loaders, fallback and fresh-module isolation |
 | `lingui` | `@lingui/core` (parser from `@messageformat/parser`) | 6 | Real runtime message engine; no namespace/scope layer |
 | `fluent-vue` | `@fluent/bundle` | 0 | Base Fluent engine only; fixture cases cover the file layer, shared `src` blocks and root-bundle locale matching, while the real fluent-vue runtime is not covered |
-| `fluent-react` | `@fluent/bundle` | 0 | Alias: base Fluent engine only; `@fluent/react` 0.15.2 `LocalizationProvider`/`l10n` context is not covered |
+| `fluent-react` | `@fluent/react` (bundles from `@fluent/bundle`) | 0 | Real `ReactLocalization` runtime; `LocalizationProvider`, `useLocalization`, `Localized` and message attributes |
 | `polyglot` | `node-polyglot` | 2 | Real runtime engine |
 | `gravity-ui-i18n` | `@gravity-ui/i18n` | 1 | Real engine message syntax; keyset and fallback cases |
 | `vscode-extension` | `@vscode/l10n` | 0 | Real bundle formatting; configured-bundle/process scope only |
