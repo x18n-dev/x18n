@@ -30,6 +30,6 @@ interface SfcBlocksOptions {
   readonly layerOf?: ((_: readonly string[], _: SfcBlock, _: FinderContext) => MessageLayer | false) | undefined;
 }
 interface SfcFluentBlocksOptions {
-  readonly layerOf?: ((_: readonly string[], _: SfcBlock, _: FinderContext) => MessageLayer) | undefined;
+  readonly layerOf?: ((_: readonly string[], _: SfcBlock, _: FinderContext) => MessageLayer | false) | undefined;
 }
 // #endregion

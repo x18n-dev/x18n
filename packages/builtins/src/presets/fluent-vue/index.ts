@@ -1,13 +1,46 @@
-import type { Preset } from '@x18n/core'
+import type { ConfigDraft, Preset, ResolvedConfig } from '@x18n/core'
+import type { SfcFluentBlocksOptions } from '../../finders/sfc-blocks'
+import type { FluentVueRootBundles } from './project-config'
 import { createLibraryPlugin } from '@x18n/core'
 // Detection and syntax adapted from i18n-ally (MIT), src/frameworks/*
 import { sfcFluentBlocks } from '../../finders/sfc-blocks'
 import { fluent } from '../../placeholders'
+import { blockMatchesRootBundles, loadFluentVueRootBundles } from './project-config'
+
+const projectStateKey = Symbol('x18n:fluent-vue-project-state')
+
+const unknownRootBundles: FluentVueRootBundles = {
+  locales: undefined,
+}
+
+function stateOf(config: ResolvedConfig): FluentVueRootBundles {
+  // SAFETY: the preset attaches the state as an enumerable symbol on its config draft; core copies it onto the frozen config.
+  return Object.getOwnPropertyDescriptor(config, projectStateKey)?.value as FluentVueRootBundles | undefined ?? unknownRootBundles
+}
+
+function blockLayer(projectOf: (config: ResolvedConfig) => FluentVueRootBundles): NonNullable<SfcFluentBlocksOptions['layerOf']> {
+  return (_scripts, block, context) => {
+    if (block.locale === undefined || !blockMatchesRootBundles(block.locale, projectOf(context.config)))
+      return false
+    return 'file'
+  }
+}
 
 export function fluentVue(): Preset {
   return {
     name: 'fluent-vue',
     plugins: [
+      {
+        name: 'x18n:fluent-vue-project-config',
+        async config(draft: ConfigDraft, ctx) {
+          const state = await loadFluentVueRootBundles(ctx.host)
+          Object.defineProperty(draft, projectStateKey, {
+            value: state,
+            enumerable: true,
+            configurable: true,
+          })
+        },
+      },
       createLibraryPlugin({
         name: 'x18n:fluent-vue',
         calls: [
@@ -60,7 +93,9 @@ export function fluentVue(): Preset {
         ],
         placeholders: [fluent],
       }),
-      sfcFluentBlocks(),
+      sfcFluentBlocks({
+        layerOf: blockLayer(stateOf),
+      }),
     ],
   }
 }

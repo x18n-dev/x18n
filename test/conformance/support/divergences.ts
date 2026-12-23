@@ -94,14 +94,6 @@ const knownDivergences: readonly KnownDivergence[] = [
     expectedMatches: 'runtime',
     issue: '#203',
   },
-  {
-    capability: 'scope',
-    runtime: 'fluent-vue',
-    caseId: 'scope-fluent-vue-root-bundle-locale',
-    reason: 'x18n treats a component `<fluent>` block as a file layer without preset root-bundle locale data, while fluent-vue only merges the block into root bundles whose locales include the block locale.',
-    expectedMatches: 'runtime',
-    issue: '#203',
-  },
   ...i18nextRuntimes.flatMap(runtime => i18nextZeroLocales.map(locale => ({
     capability: 'plural',
     runtime,
