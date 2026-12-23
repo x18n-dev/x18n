@@ -20,7 +20,7 @@ const blocks: Block[] = [
     path: 'src/App.vue',
     pos: '17:15',
     level: 'error',
-    rule: 'missing-key',
+    rule: 'x18n:missing-key',
     text: '"app.titel" is not defined in en.',
     frame: [
       16,
@@ -32,7 +32,7 @@ const blocks: Block[] = [
     path: 'src/locales/en.json',
     pos: '18:4',
     level: 'warning',
-    rule: 'unused-key',
+    rule: 'x18n:unused-key',
     text: '"unused" is not used.',
     frame: [
       17,

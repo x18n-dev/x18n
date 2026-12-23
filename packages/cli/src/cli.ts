@@ -74,7 +74,7 @@ export function createCli(): CAC {
     .option('--cursor <cursor>', 'Start of the page')
     .action(run('usages', async (key: string | undefined, options: never) => (await lookCommands()).usages(key, options)))
   cli.command('locales', 'Locale codes as found, with display names and resources').action(run('locales', async (options: GlobalOptions) => (await lookCommands()).locales(options)))
-  cli.command('doctor', 'How the project was understood: presets, finders, formats, scanners, config origins').action(run('doctor', async (options: GlobalOptions) => (await lookCommands()).doctor(options)))
+  cli.command('doctor', 'How the project was understood: presets, finders, formats, scanners, config origins and migrations').action(run('doctor', async (options: GlobalOptions) => (await lookCommands()).doctor(options)))
 
   cli.command('check [...files]', 'Report invalid, untranslated and unused keys, like `tsc --noEmit`')
     .option('--watch', 'Re-check on change')
@@ -194,7 +194,7 @@ export function createCli(): CAC {
     .option('--format <format>', 'ts (default), yml or json')
     .option('--force', 'Replace an existing config')
     .action(run('init', async (options: never) => (await setupCommands()).init(options)))
-  cli.command('migrate <source>', 'Migrate `i18n-ally` settings or legacy built-in id suffixes (`migrate builtin-ids`)')
+  cli.command('migrate <source>', 'Migrate `i18n-ally` settings or legacy bare built-in ids (`migrate builtin-ids`)')
     .option('--format <format>', 'ts (default), yml or json')
     .option('--dry-run', 'Print the files instead of writing')
     .option('--force', 'Replace an existing config')
