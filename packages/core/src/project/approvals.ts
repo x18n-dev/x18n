@@ -16,8 +16,12 @@ export interface ApprovalDeps {
 const at = (key: KeyString, locale: LocaleCode): string => `${key}\u0000${locale}`
 
 /** Legacy review records keep their bare translator id after 1.0. */
-function sameTranslator(recorded: string, query: string): boolean {
-  return recorded === query || `x18n:${recorded}` === query || recorded === `x18n:${query}`
+function sameTranslator(recorded: string, query: string, translators: ReadonlyMap<string, unknown>): boolean {
+  if (recorded === query)
+    return true
+  if (translators.has(query))
+    return false
+  return `x18n:${recorded}` === query || recorded === `x18n:${query}`
 }
 
 function isNarrowed(query: ApprovalQuery): boolean {
@@ -65,7 +69,7 @@ interface Selected {
 function selects(deps: ApprovalDeps, query: ApprovalQuery, key: KeyString, locale: LocaleCode): Selected | undefined {
   const { project } = deps
   const machine = deps.machine(key, locale)
-  if (query.machine !== undefined && query.machine !== false && (!machine || (typeof query.machine === 'string' && !sameTranslator(machine.translator, query.machine))))
+  if (query.machine !== undefined && query.machine !== false && (!machine || (typeof query.machine === 'string' && !sameTranslator(machine.translator, query.machine, deps.project.translators))))
     return undefined
   if (query.state !== undefined && project.message(key, locale)?.state !== query.state)
     return undefined

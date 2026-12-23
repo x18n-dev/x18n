@@ -666,6 +666,18 @@ describe('batch approval', () => {
     expect(project.planApprovals({ machine: 'ai' }).approved.map(a => a.key)).toEqual(['again', 'cancel', 'greeting', 'save'])
   })
 
+  it('lets an exact plugin translator id win over legacy matching', async () => {
+    const { project } = await setup([
+      fake('ai', upper),
+      fake('x18n:ai', upper),
+    ])
+    await project.apply((await translate(project, {
+      to: ['de'],
+    })).result.plan)
+    expect(project.planApprovals({ machine: 'x18n:ai' }).approved).toEqual([])
+    expect(project.planApprovals({ machine: 'ai' }).approved.map(a => a.key)).toEqual(['again', 'cancel', 'greeting', 'save'])
+  })
+
   it('needs a filter, and skips values that changed since the reviewer saw them', async () => {
     const project = await translated()
     expect(() => project.planApprovals({})).toThrow('needs a key glob')
