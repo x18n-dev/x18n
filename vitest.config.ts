@@ -85,6 +85,11 @@ export default defineConfig({
           name: 'conformance',
           root: './test/conformance',
           include: ['**/*.test.ts'],
+          server: {
+            deps: {
+              inline: ['next-intl', 'svelte-i18next'],
+            },
+          },
         },
       },
       {
