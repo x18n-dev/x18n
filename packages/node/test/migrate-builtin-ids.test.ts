@@ -165,6 +165,7 @@ describe('migrateBuiltinIds', () => {
         projects: ['a', 'b'],
         checks: { 'missing-key': 'error' },
       }, null, 2)}\n`],
+      ['x18n.config.yml', `projects:\n  - a\n  - b\nchecks:\n  missing-key: error\n`],
       ['x18n.config.ts', `export default { projects: ['a', 'b'], checks: { 'missing-key': 'error' } }\n`],
     ] as const) {
       const dir = project({ ...files, [name]: config })

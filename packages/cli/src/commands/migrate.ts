@@ -13,11 +13,12 @@ export interface MigrateCommandOptions extends GlobalOptions {
 }
 
 async function migrateBuiltinIdsCommand(root: string, options: MigrateCommandOptions): Promise<void> {
+  if (options.project !== undefined)
+    throw errors.X18N0001({ issue: 'migrate builtin-ids works on the whole workspace; leave out --project' })
   const workspace = await loadWorkspace({
     cwd: root,
     configFile: options.config,
     upward: options.root === undefined,
-    project: options.project,
     cache: false,
   })
   const result = await migrateBuiltinIds(workspace, root)

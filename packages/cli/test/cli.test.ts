@@ -927,6 +927,15 @@ const { t } = useI18n({ useScope: 'local' })
     expect(reported.code).toBe(0)
     expect(reported.stderr).toContain('warning: legacy built-in id "pretty" in --reporter is deprecated; using "x18n:pretty"')
     expect(reported.stdout).toContain('x18n:unused-key')
+
+    const rejected = await x18n(monorepo, [
+      'migrate',
+      'builtin-ids',
+      '--project',
+      'a',
+    ])
+    expect(rejected.code).toBe(2)
+    expect(rejected.stderr).toContain('migrate builtin-ids works on the whole workspace; leave out --project')
   })
 
   it('migrate builtin-ids reports TS configs without rewriting them', async () => {
