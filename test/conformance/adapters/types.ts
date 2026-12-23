@@ -60,6 +60,8 @@ export interface RenderQuery extends LookupOptions {
   readonly ordinal?: boolean | undefined
   /** Fallback text used by a runtime when the key is missing. */
   readonly defaultMessage?: string | undefined
+  /** Source template that carries runtime message metadata when it differs from the lookup key. */
+  readonly template?: string | undefined
 }
 
 export interface RenderResult {

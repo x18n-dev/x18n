@@ -1,4 +1,5 @@
 import type { Project } from '@x18n/core'
+import { ɵcomputeMsgId as computeMsgId, ɵparseMetadata as parseMetadata } from '@angular/localize'
 import { describe, expect, it } from 'vitest'
 import { angularLocalizeAdapter } from './adapters/angular-localize'
 import { laravelVueI18nAdapter } from './adapters/laravel-vue-i18n'
@@ -252,5 +253,106 @@ describe('additional runtimes', () => {
     })
     expect(project.message('missing', 'en')).toBeUndefined()
     expect((await runtime.render({ key: 'missing', locale: 'en' })).missing).toBe(true)
+  })
+
+  it('matches angular localize custom and metadata message ids', async () => {
+    const greetingId = computeMsgId('Hello world', 'greeting')
+    const messages = {
+      en: {
+        'custom.id': 'Hello',
+        [greetingId]: 'Hello world',
+      },
+      fr: {
+        'custom.id': 'Bonjour',
+        [greetingId]: 'Bonjour le monde',
+      },
+    }
+    const fixture = {
+      sourceLocale: 'en',
+      locales: ['en', 'fr'],
+      fallbackLocale: false as const,
+      messages,
+      files: {
+        'locales/en.json': json(messages.en),
+        'locales/fr.json': json(messages.fr),
+      },
+    }
+    const project = await fixtureProject(angularLocalizeAdapter, fixture)
+    const runtime = await createRuntime(angularLocalizeAdapter, fixture)
+    const custom = await runtime.render({
+      key: 'custom.id',
+      locale: 'fr',
+      template: ':greeting|Shown on the home page@@custom.id:Hello',
+    })
+    expectConformance({
+      capability: 'lookup',
+      runtime: angularLocalizeAdapter.id,
+      version: angularLocalizeAdapter.version,
+      caseId: 'lookup-angular-localize-custom-message-id',
+      detail: 'custom id with metadata resolves the translation',
+      expected: 'Bonjour',
+      x18n: project.lookup('custom.id', 'fr')?.value,
+      runtimeValue: custom.missing ? undefined : custom.text,
+    })
+
+    const meta = await runtime.render({
+      key: greetingId,
+      locale: 'fr',
+      template: ':greeting|Shown on the home page:Hello world',
+    })
+    expectConformance({
+      capability: 'lookup',
+      runtime: angularLocalizeAdapter.id,
+      version: angularLocalizeAdapter.version,
+      caseId: 'lookup-angular-localize-metadata-message-id',
+      detail: 'meaning and description metadata resolve the computed message id',
+      expected: 'Bonjour le monde',
+      x18n: project.lookup(greetingId, 'fr')?.value,
+      runtimeValue: meta.missing ? undefined : meta.text,
+    })
+  })
+
+  it('records angular localize legacy message id fallback', async () => {
+    const greetingId = computeMsgId('Hello world', 'greeting')
+    const messages = {
+      en: {
+        'custom.id': 'Hello',
+        [greetingId]: 'Hello world',
+      },
+      fr: {
+        'legacy.greeting': 'Bonjour hérité',
+      },
+    }
+    const fixture = {
+      sourceLocale: 'en',
+      locales: ['en', 'fr'],
+      fallbackLocale: false as const,
+      messages,
+      files: {
+        'locales/en.json': json(messages.en),
+        'locales/fr.json': json(messages.fr),
+      },
+    }
+    const project = await fixtureProject(angularLocalizeAdapter, fixture)
+    const runtime = await createRuntime(angularLocalizeAdapter, fixture)
+    const legacyTemplate = ':greeting|Shown on the home page@@custom.id\u241Flegacy.greeting:Hello world'
+    const legacyMeta = parseMetadata(legacyTemplate, legacyTemplate)
+    expect(legacyMeta.legacyIds).toEqual(['legacy.greeting'])
+    expect(computeMsgId(legacyMeta.text, legacyMeta.meaning ?? '')).toBe(greetingId)
+    const legacy = await runtime.render({
+      key: 'custom.id',
+      locale: 'fr',
+      template: legacyTemplate,
+    })
+    expectConformance({
+      capability: 'lookup',
+      runtime: angularLocalizeAdapter.id,
+      version: angularLocalizeAdapter.version,
+      caseId: 'lookup-angular-localize-legacy-message-id',
+      detail: 'legacy id resolves when the primary message id is absent',
+      expected: 'Bonjour hérité',
+      x18n: project.lookup('custom.id', 'fr')?.value,
+      runtimeValue: legacy.missing ? undefined : legacy.text,
+    })
   })
 })

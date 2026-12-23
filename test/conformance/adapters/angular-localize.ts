@@ -1,5 +1,5 @@
 import type { RenderQuery, RenderResult, ResolvedFixture, RuntimeAdapter, RuntimeInstance } from './types'
-import { clearTranslations, ɵcomputeMsgId as computeMsgId, loadTranslations, ɵ$localize as localize } from '@angular/localize'
+import { clearTranslations, ɵcomputeMsgId as computeMsgId, loadTranslations, ɵ$localize as localize, ɵparseMetadata as parseMetadata } from '@angular/localize'
 import { flattenMessages } from './shared'
 import { packageVersion } from './version'
 
@@ -44,7 +44,7 @@ export const angularLocalizeAdapter: RuntimeAdapter = {
       },
       render(query: RenderQuery): RenderResult {
         const messages = flattened.get(query.locale) ?? {}
-        if (!Object.hasOwn(messages, query.key)) {
+        if (query.template === undefined && !Object.hasOwn(messages, query.key)) {
           return {
             text: query.key,
             missing: true,
@@ -53,14 +53,21 @@ export const angularLocalizeAdapter: RuntimeAdapter = {
         try {
           clearTranslations()
           const translations: Record<string, string> = {}
-          for (const [key, value] of Object.entries(messages))
+          for (const [key, value] of Object.entries(messages)) {
+            translations[key] = value
             translations[computeMsgId(key)] = value
+          }
           loadTranslations(translations)
-          const text = String(localize(templateOf(query.key)))
+          const template = query.template ?? query.key
+          const meta = parseMetadata(template, template)
+          const id = meta.customId || computeMsgId(meta.text, meta.meaning ?? '')
+          const translated = Object.hasOwn(translations, id)
+            || (meta.legacyIds ?? []).some(legacy => Object.hasOwn(translations, legacy))
+          const text = String(localize(templateOf(template)))
           clearTranslations()
           return {
             text,
-            missing: false,
+            missing: query.template !== undefined && !translated,
           }
         }
         catch (error) {

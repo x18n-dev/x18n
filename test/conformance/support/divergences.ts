@@ -127,6 +127,14 @@ const knownDivergences: readonly KnownDivergence[] = [
     issue: trackingIssue,
   },
   {
+    capability: 'lookup',
+    runtime: 'angular-localize',
+    caseId: 'lookup-angular-localize-legacy-message-id',
+    reason: 'x18n resolves the primary custom message id from metadata, while Angular $localize also falls back to a legacy message id in the metadata block when the primary id is absent.',
+    expectedMatches: 'runtime',
+    issue: trackingIssue,
+  },
+  {
     capability: 'keysets',
     runtime: 'gravity-ui-i18n',
     caseId: 'keysets-gravity-ui-i18n-nesting-reference',
