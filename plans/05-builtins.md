@@ -117,7 +117,7 @@ The conformance suite in `test/conformance/` checks a preset's message and looku
 | Preset | Runtime package | Baseline major | Coverage |
 | --- | --- | --- | --- |
 | `vue-i18n` | `vue-i18n` (parser from `@intlify/message-compiler`) | 11 | Real vue-i18n runtime, including component scope cases, static parent scopes, mixed block activation and legacy component options |
-| `nuxt-i18n` | `vue-i18n` | 11 | Alias: vue-i18n engine only; Nuxt config and SFC block behavior are fixture coverage; routing is not executed |
+| `nuxt-i18n` | `vue-i18n` | 11 | Alias: vue-i18n engine only; Nuxt config including `customBlocks.defaultSFCLang` and SFC block behavior are fixture coverage; routing and pages runtime are not executed |
 | `i18next` | `i18next` | 27 | Real i18next engine; namespace, fallbackNS and keyPrefix cases |
 | `react-i18next` | `react-i18next` (engine from `i18next`) | 18 | Real `I18nextProvider`, `useTranslation`, `Trans` and nested `defaultNS` |
 | `svelte-i18next` | `svelte-i18next` (engine from `i18next`) | 2 | Real `createI18nStore` Svelte store updates on language change |
@@ -130,17 +130,17 @@ The conformance suite in `test/conformance/` checks a preset's message and looku
 | `fluent-vue` | `fluent-vue` (bundles from `@fluent/bundle`) | 3 | Real `createFluentVue` runtime; root messages, component block merging, shared `src` blocks, root-bundle locale matching and message attributes |
 | `fluent-react` | `@fluent/react` (bundles from `@fluent/bundle`) | 0 | Real `ReactLocalization` runtime; `LocalizationProvider`, `useLocalization`, `Localized` and message attributes |
 | `polyglot` | `node-polyglot` | 2 | Real runtime engine |
-| `gravity-ui-i18n` | `@gravity-ui/i18n` | 1 | Real engine message syntax; keyset and fallback cases |
+| `gravity-ui-i18n` | `@gravity-ui/i18n` | 1 | Real engine message syntax; keyset nesting, zero and missing-other fallback cases |
 | `vscode-extension` | `@vscode/l10n` | 0 | Real bundle formatting; configured-bundle/process scope only |
 | `nuxt-i18n-micro` | `@i18n-micro/core` | 2 | Real storage engine with locale fallback and route/index chunks |
 | `next-international` | `next-international` | 1 | Real flat locale runtime; scope, plural and fallback cases; React provider and middleware request locale |
-| `typesafe-i18n` | `typesafe-i18n` | 5 | Real runtime; namespace paths, typed placeholders and missing locale fallback; generated app adapters and async loading are not covered |
-| `laravel-vue-i18n` | `laravel-vue-i18n` | 2 | Real runtime engine; slash/dot keys, colon placeholders, fallback maps, `transChoice`, reactive `wTrans`/`wTransChoice` and Vite plugin PHP compilation; Mix plugin not covered |
-| `angular-localize` | `@angular/localize` | 22 | Real `$localize` message table and computed ids; Angular template compiler, XLIFF extraction and custom/legacy message-id metadata are not covered |
+| `typesafe-i18n` | `typesafe-i18n` | 5 | Real runtime; namespace paths, typed placeholders, plural forms, generated module layout, missing locale fallback and async loading |
+| `laravel-vue-i18n` | `laravel-vue-i18n` | 2 | Real runtime engine; slash/dot keys, colon placeholders, fallback maps, `transChoice`, reactive `wTrans`/`wTransChoice` and Vite plugin PHP compilation; Mix plugin uses the same loader/generate path and is not executed |
+| `angular-localize` | `@angular/localize` | 22 | Real `$localize` message table, computed ids, custom/legacy message metadata and legacy id fallback; Angular template compiler and XLIFF extraction are not covered |
 
 Alias rows share their base engine's adapter. They cover message syntax, lookup, fallback and plural rules only, not the framework binding (provider, context, template, routing or file layer) that the preset detects. Real-binding coverage requires dedicated cases and is listed in the Coverage column.
 
-Presets without an adapter rely on hand-written fixture tests. The remaining presets need a runtime this Node package cannot load (Angular template compiler, browser or extension host, PHP, Ruby, Python, Flutter/Dart, .NET/Android, Rust) or compile messages ahead of time (`paraglide`, `lit-localize`). They stay source-level or fixture evidence until a suitable runtime adapter exists and MUST NOT be described as runtime conformance. The `angular-localize` adapter covers the `$localize` message table only; template compilation and XLIFF extraction stay fixture tests. A difference from the runtime is either an x18n bug or an intentional approximation listed with a reason, expected-matching side and issue in `test/conformance/support/divergences.ts`, which the suite asserts still differs. See [`plans/22-runtime-scopes.md`](./22-runtime-scopes.md) for the survey, [#230](https://github.com/x18n-dev/x18n/issues/230) for remaining conformance coverage and runtime version differences, and [15-quality.md](./15-quality.md#tests) and issue #201.
+Presets without an adapter rely on hand-written fixture tests. The remaining presets need a runtime this Node package cannot load (Angular template compiler, browser or extension host, PHP, Ruby, Python, Flutter/Dart, .NET/Android, Rust) or compile messages ahead of time (`paraglide`, `lit-localize`). They stay source-level or fixture evidence until a suitable runtime adapter exists and MUST NOT be described as runtime conformance. The `angular-localize` adapter covers the `$localize` message table only; template compilation and XLIFF extraction stay fixture tests. The `ember-intl` Ember addon binding, Nuxt routing/pages runtime and `laravel-vue-i18n` Mix build plugin are not executed by Node conformance; they stay source/fixture evidence boundaries. A difference from the runtime is either an x18n bug or an intentional approximation listed with a reason, expected-matching side and issue in `test/conformance/support/divergences.ts`, which the suite asserts still differs. See [`plans/22-runtime-scopes.md`](./22-runtime-scopes.md) for the survey, [#230](https://github.com/x18n-dev/x18n/issues/230) for remaining conformance coverage and runtime version differences, and [15-quality.md](./15-quality.md#tests) and issue #201.
 
 ## Checks
 
