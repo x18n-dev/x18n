@@ -370,6 +370,7 @@ export function placeholders(...syntaxes: PlaceholderSyntax[]): Plugin {
 export function placeholderFromShape(shape: string): PlaceholderSyntax {
   const [before, after] = shape.split('name')
   const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  // The shape comes from the plugin config, so this is plugin data rather than a built-in capability id.
   return byRegex(`shape:${shape}`, new RegExp(`${escape(before ?? '')}\\s*([\\w.-]+)\\s*${escape(after ?? '')}`, 'g'), shape)
 }
 

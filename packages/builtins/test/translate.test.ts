@@ -654,6 +654,18 @@ describe('batch approval', () => {
     ])
   })
 
+  it('matches legacy and prefixed translator ids when filtering machine approvals', async () => {
+    const legacy = await translated()
+    expect(legacy.planApprovals({ machine: 'x18n:fake' }).approved.map(a => a.key)).toEqual(['again', 'cancel', 'greeting', 'save'])
+    const { project } = await setup([
+      fake('x18n:ai', upper),
+    ])
+    await project.apply((await translate(project, {
+      to: ['de'],
+    })).result.plan)
+    expect(project.planApprovals({ machine: 'ai' }).approved.map(a => a.key)).toEqual(['again', 'cancel', 'greeting', 'save'])
+  })
+
   it('needs a filter, and skips values that changed since the reviewer saw them', async () => {
     const project = await translated()
     expect(() => project.planApprovals({})).toThrow('needs a key glob')

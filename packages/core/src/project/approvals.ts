@@ -15,6 +15,11 @@ export interface ApprovalDeps {
 
 const at = (key: KeyString, locale: LocaleCode): string => `${key}\u0000${locale}`
 
+/** Legacy review records keep their bare translator id after 1.0. */
+function sameTranslator(recorded: string, query: string): boolean {
+  return recorded === query || `x18n:${recorded}` === query || recorded === `x18n:${query}`
+}
+
 function isNarrowed(query: ApprovalQuery): boolean {
   return query.glob !== undefined
     || query.namespace !== undefined
@@ -60,7 +65,7 @@ interface Selected {
 function selects(deps: ApprovalDeps, query: ApprovalQuery, key: KeyString, locale: LocaleCode): Selected | undefined {
   const { project } = deps
   const machine = deps.machine(key, locale)
-  if (query.machine !== undefined && query.machine !== false && (!machine || (typeof query.machine === 'string' && machine.translator !== query.machine)))
+  if (query.machine !== undefined && query.machine !== false && (!machine || (typeof query.machine === 'string' && !sameTranslator(machine.translator, query.machine))))
     return undefined
   if (query.state !== undefined && project.message(key, locale)?.state !== query.state)
     return undefined
