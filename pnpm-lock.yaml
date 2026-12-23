@@ -378,6 +378,9 @@ catalogs:
     '@vscode/l10n':
       specifier: 0.0.18
       version: 0.0.18
+    fluent-vue:
+      specifier: 3.8.3
+      version: 3.8.3
     i18next:
       specifier: 27.2.13
       version: 27.2.13
@@ -912,6 +915,9 @@ importers:
       '@x18n/core':
         specifier: workspace:*
         version: link:../../packages/core
+      fluent-vue:
+        specifier: catalog:runtime
+        version: 3.8.3(@fluent/bundle@0.19.1)(vue@3.5.44(typescript@6.0.3))
       i18next:
         specifier: catalog:runtime
         version: 27.2.13(typescript@6.0.3)
@@ -7222,6 +7228,16 @@ packages:
   flru@1.0.2:
     resolution: {integrity: sha512-kWyh8ADvHBFz6ua5xYOPnUroZTT/bwWfrCeL0Wj1dzG4/YOmOcfJ99W8dOVyyynJN35rZ9aCOtHChqQovV7yog==}
     engines: {node: '>=6'}
+
+  fluent-vue@3.8.3:
+    resolution: {integrity: sha512-6oVXx96sN3MjhsYUAGpzPNGdPysUqf4Sveu+caQ0qS91CBkw6Iw6qyYtWyiGq+RUk+HaEGsA6+zRlkVHfpwx8g==}
+    peerDependencies:
+      '@fluent/bundle': '>=0.17.0'
+      '@vue/composition-api': '>=1.0.0-rc.1'
+      vue: ^2.6.11 || >=3.2.45
+    peerDependenciesMeta:
+      '@vue/composition-api':
+        optional: true
 
   fnv1a-64@0.1.2:
     resolution: {integrity: sha512-mJbcILTPybAR1jdOwt/lVv8N2cffeJFFP+gVbSAwLEx1ujXH27RpPd8Rokec/KX9c76UYIB6Co+H4lQzxPnJfA==}
@@ -17738,6 +17754,15 @@ snapshots:
   flatted@3.4.4: {}
 
   flru@1.0.2: {}
+
+  fluent-vue@3.8.3(@fluent/bundle@0.19.1)(vue@3.5.44(typescript@6.0.3)):
+    dependencies:
+      '@fluent/bundle': 0.19.1
+      '@fluent/sequence': 0.8.0(@fluent/bundle@0.19.1)
+      '@vue/devtools-api': 8.2.1
+      cached-iterable: 0.3.0
+      vue: 3.5.44(typescript@6.0.3)
+      vue-demi: 0.14.10(vue@3.5.44(typescript@6.0.3))
 
   fnv1a-64@0.1.2: {}
 

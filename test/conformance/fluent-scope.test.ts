@@ -1,7 +1,8 @@
 import type { Project } from '@x18n/core'
 import { FluentBundle, FluentResource } from '@fluent/bundle'
+import { createFluentVue } from 'fluent-vue'
 import { describe, expect, it } from 'vitest'
-import { fluentAdapter } from './adapters/fluent'
+import { fluentVueAdapter } from './adapters/fluent-vue'
 import { expectConformance } from './support/expectations'
 import { fixtureProject } from './support/project'
 
@@ -13,13 +14,22 @@ function fluentReader(locale: string, roots: readonly string[], blocks: readonly
   const bundle = new FluentBundle(locale)
   for (const root of roots)
     bundle.addResource(new FluentResource(root))
-  for (const block of blocks)
-    bundle.addResource(new FluentResource(block), { allowOverrides: true })
+  const root = createFluentVue({
+    bundles: [bundle],
+    warnMissing: false,
+  })
+  const context = blocks.length > 0
+    ? root.mergedWith({
+        [locale]: new FluentResource(blocks.at(-1)!),
+      })
+    : undefined
   return (key) => {
-    const message = bundle.getMessage(key)
-    if (!message?.value)
+    const source = context
+      ? context.getBundle(key)
+      : bundle
+    if (!source?.hasMessage(key))
       return undefined
-    return bundle.formatPattern(message.value)
+    return (context ?? root).format(key)
   }
 }
 
@@ -42,8 +52,8 @@ function x18nValue(project: Project, path: string, key: string, locale: string):
 function expectFluent(caseId: string, expected: unknown, x18nValueSent: unknown, runtimeValue: unknown): void {
   expectConformance({
     capability: 'scope',
-    runtime: fluentAdapter.id,
-    version: fluentAdapter.version,
+    runtime: fluentVueAdapter.id,
+    version: fluentVueAdapter.version,
     caseId,
     expected,
     x18n: x18nValueSent,
@@ -58,7 +68,7 @@ describe('fluent-vue component scopes', () => {
       'locales/de.ftl': rootDe,
       'src/App.vue': `<template><p>{{ $t('shared') }}</p><p>{{ $t('local') }}</p><p>{{ $t('both') }}</p></template>\n<fluent locale="en">\n${blockEn}</fluent>\n`,
     }
-    const project = await fixtureProject(fluentAdapter, {
+    const project = await fixtureProject(fluentVueAdapter, {
       sourceLocale: 'en',
       locales: ['en', 'de'],
       fallbackLocale: false,
@@ -95,8 +105,7 @@ describe('fluent-vue component scopes', () => {
   })
 
   it('reads root bundle locales from the fluent-vue configuration', async () => {
-    // The fluent-vue conformance adapter exercises @fluent/bundle only. This fixture checks the preset's static
-    // root-bundle locale reading against that observed behavior; real fluent-vue runtime coverage is tracked in #230.
+    // The root bundle declares en, so fluent-vue does not merge the fr component block into it.
     const files = {
       'locales/en.ftl': rootEn,
       'src/main.ts': [
@@ -107,7 +116,7 @@ describe('fluent-vue component scopes', () => {
       ].join('\n'),
       'src/French.vue': `<template><p>{{ $t('onlyFr') }}</p></template>\n<fluent locale="fr">\nonlyFr = Seulement FR\n</fluent>\n`,
     }
-    const project = await fixtureProject(fluentAdapter, {
+    const project = await fixtureProject(fluentVueAdapter, {
       sourceLocale: 'en',
       locales: ['en', 'fr'],
       fallbackLocale: false,
@@ -119,7 +128,18 @@ describe('fluent-vue component scopes', () => {
       },
       files,
     })
-    const runtime = fluentReader('fr', [rootEn], [])
-    expectFluent('scope-fluent-vue-root-bundle-locale', undefined, x18nValue(project, 'src/French.vue', 'onlyFr', 'fr'), runtime('onlyFr'))
+    const root = new FluentBundle('en')
+    root.addResource(new FluentResource(rootEn))
+    const fluent = createFluentVue({
+      bundles: [root],
+      warnMissing: false,
+    })
+    const context = fluent.mergedWith({
+      fr: new FluentResource('onlyFr = Seulement FR\n'),
+    })
+    const runtime = context.getBundle('onlyFr')?.hasMessage('onlyFr')
+      ? context.format('onlyFr')
+      : undefined
+    expectFluent('scope-fluent-vue-root-bundle-locale', undefined, x18nValue(project, 'src/French.vue', 'onlyFr', 'fr'), runtime)
   })
 })

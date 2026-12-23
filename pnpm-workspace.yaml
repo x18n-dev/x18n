@@ -184,6 +184,7 @@ catalogs:
     '@lingui/core': 6.13.0
     '@messageformat/parser': 5.2.0
     '@vscode/l10n': 0.0.18
+    fluent-vue: 3.8.3
     i18next: 27.2.13
     intl-messageformat: 10.7.18
     laravel-vue-i18n: 2.9.0

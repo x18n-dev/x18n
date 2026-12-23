@@ -1,7 +1,7 @@
 import type { RuntimeAdapter } from './types'
 import { angularLocalizeAdapter } from './angular-localize'
-import { fluentAdapter } from './fluent'
 import { fluentReactAdapter } from './fluent-react'
+import { fluentVueAdapter } from './fluent-vue'
 import { gravityUiAdapter } from './gravity-ui'
 import { i18nextAdapter } from './i18next'
 import { laravelVueI18nAdapter } from './laravel-vue-i18n'
@@ -32,7 +32,7 @@ export const adapters: readonly RuntimeAdapter[] = [
   aliasPreset(reactIntlAdapter, 'adonisjs'),
   svelteI18nAdapter,
   linguiAdapter,
-  fluentAdapter,
+  fluentVueAdapter,
   fluentReactAdapter,
   polyglotAdapter,
   gravityUiAdapter,

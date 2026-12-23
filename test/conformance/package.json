@@ -20,6 +20,7 @@
     "@vscode/l10n": "catalog:runtime",
     "@x18n/builtins": "workspace:*",
     "@x18n/core": "workspace:*",
+    "fluent-vue": "catalog:runtime",
     "i18next": "catalog:runtime",
     "intl-messageformat": "catalog:runtime",
     "laravel-vue-i18n": "catalog:runtime",

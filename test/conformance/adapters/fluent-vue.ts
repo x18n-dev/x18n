@@ -1,5 +1,6 @@
 import type { RenderQuery, RenderResult, ResolvedFixture, RuntimeAdapter, RuntimeInstance } from './types'
 import { FluentBundle, FluentResource } from '@fluent/bundle'
+import { createFluentVue } from 'fluent-vue'
 import { flattenMessages, isRecord } from './shared'
 import { packageVersion } from './version'
 
@@ -33,12 +34,22 @@ function fluentPlaceholders(message: string): { readonly placeholders: string[],
   }
 }
 
-interface FluentRuntime {
+interface FluentVueRuntime {
   readonly bundle: FluentBundle
   readonly ids: ReadonlyMap<string, string>
+  readonly fluent: ReturnType<typeof createFluentVue>
 }
 
-function createBundle(locale: string, messages: Readonly<Record<string, unknown>>): FluentRuntime {
+function createRuntime(locale: string, messages: Readonly<Record<string, unknown>>): FluentVueRuntime {
+  const runtime = createBundle(locale, messages)
+  const fluent = createFluentVue({
+    bundles: [runtime.bundle],
+    warnMissing: false,
+  })
+  return { ...runtime, fluent }
+}
+
+function createBundle(locale: string, messages: Readonly<Record<string, unknown>>): { readonly bundle: FluentBundle, readonly ids: ReadonlyMap<string, string> } {
   const entries = Object.entries(flattenMessages(messages))
   const ids = new Map(entries.map(([key], index) => [key, `m${index}`]))
   const resource = entries
@@ -51,12 +62,12 @@ function createBundle(locale: string, messages: Readonly<Record<string, unknown>
   return { bundle, ids }
 }
 
-export const fluentAdapter: RuntimeAdapter = {
+export const fluentVueAdapter: RuntimeAdapter = {
   id: 'fluent-vue',
   family: 'fluent',
-  packageName: '@fluent/bundle',
+  packageName: 'fluent-vue',
   preset: 'fluent-vue',
-  version: packageVersion('@fluent/bundle'),
+  version: packageVersion('fluent-vue'),
   placeholderSyntaxIds: ['fluent'],
   supportsLocaleFallback: false,
   supportsSyntaxValidation: false,
@@ -73,10 +84,10 @@ export const fluentAdapter: RuntimeAdapter = {
     }
   },
   create(fixture: ResolvedFixture): RuntimeInstance {
-    const runtimes = new Map<string, FluentRuntime>()
+    const runtimes = new Map<string, FluentVueRuntime>()
     for (const locale of fixture.locales) {
       try {
-        runtimes.set(locale, createBundle(locale, fixture.messages[locale] ?? {}))
+        runtimes.set(locale, createRuntime(locale, fixture.messages[locale] ?? {}))
       }
       catch {
         // A fixture message with syntax the bundle rejects counts as missing for this locale.
@@ -94,7 +105,7 @@ export const fluentAdapter: RuntimeAdapter = {
         const message = runtime && id !== undefined
           ? runtime.bundle.getMessage(id)
           : undefined
-        if (!runtime || !message || message.value === null) {
+        if (!runtime || id === undefined || !message || message.value === null) {
           return {
             text: query.key,
             missing: true,
@@ -107,7 +118,7 @@ export const fluentAdapter: RuntimeAdapter = {
               ? value.toISOString()
               : value
           }
-          const text = runtime.bundle.formatPattern(message.value, args)
+          const text = runtime.fluent.format(id, args)
           return {
             text,
             missing: false,
