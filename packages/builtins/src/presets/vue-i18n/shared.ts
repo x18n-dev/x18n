@@ -349,6 +349,7 @@ function stateOf(config: ResolvedConfig): VueI18nProjectState | undefined {
 export function vueI18nPlugins(
   options: VueI18nOptions = {},
   scopeOf?: (root: string) => boolean | undefined,
+  defaultLangOf?: (root: string) => string | undefined,
 ): Plugin[] {
   const projectOf = (config: ResolvedConfig): VueI18nProjectState => stateOf(config) ?? {
     legacy: false,
@@ -485,6 +486,7 @@ export function vueI18nPlugins(
     // vue-i18n passes `n` and `count` to plural messages.
     sfcBlocks({
       layerOf: blockLayer(options, projectOf, scopeOf),
+      defaultLang: context => defaultLangOf?.(context.host.root),
     }),
   ]
 }

@@ -171,12 +171,18 @@ interface SfcBlock {
   readonly scriptLangs?: readonly (string | undefined)[] | undefined
 }
 
-function insertBlockHook(tag: string, close: string, defaultFormat: Format, formatOf: (lang: string) => Format) {
-  return (input: Parameters<NonNullable<import('@x18n/core').LocaleFinder['insertBlock']>>[0]) => {
+function insertBlockHook(
+  tag: string,
+  close: string,
+  defaultFormat: Format,
+  formatOf: (lang: string) => Format,
+  defaultLang?: (context: FinderContext) => string | undefined,
+) {
+  return (input: Parameters<NonNullable<import('@x18n/core').LocaleFinder['insertBlock']>>[0], context: FinderContext) => {
     if (!input.path.endsWith('.vue'))
       return undefined
     const owned = input.resources.filter(resource => resourceHosts(resource).includes(input.path) && resource.block !== undefined)
-    const lang = owned.find(resource => resource.block?.lang !== undefined)?.block?.lang ?? defaultFormat.id
+    const lang = owned.find(resource => resource.block?.lang !== undefined)?.block?.lang ?? defaultLang?.(context) ?? defaultFormat.id
     const format = formatOf(lang)
     const text = input.text ?? ''
     const lastClose = text.lastIndexOf(close)
@@ -207,6 +213,8 @@ export interface SfcBlocksOptions {
    * statically, mean `global`.
    */
   readonly layerOf?: ((scripts: readonly string[], block: SfcBlock, context: FinderContext) => MessageLayer | false) | undefined
+  /** Default language of an inline block without a `lang` attribute. Default `json`. */
+  readonly defaultLang?: ((context: FinderContext) => string | undefined) | undefined
 }
 
 /**
@@ -224,7 +232,7 @@ export function sfcBlocks(options: SfcBlocksOptions = {}): Plugin {
   ].flatMap(plugin => plugin.formats ?? [])
   const blockFormats = bases.map(localeRoot)
   const blockFormat = (id: string): Format => bases.find(format => format.id === id)!
-  const insertBlock = insertBlockHook('i18n', '</i18n>', blockFormat('json'), lang => blockFormat(formatOfLang[lang] ?? 'json'))
+  const insertBlock = insertBlockHook('i18n', '</i18n>', blockFormat('json'), lang => blockFormat(formatOfLang[lang] ?? 'json'), context => options.defaultLang?.(context) ?? 'json')
   return {
     name: 'x18n:finder-sfc-blocks',
     formats: blockFormats,
@@ -257,7 +265,7 @@ export function sfcBlocks(options: SfcBlocksOptions = {}): Plugin {
               srcTexts.set(path, await ctx.host.readFile(path))
             return srcTexts.get(path)
           }
-          return blockCandidates(bases, components, references, readSrc, ctx.config.sourceLocale, inlineCache)
+          return blockCandidates(bases, components, references, readSrc, ctx.config.sourceLocale, options.defaultLang?.(ctx) ?? 'json', inlineCache)
         },
       },
     ],
@@ -410,6 +418,7 @@ function inlineCandidates(
   layer: MessageLayer,
   block: ParsedBlock,
   sourceLocale: string,
+  defaultLang: string,
 ): ResourceCandidate[] {
   return blockResources(bases, {
     path: host,
@@ -418,7 +427,7 @@ function inlineCandidates(
     block: {
       index: block.index,
       range: block.range,
-      lang: block.lang ?? 'json',
+      lang: block.lang ?? defaultLang,
     },
     layer,
     file: layer === 'file'
@@ -507,6 +516,7 @@ async function blockCandidates(
   references: ReadonlyMap<string, readonly SrcReference[]>,
   readSrc: (path: string) => Promise<string | undefined>,
   sourceLocale: string,
+  defaultLang: string,
   inlineCache: Map<string, { readonly component: ParsedComponent, readonly candidates: readonly (readonly ResourceCandidate[])[] }>,
 ): Promise<ResourceCandidate[]> {
   const out: ResourceCandidate[] = []
@@ -519,7 +529,7 @@ async function blockCandidates(
       : undefined
     if (!inline) {
       inline = blocks.map(block => block.src === undefined
-        ? inlineCandidates(bases, path, block.layer, block, sourceLocale)
+        ? inlineCandidates(bases, path, block.layer, block, sourceLocale, defaultLang)
         : [])
       inlineCache.set(path, { component, candidates: inline })
     }
