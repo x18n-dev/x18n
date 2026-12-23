@@ -124,7 +124,8 @@ The conformance suite in `test/conformance/` checks a preset's message and looku
 | `angular-i18next` | `angular-i18next` (engine from `i18next`) | 22 | Real `I18NextService` and `I18NextPipe`; namespace/scope prefixes and language changes |
 | `next-intl` | `next-intl` (core from `use-intl`) | 4 | Real use-intl core; namespace strictness cases; `NextIntlClientProvider`, nested provider locale and routing middleware |
 | `react-intl` | `react-intl` (engine from `@formatjs/intl`) | 13 | Real ICU engine; `IntlProvider`, `useIntl`, `FormattedMessage` and nested provider context |
-| `ember-intl`, `adonisjs` | `@formatjs/intl` | 6 | Alias: shared ICU engine only; Ember/AdonisJS bindings and providers are not covered |
+| `ember-intl` | `@formatjs/intl` | 6 | Alias: shared ICU engine only; Ember bindings and providers are not covered |
+| `adonisjs` | `@adonisjs/i18n` | 3 | Real `I18nManager`/`I18n`; ICU formatter, fallback locales and locale negotiation |
 | `svelte-i18n` | `svelte-i18n` (parser from `intl-messageformat` 10) | 4 | Real runtime, async locale loaders, fallback and fresh-module isolation |
 | `lingui` | `@lingui/core` (parser from `@messageformat/parser`) | 6 | Real runtime message engine; no namespace/scope layer |
 | `fluent-vue` | `fluent-vue` (bundles from `@fluent/bundle`) | 3 | Real `createFluentVue` runtime; root messages, component block merging, shared `src` blocks, root-bundle locale matching and message attributes |

@@ -1,4 +1,5 @@
 import type { RuntimeAdapter } from './types'
+import { adonisjsAdapter } from './adonisjs'
 import { angularI18nextAdapter } from './angular-i18next'
 import { angularLocalizeAdapter } from './angular-localize'
 import { fluentReactAdapter } from './fluent-react'
@@ -33,7 +34,7 @@ export const adapters: readonly RuntimeAdapter[] = [
   nextIntlAdapter,
   reactIntlAdapter,
   aliasPreset(formatjsIntlAdapter, 'ember-intl'),
-  aliasPreset(formatjsIntlAdapter, 'adonisjs'),
+  adonisjsAdapter,
   svelteI18nAdapter,
   linguiAdapter,
   fluentVueAdapter,

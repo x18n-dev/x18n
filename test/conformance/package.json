@@ -4,6 +4,7 @@
   "private": true,
   "description": "Behavior conformance tests against real i18n runtimes",
   "devDependencies": {
+    "@adonisjs/i18n": "catalog:runtime",
     "@angular/common": "catalog:runtime",
     "@angular/compiler": "catalog:runtime",
     "@angular/core": "catalog:runtime",
