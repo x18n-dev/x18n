@@ -131,7 +131,7 @@ The conformance suite in `test/conformance/` checks a preset's message and looku
 | `gravity-ui-i18n` | `@gravity-ui/i18n` | 1 | Real engine message syntax; keyset and fallback cases |
 | `vscode-extension` | `@vscode/l10n` | 0 | Real bundle formatting; configured-bundle/process scope only |
 | `nuxt-i18n-micro` | `@i18n-micro/core` | 2 | Real storage engine with locale fallback and route/index chunks |
-| `next-international` | `next-international` | 1 | Real flat locale runtime; scope, plural and fallback cases; React provider and request locale are not covered |
+| `next-international` | `next-international` | 1 | Real flat locale runtime; scope, plural and fallback cases; React provider and middleware request locale |
 | `typesafe-i18n` | `typesafe-i18n` | 5 | Real runtime; namespace paths, typed placeholders and missing locale fallback; generated app adapters and async loading are not covered |
 | `laravel-vue-i18n` | `laravel-vue-i18n` | 2 | Real runtime engine; slash/dot keys, colon placeholders and fallback maps; Vite/Mix PHP compilation and reactive loading are not covered |
 | `angular-localize` | `@angular/localize` | 22 | Real `$localize` message table and computed ids; Angular template compiler, XLIFF extraction and custom/legacy message-id metadata are not covered |

@@ -27,10 +27,6 @@
       // `@iconify-json/*` are read by `@nuxt/icon` for icon classes. None is imported.
       "ignoreDependencies": ["@iconify-json/bxl", "@iconify-json/catppuccin", "@iconify-json/circle-flags", "@iconify-json/devicon", "@iconify-json/logos", "@iconify-json/ph", "@nuxt/ui", "comark-content", "vue-router"]
     },
-    "test/conformance": {
-      // next-international loads next/router and react at import time, but the adapter imports only the package.
-      "ignoreDependencies": ["next"]
-    },
     "packages/ui": {
       // `@unocss/reset` is loaded through the `css` option of `nuxt.config.ts`;
       // `vue-tsc` is run by `nuxt typecheck`; `@iconify-json/*` are read by

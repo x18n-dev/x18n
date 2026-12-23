@@ -2,8 +2,11 @@ import type { Project } from '@x18n/core'
 import { ɵcomputeMsgId as computeMsgId, ɵparseMetadata as parseMetadata } from '@angular/localize'
 import { FluentBundle, FluentResource } from '@fluent/bundle'
 import { LocalizationProvider, Localized, ReactLocalization, useLocalization } from '@fluent/react'
+import { createI18nClient } from 'next-international/client'
+import { createI18nMiddleware } from 'next-international/middleware'
+import { NextRequest } from 'next/server'
 import { createElement, Fragment } from 'react'
-import { renderToStaticMarkup } from 'react-dom/server'
+import { renderToReadableStream, renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { angularLocalizeAdapter } from './adapters/angular-localize'
 import { fluentReactAdapter } from './adapters/fluent-react'
@@ -160,6 +163,92 @@ describe('additional runtimes', () => {
       x18n: messageText(bugProject, 'auth.items#other', 'en'),
       runtimeValue: runtimeText.text,
     })
+  })
+
+  it('matches next-international React provider and request locale', async () => {
+    const messages = {
+      en: { hello: 'Hello' },
+      fr: { hello: 'Bonjour' },
+    }
+    const fixture = {
+      sourceLocale: 'en',
+      locales: ['en', 'fr'],
+      fallbackLocale: false as const,
+      messages,
+      files: {
+        'locales/en.json': json(messages.en),
+        'locales/fr.json': json(messages.fr),
+      },
+    }
+    const project = await fixtureProject(nextInternationalAdapter, fixture)
+    const i18n = createI18nClient({
+      en: async () => ({ default: messages.en }),
+      fr: async () => ({ default: messages.fr }),
+    })
+    function Hello() {
+      const t = i18n.useI18n()
+      return createElement(Fragment, null, t('hello'))
+    }
+    async function renderProvider(locale: string): Promise<string> {
+      const stream = await renderToReadableStream(createElement(i18n.I18nProviderClient, {
+        locale,
+        children: createElement(Hello),
+      }))
+      const reader = stream.getReader()
+      const decoder = new TextDecoder()
+      let html = ''
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done)
+          break
+        html += decoder.decode(value, { stream: true })
+      }
+      return (html + decoder.decode()).replace(/<!--[\s\S]*?-->/g, '')
+    }
+    const en = await renderProvider('en')
+    expectConformance({
+      capability: 'lookup',
+      runtime: nextInternationalAdapter.id,
+      version: nextInternationalAdapter.version,
+      caseId: 'lookup-next-international-provider-en',
+      detail: 'I18nProviderClient renders the en locale',
+      expected: 'Hello',
+      x18n: project.lookup('hello', 'en')?.value,
+      runtimeValue: en,
+    })
+    const fr = await renderProvider('fr')
+    expectConformance({
+      capability: 'lookup',
+      runtime: nextInternationalAdapter.id,
+      version: nextInternationalAdapter.version,
+      caseId: 'lookup-next-international-provider-fr',
+      detail: 'I18nProviderClient renders the fr locale',
+      expected: 'Bonjour',
+      x18n: project.lookup('hello', 'fr')?.value,
+      runtimeValue: fr,
+    })
+
+    const middleware = createI18nMiddleware({
+      locales: ['en', 'fr'],
+      defaultLocale: 'en',
+    })
+    const acceptLanguage = middleware(new NextRequest('http://localhost/hello', {
+      headers: { 'Accept-Language': 'fr-FR,fr;q=0.9' },
+    }))
+    expect(acceptLanguage.status).toBe(307)
+    expect(acceptLanguage.headers.get('X-Next-Locale')).toBe('fr')
+    expect(acceptLanguage.headers.get('location')).toBe('http://localhost/fr/hello')
+
+    const cookie = middleware(new NextRequest('http://localhost/hello', {
+      headers: { 'Accept-Language': 'fr-FR', 'cookie': 'Next-Locale=en' },
+    }))
+    expect(cookie.status).toBe(307)
+    expect(cookie.headers.get('X-Next-Locale')).toBe('en')
+    expect(cookie.headers.get('location')).toBe('http://localhost/en/hello')
+
+    const pathLocale = middleware(new NextRequest('http://localhost/fr/hello'))
+    expect(pathLocale.status).toBe(200)
+    expect(pathLocale.headers.get('X-Next-Locale')).toBe('fr')
   })
 
   it('matches typesafe-i18n namespaces and typed interpolation', async () => {
