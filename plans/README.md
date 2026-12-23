@@ -35,7 +35,7 @@ These documents are the plan. Each document owns one area. Where code and plan d
 | 19 | [History](./19-history.md) | History providers, git history, stale translations |
 | 20 | [Machine translation](./20-translation.md) | Translators, translation runs, provenance (1.x) |
 | 21 | [Local messages](./21-local-messages.md) | Message layers (global and file), lookup order, cost |
-| 22 | [Runtime scopes and blocks](./22-runtime-scopes.md) | RFC: survey runtime scope and block behavior before core API design |
+| 22 | [Runtime scopes and blocks](./22-runtime-scopes.md) | Runtime scope survey, block behavior and settled API decisions |
 | -- | [Decisions](./decisions.md) | Decision log with reasons |
 | -- | [Glossary](./glossary.md) | Canonical names |
 
