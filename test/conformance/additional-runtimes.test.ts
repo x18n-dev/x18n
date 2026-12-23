@@ -189,6 +189,112 @@ describe('additional runtimes', () => {
     })
   })
 
+  it('selects typesafe-i18n plural forms', async () => {
+    const messages = {
+      en: {
+        apples: '{count:number} {{apple|apples}}',
+        categories: '{count:number} {{zero|one|two|few|many|other}}',
+      },
+      ru: {
+        categories: '{count:number} {{zero|one|two|few|many|other}}',
+      },
+    }
+    const fixture = {
+      sourceLocale: 'en',
+      locales: ['en', 'ru'],
+      fallbackLocale: false as const,
+      messages,
+      files: {
+        'locales/en.json': json(messages.en),
+        'locales/ru.json': json(messages.ru),
+      },
+    }
+    const project = await fixtureProject(typesafeI18nAdapter, fixture)
+    const runtime = await createRuntime(typesafeI18nAdapter, fixture)
+    const singular = await runtime.render({
+      key: 'apples',
+      locale: 'en',
+      params: { count: 1 },
+    })
+    const plural = await runtime.render({
+      key: 'apples',
+      locale: 'en',
+      params: { count: 2 },
+    })
+    expectConformance({
+      capability: 'plural',
+      runtime: typesafeI18nAdapter.id,
+      version: typesafeI18nAdapter.version,
+      caseId: 'plural-typesafe-i18n-two-forms',
+      detail: 'typesafe-i18n selects one and other plural forms',
+      expected: ['1 apple', '2 apples'],
+      x18n: project.lookup('apples', 'en')?.value,
+      runtimeValue: [singular.text, plural.text],
+    })
+
+    const observed = []
+    for (const count of [1, 2, 5, 1.5]) {
+      const result = await runtime.render({
+        key: 'categories',
+        locale: 'ru',
+        params: { count },
+      })
+      observed.push(result.text)
+    }
+    expectConformance({
+      capability: 'plural',
+      runtime: typesafeI18nAdapter.id,
+      version: typesafeI18nAdapter.version,
+      caseId: 'plural-typesafe-i18n-cldr-forms',
+      detail: 'typesafe-i18n selects CLDR forms for ru counts',
+      expected: [
+        '1 one',
+        '2 few',
+        '5 many',
+        '1.5 other',
+      ],
+      x18n: project.lookup('categories', 'ru')?.value,
+      runtimeValue: observed,
+    })
+  })
+
+  it('matches typesafe-i18n generated locale layout', async () => {
+    const messages = {
+      en: {
+        nav: { home: 'Home' },
+        dashboard: { title: 'Dashboard' },
+      },
+    }
+    const fixture = {
+      sourceLocale: 'en',
+      locales: ['en'],
+      fallbackLocale: false as const,
+      messages,
+      config: {
+        resources: [
+          { pattern: 'src/i18n/{locale}/index.{ext}' },
+          { pattern: 'src/i18n/{locale}/{namespace}/index.{ext}' },
+        ],
+      },
+      files: {
+        'src/i18n/en/index.ts': 'const en = { nav: { home: \'Home\' } }\nexport default en\n',
+        'src/i18n/en/dashboard/index.ts': 'const en_dashboard = { title: \'Dashboard\' }\nexport default en_dashboard\n',
+      },
+    }
+    const project = await fixtureProject(typesafeI18nAdapter, fixture)
+    const runtime = await createRuntime(typesafeI18nAdapter, fixture)
+    expect(messageText(project, 'nav.home', 'en')).toBe('Home')
+    expect(await runtime.render({ key: 'nav.home', locale: 'en' })).toEqual({
+      text: 'Home',
+      missing: false,
+    })
+    expect(messageText(project, 'dashboard.title', 'en')).toBe('Dashboard')
+    expect(await runtime.render({ key: 'dashboard.title', locale: 'en' })).toEqual({
+      text: 'Dashboard',
+      missing: false,
+    })
+  })
+
   it('reads laravel slash paths and fallback maps', async () => {
     const messages = {
       en: {
