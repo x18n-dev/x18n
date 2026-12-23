@@ -175,7 +175,11 @@ catalogs:
   inlined:
     '@antfu/utils': ^9.3.0
   runtime:
+    '@angular/common': 22.3.3
+    '@angular/compiler': 22.3.3
+    '@angular/core': 22.3.3
     '@angular/localize': 22.3.3
+    '@angular/platform-browser': 22.3.3
     '@fluent/bundle': 0.19.1
     '@fluent/react': 0.15.2
     '@formatjs/icu-messageformat-parser': 3.5.23
@@ -186,6 +190,7 @@ catalogs:
     '@lingui/core': 6.13.0
     '@messageformat/parser': 5.2.0
     '@vscode/l10n': 0.0.18
+    angular-i18next: 22.0.0
     fluent-vue: 3.8.3
     i18next: 27.2.13
     intl-messageformat: 10.7.18
@@ -198,6 +203,7 @@ catalogs:
     react-dom: 19.3.1
     react-i18next: 18.0.4
     react-intl: 13.0.0
+    rxjs: 7.8.2
     svelte-i18n: 4.0.1
     svelte-i18next: 2.2.2
     typesafe-i18n: 5.27.1

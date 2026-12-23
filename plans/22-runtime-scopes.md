@@ -443,8 +443,8 @@ Surveyed on 2026-12-16 from package source, types and documentation (evidence le
 | Ownership | Language/namespace resources in the i18next store; provider scopes select the prefixed key, not a separate message store, unless a custom `I18NEXT_INSTANCE` is supplied. |
 | Static readability | Provider values and literal pipe options are readable; the preset scans project provider scopes and pipe spans. Runtime provider changes, route-loaded namespaces and dynamic keys are not static. |
 | Write behavior | Writes go to namespace locale files; no block insertion. |
-| API consequence | Namespace and scope prefixes are preset/Angular data. The provider/injector hierarchy is a project-scope input, not a core layer; `I18NEXT_INSTANCE` is instance isolation. |
-| Evidence | `angular-i18next` 22.0.0 `fesm2022/angular-i18next.mjs` (`I18NextPipe.transform`, `prependScope`, `prependNamespace`, `I18NEXT_SCOPE`, `I18NEXT_NAMESPACE`); `types/angular-i18next.d.ts`; package README; current preset scanner and project scan. |
+| API consequence | Namespace and scope prefixes are preset/Angular data. The provider/injector hierarchy is a project-scope input, not a core layer; `I18NEXT_INSTANCE` is instance isolation. Conformance exercises the real `I18NextService` and `I18NextPipe`, including namespace/scope prefixes and language changes. |
+| Evidence | `angular-i18next` 22.0.0 `fesm2022/angular-i18next.mjs` (`I18NextPipe.transform`, `prependScope`, `prependNamespace`, `I18NEXT_SCOPE`, `I18NEXT_NAMESPACE`); `types/angular-i18next.d.ts`; package README; current preset scanner and test `test/conformance/cases/angular-i18next.test.ts`. |
 
 ### @angular/localize 22.3.3
 

@@ -1,4 +1,5 @@
 import type { RuntimeAdapter } from './types'
+import { angularI18nextAdapter } from './angular-i18next'
 import { angularLocalizeAdapter } from './angular-localize'
 import { fluentReactAdapter } from './fluent-react'
 import { fluentVueAdapter } from './fluent-vue'
@@ -27,7 +28,7 @@ export const adapters: readonly RuntimeAdapter[] = [
   i18nextAdapter,
   reactI18nextAdapter,
   svelteI18nextAdapter,
-  aliasPreset(i18nextAdapter, 'angular-i18next'),
+  angularI18nextAdapter,
   nextInternationalAdapter,
   nextIntlAdapter,
   reactIntlAdapter,
