@@ -212,7 +212,11 @@ export interface ProjectSummary {
   readonly locales: readonly LocaleSummary[];
   readonly resources: number;
   readonly keys: number;
+  readonly sharedKeys: number;
+  readonly scopedKeys: number;
   readonly usages: number;
+  readonly sharedUsages: number;
+  readonly scopedUsages: number;
   readonly diagnostics: DiagnosticCounts;
   readonly presets: readonly string[];
   readonly changes: readonly ChangeGroup[];

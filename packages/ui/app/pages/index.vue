@@ -80,6 +80,7 @@ const stats = computed(() => project.value && [
   {
     label: t('overview.keys'),
     value: project.value.keys,
+    detail: t('overview.layerBreakdown', { shared: project.value.sharedKeys, scoped: project.value.scopedKeys }),
     to: '/keys',
   },
   {
@@ -90,6 +91,7 @@ const stats = computed(() => project.value && [
   {
     label: t('overview.usages'),
     value: project.value.usages,
+    detail: t('overview.layerBreakdown', { shared: project.value.sharedUsages, scoped: project.value.scopedUsages }),
     to: '/usages',
   },
   {
@@ -104,7 +106,7 @@ const stats = computed(() => project.value && [
   <UiPage v-if="project">
     <div class="grid grid-cols-2 border-b border-base md:grid-cols-4">
       <NuxtLink v-for="stat in stats" :key="stat.label" :to="stat.to" class="focus-ring border-e border-base transition-colors last:border-e-0 hover:bg-hover">
-        <UiStat :label="stat.label" :value="stat.value" />
+        <UiStat :label="stat.label" :value="stat.value" :detail="stat.detail" />
       </NuxtLink>
     </div>
 

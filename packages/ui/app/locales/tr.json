@@ -37,6 +37,7 @@
   },
   "overview": {
     "keys": "Anahtarlar",
+    "layerBreakdown": "{shared} paylaşılan, {scoped} dosyalarda",
     "resources": "Kaynaklar",
     "usages": "Kullanımlar",
     "locales": "Yerel ayarlar",
@@ -71,6 +72,8 @@
     "unused": "Kullanılmayan",
     "withDiagnostics": "Sorunlu",
     "count": "{shown}/{total} anahtar",
+    "collapseAll": "Tümünü daralt",
+    "expandAll": "Tümünü genişlet",
     "grid": "Yerel ayara göre anahtarlar ve değerler",
     "key": "Anahtar",
     "unusedHint": "Bu anahtarı hiçbir kod kullanmıyor",

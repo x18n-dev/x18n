@@ -37,6 +37,7 @@
   },
   "overview": {
     "keys": "المفاتيح",
+    "layerBreakdown": "{shared} مشترك، {scoped} في الملفات",
     "resources": "ملفات الموارد",
     "usages": "الاستخدامات",
     "locales": "اللغات",
@@ -71,6 +72,8 @@
     "unused": "غير مستخدم",
     "withDiagnostics": "به مشكلات",
     "count": "المفاتيح: {shown} من {total}",
+    "collapseAll": "طي الكل",
+    "expandAll": "توسيع الكل",
     "grid": "المفاتيح والقيم لكل لغة",
     "key": "المفتاح",
     "unusedHint": "لا يستخدم أي كود هذا المفتاح",
