@@ -51,11 +51,11 @@ function createBundle(locale: string, messages: Readonly<Record<string, unknown>
   return { bundle, ids }
 }
 
-export const fluentAdapter: RuntimeAdapter = {
-  id: 'fluent-vue',
+export const fluentBaseAdapter: RuntimeAdapter = {
+  id: 'fluent-react',
   family: 'fluent',
   packageName: '@fluent/bundle',
-  preset: 'fluent-vue',
+  preset: 'fluent-react',
   version: packageVersion('@fluent/bundle'),
   placeholderSyntaxIds: ['fluent'],
   supportsLocaleFallback: false,
