@@ -1,5 +1,6 @@
 import type { RenderQuery, RenderResult, ResolvedFixture, RuntimeAdapter, RuntimeInstance } from './types'
 import { FluentBundle, FluentResource } from '@fluent/bundle'
+import { ReactLocalization } from '@fluent/react'
 import { flattenMessages, isRecord } from './shared'
 import { packageVersion } from './version'
 
@@ -33,12 +34,13 @@ function fluentPlaceholders(message: string): { readonly placeholders: string[],
   }
 }
 
-interface FluentRuntime {
+interface FluentReactRuntime {
   readonly bundle: FluentBundle
   readonly ids: ReadonlyMap<string, string>
+  readonly l10n: ReactLocalization
 }
 
-function createBundle(locale: string, messages: Readonly<Record<string, unknown>>): FluentRuntime {
+function createRuntime(locale: string, messages: Readonly<Record<string, unknown>>): FluentReactRuntime {
   const entries = Object.entries(flattenMessages(messages))
   const ids = new Map(entries.map(([key], index) => [key, `m${index}`]))
   const resource = entries
@@ -48,15 +50,16 @@ function createBundle(locale: string, messages: Readonly<Record<string, unknown>
   const errors = bundle.addResource(new FluentResource(resource))
   if (errors.length)
     throw new Error(`Fluent syntax errors for ${locale}: ${errors.map(String).join(', ')}`)
-  return { bundle, ids }
+  const l10n = new ReactLocalization([bundle], null, () => {})
+  return { bundle, ids, l10n }
 }
 
-export const fluentBaseAdapter: RuntimeAdapter = {
+export const fluentReactAdapter: RuntimeAdapter = {
   id: 'fluent-react',
   family: 'fluent',
-  packageName: '@fluent/bundle',
+  packageName: '@fluent/react',
   preset: 'fluent-react',
-  version: packageVersion('@fluent/bundle'),
+  version: packageVersion('@fluent/react'),
   placeholderSyntaxIds: ['fluent'],
   supportsLocaleFallback: false,
   supportsSyntaxValidation: false,
@@ -73,10 +76,10 @@ export const fluentBaseAdapter: RuntimeAdapter = {
     }
   },
   create(fixture: ResolvedFixture): RuntimeInstance {
-    const runtimes = new Map<string, FluentRuntime>()
+    const runtimes = new Map<string, FluentReactRuntime>()
     for (const locale of fixture.locales) {
       try {
-        runtimes.set(locale, createBundle(locale, fixture.messages[locale] ?? {}))
+        runtimes.set(locale, createRuntime(locale, fixture.messages[locale] ?? {}))
       }
       catch {
         // A fixture message with syntax the bundle rejects counts as missing for this locale.
@@ -94,7 +97,7 @@ export const fluentBaseAdapter: RuntimeAdapter = {
         const message = runtime && id !== undefined
           ? runtime.bundle.getMessage(id)
           : undefined
-        if (!runtime || !message || message.value === null) {
+        if (!runtime || id === undefined || !message || message.value === null) {
           return {
             text: query.key,
             missing: true,
@@ -107,7 +110,7 @@ export const fluentBaseAdapter: RuntimeAdapter = {
               ? value.toISOString()
               : value
           }
-          const text = runtime.bundle.formatPattern(message.value, args)
+          const text = runtime.l10n.getString(id, args)
           return {
             text,
             missing: false,

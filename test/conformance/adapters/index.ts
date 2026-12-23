@@ -1,6 +1,6 @@
 import type { RuntimeAdapter } from './types'
 import { angularLocalizeAdapter } from './angular-localize'
-import { fluentBaseAdapter } from './fluent'
+import { fluentReactAdapter } from './fluent-react'
 import { fluentVueAdapter } from './fluent-vue'
 import { gravityUiAdapter } from './gravity-ui'
 import { i18nextAdapter } from './i18next'
@@ -33,7 +33,7 @@ export const adapters: readonly RuntimeAdapter[] = [
   svelteI18nAdapter,
   linguiAdapter,
   fluentVueAdapter,
-  fluentBaseAdapter,
+  fluentReactAdapter,
   polyglotAdapter,
   gravityUiAdapter,
   typesafeI18nAdapter,
