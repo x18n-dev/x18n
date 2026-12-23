@@ -223,8 +223,8 @@ Observed vue-i18n 11.5.2 behavior and its conformance coverage:
 | Ownership | Same as vue-i18n; Nuxt layers contribute global locale files. A shared `<i18n src>` file is attached to each referencing component's local block, not promoted to global by multiple hosts. |
 | Static readability | `globalSFCScope`, `useScope`, block attributes, Nuxt config, SFC imports and template component usage are readable through the shared vue-i18n preset; static parent chains and mixed block activation resolve when the graph is complete, while runtime routing or request locale does not decide the message layer. |
 | Write behavior | Same as vue-i18n, with Nuxt locale files and layers as additional global targets. |
-| API consequence | The preset reads `globalSFCScope` and `langDir` from Nuxt config. `customBlocks.defaultSFCLang`, Nuxt routing and page locale stay preset or framework concerns, not core message-layer concepts; remaining Nuxt runtime coverage is tracked in [#230](https://github.com/x18n-dev/x18n/issues/230). |
-| Evidence | `@nuxtjs/i18n` 10.8.0 `dist/module.mjs` (custom block defaults and unplugin options), `dist/runtime/composables/index.js` (`useI18n` delegates to vue-i18n), bundled unplugin source. |
+| API consequence | The preset reads `globalSFCScope`, `langDir` and `customBlocks.defaultSFCLang` from Nuxt config. Nuxt routing and page locale stay preset or framework concerns, not core message-layer concepts; remaining Nuxt runtime coverage is tracked in [#230](https://github.com/x18n-dev/x18n/issues/230). |
+| Evidence | `@nuxtjs/i18n` 10.8.0 `dist/module.mjs` (custom block defaults and unplugin options), `dist/runtime/composables/index.js` (`useI18n` delegates to vue-i18n), bundled unplugin source; fixture coverage in `packages/builtins/test/presets.test.ts`. |
 
 ### fluent-vue 3.8.3
 
@@ -298,7 +298,7 @@ Surveyed on 2026-12-16 from package source and documentation (evidence level 1).
 | API consequence | Namespace selection is preset/call data and `keyPrefix` is a prefix binding. Provider instance/defaultNS changes are a tree-dependent divergence, not a new message layer. Conformance covers the real `I18nextProvider`, `useTranslation`, `Trans` and nested `defaultNS`. |
 | Evidence | `react-i18next` 18.0.4 `dist/es/useTranslation.js`, `Trans.js`, `I18nextProvider.js`, `withTranslation.js`; current react-i18next preset and `test/conformance/cases/react-i18next.test.ts`. |
 
-### next-intl 4.17.3 (use-intl 4.16.2 core)
+### next-intl 4.17.5 (use-intl 4.16.2 core)
 
 | Field | Finding |
 | --- | --- |
@@ -311,8 +311,8 @@ Surveyed on 2026-12-16 from package source and documentation (evidence level 1).
 | Ownership | Messages live in the provider's message tree; a nested provider can replace the tree for a subtree. The same key in two providers is context-dependent. |
 | Static readability | Literal namespace and key paths are readable. Provider messages and request locale selection are tree- or request-dependent; a dynamic namespace is unknown. |
 | Write behavior | Writes go to locale message files under the namespace's nested path; no block insertion. |
-| API consequence | Namespace is a path prefix inside a message tree with strict subtree boundary semantics, not a separate namespace key space. The preset's `keyPrefix` reading must preserve the boundary and missing behavior. |
-| Evidence | `use-intl` 4.16.2 `dist/esm/production/core-Cxn36Mfw.js` and `react-2PCyGrJC.js` (nested path resolution, strict namespace error, provider message inheritance); current next-intl preset. |
+| API consequence | Namespace is a path prefix inside a message tree with strict subtree boundary semantics, not a separate namespace key space. The preset's `keyPrefix` reading must preserve the boundary and missing behavior. Conformance covers `NextIntlClientProvider`, nested provider locale overrides, localized pathname generation and middleware locale negotiation. |
+| Evidence | `use-intl` 4.16.2 `dist/esm/production/core-Cxn36Mfw.js` and `react-2PCyGrJC.js` (nested path resolution, strict namespace error, provider message inheritance); `next-intl` 4.17.5 `NextIntlClientProvider`, navigation and middleware; `test/conformance/cases/next-intl.test.ts`. |
 
 ### next-international 1.3.1
 
@@ -395,8 +395,8 @@ Surveyed on 2026-12-16 from package source, types and documentation (evidence le
 | Ownership | PHP file paths and JSON sentence keys in one locale map; `php_{locale}.json` generated copies are ignored locales in x18n. |
 | Static readability | Literal keys and `lang`/`fallbackLang` config are readable. Async language loading, reactive `wTrans` updates and a dynamically chosen locale are runtime state. |
 | Write behavior | Writes go to `lang/{locale}.json` for extraction or to the matching PHP file for PHP keys; no block insertion. |
-| API consequence | Namespace-like prefixes come from PHP file layout, while JSON keys are flat sentences. The existing Laravel resource/key rules already match this; no new layer. |
-| Evidence | `laravel-vue-i18n` 2.9.0 `dist/index.mjs` (`DEFAULT_OPTIONS`, `I18n.trans`, `wTrans`, `findTranslation`, fallback loading); package README; current laravel-vue-i18n preset. |
+| API consequence | Namespace-like prefixes come from PHP file layout, while JSON keys are flat sentences. The existing Laravel resource/key rules already match this; no new layer. Conformance covers the Vite plugin's PHP-to-`php_{locale}.json` generation and reactive `wTrans`/`wTransChoice` updates through `loadLanguageAsync`; Mix plugin integration remains unexecuted. |
+| Evidence | `laravel-vue-i18n` 2.9.0 `dist/index.mjs` (`DEFAULT_OPTIONS`, `I18n.trans`, `wTrans`, `loadLanguageAsync`, `findTranslation`, fallback loading), `dist/vite.mjs` (`i18n`, `generate`, `configResolved`, `buildStart`, `closeBundle`); package README; current laravel-vue-i18n preset and `test/conformance/cases/laravel-vue-i18n-bindings.test.ts`. |
 
 ### @jsverse/transloco 8.4.1
 
@@ -443,8 +443,8 @@ Surveyed on 2026-12-16 from package source, types and documentation (evidence le
 | Ownership | Language/namespace resources in the i18next store; provider scopes select the prefixed key, not a separate message store, unless a custom `I18NEXT_INSTANCE` is supplied. |
 | Static readability | Provider values and literal pipe options are readable; the preset scans project provider scopes and pipe spans. Runtime provider changes, route-loaded namespaces and dynamic keys are not static. |
 | Write behavior | Writes go to namespace locale files; no block insertion. |
-| API consequence | Namespace and scope prefixes are preset/Angular data. The provider/injector hierarchy is a project-scope input, not a core layer; `I18NEXT_INSTANCE` is instance isolation. |
-| Evidence | `angular-i18next` 22.0.0 `fesm2022/angular-i18next.mjs` (`I18NextPipe.transform`, `prependScope`, `prependNamespace`, `I18NEXT_SCOPE`, `I18NEXT_NAMESPACE`); `types/angular-i18next.d.ts`; package README; current preset scanner and project scan. |
+| API consequence | Namespace and scope prefixes are preset/Angular data. The provider/injector hierarchy is a project-scope input, not a core layer; `I18NEXT_INSTANCE` is instance isolation. Conformance exercises the real `I18NextService` and `I18NextPipe`, including namespace/scope prefixes and language changes. |
+| Evidence | `angular-i18next` 22.0.0 `fesm2022/angular-i18next.mjs` (`I18NextPipe.transform`, `prependScope`, `prependNamespace`, `I18NEXT_SCOPE`, `I18NEXT_NAMESPACE`); `types/angular-i18next.d.ts`; package README; current preset scanner and test `test/conformance/cases/angular-i18next.test.ts`. |
 
 ### @angular/localize 22.3.3
 
