@@ -35,9 +35,9 @@ function list(value: string | readonly string[] | undefined): string[] {
 
 function migrateOptions(workspace: Workspace, options: CheckOptions): CheckOptions {
   const checkIds = workspace.projects.flatMap(loaded => loaded.project.checkIds)
-  const reporterIds = workspace.projects.flatMap(loaded => [
-    ...loaded.project.reporters.keys(),
-  ])
+  const reporterIds = [
+    ...workspace.projects[0]?.project.reporters.keys() ?? [],
+  ]
   const only = migrateFlagIds(list(options.only), checkIds, '--only')
   const skip = migrateFlagIds(list(options.skip), checkIds, '--skip')
   const reporters = migrateFlagIds(list(options.reporter), reporterIds, '--reporter')

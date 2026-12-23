@@ -1,4 +1,4 @@
-import type { LegacyIds } from '@x18n/core'
+import type { ConfigMigration, LegacyIds } from '@x18n/core'
 import type { Workspace } from './load'
 import type { MigrationFile } from './migrate'
 import { readFile } from 'node:fs/promises'
@@ -314,24 +314,59 @@ function migrateJson(text: string, ctx: MigrateContext): string | undefined {
     : ''}`
 }
 
-function legacyMaps(workspace: Workspace): Pick<MigrateContext, 'checks' | 'formats' | 'translators'> {
+function projectsForFile(workspace: Workspace, file: string): readonly Workspace['projects'][number][] {
+  return workspace.projects.filter(loaded => file === workspace.configFile || loaded.configFile === file)
+}
+
+function legacyMaps(workspace: Workspace, file: string): Pick<MigrateContext, 'checks' | 'formats' | 'translators'> {
+  const projects = projectsForFile(workspace, file)
   return {
-    checks: createLegacyIds(workspace.projects.flatMap(loaded => loaded.project.checkIds)),
-    formats: createLegacyIds(workspace.projects.flatMap(loaded => loaded.project.formatIds)),
-    translators: createLegacyIds(workspace.projects.flatMap(loaded => [
+    checks: createLegacyIds(projects.flatMap(loaded => loaded.project.checkIds)),
+    formats: createLegacyIds(projects.flatMap(loaded => loaded.project.formatIds)),
+    translators: createLegacyIds(projects.flatMap(loaded => [
       ...loaded.project.translators.keys(),
     ])),
   }
 }
 
+function isSuppressedMigration(migration: ConfigMigration, maps: ReturnType<typeof legacyMaps>): boolean {
+  if (migration.path.startsWith('checks.'))
+    return maps.checks.exact.has(migration.from)
+  if (migration.path.startsWith('formats.') || /^resources\[\d+\]\.format$/.test(migration.path))
+    return maps.formats.exact.has(migration.from)
+  if (migration.path.startsWith('translate.'))
+    return maps.translators.exact.has(migration.from)
+  return false
+}
+
+function migrationBelongsTo(workspace: Workspace, file: string, loaded: Workspace['projects'][number], migration: ConfigMigration): boolean {
+  if (migration.origin === 'parent' && file !== workspace.configFile)
+    return false
+  if (migration.origin === 'user' && loaded.configFile !== file)
+    return false
+  return true
+}
+
 interface MigratedConfigFile {
   readonly file: MigrationFile | undefined
   readonly changes: readonly BuiltinIdsMigrationChange[]
-  readonly note: string | undefined
+  readonly notes: readonly string[]
 }
 
-async function migrateConfigFile(workspace: Workspace, maps: ReturnType<typeof legacyMaps>, root: string, file: string): Promise<MigratedConfigFile> {
+async function migrateConfigFile(workspace: Workspace, root: string, file: string): Promise<MigratedConfigFile> {
   const path = relative(root, file)
+  const maps = legacyMaps(workspace, file)
+  const projects = projectsForFile(workspace, file)
+  const conflicts = new Set<string>()
+  for (const loaded of projects) {
+    for (const migration of loaded.project.explain().configMigrations) {
+      if (migrationBelongsTo(workspace, file, loaded, migration) && isSuppressedMigration(migration, maps))
+        conflicts.add(`${migration.path} (${migration.from})`)
+    }
+  }
+  const notes = conflicts.size > 0
+    ? [`${path}: kept ${[...conflicts].join(', ')} because another project defines the exact plugin id.`]
+    : []
   const text = await readFile(file, 'utf8')
   const ctx: MigrateContext = {
     file: path,
@@ -345,21 +380,21 @@ async function migrateConfigFile(workspace: Workspace, maps: ReturnType<typeof l
     return {
       file: content === undefined
         ? undefined
-        : { path, content },
+        : {
+            path,
+            content,
+          },
       changes: content === undefined
         ? []
         : ctx.changes,
-      note: undefined,
+      notes,
     }
   }
-  const projects = workspace.projects.filter(loaded => file === workspace.configFile || loaded.configFile === file)
   const changes: BuiltinIdsMigrationChange[] = []
   const seen = new Set<string>()
   for (const loaded of projects) {
     for (const migration of loaded.project.explain().configMigrations) {
-      if (migration.origin === 'parent' && file !== workspace.configFile)
-        continue
-      if (migration.origin === 'user' && loaded.configFile !== file)
+      if (!migrationBelongsTo(workspace, file, loaded, migration) || isSuppressedMigration(migration, maps))
         continue
       const key = `${migration.path}\u0000${migration.from}\u0000${migration.to}`
       if (seen.has(key))
@@ -373,35 +408,37 @@ async function migrateConfigFile(workspace: Workspace, maps: ReturnType<typeof l
       })
     }
   }
+  if (changes.length > 0)
+    notes.push(`${path} is a TypeScript or JavaScript config; update these ids manually.`)
   return {
     file: undefined,
     changes,
-    note: changes.length > 0
-      ? `${path} is a TypeScript or JavaScript config; update these ids manually.`
-      : undefined,
+    notes,
   }
 }
 
 /** Rewrites JSON and YAML config files; reports changes for TS and JS configs without writing them. */
 export async function migrateBuiltinIds(workspace: Workspace, root: string): Promise<BuiltinIdsMigrationResult> {
-  const maps = legacyMaps(workspace)
   const files: MigrationFile[] = []
   const changes: BuiltinIdsMigrationChange[] = []
   const notes: string[] = []
   const configFiles = [
     ...new Set([
-      workspace.configFile,
-      ...workspace.projects.map(loaded => loaded.configFile),
-    ].filter((file): file is string => file !== undefined && configFileNames.includes(basename(file)))),
+      ...workspace.configFile === undefined
+        ? []
+        : [workspace.configFile],
+      ...workspace.projects
+        .map(loaded => loaded.configFile)
+        .filter((file): file is string => file !== undefined && configFileNames.includes(basename(file))),
+    ]),
   ]
 
   for (const file of configFiles) {
-    const migrated = await migrateConfigFile(workspace, maps, root, file)
+    const migrated = await migrateConfigFile(workspace, root, file)
     if (migrated.file !== undefined)
       files.push(migrated.file)
     changes.push(...migrated.changes)
-    if (migrated.note !== undefined)
-      notes.push(migrated.note)
+    notes.push(...migrated.notes)
   }
 
   return {

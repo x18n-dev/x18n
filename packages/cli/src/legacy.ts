@@ -1,7 +1,7 @@
 import process from 'node:process'
 import { createLegacyIds, migrateLegacyId } from '@x18n/core'
 
-/** Maps legacy bare built-in ids in CLI option values and warns once per value. */
+/** Maps legacy bare built-in ids in CLI option values and warns for each occurrence. */
 export function migrateFlagIds(values: readonly string[], ids: readonly string[], flag: string): string[] {
   if (values.length === 0 || ids.length === 0)
     return [...values]

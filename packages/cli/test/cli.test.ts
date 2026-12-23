@@ -883,6 +883,52 @@ const { t } = useI18n({ useScope: 'local' })
     expect(again.stdout).toBe('No built-in ids to migrate.\n')
   })
 
+  it('migrate builtin-ids honors --config and uses the first project reporters for flags', async () => {
+    const dir = await tempProject({
+      'custom.json': `${JSON.stringify({
+        resources: [
+          { pattern: 'locales/{locale}.json', format: 'json' },
+        ],
+        checks: { 'unused-key': 'error' },
+      }, null, 2)}\n`,
+      'locales/en.json': '{"save":"Save"}\n',
+    })
+    const result = await x18n(dir, [
+      'migrate',
+      'builtin-ids',
+      '--config',
+      'custom.json',
+    ])
+    expect(result.code).toBe(0)
+    expect(result.stdout).toContain('wrote custom.json')
+    const migrated = JSON.parse(await readFile(join(dir, 'custom.json'), 'utf8')) as { checks: Record<string, string> }
+    expect(migrated.checks).toEqual({ 'x18n:unused-key': 'error' })
+
+    const monorepo = await tempProject({
+      'a/locales/en.json': '{"save":"Save"}\n',
+      'a/x18n.config.json': `${JSON.stringify({
+        resources: [
+          { pattern: 'locales/{locale}.json' },
+        ],
+      })}\n`,
+      'b/locales/en.json': '{"save":"Save"}\n',
+      'b/plugin.mjs': `export default { name: 'acme', reporters: [{ id: 'pretty', report: () => 'acme' }] }\n`,
+      'b/x18n.config.json': `${JSON.stringify({
+        resources: [
+          { pattern: 'locales/{locale}.json' },
+        ],
+        plugins: ['./plugin.mjs'],
+      })}\n`,
+      'x18n.config.json': `${JSON.stringify({
+        projects: ['a', 'b'],
+      })}\n`,
+    })
+    const reported = await x18n(monorepo, ['check', '--reporter', 'pretty'])
+    expect(reported.code).toBe(0)
+    expect(reported.stderr).toContain('warning: legacy built-in id "pretty" in --reporter is deprecated; using "x18n:pretty"')
+    expect(reported.stdout).toContain('x18n:unused-key')
+  })
+
   it('migrate builtin-ids reports TS configs without rewriting them', async () => {
     const dir = await tempProject({
       'locales/en.json': '{"save":"Save"}\n',

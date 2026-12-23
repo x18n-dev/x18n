@@ -95,6 +95,89 @@ describe('migrateBuiltinIds', () => {
     expect(content).not.toContain('  unused-key')
   })
 
+  it('rewrites YAML translate ids and formats', async () => {
+    const dir = project({
+      'locales/en.yml': 'save: Save\n',
+      'plugin.mjs': `export default { name: 'acme', translators: [{ id: 'x18n:ai', features: {}, translate: async () => ({ items: [] }) }] }\n`,
+      'x18n.config.yml': `sourceLocale: en\nresources:\n  - pattern: 'locales/{locale}.yml'\nformats:\n  yaml: jsonc\ntranslate:\n  translators:\n    - ai\n  locales:\n    de:\n      - ai\nplugins:\n  - ./plugin.mjs\n`,
+    })
+    const workspace = await loadWorkspace({ cwd: dir, cache: false })
+    const result = await migrateBuiltinIds(workspace, dir)
+    expect(result.changes).toEqual([
+      {
+        file: 'x18n.config.yml',
+        path: 'formats.yaml',
+        from: 'jsonc',
+        to: 'x18n:jsonc',
+      },
+      {
+        file: 'x18n.config.yml',
+        path: 'translate.translators[0]',
+        from: 'ai',
+        to: 'x18n:ai',
+      },
+      {
+        file: 'x18n.config.yml',
+        path: 'translate.locales.de[0]',
+        from: 'ai',
+        to: 'x18n:ai',
+      },
+    ])
+    expect(result.files[0]!.content).toContain('yaml: x18n:jsonc')
+    expect(result.files[0]!.content).toContain('    - x18n:ai')
+  })
+
+  it('migrates a custom --config file', async () => {
+    const dir = project({
+      'custom.json': `${JSON.stringify({
+        resources: [
+          { pattern: 'locales/{locale}.json', format: 'json' },
+        ],
+        checks: { 'unused-key': 'error' },
+      }, null, 2)}\n`,
+      'locales/en.json': '{"save":"Save"}\n',
+    })
+    const workspace = await loadWorkspace({ cwd: dir, configFile: 'custom.json', cache: false })
+    const result = await migrateBuiltinIds(workspace, dir)
+    expect(result.files.map(file => file.path)).toEqual(['custom.json'])
+    expect(JSON.parse(result.files[0]!.content).checks).toEqual({ 'x18n:unused-key': 'error' })
+  })
+
+  it('reports legacy ids blocked by an exact plugin id in another project', async () => {
+    const files = {
+      'a/locales/en.json': '{"save":"Save"}\n',
+      'a/x18n.config.json': `${JSON.stringify({
+        resources: [
+          { pattern: 'locales/{locale}.json' },
+        ],
+      })}\n`,
+      'b/locales/en.json': '{"save":"Save"}\n',
+      'b/plugin.mjs': `export default { name: 'acme', checks: [{ id: 'missing-key', defaultSeverity: 'off', run: () => [] }] }\n`,
+      'b/x18n.config.json': `${JSON.stringify({
+        resources: [
+          { pattern: 'locales/{locale}.json' },
+        ],
+        plugins: ['./plugin.mjs'],
+      })}\n`,
+    }
+    for (const [name, config] of [
+      ['x18n.config.json', `${JSON.stringify({
+        projects: ['a', 'b'],
+        checks: { 'missing-key': 'error' },
+      }, null, 2)}\n`],
+      ['x18n.config.ts', `export default { projects: ['a', 'b'], checks: { 'missing-key': 'error' } }\n`],
+    ] as const) {
+      const dir = project({ ...files, [name]: config })
+      const workspace = await loadWorkspace({ cwd: dir, cache: false })
+      const result = await migrateBuiltinIds(workspace, dir)
+      expect(result.files).toEqual([])
+      expect(result.changes).toEqual([])
+      expect(result.notes).toEqual([
+        `${name}: kept checks.missing-key (missing-key) because another project defines the exact plugin id.`,
+      ])
+    }
+  })
+
   it('reports TS configs without rewriting them', async () => {
     const dir = project({
       'locales/en.json': '{"save":"Save"}\n',
