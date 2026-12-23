@@ -94,6 +94,65 @@ function walkAst(value: unknown, visit: (node: Node) => void): void {
   }
 }
 
+function collectPatternNames(node: Node, names: string[]): void {
+  const value = unwrapNode(node)
+  if (value.type === 'Identifier') {
+    names.push(value.name)
+    return
+  }
+  if (value.type === 'AssignmentPattern') {
+    collectPatternNames(value.left, names)
+    return
+  }
+  if (value.type === 'RestElement') {
+    collectPatternNames(value.argument, names)
+    return
+  }
+  if (value.type === 'TSParameterProperty') {
+    collectPatternNames(value.parameter, names)
+    return
+  }
+  if (value.type === 'ArrayPattern') {
+    for (const element of value.elements) {
+      if (element)
+        collectPatternNames(element, names)
+    }
+    return
+  }
+  if (value.type === 'ObjectPattern') {
+    for (const property of value.properties) {
+      if (property.type === 'RestElement')
+        collectPatternNames(property.argument, names)
+      else
+        collectPatternNames(property.value, names)
+    }
+  }
+}
+
+function patternNames(node: Node): string[] {
+  const names: string[] = []
+  collectPatternNames(node, names)
+  return names
+}
+
+function rootIdentifier(node: Node): string | undefined {
+  const value = unwrapNode(node)
+  if (value.type === 'Identifier')
+    return value.name
+  if (value.type === 'MemberExpression')
+    return rootIdentifier(value.object)
+  if (value.type === 'ChainExpression')
+    return rootIdentifier(value.expression)
+}
+
+function isObjectValuesCall(node: Node): boolean {
+  const value = unwrapNode(node)
+  if (value.type !== 'MemberExpression' || value.computed || memberPropertyName(value) !== 'values')
+    return false
+  const object = unwrapNode(value.object)
+  return object.type === 'Identifier' && object.name === 'Object'
+}
+
 interface ModuleFacts {
   readonly createFluentVueNames: Set<string>
   readonly fluentBundleNames: Set<string>
@@ -101,11 +160,38 @@ interface ModuleFacts {
   readonly ambiguous: Set<string>
 }
 
-function collectModuleFacts(program: Program): ModuleFacts {
-  const createFluentVueNames = new Set<string>(['createFluentVue'])
-  const fluentBundleNames = new Set<string>(['FluentBundle'])
-  const bindings = new Map<string, Node>()
-  const ambiguous = new Set<string>()
+interface ModuleCollector {
+  readonly createFluentVueNames: Set<string>
+  readonly fluentBundleNames: Set<string>
+  readonly bindings: Map<string, Node>
+  readonly ambiguous: Set<string>
+  readonly declarations: Map<string, number>
+  readonly candidates: Set<string>
+}
+
+function countDeclaration(collector: ModuleCollector, name: string): void {
+  collector.declarations.set(name, (collector.declarations.get(name) ?? 0) + 1)
+}
+
+function countPatternDeclarations(collector: ModuleCollector, node: Node): void {
+  for (const name of patternNames(node))
+    countDeclaration(collector, name)
+}
+
+function markCandidate(collector: ModuleCollector, name: string | undefined): void {
+  if (name !== undefined && collector.candidates.has(name))
+    collector.ambiguous.add(name)
+}
+
+function importedName(specifier: Extract<Node, { type: 'ImportSpecifier' }>): string | undefined {
+  const imported = specifier.imported
+  if (imported.type === 'Identifier')
+    return imported.name
+  if (imported.type === 'Literal' && typeof imported.value === 'string')
+    return imported.value
+}
+
+function collectImportBindings(program: Program, collector: ModuleCollector): void {
   for (const statement of program.body) {
     if (statement.type !== 'ImportDeclaration'
       || statement.source.type !== 'Literal'
@@ -116,34 +202,154 @@ function collectModuleFacts(program: Program): ModuleFacts {
     for (const specifier of statement.specifiers) {
       if (specifier.type !== 'ImportSpecifier')
         continue
-      const imported = specifier.imported.type === 'Identifier'
-        ? specifier.imported.name
-        : specifier.imported.type === 'Literal' && typeof specifier.imported.value === 'string'
-          ? specifier.imported.value
-          : undefined
+      const imported = importedName(specifier)
       if (source === 'fluent-vue' && imported === 'createFluentVue')
-        createFluentVueNames.add(specifier.local.name)
+        collector.createFluentVueNames.add(specifier.local.name)
       if (source === '@fluent/bundle' && imported === 'FluentBundle')
-        fluentBundleNames.add(specifier.local.name)
+        collector.fluentBundleNames.add(specifier.local.name)
     }
   }
+}
+
+function addTopLevelDeclaration(declaration: Node, collector: ModuleCollector): void {
+  if (declaration.type !== 'VariableDeclaration' || declaration.kind !== 'const')
+    return
+  for (const declarator of declaration.declarations) {
+    if (declarator.id.type !== 'Identifier' || !declarator.init)
+      continue
+    const name = declarator.id.name
+    if (collector.bindings.has(name))
+      continue
+    collector.bindings.set(name, declarator.init)
+    collector.candidates.add(name)
+  }
+}
+
+function collectTopLevelBindings(program: Program, collector: ModuleCollector): void {
+  for (const statement of program.body) {
+    if (statement.type === 'VariableDeclaration')
+      addTopLevelDeclaration(statement, collector)
+    else if (statement.type === 'ExportNamedDeclaration' && statement.declaration)
+      addTopLevelDeclaration(statement.declaration, collector)
+  }
+}
+
+function collectDeclarations(node: Node, collector: ModuleCollector): void {
+  switch (node.type) {
+    case 'VariableDeclarator':
+      countPatternDeclarations(collector, node.id)
+      if (node.init) {
+        const init = unwrapNode(node.init)
+        if (init.type === 'Identifier')
+          markCandidate(collector, init.name)
+      }
+      break
+    case 'ImportDeclaration':
+      for (const specifier of node.specifiers) {
+        const local = specifier.local
+        if (local && local.type === 'Identifier')
+          countDeclaration(collector, local.name)
+      }
+      break
+    case 'FunctionDeclaration':
+    case 'FunctionExpression':
+    case 'ArrowFunctionExpression':
+      if ('id' in node && node.id)
+        countDeclaration(collector, node.id.name)
+      for (const param of node.params)
+        countPatternDeclarations(collector, param)
+      break
+    case 'ClassDeclaration':
+    case 'ClassExpression':
+      if (node.id)
+        countDeclaration(collector, node.id.name)
+      break
+    case 'CatchClause':
+      if (node.param)
+        countPatternDeclarations(collector, node.param)
+      break
+  }
+}
+
+function collectBindingMutations(node: Node, collector: ModuleCollector): void {
+  if (node.type === 'AssignmentExpression') {
+    for (const name of patternNames(node.left))
+      markCandidate(collector, name)
+    markCandidate(collector, rootIdentifier(node.left))
+    const right = unwrapNode(node.right)
+    if (right.type === 'Identifier')
+      markCandidate(collector, right.name)
+    return
+  }
+  if (node.type === 'UpdateExpression' || (node.type === 'UnaryExpression' && node.operator === 'delete')) {
+    markCandidate(collector, rootIdentifier(node.argument))
+    return
+  }
+  if (node.type === 'ForInStatement' || node.type === 'ForOfStatement') {
+    if (node.left.type === 'VariableDeclaration')
+      return
+    for (const name of patternNames(node.left))
+      markCandidate(collector, name)
+    markCandidate(collector, rootIdentifier(node.left))
+    return
+  }
+  if (node.type === 'TaggedTemplateExpression')
+    markCandidate(collector, rootIdentifier(node.tag))
+}
+
+function markArgumentCandidates(
+  node: Extract<Node, { type: 'CallExpression' | 'NewExpression' }>,
+  collector: ModuleCollector,
+): void {
+  for (const argument of node.arguments)
+    markCandidate(collector, rootIdentifier(argument))
+}
+
+function collectCallMutations(node: Node, collector: ModuleCollector): void {
+  if (node.type === 'CallExpression') {
+    const callee = unwrapNode(node.callee)
+    if (callee.type === 'Identifier')
+      markCandidate(collector, callee.name)
+    if (callee.type === 'MemberExpression')
+      markCandidate(collector, rootIdentifier(callee.object))
+    if (!callName(node.callee, collector.createFluentVueNames) && !isObjectValuesCall(node.callee))
+      markArgumentCandidates(node, collector)
+    return
+  }
+  if (node.type === 'NewExpression') {
+    const callee = unwrapNode(node.callee)
+    if (callee.type === 'Identifier')
+      markCandidate(collector, callee.name)
+    if (!callName(node.callee, collector.fluentBundleNames))
+      markArgumentCandidates(node, collector)
+  }
+}
+
+function collectModuleFacts(program: Program): ModuleFacts {
+  const collector: ModuleCollector = {
+    createFluentVueNames: new Set(['createFluentVue']),
+    fluentBundleNames: new Set(['FluentBundle']),
+    bindings: new Map(),
+    ambiguous: new Set(),
+    declarations: new Map(),
+    candidates: new Set(),
+  }
+  collectImportBindings(program, collector)
+  collectTopLevelBindings(program, collector)
   walkAst(program, (node) => {
-    if (node.type !== 'VariableDeclarator' || node.id.type !== 'Identifier' || !node.init)
-      return
-    const name = node.id.name
-    if (bindings.has(name)) {
-      ambiguous.add(name)
-      bindings.delete(name)
-      return
-    }
-    if (!ambiguous.has(name))
-      bindings.set(name, node.init)
+    collectDeclarations(node, collector)
+    collectBindingMutations(node, collector)
+    collectCallMutations(node, collector)
   })
+  for (const name of collector.candidates) {
+    if ((collector.declarations.get(name) ?? 0) !== 1)
+      collector.ambiguous.add(name)
+  }
   return {
-    createFluentVueNames,
-    fluentBundleNames,
-    bindings,
-    ambiguous,
+    createFluentVueNames: collector.createFluentVueNames,
+    fluentBundleNames: collector.fluentBundleNames,
+    bindings: collector.bindings,
+    ambiguous: collector.ambiguous,
   }
 }
 
@@ -436,10 +642,19 @@ function scanModule(program: Program): { readonly found: boolean, readonly local
 }
 
 /** Reads fluent-vue root bundle locales from the project's source configuration. */
-export async function loadFluentVueRootBundles(host: Host): Promise<FluentVueRootBundles> {
+export async function loadFluentVueRootBundles(
+  host: Host,
+  options: {
+    readonly exclude?: readonly string[] | undefined
+    readonly gitignore?: boolean | undefined
+  } = {},
+): Promise<FluentVueRootBundles> {
   const paths = await host.glob(sourceExtensions.map(extension => `**/*.${extension}`), {
-    ignore: ignoredDirectories,
-    gitignore: true,
+    ignore: [
+      ...ignoredDirectories,
+      ...(options.exclude ?? []),
+    ],
+    gitignore: options.gitignore ?? true,
   })
   if (paths.length === 0)
     return unknownRootBundles

@@ -33,7 +33,13 @@ export function fluentVue(): Preset {
       {
         name: 'x18n:fluent-vue-project-config',
         async config(draft: ConfigDraft, ctx) {
-          const state = await loadFluentVueRootBundles(ctx.host)
+          const state = await loadFluentVueRootBundles(ctx.host, {
+            exclude: [
+              ...draft.usage.exclude,
+              ...(ctx.user.usage?.exclude ?? []),
+            ],
+            gitignore: ctx.user.usage?.gitignore ?? draft.usage.gitignore,
+          })
           Object.defineProperty(draft, projectStateKey, {
             value: state,
             enumerable: true,
