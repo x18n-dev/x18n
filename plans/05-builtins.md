@@ -119,7 +119,8 @@ The conformance suite in `test/conformance/` checks a preset's message and looku
 | `vue-i18n` | `vue-i18n` (parser from `@intlify/message-compiler`) | 11 | Real vue-i18n runtime, including component scope cases, static parent scopes, mixed block activation and legacy component options |
 | `nuxt-i18n` | `vue-i18n` | 11 | Alias: vue-i18n engine only; Nuxt config, routing and SFC blocks are not executed |
 | `i18next` | `i18next` | 27 | Real i18next engine; namespace, fallbackNS and keyPrefix cases |
-| `react-i18next`, `svelte-i18next`, `angular-i18next` | `i18next` | 27 | Alias: base i18next engine only; React, Svelte and Angular bindings, providers and templates are not covered |
+| `react-i18next` | `react-i18next` (engine from `i18next`) | 18 | Real `I18nextProvider`, `useTranslation`, `Trans` and nested `defaultNS` |
+| `svelte-i18next`, `angular-i18next` | `i18next` | 27 | Alias: base i18next engine only; Svelte and Angular bindings, providers and templates are not covered |
 | `next-intl` | `use-intl` | 4 | Real use-intl core; namespace strictness cases |
 | `react-intl` | `react-intl` (engine from `@formatjs/intl`) | 13 | Real ICU engine; `IntlProvider`, `useIntl`, `FormattedMessage` and nested provider context |
 | `ember-intl`, `adonisjs` | `@formatjs/intl` | 6 | Alias: shared ICU engine only; Ember/AdonisJS bindings and providers are not covered |

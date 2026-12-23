@@ -29,6 +29,7 @@
     "node-polyglot": "catalog:runtime",
     "react": "catalog:runtime",
     "react-dom": "catalog:runtime",
+    "react-i18next": "catalog:runtime",
     "react-intl": "catalog:runtime",
     "svelte": "catalog:deps",
     "svelte-i18n": "catalog:runtime",
