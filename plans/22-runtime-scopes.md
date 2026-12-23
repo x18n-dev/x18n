@@ -327,8 +327,8 @@ Surveyed on 2026-12-16 from package source and documentation (evidence level 1).
 | Ownership | Messages belong to a locale module's flat map; the provider/server config supplies the active content and fallback map. |
 | Static readability | Literal scoped key and scope argument are readable. Provider locale/loading, server request locale and dynamic scope arguments are runtime state. |
 | Write behavior | Writes update flat locale modules; plural forms are keys with `#` suffixes, not nested plural objects; no block insertion. |
-| API consequence | Scope is a string prefix on flat keys, not a namespace tree. `#` plural suffixes, the fixed `#zero` rule and the scoped `#other` fallback bug need preset-derived-key handling and divergence tracking. |
-| Evidence | `next-international` 1.3.1 `dist/index.js` (`flattenLocale`, `createT`, `createScopedUsei18n`, `createI18nProvider`) and `dist/app/server/index.js` (`createI18nServer`, `getI18n`, `getScopedI18n`); current next-international preset. |
+| API consequence | Scope is a string prefix on flat keys, not a namespace tree. `#` plural suffixes, the fixed `#zero` rule and the scoped `#other` fallback bug need preset-derived-key handling and divergence tracking. Conformance covers `I18nProviderClient` rendering and middleware locale selection from path, cookie and `Accept-Language`. |
+| Evidence | `next-international` 1.3.1 `dist/index.js` (`flattenLocale`, `createT`, `createScopedUsei18n`, `createI18nProvider`), `dist/app/client/index.js` (`createI18nClient`, `I18nProviderClient`), `dist/app/middleware/index.js` (`createI18nMiddleware`) and `dist/app/server/index.js` (`createI18nServer`, `getI18n`, `getScopedI18n`); current next-international preset and `test/conformance/additional-runtimes.test.ts`. |
 
 ### nuxt-i18n-micro 4.1.5 (@i18n-micro/core 2.1.0)
 
