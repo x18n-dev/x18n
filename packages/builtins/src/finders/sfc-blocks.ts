@@ -532,14 +532,13 @@ async function blockCandidates(
   return out
 }
 
-/** fluent-vue `<fluent locale="en">` blocks in Vue SFCs, read with the `ftl` format. */
 /** Options of the fluent-vue block finder. */
 export interface SfcFluentBlocksOptions {
   /**
    * The layer a component's `<fluent>` blocks belong to. Default `file`: the block is the component's own bundle, which no
-   * other component reads.
+   * other component reads. `false` skips the block because its runtime activation is statically false.
    */
-  readonly layerOf?: ((scripts: readonly string[], block: SfcBlock, context: FinderContext) => MessageLayer) | undefined
+  readonly layerOf?: ((scripts: readonly string[], block: SfcBlock, context: FinderContext) => MessageLayer | false) | undefined
 }
 
 /** fluent-vue `<fluent locale="en">` blocks in Vue SFCs, read with the `ftl` format. */
@@ -599,6 +598,8 @@ export function sfcFluentBlocks(options: SfcFluentBlocksOptions = {}): Plugin {
                   ? block.attrs.src
                   : undefined,
               }, ctx) ?? 'file'
+              if (layer === false)
+                return
               const src = typeof block.attrs.src === 'string'
                 ? resolveSrc(path, block.attrs.src)
                 : undefined

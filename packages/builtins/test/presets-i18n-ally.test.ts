@@ -199,6 +199,237 @@ describe('every i18n-ally framework is detected and understood', () => {
     expect(project.message('firstOnly', 'en', 'src/App.vue')).toBeUndefined()
   })
 
+  it('keeps fluent-vue blocks whose locale a root bundle has', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('fluent-vue'),
+      'locales/en.ftl': '',
+      'locales/fr.ftl': '',
+      'src/main.ts': [
+        'import { FluentBundle } from \'@fluent/bundle\'',
+        'import { createFluentVue } from \'fluent-vue\'',
+        'const en = new FluentBundle(\'en\')',
+        'const fr = new FluentBundle([\'fr\', \'fr-CA\'])',
+        'createFluentVue({ bundles: [en, fr] })',
+        '',
+      ].join('\n'),
+      'src/App.vue': [
+        '<template><p>{{ $t(\'enLocal\') }}</p></template>',
+        '<fluent locale="en">',
+        'enLocal = English local',
+        '</fluent>',
+        '',
+      ].join('\n'),
+      'src/French.vue': [
+        '<template><p>{{ $t(\'frLocal\') }}</p></template>',
+        '<fluent locale="fr">',
+        'frLocal = French local',
+        '</fluent>',
+        '',
+      ].join('\n'),
+      'shared/fr.ftl': 'frShared = Shared FR\n',
+      'src/Src.vue': '<template><p>{{ $t(\'frShared\') }}</p></template>\n<fluent locale="fr" src="../shared/fr.ftl"></fluent>\n',
+    })
+    expect(project.message('enLocal', 'en', 'src/App.vue')?.value).toBe('English local')
+    expect(project.message('frLocal', 'fr', 'src/French.vue')?.value).toBe('French local')
+    expect(project.message('frShared', 'fr', 'src/Src.vue')?.value).toBe('Shared FR')
+  })
+
+  it('skips fluent-vue blocks whose locale no root bundle has', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('fluent-vue'),
+      'locales/en.ftl': '',
+      'locales/de.ftl': '',
+      'src/main.ts': [
+        'import { FluentBundle } from \'@fluent/bundle\'',
+        'import { createFluentVue } from \'fluent-vue\'',
+        'createFluentVue({ bundles: [new FluentBundle(\'en\')] })',
+        '',
+      ].join('\n'),
+      'src/App.vue': [
+        '<template><p>{{ $t(\'deLocal\') }}</p></template>',
+        '<fluent locale="de">',
+        'deLocal = German local',
+        '</fluent>',
+        '',
+      ].join('\n'),
+      'shared/de.ftl': 'deShared = Shared DE\n',
+      'src/Src.vue': '<template><p>{{ $t(\'deShared\') }}</p></template>\n<fluent locale="de" src="../shared/de.ftl"></fluent>\n',
+    })
+    expect(project.message('deLocal', 'de', 'src/App.vue')).toBeUndefined()
+    expect(project.message('deShared', 'de', 'src/Src.vue')).toBeUndefined()
+    expect(project.message('deShared', 'de')).toBeUndefined()
+    expect(project.keys()).not.toContain('deLocal')
+    expect(project.keys()).not.toContain('deShared')
+  })
+
+  it('keeps fluent-vue blocks when root bundle configuration is unreadable', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('fluent-vue'),
+      'locales/en.ftl': '',
+      'src/main.ts': [
+        'import { createFluentVue } from \'fluent-vue\'',
+        'createFluentVue({ bundles: getBundles() })',
+        '',
+      ].join('\n'),
+      'src/French.vue': [
+        '<template><p>{{ $t(\'frLocal\') }}</p></template>',
+        '<fluent locale="fr">',
+        'frLocal = French local',
+        '</fluent>',
+        '',
+      ].join('\n'),
+    })
+    expect(project.message('frLocal', 'fr', 'src/French.vue')?.value).toBe('French local')
+  })
+
+  it.each([
+    [
+      'push on an empty array',
+      [
+        'const bundles = []',
+        'bundles.push(new FluentBundle(\'fr\'))',
+        'createFluentVue({ bundles })',
+      ],
+    ],
+    [
+      'push on a populated array',
+      [
+        'const bundles = [new FluentBundle(\'en\')]',
+        'bundles.push(new FluentBundle(\'fr\'))',
+        'createFluentVue({ bundles })',
+      ],
+    ],
+    [
+      'reassignment of a let binding',
+      [
+        'let bundles = [new FluentBundle(\'en\')]',
+        'bundles = [new FluentBundle(\'fr\')]',
+        'createFluentVue({ bundles })',
+      ],
+    ],
+    [
+      'property assignment on the array',
+      [
+        'const bundles = [new FluentBundle(\'en\')]',
+        'bundles[0] = new FluentBundle(\'fr\')',
+        'createFluentVue({ bundles })',
+      ],
+    ],
+    [
+      'mutation through an alias',
+      [
+        'const bundles = [new FluentBundle(\'en\')]',
+        'const copy = bundles',
+        'copy.push(new FluentBundle(\'fr\'))',
+        'createFluentVue({ bundles })',
+      ],
+    ],
+  ])('keeps fluent-vue blocks when root bundle bindings change: %s', async (_name, body) => {
+    const { project } = await createTestProject({
+      'package.json': pkg('fluent-vue'),
+      'locales/en.ftl': '',
+      'src/main.ts': [
+        'import { FluentBundle } from \'@fluent/bundle\'',
+        'import { createFluentVue } from \'fluent-vue\'',
+        ...body,
+        '',
+      ].join('\n'),
+      'src/French.vue': [
+        '<template><p>{{ $t(\'frLocal\') }}</p></template>',
+        '<fluent locale="fr">',
+        'frLocal = French local',
+        '</fluent>',
+        '',
+      ].join('\n'),
+    })
+    expect(project.message('frLocal', 'fr', 'src/French.vue')?.value).toBe('French local')
+  })
+
+  it('keeps fluent-vue blocks when a nested declaration shadows a root bundle binding', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('fluent-vue'),
+      'locales/en.ftl': '',
+      'src/main.ts': [
+        'import { FluentBundle } from \'@fluent/bundle\'',
+        'import { createFluentVue } from \'fluent-vue\'',
+        'const bundles = [new FluentBundle(\'en\')]',
+        'function setup(bundles) { createFluentVue({ bundles }) }',
+        '',
+      ].join('\n'),
+      'src/French.vue': [
+        '<template><p>{{ $t(\'frLocal\') }}</p></template>',
+        '<fluent locale="fr">',
+        'frLocal = French local',
+        '</fluent>',
+        '',
+      ].join('\n'),
+    })
+    expect(project.message('frLocal', 'fr', 'src/French.vue')?.value).toBe('French local')
+  })
+
+  it('does not let a nested bundle declaration shadow an imported binding', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('fluent-vue'),
+      'locales/en.ftl': '',
+      'locales/fr.ftl': '',
+      'src/config.ts': [
+        'import { FluentBundle } from \'@fluent/bundle\'',
+        'export const bundles = [new FluentBundle(\'en\'), new FluentBundle(\'fr\')]',
+        '',
+      ].join('\n'),
+      'src/main.ts': [
+        'import { FluentBundle } from \'@fluent/bundle\'',
+        'import { createFluentVue } from \'fluent-vue\'',
+        'import { bundles } from \'./config\'',
+        'function helper() { const bundles = [new FluentBundle(\'en\')]; return bundles }',
+        'helper()',
+        'createFluentVue({ bundles })',
+        '',
+      ].join('\n'),
+      'src/French.vue': [
+        '<template><p>{{ $t(\'frLocal\') }}</p></template>',
+        '<fluent locale="fr">',
+        'frLocal = French local',
+        '</fluent>',
+        '',
+      ].join('\n'),
+    })
+    expect(project.message('frLocal', 'fr', 'src/French.vue')?.value).toBe('French local')
+  })
+
+  it('does not read fluent-vue root bundles from excluded usage files', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('fluent-vue'),
+      'locales/en.ftl': '',
+      'locales/de.ftl': '',
+      'src/main.ts': [
+        'import { FluentBundle } from \'@fluent/bundle\'',
+        'import { createFluentVue } from \'fluent-vue\'',
+        'createFluentVue({ bundles: [new FluentBundle(\'en\')] })',
+        '',
+      ].join('\n'),
+      'test/setup.ts': [
+        'import { FluentBundle } from \'@fluent/bundle\'',
+        'import { createFluentVue } from \'fluent-vue\'',
+        'createFluentVue({ bundles: [new FluentBundle(\'de\')] })',
+        '',
+      ].join('\n'),
+      'src/German.vue': [
+        '<template><p>{{ $t(\'deLocal\') }}</p></template>',
+        '<fluent locale="de">',
+        'deLocal = German local',
+        '</fluent>',
+        '',
+      ].join('\n'),
+    }, {
+      usage: {
+        exclude: ['test/**'],
+      },
+    })
+    expect(project.message('deLocal', 'de', 'src/German.vue')).toBeUndefined()
+    expect(project.keys()).not.toContain('deLocal')
+  })
+
   it('inserts a <fluent> block through the finder hook', async () => {
     const { project, files } = await createTestProject({
       'package.json': pkg('fluent-vue'),

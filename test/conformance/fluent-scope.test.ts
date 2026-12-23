@@ -94,9 +94,17 @@ describe('fluent-vue component scopes', () => {
     }
   })
 
-  it('records that x18n does not depend on root bundle locales', async () => {
+  it('reads root bundle locales from the fluent-vue configuration', async () => {
+    // The fluent-vue conformance adapter exercises @fluent/bundle only. This fixture checks the preset's static
+    // root-bundle locale reading against that observed behavior; real fluent-vue runtime coverage is tracked in #230.
     const files = {
       'locales/en.ftl': rootEn,
+      'src/main.ts': [
+        'import { FluentBundle } from \'@fluent/bundle\'',
+        'import { createFluentVue } from \'fluent-vue\'',
+        'createFluentVue({ bundles: [new FluentBundle(\'en\')] })',
+        '',
+      ].join('\n'),
       'src/French.vue': `<template><p>{{ $t('onlyFr') }}</p></template>\n<fluent locale="fr">\nonlyFr = Seulement FR\n</fluent>\n`,
     }
     const project = await fixtureProject(fluentAdapter, {
