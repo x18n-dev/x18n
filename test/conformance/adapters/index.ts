@@ -11,6 +11,7 @@ import { nextInternationalAdapter } from './next-international'
 import { nextIntlAdapter } from './next-intl'
 import { nuxtI18nMicroAdapter } from './nuxt-i18n-micro'
 import { polyglotAdapter } from './polyglot'
+import { reactI18nextAdapter } from './react-i18next'
 import { reactIntlAdapter } from './react-intl'
 import { aliasPreset } from './shared'
 import { svelteI18nAdapter } from './svelte-i18n'
@@ -24,7 +25,7 @@ export const adapters: readonly RuntimeAdapter[] = [
   aliasPreset(vueI18nAdapter, 'nuxt-i18n'),
   nuxtI18nMicroAdapter,
   i18nextAdapter,
-  aliasPreset(i18nextAdapter, 'react-i18next'),
+  reactI18nextAdapter,
   svelteI18nextAdapter,
   aliasPreset(i18nextAdapter, 'angular-i18next'),
   nextInternationalAdapter,
