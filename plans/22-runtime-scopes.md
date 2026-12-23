@@ -362,7 +362,7 @@ Surveyed on 2026-12-16 from package source and documentation (evidence level 1).
 | API consequence | Keyset is a namespace-like container mapped by the preset to key prefix data. Zero-priority plural, `fallbackLang` and `$t{keyset::key}` nesting are preset rules/divergences. Keyset lookup, nesting and zero-priority cases are covered by `test/conformance/keysets.test.ts` and `test/conformance/cases/gravity-ui.test.ts`; the missing-`other` fallback to `many`/`few` remains in [#230](https://github.com/x18n-dev/x18n/issues/230). |
 | Evidence | `@gravity-ui/i18n` 1.8.0 `build/esm/index.js` (`I18N`, `registerKeyset(s)`, `i18n`, `keyset`, `has`, `fallbackLang`, `I18NTranslation`, `replaceTranslationsInheritance`), `build/esm/plural/general.js` (`getPluralViaIntl`), `README.md`; current preset and conformance adapter. |
 
-### react-intl 12.2.3 (@formatjs/intl 6.2.1)
+### react-intl 13.0.0 (@formatjs/intl 6.2.3)
 
 | Field | Finding |
 | --- | --- |
@@ -375,8 +375,8 @@ Surveyed on 2026-12-16 from package source and documentation (evidence level 1).
 | Ownership | The provider owns the messages map; the same id can differ in two provider subtrees. There is no `src` block ownership. |
 | Static readability | Literal `id`/`defaultMessage` are readable. Provider messages/locale and dynamic ids are tree- or runtime-dependent. Dot-separated ids are literal characters, not nested paths. |
 | Write behavior | Writes go to flat locale message files or JS maps; no block insertion. |
-| API consequence | The preset must treat keys as flat (key separator off or literal) and provider context as a tree-dependent divergence. No namespace or component-layer concept is needed. |
-| Evidence | `react-intl` 12.2.3 `index.js` (`IntlProviderImpl`, `FormattedMessage`, `formatMessage`); `@formatjs/intl` 6.2.1; current react-intl preset and conformance adapter. |
+| API consequence | The preset must treat keys as flat (key separator off or literal) and provider context as a tree-dependent divergence. No namespace or component-layer concept is needed. Conformance covers the real `IntlProvider`, `useIntl`, `FormattedMessage` and nested provider context. |
+| Evidence | `react-intl` 13.0.0 `index.js` (`IntlProviderImpl`, `FormattedMessage`, `formatMessage`); `@formatjs/intl` 6.2.3; current react-intl preset and `test/conformance/cases/react-intl.test.ts`. |
 
 ## Phase 3 results: framework and namespace containers
 
