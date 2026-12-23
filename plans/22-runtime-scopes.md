@@ -652,5 +652,4 @@ Core exposes only runtime-neutral layers, resource identity, resolution steps, c
 
 ## Follow-ups
 
-- [#230](https://github.com/x18n-dev/x18n/issues/230): remaining conformance coverage (real framework bindings, missing cases and runtime version differences) and non-Node source-level evidence.
 - [#259](https://github.com/x18n-dev/x18n/issues/259): later Vue component scope optimizations (cache `globalBlockActive` per component or script, widen the Vue SFC fast path with parity tests and add a focused target-file edit benchmark).
