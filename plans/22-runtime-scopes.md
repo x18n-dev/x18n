@@ -395,8 +395,8 @@ Surveyed on 2026-12-16 from package source, types and documentation (evidence le
 | Ownership | PHP file paths and JSON sentence keys in one locale map; `php_{locale}.json` generated copies are ignored locales in x18n. |
 | Static readability | Literal keys and `lang`/`fallbackLang` config are readable. Async language loading, reactive `wTrans` updates and a dynamically chosen locale are runtime state. |
 | Write behavior | Writes go to `lang/{locale}.json` for extraction or to the matching PHP file for PHP keys; no block insertion. |
-| API consequence | Namespace-like prefixes come from PHP file layout, while JSON keys are flat sentences. The existing Laravel resource/key rules already match this; no new layer. |
-| Evidence | `laravel-vue-i18n` 2.9.0 `dist/index.mjs` (`DEFAULT_OPTIONS`, `I18n.trans`, `wTrans`, `findTranslation`, fallback loading); package README; current laravel-vue-i18n preset. |
+| API consequence | Namespace-like prefixes come from PHP file layout, while JSON keys are flat sentences. The existing Laravel resource/key rules already match this; no new layer. Conformance covers the Vite plugin's PHP-to-`php_{locale}.json` generation and reactive `wTrans`/`wTransChoice` updates through `loadLanguageAsync`; Mix plugin integration remains unexecuted. |
+| Evidence | `laravel-vue-i18n` 2.9.0 `dist/index.mjs` (`DEFAULT_OPTIONS`, `I18n.trans`, `wTrans`, `loadLanguageAsync`, `findTranslation`, fallback loading), `dist/vite.mjs` (`i18n`, `generate`, `configResolved`, `buildStart`, `closeBundle`); package README; current laravel-vue-i18n preset and `test/conformance/cases/laravel-vue-i18n-bindings.test.ts`. |
 
 ### @jsverse/transloco 8.4.1
 
