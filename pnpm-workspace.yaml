@@ -175,6 +175,7 @@ catalogs:
   inlined:
     '@antfu/utils': ^9.3.0
   runtime:
+    '@adonisjs/i18n': 3.0.2
     '@angular/common': 22.3.3
     '@angular/compiler': 22.3.3
     '@angular/core': 22.3.3
