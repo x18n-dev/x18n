@@ -516,4 +516,171 @@ describe('preset usage binding', () => {
     expect(usage.file).toBe('src/Own.src')
     expect(project.lookup('k', 'en', 'src/Own.src')?.value).toBe('Own')
   })
+
+  it('re-resolves key-dependent usages when a global resource changes its key set', async () => {
+    const plugin: Plugin = {
+      name: 'test-key-dependent-resource',
+      localeFinders: [
+        {
+          id: 'locales',
+          find: async ({ host }) => (await host.glob(['locales/*.json'])).map(path => ({
+            path,
+            locale: 'en',
+            namespace: path.slice('locales/'.length, -'.json'.length),
+          })),
+        },
+      ],
+      formats: [
+        {
+          id: 'json',
+          extensions: ['json'],
+          parse: text => ({
+            tree: JSON.parse(text) as MessageTree,
+          }),
+        },
+      ],
+      scanners: [
+        {
+          id: 'calls',
+          extensions: ['src'],
+          scan: file => ({
+            usages: [
+              ...file.text.matchAll(/t\('([^']+)'\)/g),
+            ].map((match): UsageCandidate => ({
+              raw: match[1]!,
+              range: { start: match.index, end: match.index + match[0].length },
+              kind: 'call',
+              dynamic: false,
+            })),
+          }),
+        },
+      ],
+    }
+    const host = createMemoryHost({
+      'locales/main.json': json({}),
+      'locales/shared.json': json({ k: 'Shared' }),
+      'src/App.src': 't(\'k\')',
+    })
+    const setup = await resolveConfig({
+      host,
+      config: {
+        sourceLocale: 'en',
+        locales: ['en'],
+        resources: [
+          { pattern: 'locales/{namespace}.json' },
+        ],
+        namespace: {
+          separator: ':',
+          default: 'main',
+          fallback: ['shared'],
+        },
+        plugins: [plugin],
+      },
+      builtins: {
+        plugins: [],
+        presets: {},
+      },
+    })
+    const project = createProject({ host, setup })
+    await project.ready
+
+    const usage = () => project.usages().find(match => match.usage.path === 'src/App.src')!.usage
+    expect(usage().key).toBe('shared:k')
+
+    host.files.set('locales/main.json', json({ k: 'Main' }))
+    await project.update([
+      { type: 'change', path: 'locales/main.json' },
+    ])
+    expect(usage().key).toBe('main:k')
+
+    host.files.set('locales/main.json', json({}))
+    await project.update([
+      { type: 'change', path: 'locales/main.json' },
+    ])
+    expect(usage().key).toBe('shared:k')
+  })
+
+  it('tracks UsageBinding dependencies and drops stale dependencies after rebind', async () => {
+    let bindings = 0
+    const plugin: Plugin = {
+      name: 'test-binding-dependencies',
+      scanners: [
+        {
+          id: 'child-calls',
+          extensions: ['src'],
+          scan: file => ({
+            usages: [
+              ...file.text.matchAll(/child\(\)/g),
+            ].map((match): UsageCandidate => ({
+              raw: 'k',
+              range: { start: match.index, end: match.index + match[0].length },
+              kind: 'call',
+              dynamic: false,
+            })),
+          }),
+        },
+      ],
+      bindUsage(_candidate, ctx) {
+        bindings++
+        return {
+          layer: 'file',
+          file: 'src/Parent.src',
+          dependencies: [
+            ctx.text('src/Dep.src') === 'dep'
+              ? 'src/Dep.src'
+              : 'src/Other.src',
+          ],
+        }
+      },
+      usageRevision: () => 'constant',
+    }
+    const host = createMemoryHost({
+      'locales/en.json': json({ k: 'Global' }),
+      'blocks/parent.json': json({ k: 'Parent' }),
+      'src/Parent.src': 'useParent',
+      'src/Dep.src': 'dep',
+      'src/Other.src': 'other',
+      'src/Child.src': 'child()',
+    })
+    const setup = await resolveConfig({
+      host,
+      config: {
+        sourceLocale: 'en',
+        locales: ['en'],
+        resources: [
+          { pattern: 'locales/{locale}.json' },
+        ],
+        plugins: [plugin],
+      },
+      builtins: {
+        plugins: [base],
+        presets: {},
+      },
+    })
+    const project = createProject({ host, setup })
+    await project.ready
+
+    const usage = () => project.usages().find(match => match.usage.path === 'src/Child.src')!.usage
+    expect(usage().layer).toBe('file')
+    expect(bindings).toBe(1)
+
+    host.files.set('src/Dep.src', 'changed')
+    await project.update([
+      { type: 'change', path: 'src/Dep.src' },
+    ])
+    expect(usage().file).toBe('src/Parent.src')
+    expect(bindings).toBe(2)
+
+    host.files.delete('src/Dep.src')
+    await project.update([
+      { type: 'delete', path: 'src/Dep.src' },
+    ])
+    expect(bindings).toBe(2)
+
+    host.files.set('src/Other.src', 'other2')
+    await project.update([
+      { type: 'change', path: 'src/Other.src' },
+    ])
+    expect(bindings).toBe(3)
+  })
 })
