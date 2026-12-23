@@ -25,6 +25,7 @@ const budgets = {
   checkWarm: 2_000,
   rescan: 50,
   blockRescan: 100,
+  targetEdit: 100,
   memory: 300,
 } as const
 
@@ -139,7 +140,7 @@ function time(args: string[]): number {
   return performance.now() - start
 }
 
-async function measureLsp(): Promise<{ rescan: number, blockRescan: number, memory: number }> {
+async function measureLsp(): Promise<{ rescan: number, blockRescan: number, targetEdit: number, memory: number }> {
   const before = process.memoryUsage().rss
   const { projects } = await loadWorkspace({ cwd: root, cache: false })
   const project = projects[0]!.project
@@ -174,9 +175,24 @@ async function measureLsp(): Promise<{ rescan: number, blockRescan: number, memo
       blockSamples.push(performance.now() - start)
   }
   blockSamples.sort((a, b) => a - b)
+  const targetSamples: number[] = []
+  const targetPath = 'src/features/f0/Component0.vue'
+  const targetText = await readFile(join(root, targetPath), 'utf8')
+  for (let i = 0; i < warmup + 40; i++) {
+    await writeFile(join(root, targetPath), targetText.replace('const label = [', `const stamp = ${i}\nconst label = [`))
+    const start = performance.now()
+    await project.update([
+      { type: 'change', path: targetPath },
+    ])
+    project.analyze()
+    if (i >= warmup)
+      targetSamples.push(performance.now() - start)
+  }
+  targetSamples.sort((a, b) => a - b)
   return {
     rescan: samples[Math.floor(samples.length / 2)]!,
     blockRescan: blockSamples[Math.floor(blockSamples.length / 2)]!,
+    targetEdit: targetSamples[Math.floor(targetSamples.length / 2)]!,
     memory,
   }
 }
@@ -185,12 +201,13 @@ await generate()
 await rm(join(root, 'node_modules/.cache'), { recursive: true, force: true })
 const checkCold = time(['check', '--reporter', 'json'])
 const checkWarm = time(['check', '--reporter', 'json'])
-const { rescan, blockRescan, memory } = await measureLsp()
+const { rescan, blockRescan, targetEdit, memory } = await measureLsp()
 const results = {
   checkCold,
   checkWarm,
   rescan,
   blockRescan,
+  targetEdit,
   memory,
 }
 

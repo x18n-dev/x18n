@@ -112,6 +112,7 @@ function blockLayer(
   projectOf: (config: ResolvedConfig) => VueI18nProjectState,
   scopeOf?: (root: string) => boolean | undefined,
 ): NonNullable<SfcBlocksOptions['layerOf']> {
+  const activeCache = new WeakMap<readonly string[], Map<string, boolean>>()
   return (scripts, block, context) => {
     const allGlobal = (options.globalSFCScope ?? scopeOf?.(context.host.root)) === true
     const attr = block.attrs.global
@@ -124,10 +125,21 @@ function blockLayer(
         tag: item.tag,
         attrs: item.attrs,
       })) ?? [], allGlobal)
-      return globalBlockActive(scripts.map((content, index) => ({ content, lang: block.scriptLangs?.[index] })), {
-        hasLocalBlock: componentHasLocal,
-        legacy: false,
-      })
+      let cache = activeCache.get(scripts)
+      if (!cache) {
+        cache = new Map()
+        activeCache.set(scripts, cache)
+      }
+      const key = `${componentHasLocal ? 'local' : 'global'}:${block.scriptLangs?.join('\u0000') ?? ''}`
+      let active = cache.get(key)
+      if (active === undefined) {
+        active = globalBlockActive(scripts.map((content, index) => ({ content, lang: block.scriptLangs?.[index] })), {
+          hasLocalBlock: componentHasLocal,
+          legacy: false,
+        })
+        cache.set(key, active)
+      }
+      return active
         ? 'global'
         : false
     }

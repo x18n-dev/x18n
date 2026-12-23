@@ -1,6 +1,6 @@
 # 22 - Runtime scopes and blocks
 
-**Status**: settled. All four survey phases are complete, decisions D51-D58 are decided in [decisions.md](./decisions.md), and the core and preset API changes landed through the PRs listed under [implementation history](#implementation-history). The survey was tracked in [#203](https://github.com/x18n-dev/x18n/issues/203) (closed). Remaining follow-ups are listed under [follow-ups](#follow-ups).
+**Status**: settled. All four survey phases are complete, decisions D51-D58 are decided in [decisions.md](./decisions.md), and the core and preset API changes landed through the PRs listed under [implementation history](#implementation-history). The survey was tracked in [#203](https://github.com/x18n-dev/x18n/issues/203) (closed).
 
 ## Context
 
@@ -649,7 +649,3 @@ PR #212 recorded the survey, PR #213 recorded the decisions, and the follow-up A
 - [#258](https://github.com/x18n-dev/x18n/pull/258) narrowed Vue usage invalidation on source deletions and resource changes, and [#260](https://github.com/x18n-dev/x18n/pull/260) read fluent-vue root bundle locales statically and removed the `scope-fluent-vue-root-bundle-locale` divergence.
 
 Core exposes only runtime-neutral layers, resource identity, resolution steps, call bindings and hooks. Presets own syntax, config, component graphs and derived-key rules. Unprovable tree or runtime scope stays a documented divergence.
-
-## Follow-ups
-
-- [#259](https://github.com/x18n-dev/x18n/issues/259): later Vue component scope optimizations (cache `globalBlockActive` per component or script, widen the Vue SFC fast path with parity tests and add a focused target-file edit benchmark).

@@ -460,14 +460,105 @@ function templateOwner(element: ElementNode, owner: string, state: { readonly re
   return owner
 }
 
+function fastObjectFields(inner: string): string[] | undefined {
+  if (inner.trim() === '')
+    return []
+  const fields: string[] = []
+  let start = 0
+  let depth = 0
+  let quote: string | undefined
+  for (let i = 0; i < inner.length; i++) {
+    const char = inner[i]!
+    if (quote !== undefined) {
+      if (char === '\\') {
+        i++
+        continue
+      }
+      if (char === quote)
+        quote = undefined
+      continue
+    }
+    if (char === '"' || char === '\'' || char === '`') {
+      quote = char
+      continue
+    }
+    if (char === '(' || char === '{' || char === '[') {
+      depth++
+      continue
+    }
+    if (char === ')' || char === '}' || char === ']') {
+      if (depth === 0)
+        return undefined
+      depth--
+      continue
+    }
+    if (char === ',' && depth === 0) {
+      fields.push(inner.slice(start, i))
+      start = i + 1
+    }
+  }
+  if (quote !== undefined || depth !== 0)
+    return undefined
+  const tail = inner.slice(start)
+  if (tail.trim() !== '')
+    fields.push(tail)
+  return fields
+}
+
+interface FastScopeField {
+  readonly dynamic: boolean
+  readonly scope?: ComposerScope
+}
+
+function fastScopeField(field: string): FastScopeField | undefined {
+  const text = field.trim()
+  if (text === '')
+    return undefined
+  if (text.startsWith('...') || text.startsWith('['))
+    return { dynamic: true }
+  if (/^(?:get|set|async)\s/.test(text))
+    return undefined
+  const match = /^(?:([a-z_$][\w$]*)|'([^']*)'|"([^"]*)")\s*(:|$|\()/i.exec(text)
+  if (!match)
+    return undefined
+  const key = match[1] ?? match[2] ?? match[3]
+  if (key !== 'useScope')
+    return { dynamic: false }
+  if (match[4] !== ':')
+    return { dynamic: false, scope: 'unknown' }
+  const value = text.slice(match[0].length).trim()
+  const scope = /^(['"])(local|global|parent|isolated)\1$/.exec(value)
+  if (scope)
+    return { dynamic: false, scope: scope[2] as ComposerScope }
+  if (value.startsWith('\'') || value.startsWith('"') || value.startsWith('('))
+    return undefined
+  return { dynamic: false, scope: 'unknown' }
+}
+
 function fastScope(arg: string, hasLocalBlock: boolean): ComposerScope | undefined {
   const trimmed = arg.trim()
-  if (trimmed === '' || trimmed === '{}')
+  if (trimmed === '')
     return hasLocalBlock ? 'local' : 'global'
-  const match = /^\{\s*useScope\s*:\s*['"](local|global|parent|isolated)['"]\s*\}$/.exec(trimmed)
-  return match
-    ? match[1] as ComposerScope
-    : undefined
+  if (!trimmed.startsWith('{') || !trimmed.endsWith('}'))
+    return undefined
+  if (trimmed.includes('//') || trimmed.includes('/*') || /\bas\b/.test(trimmed))
+    return undefined
+  const fields = fastObjectFields(trimmed.slice(1, -1))
+  if (!fields)
+    return undefined
+  if (fields.length === 0)
+    return hasLocalBlock ? 'local' : 'global'
+  let dynamic = false
+  for (const field of fields) {
+    const parsed = fastScopeField(field)
+    if (!parsed)
+      return undefined
+    if (parsed.dynamic)
+      dynamic = true
+    if (parsed.scope !== undefined)
+      return parsed.scope
+  }
+  return dynamic ? 'unknown' : 'local'
 }
 
 interface FastAttributes {
@@ -723,50 +814,381 @@ interface FastScript {
   readonly importDependencies: readonly string[]
 }
 
-function fastScript(path: string, content: string, hasLocalBlock: boolean, paths: ReadonlySet<string>, importConfig: VueImportConfig): FastScript | undefined {
-  if (/\b(?:export|function|class|render|createVNode|jsx|jsxDEV)\b|=>|[<>]/.test(content) || /\bh\s*\(/.test(content))
-    return undefined
-  const scopes: ComposerScope[] = []
-  const imports = new Map<string, string>()
-  const importDependencies = new Set<string>()
-  let calls = 0
-  let importLines = 0
-  for (const rawLine of content.split('\n')) {
-    const line = rawLine.trim()
-    if (!line)
-      continue
-    const importMatch = /^import\s+([A-Za-z_$][\w$]*)\s+from\s+['"]([^'"]+\.vue)['"]$/.exec(line)
-    if (importMatch) {
-      const resolved = resolveImport(path, importMatch[2]!, paths, importConfig)
-      if (!resolved.target)
-        return undefined
-      imports.set(importMatch[1]!, resolved.target)
-      for (const candidate of resolved.candidates)
-        importDependencies.add(candidate)
-      importLines++
-      continue
+interface FastScriptState {
+  readonly scopes: ComposerScope[]
+  readonly imports: Map<string, string>
+  readonly importDependencies: Set<string>
+  readonly callees: Set<string>
+  readonly namespaces: Set<string>
+}
+
+interface FastMaskState {
+  blockComment: boolean
+}
+
+interface FastSpecifiers {
+  readonly defaultName: string | undefined
+  readonly callees: readonly string[]
+  readonly namespaces: readonly string[]
+}
+
+function fastNamedSpecifiers(inner: string): readonly string[] | undefined {
+  const text = inner.trim()
+  if (text === '')
+    return []
+  const entries = text.split(',')
+  const callees: string[] = []
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i]!.trim()
+    if (entry === '') {
+      if (i === entries.length - 1)
+        continue
+      return undefined
     }
-    const match = /^(?:const\s+\{\s*t\s*\}\s*=\s*)?useI18n\(([^)]*)\)$/.exec(line)
-    if (match) {
-      const scope = fastScope(match[1]!, hasLocalBlock)
-      if (!scope)
-        return undefined
-      scopes.push(scope)
-      calls++
-      continue
-    }
-    if (/^const\s+label\s*=[^<>]*$/.test(line) && !/useI18n|\b(?:import|export)\b/.test(line))
-      continue
-    return undefined
+    const spec = /^([a-z_$][\w$]*)(?:\s+as\s+([a-z_$][\w$]*))?$/i.exec(entry)
+    if (!spec)
+      return undefined
+    if (spec[1] === 'useI18n')
+      callees.push(spec[2] ?? spec[1]!)
   }
-  if ((content.match(/\bimport\b/g) ?? []).length !== importLines)
+  return callees
+}
+
+function fastBraceSpecifiers(text: string): FastSpecifiers | undefined {
+  if (!text.endsWith('}'))
     return undefined
-  if ((content.match(/\buseI18n\b/g) ?? []).length !== calls)
+  const callees = fastNamedSpecifiers(text.slice(1, -1))
+  return callees
+    ? {
+        defaultName: undefined,
+        callees,
+        namespaces: [],
+      }
+    : undefined
+}
+
+function fastNamespaceSpecifiers(text: string): FastSpecifiers | undefined {
+  const namespace = /^\*\s+as\s+([a-z_$][\w$]*)$/i.exec(text)
+  return namespace
+    ? {
+        defaultName: undefined,
+        callees: [],
+        namespaces: [namespace[1]!],
+      }
+    : undefined
+}
+
+function fastDefaultSpecifiers(text: string): FastSpecifiers | undefined {
+  if (/^[a-z_$][\w$]*$/i.test(text)) {
+    return {
+      defaultName: text,
+      callees: [],
+      namespaces: [],
+    }
+  }
+  const comma = text.indexOf(',')
+  if (comma < 0)
     return undefined
+  const name = text.slice(0, comma).trim()
+  if (!/^[a-z_$][\w$]*$/i.test(name))
+    return undefined
+  const rest = fastSpecifierList(text.slice(comma + 1))
+  return rest && rest.defaultName === undefined
+    ? {
+        defaultName: name,
+        callees: rest.callees,
+        namespaces: rest.namespaces,
+      }
+    : undefined
+}
+
+function fastSpecifierList(clause: string): FastSpecifiers | undefined {
+  const text = clause.trim()
+  if (text.startsWith('{'))
+    return fastBraceSpecifiers(text)
+  if (text.startsWith('*'))
+    return fastNamespaceSpecifiers(text)
+  return fastDefaultSpecifiers(text)
+}
+
+function fastComponentImport(
+  path: string,
+  source: string,
+  defaultName: string | undefined,
+  paths: ReadonlySet<string>,
+  importConfig: VueImportConfig,
+  state: FastScriptState,
+): boolean {
+  const relative = source.startsWith('.') || source.startsWith('/')
+  const resolved = resolveImport(path, source, paths, importConfig)
+  if (!relative && !resolved.matched)
+    return true
+  const component = resolved.target !== undefined || source.endsWith('.vue') || source.includes('.vue/')
+  if (!component)
+    return true
+  for (const candidate of resolved.candidates)
+    state.importDependencies.add(candidate)
+  if (defaultName === undefined)
+    return true
+  if (resolved.target === undefined)
+    return false
+  state.imports.set(defaultName, resolved.target)
+  return true
+}
+
+function fastImportLine(
+  line: string,
+  path: string,
+  paths: ReadonlySet<string>,
+  importConfig: VueImportConfig,
+  state: FastScriptState,
+): boolean {
+  const trimmed = line.endsWith(';')
+    ? line.slice(0, -1).trimEnd()
+    : line
+  if (!trimmed.startsWith('import '))
+    return false
+  const rest = trimmed.slice(7).trim()
+  if (rest.startsWith('\'') || rest.startsWith('"')) {
+    const quote = rest[0]!
+    if (rest.length < 2 || !rest.endsWith(quote))
+      return false
+    return fastComponentImport(path, rest.slice(1, -1), undefined, paths, importConfig, state)
+  }
+  if (/^type\b/.test(rest))
+    return false
+  const fromIndex = trimmed.lastIndexOf(' from ')
+  if (fromIndex < 0)
+    return false
+  const clause = trimmed.slice(7, fromIndex).trim()
+  const sourcePart = trimmed.slice(fromIndex + 6).trim()
+  if (clause === '' || clause.includes('"') || clause.includes('\''))
+    return false
+  const quote = sourcePart[0]
+  if ((quote !== '\'' && quote !== '"') || sourcePart.length < 3 || !sourcePart.endsWith(quote))
+    return false
+  const specs = fastSpecifierList(clause)
+  if (!specs)
+    return false
+  const source = sourcePart.slice(1, -1)
+  if (source === 'vue-i18n') {
+    for (const callee of specs.callees)
+      state.callees.add(callee)
+    for (const namespace of specs.namespaces)
+      state.namespaces.add(namespace)
+    return true
+  }
+  return fastComponentImport(path, source, specs.defaultName, paths, importConfig, state)
+}
+
+function fastMaskQuoted(line: string, start: number): { readonly text: string, readonly next: number } | undefined {
+  const quote = line[start]!
+  if (quote === '`' && line.includes('${', start))
+    return undefined
+  let text = ' '
+  let index = start + 1
+  while (index < line.length) {
+    const current = line[index]!
+    if (current === '\\') {
+      if (index + 1 < line.length) {
+        text += '  '
+        index += 2
+      }
+      else {
+        text += ' '
+        index++
+      }
+      continue
+    }
+    text += ' '
+    index++
+    if (current === quote)
+      return { text, next: index }
+  }
+  return undefined
+}
+
+function fastMaskLine(line: string, state: FastMaskState): string | undefined {
+  let out = ''
+  let index = 0
+  while (index < line.length) {
+    if (state.blockComment) {
+      const end = line.indexOf('*/', index)
+      if (end < 0)
+        return out + ' '.repeat(line.length - index)
+      out += ' '.repeat(end + 2 - index)
+      index = end + 2
+      state.blockComment = false
+      continue
+    }
+    const char = line[index]!
+    const next = line[index + 1]
+    if (char === '/') {
+      if (next === '/')
+        return out + ' '.repeat(line.length - index)
+      if (next === '*') {
+        state.blockComment = true
+        out += '  '
+        index += 2
+        continue
+      }
+      return undefined
+    }
+    if (char === '"' || char === '\'' || char === '`') {
+      const masked = fastMaskQuoted(line, index)
+      if (!masked)
+        return undefined
+      out += masked.text
+      index = masked.next
+      continue
+    }
+    out += char
+    index++
+  }
+  return out
+}
+
+function fastClosingParen(line: string, open: number): number {
+  let depth = 0
+  for (let index = open; index < line.length; index++) {
+    const char = line[index]!
+    if (char === '(') {
+      depth++
+    }
+    else if (char === ')') {
+      depth--
+      if (depth === 0)
+        return index
+    }
+  }
+  return -1
+}
+
+const fastCallPattern = /(?<![\w$.])([a-z_$][\w$]*)(?:\s*\.\s*([a-z_$][\w$]*))?\s*\(/gi
+
+function fastIsCallee(name: string, property: string | undefined, state: FastScriptState): boolean {
+  if (property === undefined)
+    return state.callees.has(name)
+  return property === 'useI18n' && state.namespaces.has(name)
+}
+
+function fastRecordCall(match: RegExpExecArray, masked: string, original: string, state: FastScriptState, hasLocalBlock: boolean): boolean {
+  const open = match.index + match[0].length - 1
+  if (/\bnew\s+$/.test(masked.slice(0, match.index)))
+    return false
+  const close = fastClosingParen(masked, open)
+  if (close < 0)
+    return false
+  const scope = fastScope(original.slice(open + 1, close), hasLocalBlock)
+  if (!scope)
+    return false
+  state.scopes.push(scope)
+  return true
+}
+
+function fastHasNamespaceBracket(masked: string, namespaces: ReadonlySet<string>): boolean {
+  for (const namespace of namespaces) {
+    let from = 0
+    while (true) {
+      const at = masked.indexOf(namespace, from)
+      if (at < 0)
+        break
+      let index = at + namespace.length
+      while (/\s/.test(masked[index] ?? ''))
+        index++
+      if (masked[index] === '[')
+        return true
+      from = at + namespace.length
+    }
+  }
+  return false
+}
+
+function fastMentionsAny(masked: string, state: FastScriptState): boolean {
+  for (const name of state.callees) {
+    if (masked.includes(name))
+      return true
+  }
+  for (const name of state.namespaces) {
+    if (masked.includes(name))
+      return true
+  }
+  return false
+}
+
+function fastUnsupportedCallSyntax(masked: string, state: FastScriptState): boolean {
+  if ((masked.includes('?.') || masked.includes('<')) && fastMentionsAny(masked, state))
+    return true
+  return fastHasNamespaceBracket(masked, state.namespaces)
+}
+
+function fastBalancedCode(lines: readonly string[]): boolean {
+  const stack: string[] = []
+  for (const line of lines) {
+    for (const char of line) {
+      if (char === '(' || char === '[' || char === '{') {
+        stack.push(char)
+        continue
+      }
+      if (char !== ')' && char !== ']' && char !== '}')
+        continue
+      const open = stack.pop()
+      if ((char === ')' && open !== '(') || (char === ']' && open !== '[') || (char === '}' && open !== '{'))
+        return false
+    }
+  }
+  return stack.length === 0
+}
+
+function fastScanCalls(original: string, masked: string, state: FastScriptState, hasLocalBlock: boolean): boolean {
+  for (const match of masked.matchAll(fastCallPattern)) {
+    if (!fastIsCallee(match[1]!, match[2], state))
+      continue
+    if (!fastRecordCall(match, masked, original, state, hasLocalBlock))
+      return false
+  }
+  return !fastUnsupportedCallSyntax(masked, state)
+}
+
+function fastScript(path: string, content: string, hasLocalBlock: boolean, paths: ReadonlySet<string>, importConfig: VueImportConfig): FastScript | undefined {
+  if (/\b(?:export|function|class|render|createVNode|jsx|jsxDEV)\b/.test(content) || /\b(?:h|createVNode|jsx|jsxDEV)\s*\(/.test(content))
+    return undefined
+  const mask: FastMaskState = { blockComment: false }
+  const lines = content.split('\n')
+  const maskedLines: string[] = []
+  for (const line of lines) {
+    const masked = fastMaskLine(line, mask)
+    if (masked === undefined)
+      return undefined
+    maskedLines.push(masked)
+  }
+  if (mask.blockComment || !fastBalancedCode(maskedLines))
+    return undefined
+  const state: FastScriptState = {
+    scopes: [],
+    imports: new Map(),
+    importDependencies: new Set(),
+    callees: new Set(['useI18n']),
+    namespaces: new Set(),
+  }
+  for (let i = 0; i < lines.length; i++) {
+    if (!maskedLines[i]!.trim().startsWith('import'))
+      continue
+    if (!fastImportLine(lines[i]!.trim(), path, paths, importConfig, state))
+      return undefined
+  }
+  for (let i = 0; i < lines.length; i++) {
+    const masked = maskedLines[i]!
+    const trimmed = masked.trim()
+    if (!trimmed || trimmed.startsWith('import'))
+      continue
+    if (!fastScanCalls(lines[i]!, masked, state, hasLocalBlock))
+      return undefined
+  }
   return {
-    scopes,
-    imports,
-    importDependencies: [...importDependencies],
+    scopes: state.scopes,
+    imports: state.imports,
+    importDependencies: [...state.importDependencies],
   }
 }
 
