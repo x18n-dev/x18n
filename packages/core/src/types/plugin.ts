@@ -169,6 +169,8 @@ export type MessageResolver = (query: ResolutionQuery, ctx: ResolutionContext) =
 export interface UsageBinding {
   readonly layer?: MessageLayer | undefined
   readonly file?: string | undefined
+  /** Other source files the binding resolution depends on; a change or deletion of one invalidates the calling file. */
+  readonly dependencies?: readonly string[] | undefined
 }
 
 /** Project data a preset reads to bind calls whose target depends on more than the calling file, such as Vue component scope. */

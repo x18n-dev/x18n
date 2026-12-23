@@ -6,7 +6,7 @@ import type { VueImportConfig } from './project-config'
 import { createLibraryPlugin } from '@x18n/core'
 import { sfcBlocks } from '../../finders/sfc-blocks'
 import { braces, linked, messageLiteral } from '../../placeholders'
-import { buildVueComponentGraph, canReuseVueComponentGraph, globalBlockActive, hasLocalBlock, resolveParentScope, vueComponentGraphSignature } from './graph'
+import { buildVueComponentGraph, canReuseVueComponentGraph, globalBlockActive, hasLocalBlock, resolveParentScopeWithDependencies } from './graph'
 import { vueI18nLegacyOptions } from './legacy-options'
 import { emptyVueImportConfig, loadVueProjectConfig } from './project-config'
 
@@ -24,11 +24,35 @@ const emptyGlobalComponents: ReadonlyMap<string, string> = new Map()
 
 interface VueComponentGraphCache {
   graph?: ReturnType<typeof buildVueComponentGraph> | undefined
-  signature?: string | undefined
+  token?: string | undefined
+  config?: {
+    readonly allBlocksGlobal: boolean
+    readonly importConfig: VueImportConfig
+    readonly globalComponents: ReadonlyMap<string, string>
+    readonly globalRegistryComplete: boolean
+  } | undefined
 }
 
 function componentGraphCache(ctx: UsageBindingProjectContext): VueComponentGraphCache {
   return ctx.cache.get<VueComponentGraphCache>('vue-i18n:component-graph', () => ({}))
+}
+
+function hasAddedEdge(previous: NonNullable<VueComponentGraphCache['graph']>, next: NonNullable<VueComponentGraphCache['graph']>): boolean {
+  for (const [child, parents] of next.parents) {
+    for (const parent of parents) {
+      if (!previous.parents.get(child)?.has(parent))
+        return true
+    }
+  }
+  return false
+}
+
+function potentialStatusChanged(previous: NonNullable<VueComponentGraphCache['graph']>, next: NonNullable<VueComponentGraphCache['graph']>): boolean {
+  for (const path of next.components.keys()) {
+    if (previous.components.has(path) && previous.potentialTargets.has(path) !== next.potentialTargets.has(path))
+      return true
+  }
+  return false
 }
 
 function refreshComponentGraphCache(options: VueI18nOptions, scopeOf: ((root: string) => boolean | undefined) | undefined, projectOf: (config: ResolvedConfig) => VueI18nProjectState, ctx: UsageBindingProjectContext): VueComponentGraphCache {
@@ -37,18 +61,42 @@ function refreshComponentGraphCache(options: VueI18nOptions, scopeOf: ((root: st
   const paths = ctx.sourcePaths()
   const project = projectOf(ctx.config)
   if (!cache.graph || !canReuseVueComponentGraph(cache.graph, paths, ctx.text, allBlocksGlobal, project.importConfig, project.globalComponents, project.globalRegistryComplete)) {
-    cache.graph = buildVueComponentGraph({
+    const previous = cache.graph
+    const graph = buildVueComponentGraph({
       paths,
       text: ctx.text,
       allBlocksGlobal,
       importConfig: project.importConfig,
       globalComponents: project.globalComponents,
       globalRegistryComplete: project.globalRegistryComplete,
-      previous: cache.graph,
+      previous,
     })
-    cache.signature = cache.graph === undefined
-      ? undefined
-      : vueComponentGraphSignature(cache.graph)
+    const config = {
+      allBlocksGlobal,
+      importConfig: project.importConfig,
+      globalComponents: project.globalComponents,
+      globalRegistryComplete: project.globalRegistryComplete,
+    }
+    if (graph === undefined) {
+      cache.token = undefined
+    }
+    else {
+      const changed = previous !== undefined && (
+        cache.config === undefined
+        || cache.config.allBlocksGlobal !== config.allBlocksGlobal
+        || cache.config.importConfig !== config.importConfig
+        || cache.config.globalComponents !== config.globalComponents
+        || cache.config.globalRegistryComplete !== config.globalRegistryComplete
+        || hasAddedEdge(previous, graph)
+        || potentialStatusChanged(previous, graph)
+      )
+      if (cache.token === undefined)
+        cache.token = '0'
+      else if (changed)
+        cache.token = String(Number(cache.token) + 1)
+    }
+    cache.graph = graph
+    cache.config = config
   }
   return cache
 }
@@ -387,21 +435,26 @@ export function vueI18nPlugins(
     {
       name: 'x18n:vue-i18n-component-scope',
       usageRevision(ctx) {
-        return refreshComponentGraphCache(options, scopeOf, projectOf, ctx).signature
+        return refreshComponentGraphCache(options, scopeOf, projectOf, ctx).token
       },
       bindUsage(candidate, ctx) {
         if (candidate.layerOption !== 'parent')
           return undefined
         const cache = componentGraphCache(ctx)
         const graph = cache.graph ?? refreshComponentGraphCache(options, scopeOf, projectOf, ctx).graph
-        const target = graph
-          ? resolveParentScope(graph, ctx.path)
+        const resolution = graph
+          ? resolveParentScopeWithDependencies(graph, ctx.path)
           : undefined
+        const target = resolution?.target
+        const dependencies = resolution?.dependencies.length
+          ? { dependencies: resolution.dependencies }
+          : {}
         return target === undefined
-          ? { layer: 'global' }
+          ? { layer: 'global', ...dependencies }
           : {
               layer: 'file',
               file: target,
+              ...dependencies,
             }
       },
     },

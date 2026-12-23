@@ -1603,6 +1603,7 @@ export interface Usage {
 export interface UsageBinding {
   readonly layer?: MessageLayer | undefined;
   readonly file?: string | undefined;
+  readonly dependencies?: readonly string[] | undefined;
 }
 export interface UsageBindingContext {
   readonly path: string;

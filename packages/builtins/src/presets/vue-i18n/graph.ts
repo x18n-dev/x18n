@@ -47,7 +47,7 @@ function walkNode(value: unknown, visit: (node: Node) => void): void {
   for (const key in value) {
     if (key === 'loc' || key === 'range' || key === 'start' || key === 'end' || key === 'type')
       continue
-    walkNode(Reflect.get(value, key), visit)
+    walkNode((value as Node & Record<string, unknown>)[key], visit)
   }
 }
 
@@ -252,17 +252,40 @@ export interface VueComponentGraph {
   readonly potentialTargets: ReadonlySet<string>
 }
 
-function resolveImport(from: string, source: string, paths: ReadonlySet<string>, importConfig: VueImportConfig): { readonly target?: string, readonly matched: boolean } {
+function resolveImport(from: string, source: string, paths: ReadonlySet<string>, importConfig: VueImportConfig): { readonly target?: string, readonly matched: boolean, readonly candidates: readonly string[] } {
   const { bases, matched } = importBases(from, source, importConfig)
+  const candidates = new Set<string>()
   for (const base of bases) {
-    if (paths.has(base))
-      return { target: base, matched }
-    if (!base.endsWith('.vue') && paths.has(`${base}.vue`))
-      return { target: `${base}.vue`, matched }
-    if (paths.has(`${base}/index.vue`))
-      return { target: `${base}/index.vue`, matched }
+    candidates.add(base)
+    if (!base.endsWith('.vue'))
+      candidates.add(`${base}.vue`)
+    candidates.add(`${base}/index.vue`)
+    if (paths.has(base)) {
+      return {
+        target: base,
+        matched,
+        candidates: [...candidates],
+      }
+    }
+    if (!base.endsWith('.vue') && paths.has(`${base}.vue`)) {
+      return {
+        target: `${base}.vue`,
+        matched,
+        candidates: [...candidates],
+      }
+    }
+    if (paths.has(`${base}/index.vue`)) {
+      return {
+        target: `${base}/index.vue`,
+        matched,
+        candidates: [...candidates],
+      }
+    }
   }
-  return { matched }
+  return {
+    matched,
+    candidates: [...candidates],
+  }
 }
 
 function optionsObjectOf(program: Program): ObjectExpression | undefined {
@@ -284,7 +307,7 @@ function optionsObjectOf(program: Program): ObjectExpression | undefined {
   return undefined
 }
 
-function defaultImportsOf(program: Program, path: string, paths: ReadonlySet<string>, importConfig: VueImportConfig, complete: { value: boolean }): Map<string, string> {
+function defaultImportsOf(program: Program, path: string, paths: ReadonlySet<string>, importConfig: VueImportConfig, complete: { value: boolean }, importDependencies: Set<string>): Map<string, string> {
   const imports = new Map<string, string>()
   for (const statement of program.body) {
     if (statement.type !== 'ImportDeclaration' || typeof statement.source.value !== 'string')
@@ -297,6 +320,8 @@ function defaultImportsOf(program: Program, path: string, paths: ReadonlySet<str
     const component = resolved.target !== undefined || source.endsWith('.vue') || source.includes('.vue/')
     if (!component)
       continue
+    for (const candidate of resolved.candidates)
+      importDependencies.add(candidate)
     for (const specifier of statement.specifiers) {
       if (specifier.type !== 'ImportDefaultSpecifier')
         continue
@@ -402,6 +427,7 @@ interface CachedComponent {
   readonly edges: readonly (readonly [parent: string, child: string])[]
   readonly complete: boolean
   readonly potentialTargets: readonly string[] | 'all'
+  readonly importDependencies: readonly string[]
 }
 
 interface GraphCache {
@@ -694,6 +720,7 @@ function fastHasLocalBlock(text: string, allBlocksGlobal: boolean): boolean | un
 interface FastScript {
   readonly scopes: readonly ComposerScope[]
   readonly imports: ReadonlyMap<string, string>
+  readonly importDependencies: readonly string[]
 }
 
 function fastScript(path: string, content: string, hasLocalBlock: boolean, paths: ReadonlySet<string>, importConfig: VueImportConfig): FastScript | undefined {
@@ -701,6 +728,7 @@ function fastScript(path: string, content: string, hasLocalBlock: boolean, paths
     return undefined
   const scopes: ComposerScope[] = []
   const imports = new Map<string, string>()
+  const importDependencies = new Set<string>()
   let calls = 0
   let importLines = 0
   for (const rawLine of content.split('\n')) {
@@ -709,10 +737,12 @@ function fastScript(path: string, content: string, hasLocalBlock: boolean, paths
       continue
     const importMatch = /^import\s+([A-Za-z_$][\w$]*)\s+from\s+['"]([^'"]+\.vue)['"]$/.exec(line)
     if (importMatch) {
-      const { target } = resolveImport(path, importMatch[2]!, paths, importConfig)
-      if (!target)
+      const resolved = resolveImport(path, importMatch[2]!, paths, importConfig)
+      if (!resolved.target)
         return undefined
-      imports.set(importMatch[1]!, target)
+      imports.set(importMatch[1]!, resolved.target)
+      for (const candidate of resolved.candidates)
+        importDependencies.add(candidate)
       importLines++
       continue
     }
@@ -733,7 +763,11 @@ function fastScript(path: string, content: string, hasLocalBlock: boolean, paths
     return undefined
   if ((content.match(/\buseI18n\b/g) ?? []).length !== calls)
     return undefined
-  return { scopes, imports }
+  return {
+    scopes,
+    imports,
+    importDependencies: [...importDependencies],
+  }
 }
 
 /** Fast path for simple SFCs without complex scripts, render helpers or unsupported template syntax. */
@@ -766,6 +800,7 @@ function fastComponent(path: string, text: string, state: GraphBuildState): Cach
     : {
         scopes: [],
         imports: new Map<string, string>(),
+        importDependencies: [],
       }
   if (!parsed)
     return undefined
@@ -792,6 +827,7 @@ function fastComponent(path: string, text: string, state: GraphBuildState): Cach
     edges: templateScan.edges,
     complete: templateScan.complete,
     potentialTargets: [],
+    importDependencies: parsed.importDependencies,
   }
 }
 
@@ -858,8 +894,9 @@ function parseComponent(path: string, text: string, state: GraphBuildState): Cac
   })), state.allBlocksGlobal)
   const behavior = analyzePrograms(programs, localBlock)
   const imports = new Map<string, string>()
+  const importDependencies = new Set<string>()
   for (const program of programs) {
-    for (const [name, target] of defaultImportsOf(program, path, state.paths, state.importConfig, complete))
+    for (const [name, target] of defaultImportsOf(program, path, state.paths, state.importConfig, complete, importDependencies))
       imports.set(name, target)
   }
   const localRegistered = registrationMap(programs, sfc.scripts.some(script => script.setup), imports, complete)
@@ -876,6 +913,7 @@ function parseComponent(path: string, text: string, state: GraphBuildState): Cac
     edges: collected.edges,
     complete: complete.value,
     potentialTargets,
+    importDependencies: [...importDependencies],
   }
 }
 
@@ -1042,36 +1080,19 @@ export function canReuseVueComponentGraph(
   return true
 }
 
-/** A stable signature of the graph structure and component behavior, ignoring SFC block content. */
-export function vueComponentGraphSignature(graph: VueComponentGraph): string {
-  const components = [
-    ...graph.components.entries(),
-  ]
-    .sort(([a], [b]) => a < b
-      ? -1
-      : a > b
-        ? 1
-        : 0)
-    .map(([path, node]) => `${path}:${node.registersLocal
-      ? 1
-      : 0}${node.composerUnknown
-      ? 1
-      : 0}${node.complete
-      ? 1
-      : 0}`)
-  const parents = [
-    ...graph.parents.entries(),
-  ]
-    .sort(([a], [b]) => a < b
-      ? -1
-      : a > b
-        ? 1
-        : 0)
-    .map(([child, list]) => `${child}<-${[...list].sort().join(',')}`)
-  return `${components.join('|')}|${parents.join('|')}|${[...graph.potentialTargets].sort().join(',')}`
+interface ParentScopeResolution {
+  readonly target: string | undefined
+  readonly dependencies: readonly string[]
 }
 
-function ancestorTargets(graph: VueComponentGraph, path: string, visited: ReadonlySet<string>): Set<string | null> | undefined {
+function addImportDependencies(graph: VueComponentGraph, path: string, dependencies: Set<string>): void {
+  for (const dependency of graphCaches.get(graph)?.entries.get(path)?.importDependencies ?? [])
+    dependencies.add(dependency)
+}
+
+function ancestorTargets(graph: VueComponentGraph, path: string, visited: ReadonlySet<string>, dependencies: Set<string>): Set<string | null> | undefined {
+  dependencies.add(path)
+  addImportDependencies(graph, path, dependencies)
   if (visited.has(path))
     return undefined
   const component = graph.components.get(path)
@@ -1086,7 +1107,7 @@ function ancestorTargets(graph: VueComponentGraph, path: string, visited: Readon
   nextVisited.add(path)
   const out = new Set<string | null>()
   for (const parent of parents) {
-    const targets = ancestorTargets(graph, parent, nextVisited)
+    const targets = ancestorTargets(graph, parent, nextVisited, dependencies)
     if (!targets)
       return undefined
     for (const target of targets)
@@ -1095,42 +1116,64 @@ function ancestorTargets(graph: VueComponentGraph, path: string, visited: Readon
   return out
 }
 
-const parentScopeCache = new WeakMap<VueComponentGraph, Map<string, string | undefined>>()
+const parentScopeCache = new WeakMap<VueComponentGraph, Map<string, ParentScopeResolution>>()
 
-/** The file layer host a `useScope: 'parent'` call in `path` reads, or undefined when the graph leaves it to the global layer. */
-export function resolveParentScope(graph: VueComponentGraph, path: string): string | undefined {
+/** The file layer host a `useScope: 'parent'` call in `path` reads, and the component files whose graph entries the lookup consulted. */
+export function resolveParentScopeWithDependencies(graph: VueComponentGraph, path: string): ParentScopeResolution {
   let cache = parentScopeCache.get(graph)
   if (!cache) {
     cache = new Map()
     parentScopeCache.set(graph, cache)
   }
-  if (cache.has(path))
-    return cache.get(path)
+  const cached = cache.get(path)
+  if (cached)
+    return cached
   const result = resolveParentScopeUncached(graph, path)
   cache.set(path, result)
   return result
 }
 
-function resolveParentScopeUncached(graph: VueComponentGraph, path: string): string | undefined {
+function resolveParentScopeUncached(graph: VueComponentGraph, path: string): ParentScopeResolution {
+  const dependencies = new Set<string>()
   if (graph.potentialTargets.has(path))
-    return undefined
+    return { target: undefined, dependencies: [] }
+  addImportDependencies(graph, path, dependencies)
   const component = graph.components.get(path)
-  if (!component || !component.complete || component.composerUnknown)
-    return undefined
+  if (!component || !component.complete || component.composerUnknown) {
+    return {
+      target: undefined,
+      dependencies: [...dependencies].sort(),
+    }
+  }
   const parents = graph.parents.get(path)
-  if (!parents || parents.size === 0)
-    return undefined
+  if (!parents || parents.size === 0) {
+    return {
+      target: undefined,
+      dependencies: [...dependencies].sort(),
+    }
+  }
   const visited = new Set([path])
   const targets = new Set<string | null>()
   for (const parent of parents) {
-    const result = ancestorTargets(graph, parent, visited)
-    if (!result)
-      return undefined
+    const result = ancestorTargets(graph, parent, visited, dependencies)
+    if (!result) {
+      return {
+        target: undefined,
+        dependencies: [...dependencies].sort(),
+      }
+    }
     for (const target of result)
       targets.add(target)
   }
-  if (targets.size !== 1)
-    return undefined
+  if (targets.size !== 1) {
+    return {
+      target: undefined,
+      dependencies: [...dependencies].sort(),
+    }
+  }
   const [target] = targets
-  return target ?? undefined
+  return {
+    target: target ?? undefined,
+    dependencies: [...dependencies].sort(),
+  }
 }

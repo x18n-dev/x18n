@@ -4,7 +4,7 @@ import type { FileLayer } from '../resource-hosts'
 import type { KeySeparator } from '../types/config'
 import type { FileEvent, Host } from '../types/host'
 import type { CallBinding, Diagnostic, KeyString, LocaleCode, LocaleInfo, Message, MessageLayer, MessageLeaf, MessageNode, MessageTree, NodeRange, Resource, ResourceId, TextRange, Usage } from '../types/model'
-import type { FinderCache, FinderContext, HardString, HistoryContext, KeyFile, ParseResult, ResolutionQuery, ResolutionStep, ScanResult, SourceFile } from '../types/plugin'
+import type { FinderCache, FinderContext, HardString, HistoryContext, KeyFile, ParseResult, ResolutionQuery, ResolutionStep, ScanResult, SourceFile, UsageBinder, UsageBindingContext, UsageCandidate } from '../types/plugin'
 import type { Analysis, KeyInfo, KeyTarget, Project, ProjectChange, ProjectExplanation, ResourceNode, SearchMatch, SearchOptions, SourceKeyBinding, UsageMatch } from '../types/project'
 import type { MachineRecord, ReviewData, ReviewFilter, ReviewThread } from '../types/review'
 import type { ResourceState } from './analysis'
@@ -327,6 +327,54 @@ function insertSortedUsage(list: Usage[], usage: Usage): void {
   list.splice(lo, 0, usage)
 }
 
+interface BoundUsageCandidate {
+  readonly bound: UsageCandidate
+  readonly host: string | undefined
+  readonly projectDependent: boolean
+}
+
+function addUsageDependencies(targets: Set<string>, dependencies: readonly string[] | undefined, path: string): void {
+  if (dependencies === undefined)
+    return
+  for (const dependency of dependencies) {
+    if (dependency !== path)
+      targets.add(dependency)
+  }
+}
+
+function bindUsageCandidate(
+  candidate: UsageCandidate,
+  path: string,
+  binders: readonly UsageBinder[],
+  context: UsageBindingContext | undefined,
+  fileTargets: Set<string>,
+): BoundUsageCandidate {
+  let bound = candidate
+  let host: string | undefined
+  let projectDependent = false
+  if (context === undefined)
+    return { bound, host, projectDependent }
+  for (const binder of binders) {
+    const binding = binder(bound, context)
+    if (binding === undefined)
+      continue
+    const { file, dependencies, ...rest } = binding
+    bound = {
+      ...bound,
+      ...rest,
+    }
+    if (binding.layer === 'global')
+      host = undefined
+    else if ('file' in binding)
+      host = file
+    projectDependent = true
+    if (binding.layer === 'file' && file !== undefined && file !== path)
+      fileTargets.add(file)
+    addUsageDependencies(fileTargets, dependencies, path)
+  }
+  return { bound, host, projectDependent }
+}
+
 export function createProject(options: CreateProjectOptions): Project {
   const { host, setup } = options
   const { config, registry } = setup
@@ -370,6 +418,7 @@ export function createProject(options: CreateProjectOptions): Project {
   /** Resource paths whose message ranges may have shifted, for refreshing auto-located diagnostics. */
   let changedResourcePaths: 'all' | Set<string> | undefined = 'all'
   let resolved = new WeakMap<FileState, Usage[]>()
+  const usageKeyDependents = new WeakSet<FileState>()
   /** Source files whose bindings depend on project data from a usage binder, so a project revision change re-resolves them. */
   const projectDependents = new Set<string>()
   /** Source files whose bindings depend on another file-layer target, keyed by that target. */
@@ -1261,16 +1310,40 @@ export function createProject(options: CreateProjectOptions): Project {
     return { order, pending }
   }
 
+  function preserveUsageCacheOnGlobalResourceChange(): void {
+    for (const state of files.values()) {
+      if (usageKeyDependents.has(state))
+        resolved.delete(state)
+    }
+    resolver = createUsageResolver(config, namespaced, normalizers)
+    resourceIndex = undefined
+    usageIndex = undefined
+    invalidateReach('all')
+    markDirtyResourceKeys('all')
+    markDirtyUsageFiles('all')
+    markChangedResourcePaths('all')
+  }
+
+  function resetUsageAfterFullResourceChange(): void {
+    resolver = createUsageResolver(config, namespaced, normalizers)
+    resolved = new WeakMap()
+    resourceIndex = undefined
+    usageIndex = undefined
+    invalidateReach('all')
+    markDirtyResourceKeys('all')
+    markDirtyUsageFiles('all')
+    markChangedResourcePaths('all')
+  }
+
   function applyResourcePatch(
     initialKind: ResourceChangeKind,
     priorIndex: ResourceIndex | undefined,
     changedOld: readonly ResourceState[],
     changedNew: readonly ResourceState[],
     next: ReadonlyMap<string, ResourceState>,
+    globalOnly: boolean,
   ): { readonly kind: ResourceChangeKind, readonly keySetChanged: boolean } {
-    let kind = initialKind
-    let keySetChanged = true
-    if (kind === 'global' && priorIndex !== undefined) {
+    if (initialKind === 'global' && priorIndex !== undefined) {
       const patched = patchGlobalResourceIndex(priorIndex, changedOld, next)
       if (patched) {
         resourceIndex = patched.index
@@ -1278,9 +1351,8 @@ export function createProject(options: CreateProjectOptions): Project {
         markChangedResourcePaths(patched.changedPaths)
         return { kind: 'global', keySetChanged: false }
       }
-      kind = 'full'
     }
-    else if (kind === 'block' && priorIndex !== undefined) {
+    if (initialKind === 'block' && priorIndex !== undefined) {
       const hosts = new Set([
         ...changedOld.map(state => state.resource.path),
         ...changedNew.map(state => state.resource.path),
@@ -1297,19 +1369,12 @@ export function createProject(options: CreateProjectOptions): Project {
       markChangedResourcePaths(hosts)
       return { kind: 'block', keySetChanged: !patched.keySetUnchanged }
     }
-    else {
-      kind = 'full'
+    if (globalOnly) {
+      preserveUsageCacheOnGlobalResourceChange()
+      return { kind: 'full', keySetChanged: true }
     }
-    resolver = createUsageResolver(config, namespaced, normalizers)
-    resolved = new WeakMap()
-    resourceIndex = undefined
-    usageIndex = undefined
-    invalidateReach('all')
-    markDirtyResourceKeys('all')
-    markDirtyUsageFiles('all')
-    markChangedResourcePaths('all')
-    keySetChanged = true
-    return { kind, keySetChanged }
+    resetUsageAfterFullResourceChange()
+    return { kind: 'full', keySetChanged: true }
   }
 
   async function loadResources(candidates: readonly Candidate[], reread: ReadonlySet<string> | 'all'): Promise<ResourceChangeKind> {
@@ -1370,7 +1435,12 @@ export function createProject(options: CreateProjectOptions): Project {
     const initialKind: ResourceChangeKind = sameLocaleSetup(previousNamespaced, previousLocale, previousLocales, previousFallbacks)
       ? change.kind
       : 'full'
-    const { kind, keySetChanged } = applyResourcePatch(initialKind, priorIndex, change.changedOld, change.changedNew, next)
+    const globalOnly = previousNamespaced === namespaced
+      && previousLocale === sourceLocale
+      && (change.changedOld.length > 0 || change.changedNew.length > 0)
+      && change.changedOld.every(state => state.resource.layer === 'global')
+      && change.changedNew.every(state => state.resource.layer === 'global')
+    const { kind, keySetChanged } = applyResourcePatch(initialKind, priorIndex, change.changedOld, change.changedNew, next, globalOnly)
     if (keySetChanged)
       resourceKeySetRevision++
     resourceRevision++
@@ -1987,33 +2057,19 @@ export function createProject(options: CreateProjectOptions): Project {
             sourcePaths: () => getSortedFilePaths(),
           }
       let projectDependent = false
+      let checkedIndex = false
       const fileTargets = new Set<string>()
       list = state.result.usages.map((candidate) => {
-        let bound = candidate
-        let host: string | undefined
-        if (bindingContext !== undefined) {
-          for (const binder of usageBinders) {
-            const binding = binder(bound, bindingContext)
-            if (binding === undefined)
-              continue
-            const { file, ...rest } = binding
-            bound = {
-              ...bound,
-              ...rest,
-            }
-            if (binding.layer === 'global')
-              host = undefined
-            else if ('file' in binding)
-              host = file
-            projectDependent = true
-            if (binding.layer === 'file' && file !== undefined && file !== path)
-              fileTargets.add(file)
-          }
-        }
+        const applied = bindUsageCandidate(candidate, path, usageBinders, bindingContext, fileTargets)
+        const { bound, host } = applied
+        projectDependent ||= applied.projectDependent
         const target = bound.layer === 'file'
           ? host ?? path
           : undefined
-        const usage = resolver.resolve(bound, scopes, path, 'scanner', key => hasIndexedKey(key, target), host)
+        const usage = resolver.resolve(bound, scopes, path, 'scanner', (key) => {
+          checkedIndex = true
+          return hasIndexedKey(key, target)
+        }, host)
         // A call reads its own file only where that file holds a message of its own; without one it reads the shared messages.
         const ownsLayer = usage.layer === 'file' && resIdx().files.has(usage.file ?? path)
         const resolvedUsage = usage.layer === 'file' && !ownsLayer
@@ -2028,6 +2084,10 @@ export function createProject(options: CreateProjectOptions): Project {
           binding: callBindingOf(resolvedUsage),
         }
       })
+      if (checkedIndex)
+        usageKeyDependents.add(state)
+      else
+        usageKeyDependents.delete(state)
       setUsageDependencies(path, fileTargets, projectDependent)
       resolved.set(state, list)
     }
