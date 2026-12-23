@@ -4,6 +4,7 @@ import { fluentReactAdapter } from './fluent-react'
 import { fluentVueAdapter } from './fluent-vue'
 import { gravityUiAdapter } from './gravity-ui'
 import { i18nextAdapter } from './i18next'
+import { formatjsIntlAdapter } from './intl-base'
 import { laravelVueI18nAdapter } from './laravel-vue-i18n'
 import { linguiAdapter } from './lingui'
 import { nextInternationalAdapter } from './next-international'
@@ -29,8 +30,8 @@ export const adapters: readonly RuntimeAdapter[] = [
   nextInternationalAdapter,
   nextIntlAdapter,
   reactIntlAdapter,
-  aliasPreset(reactIntlAdapter, 'ember-intl'),
-  aliasPreset(reactIntlAdapter, 'adonisjs'),
+  aliasPreset(formatjsIntlAdapter, 'ember-intl'),
+  aliasPreset(formatjsIntlAdapter, 'adonisjs'),
   svelteI18nAdapter,
   linguiAdapter,
   fluentVueAdapter,

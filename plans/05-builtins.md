@@ -122,7 +122,7 @@ The conformance suite in `test/conformance/` checks a preset's message and looku
 | `react-i18next` | `react-i18next` (engine from `i18next`) | 18 | Real `I18nextProvider`, `useTranslation`, `Trans` and nested `defaultNS` |
 | `svelte-i18next`, `angular-i18next` | `i18next` | 27 | Alias: base i18next engine only; Svelte and Angular bindings, providers and templates are not covered |
 | `next-intl` | `use-intl` | 4 | Real use-intl core; namespace strictness cases |
-| `react-intl` | `@formatjs/intl` (parser from `@formatjs/icu-messageformat-parser`) | 6 | Real ICU engine; React provider scope is not covered |
+| `react-intl` | `react-intl` (engine from `@formatjs/intl`) | 13 | Real ICU engine; `IntlProvider`, `useIntl`, `FormattedMessage` and nested provider context |
 | `ember-intl`, `adonisjs` | `@formatjs/intl` | 6 | Alias: shared ICU engine only; Ember/AdonisJS bindings and providers are not covered |
 | `svelte-i18n` | `svelte-i18n` (parser from `intl-messageformat` 10) | 4 | Real runtime, async locale loaders, fallback and fresh-module isolation |
 | `lingui` | `@lingui/core` (parser from `@messageformat/parser`) | 6 | Real runtime message engine; no namespace/scope layer |
@@ -132,7 +132,7 @@ The conformance suite in `test/conformance/` checks a preset's message and looku
 | `gravity-ui-i18n` | `@gravity-ui/i18n` | 1 | Real engine message syntax; keyset and fallback cases |
 | `vscode-extension` | `@vscode/l10n` | 0 | Real bundle formatting; configured-bundle/process scope only |
 | `nuxt-i18n-micro` | `@i18n-micro/core` | 2 | Real storage engine with locale fallback and route/index chunks |
-| `next-international` | `next-international` | 1 | Real flat locale runtime; scope, plural and fallback cases; React provider and request locale are not covered |
+| `next-international` | `next-international` | 1 | Real flat locale runtime; scope, plural and fallback cases; React provider and middleware request locale |
 | `typesafe-i18n` | `typesafe-i18n` | 5 | Real runtime; namespace paths, typed placeholders and missing locale fallback; generated app adapters and async loading are not covered |
 | `laravel-vue-i18n` | `laravel-vue-i18n` | 2 | Real runtime engine; slash/dot keys, colon placeholders and fallback maps; Vite/Mix PHP compilation and reactive loading are not covered |
 | `angular-localize` | `@angular/localize` | 22 | Real `$localize` message table and computed ids; Angular template compiler, XLIFF extraction and custom/legacy message-id metadata are not covered |

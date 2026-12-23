@@ -327,8 +327,8 @@ Surveyed on 2026-12-16 from package source and documentation (evidence level 1).
 | Ownership | Messages belong to a locale module's flat map; the provider/server config supplies the active content and fallback map. |
 | Static readability | Literal scoped key and scope argument are readable. Provider locale/loading, server request locale and dynamic scope arguments are runtime state. |
 | Write behavior | Writes update flat locale modules; plural forms are keys with `#` suffixes, not nested plural objects; no block insertion. |
-| API consequence | Scope is a string prefix on flat keys, not a namespace tree. `#` plural suffixes, the fixed `#zero` rule and the scoped `#other` fallback bug need preset-derived-key handling and divergence tracking. |
-| Evidence | `next-international` 1.3.1 `dist/index.js` (`flattenLocale`, `createT`, `createScopedUsei18n`, `createI18nProvider`) and `dist/app/server/index.js` (`createI18nServer`, `getI18n`, `getScopedI18n`); current next-international preset. |
+| API consequence | Scope is a string prefix on flat keys, not a namespace tree. `#` plural suffixes, the fixed `#zero` rule and the scoped `#other` fallback bug need preset-derived-key handling and divergence tracking. Conformance covers `I18nProviderClient` rendering and middleware locale selection from path, cookie and `Accept-Language`. |
+| Evidence | `next-international` 1.3.1 `dist/index.js` (`flattenLocale`, `createT`, `createScopedUsei18n`, `createI18nProvider`), `dist/app/client/index.js` (`createI18nClient`, `I18nProviderClient`), `dist/app/middleware/index.js` (`createI18nMiddleware`) and `dist/app/server/index.js` (`createI18nServer`, `getI18n`, `getScopedI18n`); current next-international preset and `test/conformance/additional-runtimes.test.ts`. |
 
 ### nuxt-i18n-micro 4.1.5 (@i18n-micro/core 2.1.0)
 
@@ -362,7 +362,7 @@ Surveyed on 2026-12-16 from package source and documentation (evidence level 1).
 | API consequence | Keyset is a namespace-like container mapped by the preset to key prefix data. Zero-priority plural, `fallbackLang` and `$t{keyset::key}` nesting are preset rules/divergences. Keyset lookup, nesting and zero-priority cases are covered by `test/conformance/keysets.test.ts` and `test/conformance/cases/gravity-ui.test.ts`; the missing-`other` fallback to `many`/`few` remains in [#230](https://github.com/x18n-dev/x18n/issues/230). |
 | Evidence | `@gravity-ui/i18n` 1.8.0 `build/esm/index.js` (`I18N`, `registerKeyset(s)`, `i18n`, `keyset`, `has`, `fallbackLang`, `I18NTranslation`, `replaceTranslationsInheritance`), `build/esm/plural/general.js` (`getPluralViaIntl`), `README.md`; current preset and conformance adapter. |
 
-### react-intl 12.2.3 (@formatjs/intl 6.2.1)
+### react-intl 13.0.0 (@formatjs/intl 6.2.3)
 
 | Field | Finding |
 | --- | --- |
@@ -375,8 +375,8 @@ Surveyed on 2026-12-16 from package source and documentation (evidence level 1).
 | Ownership | The provider owns the messages map; the same id can differ in two provider subtrees. There is no `src` block ownership. |
 | Static readability | Literal `id`/`defaultMessage` are readable. Provider messages/locale and dynamic ids are tree- or runtime-dependent. Dot-separated ids are literal characters, not nested paths. |
 | Write behavior | Writes go to flat locale message files or JS maps; no block insertion. |
-| API consequence | The preset must treat keys as flat (key separator off or literal) and provider context as a tree-dependent divergence. No namespace or component-layer concept is needed. |
-| Evidence | `react-intl` 12.2.3 `index.js` (`IntlProviderImpl`, `FormattedMessage`, `formatMessage`); `@formatjs/intl` 6.2.1; current react-intl preset and conformance adapter. |
+| API consequence | The preset must treat keys as flat (key separator off or literal) and provider context as a tree-dependent divergence. No namespace or component-layer concept is needed. Conformance covers the real `IntlProvider`, `useIntl`, `FormattedMessage` and nested provider context. |
+| Evidence | `react-intl` 13.0.0 `index.js` (`IntlProviderImpl`, `FormattedMessage`, `formatMessage`); `@formatjs/intl` 6.2.3; current react-intl preset and `test/conformance/cases/react-intl.test.ts`. |
 
 ## Phase 3 results: framework and namespace containers
 

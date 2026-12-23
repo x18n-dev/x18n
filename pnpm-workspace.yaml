@@ -194,6 +194,7 @@ catalogs:
     react: 19.3.1
     react-dom: 19.3.1
     react-i18next: 18.0.4
+    react-intl: 13.0.0
     svelte-i18n: 4.0.1
     typesafe-i18n: 5.27.1
     use-intl: 4.16.2
