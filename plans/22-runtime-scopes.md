@@ -282,7 +282,7 @@ Surveyed on 2026-12-16 from package source and documentation (evidence level 1).
 | API consequence | Namespaces and their separator/default/fallback belong to core capabilities with preset data. Instance isolation and async loading are runtime concerns, not message layers. |
 | Evidence | `i18next` 27.2.13 `dist/esm/i18next.js` (`extractFromKey`, `resolve`, `getFixedT`, `ResourceStore`); existing i18next conformance adapter. |
 
-### react-i18next 18.0.3
+### react-i18next 18.0.4
 
 | Field | Finding |
 | --- | --- |
@@ -295,8 +295,8 @@ Surveyed on 2026-12-16 from package source and documentation (evidence level 1).
 | Ownership | Messages belong to the i18next instance's language/namespace resources; a provider can switch the instance or `defaultNS` for its subtree. |
 | Static readability | Literal hook/props/HOC options are readable. Provider instance/defaultNS and dynamically computed options require the component tree or runtime state. |
 | Write behavior | Writes to namespace resources; no block insertion. |
-| API consequence | Namespace selection is preset/call data and `keyPrefix` is a prefix binding. Provider instance/defaultNS changes are a tree-dependent divergence, not a new message layer. |
-| Evidence | `react-i18next` 18.0.3 `react-i18next.js` (`useTranslation`, `getFixedT`, `I18nextProvider`, `withTranslation`); current react-i18next preset. |
+| API consequence | Namespace selection is preset/call data and `keyPrefix` is a prefix binding. Provider instance/defaultNS changes are a tree-dependent divergence, not a new message layer. Conformance covers the real `I18nextProvider`, `useTranslation`, `Trans` and nested `defaultNS`. |
+| Evidence | `react-i18next` 18.0.4 `dist/es/useTranslation.js`, `Trans.js`, `I18nextProvider.js`, `withTranslation.js`; current react-i18next preset and `test/conformance/cases/react-i18next.test.ts`. |
 
 ### next-intl 4.17.3 (use-intl 4.16.2 core)
 
