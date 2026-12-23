@@ -51,6 +51,8 @@ Plugins and presets that a module exports load in Node only. A plugin can set `r
 
 Each plugin has a `name`. Names are unique, and the built-in plugins use the `x18n:` prefix. Each capability has an `id`, unique within its kind. Two capabilities with the same id stop the load with [X18N1002](/errors/x18n1002), unless the later one sets `override: true`.
 
-The `x18n:` prefix is reserved for built-in check ids. New built-in checks use it, for example `x18n:required-locales`. The built-in checks that shipped before this rule keep their bare ids such as `missing-key`, and those ids are reserved too. Third-party plugins should prefix their check ids with the plugin name, for example `acme:no-todo`.
+The `x18n:` prefix is reserved for built-in capability ids of every kind: checks (`x18n:missing-key`), formats (`x18n:json`), scanners (`x18n:js`), locale finders (`x18n:pattern`), extractors, reporters (`x18n:pretty`), placeholder syntaxes (`x18n:icu`), literal syntaxes, review stores, translators and history providers. Third-party plugins should prefix their capability ids with the plugin name, for example `acme:no-todo`.
 
-This is a convention, not a load-time check. `override: true` remains the explicit way to replace a built-in check. The remaining built-in checks will take the prefix in 1.0.
+This is a convention, not a load-time check for every kind. Where a kind enforces unique ids, `override: true` remains the explicit way to replace a built-in capability.
+
+During 1.x, x18n still accepts legacy bare built-in ids in config and CLI flags. It maps them to their `x18n:` ids and prints a deprecation warning. An exact plugin id always wins, so a plugin named `missing-key` still resolves to the plugin. The old ids are not registered as capability aliases, and the mapping is removed in 2.0. Run `x18n migrate builtin-ids` to rewrite JSON and YAML configs; TypeScript and JavaScript configs are reported for manual update.

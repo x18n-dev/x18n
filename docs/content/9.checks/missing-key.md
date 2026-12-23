@@ -1,5 +1,5 @@
 ---
-title: 'missing-key'
+title: 'x18n:missing-key'
 description: 'A usage whose key is not defined in the source locale.'
 ---
 
@@ -22,12 +22,12 @@ import { defineConfig } from '@x18n/core'
 
 export default defineConfig({
   checks: {
-    'missing-key': 'off',
+    'x18n:missing-key': 'off',
   },
 })
 ```
 
-`x18n check --only missing-key` runs this check alone. `x18n check --skip missing-key` skips it for one run.
+`x18n check --only x18n:missing-key` runs this check alone. `x18n check --skip x18n:missing-key` skips it for one run.
 
 ## Source
 

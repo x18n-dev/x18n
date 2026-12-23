@@ -1,5 +1,5 @@
 ---
-title: 'redundant-translation'
+title: 'x18n:redundant-translation'
 description: 'A message in a locale with a fallback that equals the message it falls back to, so it can be removed.'
 ---
 
@@ -20,12 +20,12 @@ import { defineConfig } from '@x18n/core'
 
 export default defineConfig({
   checks: {
-    'redundant-translation': 'off',
+    'x18n:redundant-translation': 'off',
   },
 })
 ```
 
-`x18n check --only redundant-translation` runs this check alone. `x18n check --skip redundant-translation` skips it for one run.
+`x18n check --only x18n:redundant-translation` runs this check alone. `x18n check --skip x18n:redundant-translation` skips it for one run.
 
 ## Source
 

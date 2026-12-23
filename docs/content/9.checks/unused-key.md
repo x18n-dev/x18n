@@ -1,5 +1,5 @@
 ---
-title: 'unused-key'
+title: 'x18n:unused-key'
 description: 'A key with no usage, after keysInUse, derived keys and dynamic prefixes.'
 ---
 
@@ -28,12 +28,12 @@ import { defineConfig } from '@x18n/core'
 
 export default defineConfig({
   checks: {
-    'unused-key': 'off',
+    'x18n:unused-key': 'off',
   },
 })
 ```
 
-`x18n check --only unused-key` runs this check alone. `x18n check --skip unused-key` skips it for one run.
+`x18n check --only x18n:unused-key` runs this check alone. `x18n check --skip x18n:unused-key` skips it for one run.
 
 ## Source
 

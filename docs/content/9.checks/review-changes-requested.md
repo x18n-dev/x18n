@@ -1,5 +1,5 @@
 ---
-title: 'review-changes-requested'
+title: 'x18n:review-changes-requested'
 description: 'A message with an open "request change" review.'
 ---
 
@@ -20,12 +20,12 @@ import { defineConfig } from '@x18n/core'
 
 export default defineConfig({
   checks: {
-    'review-changes-requested': 'off',
+    'x18n:review-changes-requested': 'off',
   },
 })
 ```
 
-`x18n check --only review-changes-requested` runs this check alone. `x18n check --skip review-changes-requested` skips it for one run.
+`x18n check --only x18n:review-changes-requested` runs this check alone. `x18n check --skip x18n:review-changes-requested` skips it for one run.
 
 ## Source
 

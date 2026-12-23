@@ -22,21 +22,21 @@ Tiers decide the release: tier 1 ships in 1.0 with full parity tests, tier 2 in 
 
 | Id | Extensions | Read | Write | Library | Tier |
 | --- | --- | --- | --- | --- | --- |
-| `json` | json | yes | in place | `jsonc-parser` to read, shared literal editor to write. An array stays an array in the tree and the file. Its items have the keys `list.0`, `list.1`. | 1 |
-| `jsonc` | jsonc | yes | in place | `jsonc-parser` | 1 |
-| `json5` | json5 | yes | in place | `json5` to read, shared literal editor to write | 1 |
-| `yaml` | yml, yaml | yes | in place, keeps comments | `yaml` v2 Document API | 1 |
-| `po` | po, pot | yes | in place | `pofile` or a small own parser | 2 |
-| `properties` | properties | yes | in place | own line-based parser | 2 |
-| `ftl` | ftl | yes | in place | `@fluent/syntax` | 2 |
-| `arb` | arb | yes | in place (json) | json + `@@locale` and `@key` metadata | 2 |
+| `x18n:json` | json | yes | in place | `jsonc-parser` to read, shared literal editor to write. An array stays an array in the tree and the file. Its items have the keys `list.0`, `list.1`. | 1 |
+| `x18n:jsonc` | jsonc | yes | in place | `jsonc-parser` | 1 |
+| `x18n:json5` | json5 | yes | in place | `json5` to read, shared literal editor to write | 1 |
+| `x18n:yaml` | yml, yaml | yes | in place, keeps comments | `yaml` v2 Document API | 1 |
+| `x18n:po` | po, pot | yes | in place | `pofile` or a small own parser | 2 |
+| `x18n:properties` | properties | yes | in place | own line-based parser | 2 |
+| `x18n:ftl` | ftl | yes | in place | `@fluent/syntax` | 2 |
+| `x18n:arb` | arb | yes | in place (json) | json + `@@locale` and `@key` metadata | 2 |
 | `js` / `ts` | js, mjs, cjs, ts, mts | static by default: `export default { ... }`, object literals, `defineX({ ... })` and loaders that only return one, bare or wrapped (`export default () => ({ ... })`, `defineI18nLocale(() => ({ ... }))`); executed with `execute: true` | in place when static; read-only when executed | `oxc-parser` to read, shared literal editor to write | 2 |
-| `php` | php | static `return [ ... ]` arrays | in place | own parser, shared literal editor | 2 |
-| `xliff` | xlf, xliff | yes | in place | small XML parser | 3 |
-| `ini` | ini | yes | in place | own parser | 3 |
-| `strings` | strings (Apple) | yes | in place | own parser | 3 |
-| `android-xml` | xml (`res/values*/strings.xml`) | yes | in place | small XML parser | 3 |
-| `resx` | resx | yes | in place | own parser | 2 |
+| `x18n:php` | php | static `return [ ... ]` arrays | in place | own parser, shared literal editor | 2 |
+| `x18n:xliff` | xlf, xliff | yes | in place | small XML parser | 3 |
+| `x18n:ini` | ini | yes | in place | own parser | 3 |
+| `x18n:strings` | strings (Apple) | yes | in place | own parser | 3 |
+| `x18n:android-xml` | xml (`res/values*/strings.xml`) | yes | in place | small XML parser | 3 |
+| `x18n:resx` | resx | yes | in place | own parser | 2 |
 
 `json`, `jsonc`, `json5`, `js` and `php` share one editor for nested key-value literals (`formats/shared/literal.ts`). It sets a value in its own quotes, adds a key after the last key of its parent in the file's indent and comma style, and deletes a key with its own lines, so every comment that is not on those lines stays.
 
@@ -51,20 +51,20 @@ Execution is opt-in per resource pattern (`resources: [{ pattern: 'src/locales/{
 
 | Id | What it finds |
 | --- | --- |
-| `pattern` | Files that match `resources[].pattern` (tokens in [03-plugins.md](./03-plugins.md)). |
-| `sfc-blocks` | Vue `<i18n>` blocks (with `lang`, `locale` and `src` attributes; a `src` file is the resource, relative to the `.vue` file; a `src` outside the project or not in JSON, JSON5 or YAML is skipped) and fluent-vue `<fluent>` blocks. |
-| `nls` | VS Code extension `package.nls.json` / `package.nls.{locale}.json`. |
+| `x18n:pattern` | Files that match `resources[].pattern` (tokens in [03-plugins.md](./03-plugins.md)). |
+| `x18n:sfc-blocks` | Vue `<i18n>` blocks (with `lang`, `locale` and `src` attributes; a `src` file is the resource, relative to the `.vue` file; a `src` outside the project or not in JSON, JSON5 or YAML is skipped) and fluent-vue `<fluent>` blocks. |
+| `x18n:nls` | VS Code extension `package.nls.json` / `package.nls.{locale}.json`. |
 
 ## Scanners
 
 | Id | Extensions | Engine |
 | --- | --- | --- |
-| `js` | js, jsx, mjs, cjs, ts, tsx, mts, cts | `oxc-parser` (native in Node, `@oxc-parser/wasm` in the browser), driven by call specs |
-| `vue` | vue | `@vue/compiler-sfc` + `js` |
-| `svelte` | svelte | `svelte/compiler` + `js` (Node only at first) |
-| `astro` | astro | small template tokenizer + `js` for the frontmatter, `<script>` and `{...}` expressions |
-| `html` | html, and attributes inside other templates | small HTML tokenizer |
-| `regex` | any configured | RegExp, i18n-ally compatible |
+| `x18n:js` | js, jsx, mjs, cjs, ts, tsx, mts, cts | `oxc-parser` (native in Node, `@oxc-parser/wasm` in the browser), driven by call specs |
+| `x18n:vue` | vue | `@vue/compiler-sfc` + `js` |
+| `x18n:svelte` | svelte | `svelte/compiler` + `js` (Node only at first) |
+| `x18n:astro` | astro | small template tokenizer + `js` for the frontmatter, `<script>` and `{...}` expressions |
+| `x18n:html` | html, and attributes inside other templates | small HTML tokenizer |
+| `x18n:regex` | any configured | RegExp, i18n-ally compatible |
 
 Other languages (PHP, Ruby, Dart, Python, C#, Blade, ERB, Razor, Django and Jinja templates) start with `regex` scanners in their presets, with the i18n-ally patterns. AST scanners for them are tier 3.
 
@@ -83,7 +83,7 @@ Detection uses the dependencies listed. "Parity" means the i18n-ally framework w
 | `react-intl` | react-intl, @formatjs/* | `formatMessage({ id })`, `<FormattedMessage id>`, `defineMessages`, ICU | 1 |
 | `svelte-i18n` | svelte-i18n, sveltekit-i18n | `$_`, `$t`, `$format`, `_`, `t`, `format` read params from `options.values`; `$t` reads a plain object when only sveltekit-i18n is installed; `$json`, `json` take a locale; the stores `_`, `t`, `format`, `json` are read with `get`; a module named `*i18n*`, `i18n/index` or `translate`/`locale` adds the names it re-exports from the library as callees | 1 |
 | `vscode-extension` | vscode, @types/vscode | `nls` finder, `%key%` in `package.json`, `l10n.t` | 1 |
-| `general` | always last | hard-string extraction for JS/TS/HTML, no scanners | 1 |
+| `general` | always last | x18n:hard-string extraction for JS/TS/HTML, no scanners | 1 |
 | `svelte-i18next` | svelte-i18next | `i18next` + `$i18n.t` store calls, Svelte templates | 2 |
 | `next-international` | next-international | `useI18n`, `useScopedI18n(scope)` | 2 |
 | `next-translate` | next-translate | `{locale}/{namespace}.json`, `ns:key` | 2 |
@@ -149,25 +149,25 @@ The [CLI](./06-cli.md) and [language server](./07-lsp.md) use the same checks. T
 
 | Id | `recommended` | Reports |
 | --- | --- | --- |
-| `missing-key` | error | Invalid key: a usage whose key is not defined in the source locale. |
-| `invalid-syntax` | error | Message syntax errors (ICU, vue-i18n linked messages, i18next nesting). |
-| `placeholder-mismatch` | error | Target value placeholders differ from the source value. |
-| `param-mismatch` | warning | A translate call whose params (`t('greet', { name })`) differ from the placeholders of the source message. Skips calls whose params are not a plain object literal. |
-| `key-conflict` | error | A key is both a leaf and a parent (`a` and `a.b`), or is duplicated across files of the same locale and namespace. |
-| `stale-translation` | warning | A target message that last changed before its source message, by the history providers ([19-history.md](./19-history.md)). |
-| `missing-translation` | warning | Untranslated: a source-locale key that target locales lack. One diagnostic per key, at the source entry, listing the missing locales. |
-| `empty-translation` | warning | Untranslated: an empty string value. |
-| `redundant-translation` | warning | A message in a locale with a fallback (`localeFallbacks`) that equals the message it falls back to. The fix deletes it. |
-| `unused-key` | warning | A key with no usage, after `keysInUse`, derived keys and dynamic prefixes. Skipped when the project has no scanners. |
-| `locale-code-conflict` | warning | Two locale codes that differ only in spelling (`zh_CN` and `zh-CN`). |
+| `x18n:missing-key` | error | Invalid key: a usage whose key is not defined in the source locale. |
+| `x18n:invalid-syntax` | error | Message syntax errors (ICU, vue-i18n linked messages, i18next nesting). |
+| `x18n:placeholder-mismatch` | error | Target value placeholders differ from the source value. |
+| `x18n:param-mismatch` | warning | A translate call whose params (`t('greet', { name })`) differ from the placeholders of the source message. Skips calls whose params are not a plain object literal. |
+| `x18n:key-conflict` | error | A key is both a leaf and a parent (`a` and `a.b`), or is duplicated across files of the same locale and namespace. |
+| `x18n:stale-translation` | warning | A target message that last changed before its source message, by the history providers ([19-history.md](./19-history.md)). |
+| `x18n:missing-translation` | warning | Untranslated: a source-locale key that target locales lack. One diagnostic per key, at the source entry, listing the missing locales. |
+| `x18n:empty-translation` | warning | Untranslated: an empty string value. |
+| `x18n:redundant-translation` | warning | A message in a locale with a fallback (`localeFallbacks`) that equals the message it falls back to. The fix deletes it. |
+| `x18n:unused-key` | warning | A key with no usage, after `keysInUse`, derived keys and dynamic prefixes. Skipped when the project has no scanners. |
+| `x18n:locale-code-conflict` | warning | Two locale codes that differ only in spelling (`zh_CN` and `zh-CN`). |
 | `x18n:required-locales` | off | A required locale has no resource in the project, or a discovery filter excludes it. See [D49](./decisions.md#d49---keep-required-locales-separate-from-discovery-filters). |
-| `dynamic-key` | off | A fully dynamic key (`t(key)`) that no check can follow. Off: a dynamic key is a legitimate pattern, and nothing in the message files fixes it. |
-| `identical-to-source` | info | Target equals source (often untranslated copy). Skips locales of the source language, values without letters once placeholders and tags are removed, URLs, e-mail addresses, short all-caps words and `doNotTranslate` glossary terms. Info, not warning: cognates ("Plugins" in German) still match, and `strict` must not fail on them. |
-| `key-style` | off | Key does not match a naming rule (options: `case`, `pattern`). Off: without options it has no rule, and the array form that sets them also sets the severity. |
-| `hard-string` | off | Detected hard-coded string; on with `extract.autoDetect` ([11-extraction.md](./11-extraction.md)). |
-| `glossary` | warning | A glossary term is translated differently from the glossary. Reports nothing without `translations` or `doNotTranslate` entries. |
-| `typegen-stale` | error (1.x) | The generated `x18n.d.ts` is out of date ([18-typegen.md](./18-typegen.md)). |
-| `review-changes-requested` | info | An open "request change" review ([12-reviews.md](./12-reviews.md)). |
+| `x18n:dynamic-key` | off | A fully dynamic key (`t(key)`) that no check can follow. Off: a dynamic key is a legitimate pattern, and nothing in the message files fixes it. |
+| `x18n:identical-to-source` | info | Target equals source (often untranslated copy). Skips locales of the source language, values without letters once placeholders and tags are removed, URLs, e-mail addresses, short all-caps words and `doNotTranslate` glossary terms. Info, not warning: cognates ("Plugins" in German) still match, and `strict` must not fail on them. |
+| `x18n:key-style` | off | Key does not match a naming rule (options: `case`, `pattern`). Off: without options it has no rule, and the array form that sets them also sets the severity. |
+| `x18n:hard-string` | off | Detected hard-coded string; on with `extract.autoDetect` ([11-extraction.md](./11-extraction.md)). |
+| `x18n:glossary` | warning | A glossary term is translated differently from the glossary. Reports nothing without `translations` or `doNotTranslate` entries. |
+| `x18n:typegen-stale` | error (1.x) | The generated `x18n.d.ts` is out of date ([18-typegen.md](./18-typegen.md)). |
+| `x18n:review-changes-requested` | info | An open "request change" review ([12-reviews.md](./12-reviews.md)). |
 
 `strict` (config `strict: true` or `x18n check --strict`) turns every warning into an error.
 
@@ -175,8 +175,8 @@ The [CLI](./06-cli.md) and [language server](./07-lsp.md) use the same checks. T
 
 | Id | Output | Use |
 | --- | --- | --- |
-| `pretty` | `path:line:col`, then a severity badge with the message and check id, and a code frame with one line of context each side, then a `✖ N errors  ⚠ N warnings  N files` summary ("Found no errors." when clean) | Humans |
-| `json` | The versioned JSON contract of [06-cli.md](./06-cli.md) | Tools, agents |
-| `markdown` | Summary and tables | PR comments, agent context |
-| `github` | `::error file=...` workflow commands | GitHub Actions annotations |
-| `sarif` | SARIF 2.1.0 | Code scanning |
+| `x18n:pretty` | `path:line:col`, then a severity badge with the message and check id, and a code frame with one line of context each side, then a `✖ N errors  ⚠ N warnings  N files` summary ("Found no errors." when clean) | Humans |
+| `x18n:json` | The versioned JSON contract of [06-cli.md](./06-cli.md) | Tools, agents |
+| `x18n:markdown` | Summary and tables | PR comments, agent context |
+| `x18n:github` | `::error file=...` workflow commands | GitHub Actions annotations |
+| `x18n:sarif` | SARIF 2.1.0 | Code scanning |

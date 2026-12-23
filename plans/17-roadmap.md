@@ -24,9 +24,9 @@ Each milestone is one or a few PRs. A milestone is done when its exit criteria p
 - Domain types, `KeyString` codec, locale codes as found, plus the `localeInfo` display parse.
 - Config schema (valibot), resolution with origins, `projects` with inheritance, JSON Schema generation at build.
 - Plugin runner: order, presets, `config` hooks, conflicts, `explain()`.
-- `pattern` finder (port of PathMatcher). Formats `json`, `jsonc`, `json5`, `yaml` (read).
+- `pattern` finder (port of PathMatcher). Formats `x18n:json`, `x18n:jsonc`, `x18n:json5`, `x18n:yaml` (read).
 - Key index, `project.keys()`, `get`, `message`, coverage.
-- Checks runner, `recommended` and `strict` sets, and the checks `missing-translation`, `empty-translation`, `key-conflict`, `locale-code-conflict`.
+- Checks runner, `recommended` and `strict` sets, and the checks `x18n:missing-translation`, `x18n:empty-translation`, `x18n:key-conflict`, `x18n:locale-code-conflict`.
 
 **Exit:**
 - memory-host tests on 3 fixtures
@@ -44,7 +44,7 @@ Each milestone is one or a few PRs. A milestone is done when its exit criteria p
 - **`x18n check`**, behaving like `tsc`:
   - path and position, a severity badge line, a code frame, and an "N errors, N warnings, N files" summary
   - `--watch`, `--strict`, `--locale`, `--max-warnings`
-- Reporters: `pretty`, `json`, `markdown`, `github`.
+- Reporters: `x18n:pretty`, `x18n:json`, `x18n:markdown`, `x18n:github`, `x18n:sarif`.
 - JSON contract v1 for these commands.
 
 **Exit:**
@@ -61,7 +61,7 @@ Each milestone is one or a few PRs. A milestone is done when its exit criteria p
 - `vue` and `svelte` scanners.
 - Scopes and namespaces from factories, dynamic prefix usages, derived keys, opt-outs.
 - Usage index with per-file hashes and persistent cache.
-- Checks `missing-key` and `unused-key`. CLI `usages` and `keys --unused`.
+- Checks `x18n:missing-key` and `x18n:unused-key`. CLI `usages` and `keys --unused`.
 - Benchmark fixture; budgets tracked from here.
 
 **Exit:** parity tests against i18n-ally examples for the tier 1 presets (same keys found).
@@ -69,7 +69,7 @@ Each milestone is one or a few PRs. A milestone is done when its exit criteria p
 ## M4 - Edits and write commands
 
 - Edit planner, decisions, stale-plan detection.
-- In-place `edit` for json, jsonc and yaml. `serialize` fallback, key-style handling, `keepFilled`.
+- In-place `edit` for json, jsonc and yaml. `serialize` fallback, `x18n:key-style` handling, `keepFilled`.
 - New-key placement: namespace, then longest prefix, then first resource; ask only on a tie.
 - Rename:
   - whole key, and subtree (renaming a parent)
@@ -77,7 +77,7 @@ Each milestone is one or a few PRs. A milestone is done when its exit criteria p
   - re-nesting with cleanup of empty parents
   - refuses on conflict
   - rewrites the static part of dynamic usages
-- Placeholder syntaxes per preset. Checks `placeholder-mismatch` and `invalid-syntax`.
+- Placeholder syntaxes per preset. Checks `x18n:placeholder-mismatch` and `x18n:invalid-syntax`.
 - CLI `set`, `apply`, `rename`, `delete`, `fill`, `format`, all with `--dry-run`.
 
 **Exit:**
@@ -168,6 +168,6 @@ Packages and the extension share one version (`bumpp -r`). Every release needs e
 | M14 In-browser workspace | Browser host, worker, WASM scanners, `local` backend, docs `/play` and `/demo` |
 | M15 Tier 2 and 3 | Presets and formats from [05-builtins.md](./05-builtins.md) that i18n-ally never had (paraglide, typesafe-i18n, ARB, XLIFF, Android XML, Apple strings, resx), accessor scanners (`m.*`, `LL.*`). Every i18n-ally framework already ships (D34). |
 | M16 Other editors | Tested setups and docs for Neovim, Zed, Helix |
-| M17 History | History provider capability, git provider, `stale-translation`, `prompt translate --stale`, LSP hover dates, UI ([19-history.md](./19-history.md)). |
+| M17 History | History provider capability, git provider, `x18n:stale-translation`, `prompt translate --stale`, LSP hover dates, UI ([19-history.md](./19-history.md)). |
 | M18 DevTools | `@x18n/devtools`: the UI as a panel in Vite DevTools, Nuxt DevTools and devframe hubs ([09-ui.md](./09-ui.md#devtools-panel)). |
 | M19 Machine translation | Translator capability and pipeline, `@x18n/translator-ai`, `deepl`, `google`, message checks, provenance, batch approval in the CLI, UI and VS Code, CLI `translate`, LSP, VS Code client translator, UI panel, MCP tool ([20-translation.md](./20-translation.md)). |

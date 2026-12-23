@@ -1,5 +1,5 @@
 ---
-title: 'empty-translation'
+title: 'x18n:empty-translation'
 description: 'A message with an empty string value.'
 ---
 
@@ -20,12 +20,12 @@ import { defineConfig } from '@x18n/core'
 
 export default defineConfig({
   checks: {
-    'empty-translation': 'off',
+    'x18n:empty-translation': 'off',
   },
 })
 ```
 
-`x18n check --only empty-translation` runs this check alone. `x18n check --skip empty-translation` skips it for one run.
+`x18n check --only x18n:empty-translation` runs this check alone. `x18n check --skip x18n:empty-translation` skips it for one run.
 
 ## Source
 

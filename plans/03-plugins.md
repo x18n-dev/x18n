@@ -68,6 +68,8 @@ Built-in plugins and presets are factories with typed options, for example `vueI
 
 ## Capabilities
 
+Every capability takes an `id`, unique within its kind. Built-in capabilities use the `x18n:` prefix (`x18n:json`, `x18n:js`, `x18n:pretty`). Third-party plugins prefix their ids with the plugin name (`acme/no-todo`), and `override: true` replaces a built-in where the kind allows it.
+
 ### Manifest reader
 
 Reads a package manifest into a dependency list for `detect`. Built-ins: `package.json`, `composer.json`, `pubspec.yaml`, `Gemfile` (fixing the i18n-ally parser that only reported `rails-i18n`), `pyproject.toml` and `requirements.txt` (PEP 503 normalized names, read without a TOML parser), `Cargo.toml`.
@@ -205,7 +207,7 @@ Keys that are not literal arguments are also resolved:
 
 Dynamic keys:
 - A template literal with a static prefix (`t(`pages.${id}.title`)`) gives a `dynamic: 'prefix'` usage. Checks treat every key under `pages` as used, and references list it as "possible".
-- A fully dynamic key (`t(key)`) is ignored. The opt-in `dynamic-key` check can report it.
+- A fully dynamic key (`t(key)`) is ignored. The opt-in `x18n:dynamic-key` check can report it.
 
 Opt-outs for false positives of name-based matching: `usage.ignoreCallees`, `usage.exclude` globs, and the inline comments `// x18n-disable-next-line` and `/* x18n-disable */ ... /* x18n-enable */`.
 
@@ -240,7 +242,7 @@ Finds hard-coded strings and builds the replacement. See [11-extraction.md](./11
 
 ```ts
 interface Check {
-  readonly id: string // 'missing-translation'
+  readonly id: string // 'x18n:missing-translation'
   readonly defaultSeverity: Severity | 'off'
   readonly docs?: string
   readonly run: (ctx: CheckContext) => Iterable<DiagnosticInput>
@@ -255,7 +257,7 @@ interface Check {
 
 ```ts
 interface Reporter {
-  readonly id: string // 'pretty', 'json', 'sarif'
+  readonly id: string // 'x18n:pretty', 'x18n:json', 'x18n:sarif'
   readonly report: (input: ReportInput, ctx: ReporterContext) => string | Promise<string>
 }
 ```
@@ -301,7 +303,7 @@ One walk does the work: `renderMessageText(ctx)` decodes the literals and replac
 ## Order and conflicts
 
 - The final plugin list is: built-in core plugins, then detected or listed presets (flattened depth-first), then user plugins. Within that, `enforce: 'pre'` plugins come first and `'post'` last.
-- For `formats`, the first plugin that claims an extension wins, unless the config maps it explicitly (`formats: { json: 'jsonc' }`). The losers are listed in `explain()`. Every scanner that claims an extension runs, and usages are merged (D29).
+- For `formats`, the first plugin that claims an extension wins, unless the config maps it explicitly (`formats: { json: 'x18n:jsonc' }`). The losers are listed in `explain()`. Every scanner that claims an extension runs, and usages are merged (D29).
 - For `localeFinders`, `checks` and `reporters`, all run. Ids MUST be unique; a duplicate id is a config error (`X18N1002`) unless the later one sets `override: true`.
 - Hooks (`config`, `normalizeKey`, `transformResource`) run in order. `normalizeKey` stops at the first plugin that returns a value.
 
@@ -396,7 +398,7 @@ TS plugins are loaded by `@x18n/node` (through the config loader) or bundled int
 ## Typing rules for the API
 
 - No `any`, `unknown` parameters or `Record<string, unknown>` bags in the public API. Hook contexts are named interfaces.
-- `definePlugin` and `definePreset` use `const` type parameters, so literal ids stay literal. This lets reporter and check ids be typed in config (`checks: { 'missing-translation': 'error' }` autocompletes ids of known plugins through declaration merging of a `CheckIds` interface).
+- `definePlugin` and `definePreset` use `const` type parameters, so literal ids stay literal. This lets reporter and check ids be typed in config (`checks: { 'x18n:missing-translation': 'error' }` autocompletes ids of known plugins through declaration merging of a `CheckIds` interface).
 - Plugins that add config keys extend `PluginConfigs` through declaration merging, so `defineConfig` checks their options.
 
 ```ts

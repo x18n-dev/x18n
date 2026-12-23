@@ -478,7 +478,7 @@ ${optionTable([
   { flag: '-v, --version', description: 'Display the version number' },
 ])}
 
-A repeatable option takes several values: \`--locale de --locale fr\`. Options that take a list also accept commas: \`--only missing-key,unused-key\`.
+A repeatable option takes several values: \`--locale de --locale fr\`. Options that take a list also accept commas: \`--only x18n:missing-key,x18n:unused-key\`.
 
 ${sections.join('\n\n')}
 
@@ -522,7 +522,7 @@ Checks report diagnostics. \`x18n check --json\` puts them in \`diagnostics\` of
 
 ${ts(declaration(contracts, 'WireDiagnostic'), declaration(contracts, 'WireRange'), declaration(model, 'Severity'), declaration(model, 'FixLevel'), declaration(model, 'Fix'), declaration(model, 'EditOp'))}
 
-\`code\` is the check id, for example \`missing-key\`. See [Checks](/checks).
+\`code\` is the check id, for example \`x18n:missing-key\`. See [Checks](/checks).
 
 ## Input of x18n apply
 
@@ -1124,9 +1124,9 @@ import { defineConfig } from '@x18n/core'
 
 export default defineConfig({
   checks: {
-    'unused-key': 'error',
-    'identical-to-source': 'warning',
-    'key-style': [
+    'x18n:unused-key': 'error',
+    'x18n:identical-to-source': 'warning',
+    'x18n:key-style': [
       'warning',
       { case: 'camel' }
     ],

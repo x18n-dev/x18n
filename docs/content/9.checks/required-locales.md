@@ -11,7 +11,7 @@ The check is off by default.
 
 If the last French resource disappears, French can disappear from coverage too. List `fr` here to report that loss. One French resource in any namespace of the project is enough. Extra locales are allowed. The check leaves the locale list and coverage unchanged.
 
-List each required code exactly as it appears in the project. Include the source locale if you require it. A fallback to `fr` cannot satisfy `fr-CA`. Empty resources and resources with parse errors count as present. See [missing-translation](/checks/missing-translation) for missing messages and [invalid-resource](/checks/invalid-resource) for parse errors.
+List each required code exactly as it appears in the project. Include the source locale if you require it. A fallback to `fr` cannot satisfy `fr-CA`. Empty resources and resources with parse errors count as present. See [x18n:missing-translation](/checks/missing-translation) for missing messages and [invalid-resource](/checks/invalid-resource) for parse errors.
 
 Use a non-empty array of non-empty strings. An invalid list produces one error.
 

@@ -31,13 +31,13 @@ Bare `x18n` prints `x18n status` followed by the main commands. It never starts 
 
 ### Check
 
-`x18n check [...files]` runs the [checks](./05-builtins.md#checks) on the whole project. File paths limit the report to diagnostics in those files plus diagnostics without a location. This lets a staged task such as lint-staged narrow the output while `unused-key` and `missing-translation` still see every usage and locale. `--fix` uses the same selection. The language server publishes only diagnostics with a file location.
+`x18n check [...files]` runs the [checks](./05-builtins.md#checks) on the whole project. File paths limit the report to diagnostics in those files plus diagnostics without a location. This lets a staged task such as lint-staged narrow the output while `x18n:unused-key` and `x18n:missing-translation` still see every usage and locale. `--fix` uses the same selection. The language server publishes only diagnostics with a file location.
 
 ```
-src/pages/Home.vue:12:15 - error missing-key: "home.titel" is not defined in en.
+src/pages/Home.vue:12:15 - error x18n:missing-key: "home.titel" is not defined in en.
 12   <h1>{{ $t('home.titel') }}</h1>
                  ~~~~~~~~~~
-locales/en.json:4:5 - warning missing-translation: "home.subtitle" is missing in de, fr.
+locales/en.json:4:5 - warning x18n:missing-translation: "home.subtitle" is missing in de, fr.
 
 Found 1 error and 1 warning in 2 files.
 ```
@@ -49,7 +49,7 @@ Found 1 error and 1 warning in 2 files.
 | `--locale <l>` | Only report for these locales (repeatable). |
 | `--only <checkIds>` / `--skip <checkIds>` | Narrow the checks. |
 | `--max-warnings <n>` | Fail when there are more than `n` warnings. |
-| `--reporter <id>` | `pretty` (default), `json`, `markdown`, `github`, `sarif`. Repeatable, with `--output <file>`. |
+| `--reporter <id>` | `x18n:pretty` (default), `x18n:json`, `x18n:markdown`, `x18n:github`, `x18n:sarif`. Repeatable, with `--output <file>`. |
 | `--update-baseline` | Write the reported diagnostics into the baseline. Entries that `--only`, `--skip`, `--locale` or file paths leave out stay. |
 | `--baseline <file>` | Baseline file (default `.x18n/check-baseline.json` in the workspace root). |
 | `--fix` | Apply the `safe` fixes of the reported diagnostics (after `--locale`, `--only` and `--skip`, baseline or not) in one plan, then report what is left. |
@@ -62,12 +62,12 @@ Without `--fix`, `x18n check` is read-only. Each fix of a diagnostic has a level
 
 | Check | Fix | Level |
 | --- | --- | --- |
-| `missing-key` | Add the key to the source locale with its default value or `''` (`replace: false`) | safe |
-| `unused-key` | Delete the key in every locale | unsafe; none when a scoped fully dynamic usage may reach it, as `delete --unused` keeps it |
-| `redundant-translation` | Delete the message from the locale | unsafe |
-| `missing-translation`, `review-changes-requested` | Add empty values or copy the source; resolve the review | editor only |
+| `x18n:missing-key` | Add the key to the source locale with its default value or `''` (`replace: false`) | safe |
+| `x18n:unused-key` | Delete the key in every locale | unsafe; none when a scoped fully dynamic usage may reach it, as `delete --unused` keeps it |
+| `x18n:redundant-translation` | Delete the message from the locale | unsafe |
+| `x18n:missing-translation`, `x18n:review-changes-requested` | Add empty values or copy the source; resolve the review | editor only |
 
-So `x18n check --fix --only missing-key` adds the keys code uses, and `x18n check --fix=unsafe --only missing-key,unused-key` also deletes the ones it does not, like an extractor's `--clean`. The fixes go through `Project.planFixes` ([02-core.md](./02-core.md)). The summary goes to stderr, so stdout keeps only the report; `--json` adds `fix` to each project: `{ applied, fixed, skipped, files, warnings }`, where `skipped` counts the diagnostics whose only bulk fix is `unsafe`. `--fix` does not run with `--watch`. Fixes also go through explicit commands (`x18n delete`, `x18n fill`, `x18n rename`, ...) and editor code actions.
+So `x18n check --fix --only x18n:missing-key` adds the keys code uses, and `x18n check --fix=unsafe --only x18n:missing-key,x18n:unused-key` also deletes the ones it does not, like an extractor's `--clean`. The fixes go through `Project.planFixes` ([02-core.md](./02-core.md)). The summary goes to stderr, so stdout keeps only the report; `--json` adds `fix` to each project: `{ applied, fixed, skipped, files, warnings }`, where `skipped` counts the diagnostics whose only bulk fix is `unsafe`. `--fix` does not run with `--watch`. Fixes also go through explicit commands (`x18n delete`, `x18n fill`, `x18n rename`, ...) and editor code actions.
 
 ### Change
 
@@ -113,6 +113,7 @@ All write commands support `--dry-run`, which prints the plan (files and edits) 
 | --- | --- |
 | `x18n init` | Detect and write `x18n.config.ts` (`--format yml` or `json` for non-JS projects). |
 | `x18n migrate i18n-ally` | Convert i18n-ally settings ([13-migration.md](./13-migration.md)). |
+| `x18n migrate builtin-ids` | Rewrite legacy bare built-in ids in JSON/YAML configs; report TS/JS configs. `--dry-run` previews. |
 | `x18n plugin eject <file.yml>` | Print the TS equivalent of a YAML plugin. |
 | `x18n schema [config\|plugin]` | Print a JSON Schema. |
 

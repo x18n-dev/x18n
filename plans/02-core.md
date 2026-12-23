@@ -57,7 +57,7 @@ interface Resource {
   readonly path: string // posix path relative to project root
   readonly locale: LocaleCode
   readonly namespace: string | undefined
-  readonly format: string // format id, for example 'json'
+  readonly format: string // format id, for example 'x18n:json'
   readonly block: ResourceBlock | undefined // set for embedded resources such as a Vue <i18n> block
   /** True for read-only formats and for resources loaded with `execute: true`. */
   readonly readonly: boolean
@@ -83,7 +83,7 @@ interface TextRange { readonly start: number, readonly end: number } // UTF-16 o
 Rules:
 
 - Keys are compared by `KeyString` only. Plugins turn raw text into keys with `normalizeKey` hooks, never by string tricks in surfaces.
-- Locale codes are used exactly as found. `zh_CN` and `zh-CN` are two locales; the `locale-code-conflict` check warns about such near-duplicates. Display data comes from `localeInfo(code)`: a lenient built-in parse, which plugins can replace for odd schemes.
+- Locale codes are used exactly as found. `zh_CN` and `zh-CN` are two locales; the `x18n:locale-code-conflict` check warns about such near-duplicates. Display data comes from `localeInfo(code)`: a lenient built-in parse, which plugins can replace for odd schemes.
 - Offsets are UTF-16 code units, the same as JS strings. The LSP converts to line and character.
 - Messages keep non-string leaves as found, so a write does not turn `3` into `"3"`.
 
@@ -201,7 +201,7 @@ Rules:
   - A rename stops with `X18N4002` when a destination already exists in any locale or a write would replace an unrelated message. The error names the conflicting keys and files. Subtrees can move into an existing group when their messages fit. Flat resources can keep two literal properties such as `undo` and `undo.label`.
   - Among equally ranked resources, a rename uses the files that can store the message. Earlier operations in the same plan affect this check. Use the decision ids from the plan in `project.plan(ops, { answers })` to preview another file choice before applying the whole batch. If the selected file no longer qualifies, planning stops with `X18N4004`.
   - Renaming a key covered by a dynamic prefix usage goes ahead with a warning that lists the usages it cannot update.
-- Bulk delete of unused keys (`Project.planUnused(query?)`) returns an `UnusedDeletion`: the plan (delete ops in every locale, through the in-place path), the keys with their locale and file per message, and the kept keys. It starts from `analyze().unused`, the list behind the `unused-key` check, so static, prefix and derived usages, `keysInUse` and references already count. It then leaves out `ignoreKeys`, and keys a fully dynamic usage (`t(name)`) may reach through its scope: the scope namespace and the scope key prefix (`keyPrefix`). A fully dynamic usage without a scope may reach any key; it adds a plan warning instead of blocking every delete. The `unused-key` check itself still ignores fully dynamic usages, but gives its fix no level for a key a scoped one may reach (`CheckContext.dynamicUsages`), so `check --fix=unsafe` deletes no more than `planUnused`.
+- Bulk delete of unused keys (`Project.planUnused(query?)`) returns an `UnusedDeletion`: the plan (delete ops in every locale, through the in-place path), the keys with their locale and file per message, and the kept keys. It starts from `analyze().unused`, the list behind the `x18n:unused-key` check, so static, prefix and derived usages, `keysInUse` and references already count. It then leaves out `ignoreKeys`, and keys a fully dynamic usage (`t(name)`) may reach through its scope: the scope namespace and the scope key prefix (`keyPrefix`). A fully dynamic usage without a scope may reach any key; it adds a plan warning instead of blocking every delete. The `x18n:unused-key` check itself still ignores fully dynamic usages, but gives its fix no level for a key a scoped one may reach (`CheckContext.dynamicUsages`), so `check --fix=unsafe` deletes no more than `planUnused`.
 - Fixes in bulk (`Project.planFixes(diagnostics, { unsafe? })`) return a `FixPlan`: one plan of the first fix of each diagnostic that is `safe`, or also `unsafe` when asked, with the diagnostics fixed and the ones skipped for an unsafe fix. Delete ops go first, so a deleted message makes room for a key that a `set` with `replace: false` adds under it. Identical ops are planned once, and a second `set` of a key in a locale is dropped. A delete in every locale while a fully dynamic usage without a scope exists adds the same warning as `planUnused`.
 - With one file per key (`resolveKey`), a rename moves each message to the file of the new key, and a delete that empties the file of its key deletes the file (D43). Other files stay when their last key goes.
 - Writes to read-only resources (read-only formats, `execute: true` resources) fail with a coded error naming the resource.
@@ -212,7 +212,7 @@ Rules:
 
 ```ts
 interface Diagnostic {
-  readonly code: string // check id, for example 'missing-translation'
+  readonly code: string // check id, for example 'x18n:missing-translation'
   readonly severity: 'error' | 'warning' | 'info' | 'hint'
   readonly message: string
   readonly key: KeyString | undefined
@@ -222,7 +222,7 @@ interface Diagnostic {
 }
 ```
 
-Checks are plugins ([03-plugins.md](./03-plugins.md)), so core holds only the runner, severities, the `recommended` defaults, `strict` mode (warnings become errors) and suppression. Suppression works by config (`checks: { 'unused-key': 'off' }`), by key glob (`keysInUse`, `ignoreKeys`), and by inline comments in source files (`// x18n-disable-next-line`, `/* x18n-disable */`), handled by scanners.
+Checks are plugins ([03-plugins.md](./03-plugins.md)), so core holds only the runner, severities, the `recommended` defaults, `strict` mode (warnings become errors) and suppression. Suppression works by config (`checks: { 'x18n:unused-key': 'off' }`), by key glob (`keysInUse`, `ignoreKeys`), and by inline comments in source files (`// x18n-disable-next-line`, `/* x18n-disable */`), handled by scanners.
 
 `x18n check`, the LSP and the UI all read diagnostics from `project.analyze()` with the same config. The LSP publishes diagnostics with a file location. The CLI and UI also show project diagnostics without a file.
 

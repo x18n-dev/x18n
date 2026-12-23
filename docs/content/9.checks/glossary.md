@@ -1,5 +1,5 @@
 ---
-title: 'glossary'
+title: 'x18n:glossary'
 description: 'A glossary term translated differently from the glossary.'
 ---
 
@@ -22,12 +22,12 @@ import { defineConfig } from '@x18n/core'
 
 export default defineConfig({
   checks: {
-    glossary: 'off',
+    'x18n:glossary': 'off',
   },
 })
 ```
 
-`x18n check --only glossary` runs this check alone. `x18n check --skip glossary` skips it for one run.
+`x18n check --only x18n:glossary` runs this check alone. `x18n check --skip x18n:glossary` skips it for one run.
 
 ## Source
 

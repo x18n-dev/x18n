@@ -164,6 +164,12 @@ Every framework of i18n-ally has a preset. For an unknown framework id, the comm
 
 Settings that are not on this page are not migrated.
 
+## Legacy built-in ids
+
+x18n 1.0 prefixes every built-in capability id with `x18n:`. During 1.x, x18n maps legacy bare ids in config and CLI flags to the new ids and prints a deprecation warning. An exact plugin id takes precedence.
+
+Run `x18n migrate builtin-ids --dry-run` to preview, then `x18n migrate builtin-ids` to rewrite JSON and YAML configs in place. TypeScript and JavaScript configs are reported with the ids to change and are not rewritten. The mapping is removed in 2.0.
+
 ## After the migration
 
 1. Run `pnpx @x18n/cli doctor` and make sure that x18n found your locale files and presets.
