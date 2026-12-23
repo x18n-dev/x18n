@@ -22,6 +22,7 @@
     "@x18n/core": "workspace:*",
     "fluent-vue": "catalog:runtime",
     "i18next": "catalog:runtime",
+    "i18next-v26": "catalog:runtime",
     "intl-messageformat": "catalog:runtime",
     "laravel-vue-i18n": "catalog:runtime",
     "next": "catalog:runtime",
@@ -36,6 +37,7 @@
     "typesafe-i18n": "catalog:runtime",
     "use-intl": "catalog:runtime",
     "vue": "catalog:frontend",
-    "vue-i18n": "catalog:runtime"
+    "vue-i18n": "catalog:runtime",
+    "vue-i18n-v10": "catalog:runtime"
   }
 }
