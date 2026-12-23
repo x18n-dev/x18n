@@ -1,6 +1,6 @@
 import type { RenderQuery, RenderResult, ResolvedFixture, RuntimeAdapter, RuntimeInstance } from './types'
 import { parse } from '@formatjs/icu-messageformat-parser'
-import { createIntl, createIntlCache } from '@formatjs/intl'
+import { createIntl, createIntlCache } from 'react-intl'
 import { icuPlaceholders } from './icu'
 import { flattenMessages } from './shared'
 import { packageVersion } from './version'
@@ -8,9 +8,9 @@ import { packageVersion } from './version'
 export const reactIntlAdapter: RuntimeAdapter = {
   id: 'react-intl',
   family: 'icu',
-  packageName: '@formatjs/intl',
+  packageName: 'react-intl',
   preset: 'react-intl',
-  version: packageVersion('@formatjs/intl'),
+  version: packageVersion('react-intl'),
   placeholderSyntaxIds: ['icu'],
   supportsLocaleFallback: false,
   supportsSyntaxValidation: true,
