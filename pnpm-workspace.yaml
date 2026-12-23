@@ -38,10 +38,11 @@ minimumReleaseAgeExclude:
   - next@16.5.3
 
 trustPolicy: no-downgrade
-# Older releases of Nuxt and comark-docs dependencies predate provenance publishing;
-# only releases from the last 30 days must keep their trust level.
+# Older releases of Nuxt and comark-docs dependencies predate provenance
+# publishing; only releases from the last 30 days must keep their trust level.
 trustPolicyIgnoreAfter: 43200
-# Recent releases that dropped provenance (cssnano monorepo, comark-docs deps, Vercel packages).
+# Recent releases that dropped provenance (cssnano monorepo, comark-docs deps,
+# Vercel packages).
 trustPolicyExclude:
   - stylehacks@9.0.8
   - postcss-unique-selectors@9.0.6
@@ -152,7 +153,8 @@ catalogs:
     vscode-languageserver-textdocument: ^1.0.15
     yaml: ^2.9.1
   docs:
-    comark-docs: github:comarkdown/comark-docs#4fcfb4f9600295700ac0a9152e562b258ef6fc88
+    comark-docs: >-
+      github:comarkdown/comark-docs#4fcfb4f9600295700ac0a9152e562b258ef6fc88
     comark-linter: ^0.7.6
     satori: ^0.63.0
   frontend:
@@ -181,6 +183,7 @@ catalogs:
     '@lingui/core': 6.13.0
     '@messageformat/parser': 5.2.0
     '@vscode/l10n': 0.0.18
+    fluent-vue: 3.8.3
     i18next: 27.2.13
     intl-messageformat: 10.7.18
     laravel-vue-i18n: 2.9.0
@@ -193,7 +196,8 @@ catalogs:
     use-intl: 4.16.2
     vue-i18n: 11.5.2
   testing:
-    # 1.63 drives the browsers preinstalled in the dev container (chromium 1243).
+    # 1.63 drives the browsers preinstalled in the dev container
+    # (chromium 1243).
     '@playwright/test': ~1.64.1
     '@vitejs/devtools': ^0.8.0
     tsnapi: ^1.5.0

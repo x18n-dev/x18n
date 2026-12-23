@@ -375,6 +375,9 @@ catalogs:
     '@vscode/l10n':
       specifier: 0.0.18
       version: 0.0.18
+    fluent-vue:
+      specifier: 3.8.3
+      version: 3.8.3
     i18next:
       specifier: 27.2.13
       version: 27.2.13
@@ -891,6 +894,9 @@ importers:
       '@x18n/core':
         specifier: workspace:*
         version: link:../../packages/core
+      fluent-vue:
+        specifier: catalog:runtime
+        version: 3.8.3(@fluent/bundle@0.19.1)(vue@3.5.44(typescript@6.0.3))
       i18next:
         specifier: catalog:runtime
         version: 27.2.13(typescript@6.0.3)
@@ -2062,6 +2068,12 @@ packages:
   '@fluent/bundle@0.19.1':
     resolution: {integrity: sha512-SWJLZrPamDPsJlFFOW1nkgN0j0rbPbmSdmK0XAoXlyqKieLtMVl4vzng3aR5pwKoUx0scug8+YY2oct3fdfy9A==}
     engines: {node: '>=18.0.0', npm: '>=7.0.0'}
+
+  '@fluent/sequence@0.8.0':
+    resolution: {integrity: sha512-eV5QlEEVV/wR3AFQLXO67x4yPRPQXyqke0c8yucyMSeW36B3ecZyVFlY1UprzrfFV8iPJB4TAehDy/dLGbvQ1Q==}
+    engines: {node: '>=14.0.0', npm: '>=7.0.0'}
+    peerDependencies:
+      '@fluent/bundle': '>= 0.13.0'
 
   '@formatjs/ecma402-abstract@2.3.6':
     resolution: {integrity: sha512-HJnTFeRM2kVFVr5gr5kH1XP6K0JcJtE7Lzvtr3FS/so5f1kpsqqqxy5JF+FRaO6H2qmcMfAUIox7AJteieRtVw==}
@@ -5953,6 +5965,10 @@ packages:
   cacheable@2.5.0:
     resolution: {integrity: sha512-60cyAOytib/OzBw1JNSoSV/boK1AtHryDIjvVBk7XbN4ugfkM3+Sry7fEjNgPMGgOjuaZPAp8ruZ0Cxafwyq9g==}
 
+  cached-iterable@0.3.0:
+    resolution: {integrity: sha512-MDqM6TpBVebZD4UDtmlFp8EjVtRcsB6xt9aRdWymjk0fWVUUGgmt/V7o0H0gkI2Tkvv8B0ucjidZm4mLosdlWw==}
+    engines: {node: '>=8.9.0'}
+
   call-bind-apply-helpers@1.0.2:
     resolution: {integrity: sha512-Sp1ablJ0ivDkSzjcaJdxEunN5/XvksFJ2sMBFfq6x0ryhQV/2b/KwFe21cMpmHtPOSij8K99/wSfoEuTObmuMQ==}
     engines: {node: '>= 0.4'}
@@ -7173,6 +7189,16 @@ packages:
   flru@1.0.2:
     resolution: {integrity: sha512-kWyh8ADvHBFz6ua5xYOPnUroZTT/bwWfrCeL0Wj1dzG4/YOmOcfJ99W8dOVyyynJN35rZ9aCOtHChqQovV7yog==}
     engines: {node: '>=6'}
+
+  fluent-vue@3.8.3:
+    resolution: {integrity: sha512-6oVXx96sN3MjhsYUAGpzPNGdPysUqf4Sveu+caQ0qS91CBkw6Iw6qyYtWyiGq+RUk+HaEGsA6+zRlkVHfpwx8g==}
+    peerDependencies:
+      '@fluent/bundle': '>=0.17.0'
+      '@vue/composition-api': '>=1.0.0-rc.1'
+      vue: ^2.6.11 || >=3.2.45
+    peerDependenciesMeta:
+      '@vue/composition-api':
+        optional: true
 
   fnv1a-64@0.1.2:
     resolution: {integrity: sha512-mJbcILTPybAR1jdOwt/lVv8N2cffeJFFP+gVbSAwLEx1ujXH27RpPd8Rokec/KX9c76UYIB6Co+H4lQzxPnJfA==}
@@ -11880,6 +11906,10 @@ snapshots:
 
   '@fluent/bundle@0.19.1': {}
 
+  '@fluent/sequence@0.8.0(@fluent/bundle@0.19.1)':
+    dependencies:
+      '@fluent/bundle': 0.19.1
+
   '@formatjs/ecma402-abstract@2.3.6':
     dependencies:
       '@formatjs/fast-memoize': 2.2.7
@@ -16312,6 +16342,8 @@ snapshots:
       keyv: 5.6.0
       qified: 0.10.1
 
+  cached-iterable@0.3.0: {}
+
   call-bind-apply-helpers@1.0.2:
     dependencies:
       es-errors: 1.3.0
@@ -17668,6 +17700,15 @@ snapshots:
   flatted@3.4.4: {}
 
   flru@1.0.2: {}
+
+  fluent-vue@3.8.3(@fluent/bundle@0.19.1)(vue@3.5.44(typescript@6.0.3)):
+    dependencies:
+      '@fluent/bundle': 0.19.1
+      '@fluent/sequence': 0.8.0(@fluent/bundle@0.19.1)
+      '@vue/devtools-api': 8.2.1
+      cached-iterable: 0.3.0
+      vue: 3.5.44(typescript@6.0.3)
+      vue-demi: 0.14.10(vue@3.5.44(typescript@6.0.3))
 
   fnv1a-64@0.1.2: {}
 
