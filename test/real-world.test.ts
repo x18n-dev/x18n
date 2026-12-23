@@ -78,7 +78,7 @@ async function summary(dir: string): Promise<object> {
     usages: status!.usages,
     diagnostics: Object.fromEntries(Object.entries(counts).sort()),
     errors: diagnostics.filter(d => d.severity === 'error').map(d => `${d.code} ${d.key} ${d.file}`).sort(),
-    unused: diagnostics.filter(d => d.code === 'unused-key').map(d => d.key).sort(),
+    unused: diagnostics.filter(d => d.code === 'x18n:unused-key').map(d => d.key).sort(),
   }
 }
 

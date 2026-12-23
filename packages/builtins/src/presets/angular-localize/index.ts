@@ -86,7 +86,7 @@ function candidate(id: string, range: { start: number, end: number }): UsageCand
 
 /** Usages of `i18n` attributes and `$localize`, by custom id or by the id Angular computes from the message. */
 const scanner: Scanner = {
-  id: 'angular-localize',
+  id: 'x18n:angular-localize',
   extensions: [
     ...angularTemplates,
     'mts',

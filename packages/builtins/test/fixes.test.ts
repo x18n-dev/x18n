@@ -16,9 +16,9 @@ describe('planFixes', () => {
     const diagnostics = project.analyze().diagnostics
 
     const safe = project.planFixes(diagnostics)
-    expect(safe.fixed.map(d => d.code)).toEqual(['missing-key', 'missing-key'])
+    expect(safe.fixed.map(d => d.code)).toEqual(['x18n:missing-key', 'x18n:missing-key'])
     expect(safe.skipped.map(d => [d.code, d.key])).toEqual([
-      ['unused-key', 'translation:old'],
+      ['x18n:unused-key', 'translation:old'],
     ])
     expect(safe.plan.keys).toEqual(['translation:home.title'])
 
@@ -30,7 +30,7 @@ describe('planFixes', () => {
       home: { title: 'Home' },
     })
     expect(JSON.parse(files.get('locales/de/translation.json')!)).toEqual({})
-    expect(project.analyze().diagnostics.filter(d => d.code === 'missing-key' || d.code === 'unused-key')).toEqual([])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:missing-key' || d.code === 'x18n:unused-key')).toEqual([])
   })
 
   it('deletes first, so a deleted message makes room for a used key under it in one plan', async () => {
@@ -62,7 +62,7 @@ describe('planFixes', () => {
       'src/Any.tsx': 'function Any({ key }) { const { t } = useTranslation(); return t(key) }\n',
     })
     const diagnostics = project.analyze().diagnostics
-    const unused = diagnostics.filter(d => d.code === 'unused-key')
+    const unused = diagnostics.filter(d => d.code === 'x18n:unused-key')
     expect(unused.map(d => [d.key, d.fixes[0]?.level])).toEqual([
       ['translation:menu.open', undefined],
       ['translation:old', 'unsafe'],

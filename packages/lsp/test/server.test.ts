@@ -280,8 +280,8 @@ describe('language server', () => {
   })
 
   it('publishes the diagnostics of x18n check', async () => {
-    await expect.poll(() => diagnostics.get(uri('src/App.vue'))?.map(d => d.code)).toEqual(['missing-key'])
-    expect(diagnostics.get(uri('src/locales/de.json'))?.map(d => d.code)).toEqual(['placeholder-mismatch', 'empty-translation'])
+    await expect.poll(() => diagnostics.get(uri('src/App.vue'))?.map(d => d.code)).toEqual(['x18n:missing-key'])
+    expect(diagnostics.get(uri('src/locales/de.json'))?.map(d => d.code)).toEqual(['x18n:placeholder-mismatch', 'x18n:empty-translation'])
   })
 
   it('hovers with values per locale and no command links by default', async () => {
@@ -772,7 +772,7 @@ describe('language server', () => {
       },
     ])
     expect(relativeOf(threads[0]!.location!)).toBe('src/locales/de.json')
-    await expect.poll(() => diagnostics.get(uri('src/locales/de.json'))?.map(d => d.code)).toContain('review-changes-requested')
+    await expect.poll(() => diagnostics.get(uri('src/locales/de.json'))?.map(d => d.code)).toContain('x18n:review-changes-requested')
     const hover: { contents: { value: string } } = await client.sendRequest('textDocument/hover', {
       textDocument: {
         uri: uri('src/App.vue'),
@@ -820,7 +820,7 @@ describe('language server', () => {
     })
     expect((await client.sendRequest(methods.reviews, { open: true }) as ReviewsResult).threads).toEqual([])
     expect(await text('.x18n/reviews.yml')).toContain('resolved: true')
-    await expect.poll(() => diagnostics.get(uri('src/locales/de.json'))?.map(d => d.code)).toEqual(['placeholder-mismatch', 'empty-translation'])
+    await expect.poll(() => diagnostics.get(uri('src/locales/de.json'))?.map(d => d.code)).toEqual(['x18n:placeholder-mismatch', 'x18n:empty-translation'])
   })
 
   it('edits a component block through x18n.set and x18n.delete with a file', async () => {

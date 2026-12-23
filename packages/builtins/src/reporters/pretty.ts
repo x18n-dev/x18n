@@ -44,7 +44,7 @@ function codeFrame(text: string, start: number, end: number, severity: Diagnosti
 
 /** `path:line:col`, then the severity, message and check, a code frame, and a summary. */
 export const prettyReporter: Reporter = {
-  id: 'pretty',
+  id: 'x18n:pretty',
   report(inputs, ctx) {
     const blocks: string[] = []
     for (const input of inputs) {

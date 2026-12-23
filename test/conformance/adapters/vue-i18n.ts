@@ -71,7 +71,7 @@ export const vueI18nAdapter: RuntimeAdapter = {
   packageName: 'vue-i18n',
   preset: 'vue-i18n',
   version: packageVersion('vue-i18n'),
-  placeholderSyntaxIds: ['braces'],
+  placeholderSyntaxIds: ['x18n:braces'],
   supportsLocaleFallback: true,
   supportsSyntaxValidation: false,
   supportsPluralCategories: false,

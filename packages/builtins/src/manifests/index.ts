@@ -16,26 +16,26 @@ function fieldsOf(data: unknown, fields: readonly string[]): string[] {
 
 /** Adapted from i18n-ally (MIT), src/packagesParsers/ */
 export const packageJson: ManifestReader = {
-  id: 'package.json',
+  id: 'x18n:package.json',
   file: 'package.json',
   read: text => fieldsOf(JSON.parse(text), ['dependencies', 'devDependencies', 'peerDependencies']),
 }
 
 export const composerJson: ManifestReader = {
-  id: 'composer.json',
+  id: 'x18n:composer.json',
   file: 'composer.json',
   read: text => fieldsOf(JSON.parse(text), ['require', 'require-dev']),
 }
 
 export const pubspecYaml: ManifestReader = {
-  id: 'pubspec.yaml',
+  id: 'x18n:pubspec.yaml',
   file: 'pubspec.yaml',
   read: text => fieldsOf(parseYaml(text), ['dependencies', 'dev_dependencies']),
 }
 
 /** Every `gem 'name'` line, not just `rails-i18n` as in i18n-ally. */
 export const gemfile: ManifestReader = {
-  id: 'Gemfile',
+  id: 'x18n:Gemfile',
   file: 'Gemfile',
   read: text => [
     ...text.matchAll(/^\s*gem\s+["']([^"']+)["']/gm),
@@ -67,7 +67,7 @@ function tomlStrings(text: string, toClose: boolean): string[] {
 
 /** Reads the PEP 621, PEP 735 and Poetry dependency tables; dependency names need no full TOML parser. */
 export const pyprojectToml: ManifestReader = {
-  id: 'pyproject.toml',
+  id: 'x18n:pyproject.toml',
   file: 'pyproject.toml',
   // Multi-line strings go first: their lines may start with `[` too.
   read: text => text.replace(/"""[\s\S]*?"""|'''[\s\S]*?'''/g, '""').split(/^[ \t]*\[/m).flatMap((table) => {
@@ -93,7 +93,7 @@ export const pyprojectToml: ManifestReader = {
 }
 
 export const requirementsTxt: ManifestReader = {
-  id: 'requirements.txt',
+  id: 'x18n:requirements.txt',
   file: 'requirements.txt',
   // Lines starting with `-` are pip options (`-r other.txt`, `-e .`).
   read: text => text.split('\n').flatMap(line => line.trim().startsWith('-')
@@ -110,7 +110,7 @@ const cargoKey = /^\s*"?([\w-]+)"?\s*[.=]/
  * and target tables, and `[dependencies.name]` headers. A renamed dependency reports its alias, not `package`. TOML puts each key on its own line, so a line scan is enough.
  */
 export const cargoToml: ManifestReader = {
-  id: 'Cargo.toml',
+  id: 'x18n:Cargo.toml',
   file: 'Cargo.toml',
   read(text) {
     const names: string[] = []

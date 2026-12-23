@@ -264,7 +264,7 @@ export function xliff(): Plugin {
     name: 'x18n:format-xliff',
     formats: [
       {
-        id: 'xliff',
+        id: 'x18n:xliff',
         flatKeys: true,
         extensions: ['xlf', 'xliff'],
         parse(text) {

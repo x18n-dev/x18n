@@ -6,7 +6,7 @@ export function jsonc(options: JsonOptions = {}): Plugin {
   return {
     name: 'x18n:format-jsonc',
     formats: [
-      createJsonFormat('jsonc', ['jsonc'], true, options.indent),
+      createJsonFormat('x18n:jsonc', ['jsonc'], true, options.indent),
     ],
   }
 }

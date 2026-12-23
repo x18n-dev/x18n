@@ -50,7 +50,7 @@ export function reactI18next(): Preset {
         ],
       }),
       // `withTranslation('ns', { keyPrefix })(Component)` passes `t` through props, usually below the component.
-      regexScopes('\\bwithTranslation\\(\\s*(?:\\[?\\s*[\'"`](?<namespace>[^\'"`]+)[\'"`])?(?:[^)]*?\\bkeyPrefix\\s*:\\s*[\'"`](?<keyPrefix>[^\'"`]+)[\'"`])?', 'react-i18next-hoc', { wholeFile: true, extensions: scriptExtensions }),
+      regexScopes('\\bwithTranslation\\(\\s*(?:\\[?\\s*[\'"`](?<namespace>[^\'"`]+)[\'"`])?(?:[^)]*?\\bkeyPrefix\\s*:\\s*[\'"`](?<keyPrefix>[^\'"`]+)[\'"`])?', 'x18n:react-i18next-hoc', { wholeFile: true, extensions: scriptExtensions }),
       i18nextCliPlugin,
     ],
   }

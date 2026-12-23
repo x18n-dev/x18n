@@ -4,7 +4,7 @@ import { checkDocSlug } from '../shared/check-ids'
 
 /** SARIF 2.1.0 for code scanning. */
 export const sarifReporter: Reporter = {
-  id: 'sarif',
+  id: 'x18n:sarif',
   report(inputs, ctx) {
     const all = inputs.flatMap(input => input.diagnostics.map(d => ({ input, d })))
     const rules = [

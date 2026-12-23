@@ -308,13 +308,13 @@ function formatsOf(r: Reader): Record<string, string> {
   for (const parser of r.list('enabledParsers')) {
     formats[parser === 'yaml'
       ? 'yml'
-      : parser] = parser
+      : parser] = `x18n:${parser}`
   }
   const extend = r.get('parsers.extendFileExtensions')
   if (isRecord(extend)) {
     for (const [ext, parser] of Object.entries(extend)) {
       if (typeof parser === 'string')
-        formats[ext.replace(/^\./, '')] = parser
+        formats[ext.replace(/^\./, '')] = `x18n:${parser}`
     }
   }
   return formats

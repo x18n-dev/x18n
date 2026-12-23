@@ -233,7 +233,7 @@ export function php(): Plugin {
     name: 'x18n:format-php',
     formats: [
       {
-        id: 'php',
+        id: 'x18n:php',
         extensions: ['php'],
         parse(text, ctx) {
           const root = parseFile(text, ctx.path)

@@ -24,7 +24,7 @@ export const nextIntlAdapter: RuntimeAdapter = {
   packageName: 'next-intl',
   preset: 'next-intl',
   version: packageVersion('next-intl'),
-  placeholderSyntaxIds: ['icu'],
+  placeholderSyntaxIds: ['x18n:icu'],
   supportsLocaleFallback: false,
   supportsSyntaxValidation: true,
   supportsPluralCategories: true,

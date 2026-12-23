@@ -5,7 +5,7 @@ import { loadParser, scanSource } from '../shared/js'
 /** The AST scanner for JS and TS, driven by call specs (`usage.calls`). */
 export function js(): Plugin {
   const scanner: Scanner = {
-    id: 'js',
+    id: 'x18n:js',
     extensions: [
       'js',
       'jsx',

@@ -28,7 +28,7 @@ function localeFolder(locale: string, source: string): string {
 }
 
 const finder: LocaleFinder = {
-  id: 'android-strings',
+  id: 'x18n:android-strings',
   async find(ctx) {
     const paths = await ctx.host.glob(['**/res/values*/*.xml'], {
       ignore: ['**/build/**', '**/node_modules/**'],
@@ -45,7 +45,7 @@ const finder: LocaleFinder = {
     })
   },
   resolveNew({ locale, model }, ctx) {
-    if (model?.finder !== 'android-strings')
+    if (model?.finder !== 'x18n:android-strings')
       return undefined
     const parts = model.path.split('/')
     parts[parts.length - 2] = localeFolder(locale, ctx.config.sourceLocale)
@@ -69,7 +69,7 @@ function fixedNames(code: string): string[] {
 
 function scanner(notMessages: ReadonlySet<string>): Scanner {
   return {
-    id: 'android-strings',
+    id: 'x18n:android-strings',
     extensions: ['kt', 'kts', 'java', 'xml'],
     scan(file) {
       // In code `R.string.key`, in layouts and manifests `@string/key`; `android.R.string.ok` is the framework's.

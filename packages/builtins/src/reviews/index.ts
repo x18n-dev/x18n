@@ -6,7 +6,7 @@ const header = '# yaml-language-server: $schema=https://x18n.dev/schema/reviews.
 
 /** Reviews in a YAML file (`.x18n/reviews.yml`), tracked in git so they show up in pull requests. */
 export const yamlReviewStore: ReviewStore = {
-  id: 'yaml',
+  id: 'x18n:yaml',
   parse(text) {
     const result = validate(ReviewFileSchema, parse(text) ?? { x18n: 1 })
     if (!result.success)

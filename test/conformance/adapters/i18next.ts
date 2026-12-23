@@ -133,7 +133,7 @@ export const i18nextAdapter: RuntimeAdapter = {
   packageName: 'i18next',
   preset: 'i18next',
   version: packageVersion('i18next'),
-  placeholderSyntaxIds: ['double-braces'],
+  placeholderSyntaxIds: ['x18n:double-braces'],
   supportsLocaleFallback: true,
   supportsSyntaxValidation: false,
   supportsPluralCategories: true,

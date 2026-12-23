@@ -138,7 +138,7 @@ export function xmb(): Plugin {
     name: 'x18n:format-xmb',
     formats: [
       {
-        id: 'xmb',
+        id: 'x18n:xmb',
         flatKeys: true,
         extensions: ['xmb', 'xtb'],
         parse(text) {

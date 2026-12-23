@@ -83,10 +83,10 @@ describe('@x18n/translator-ai', () => {
     }))
     const result = await run.result
     expect(result.candidates.map(c => [c.key, c.value, c.translator])).toEqual([
-      ['hello', 'Hallo {name}', 'ai'],
-      ['save', 'Speichern', 'ai'],
+      ['hello', 'Hallo {name}', 'x18n:ai'],
+      ['save', 'Speichern', 'x18n:ai'],
     ])
-    expect(result.usage.ai).toEqual({
+    expect(result.usage['x18n:ai']).toEqual({
       requests: 1,
       characters: 16,
       inputTokens: 1000,
@@ -99,7 +99,7 @@ describe('@x18n/translator-ai', () => {
     expect(calls[0]!.responseFormat).toMatchObject({ type: 'json' })
     expect(result.plan.ops[0]).toMatchObject({
       type: 'set',
-      machine: { translator: 'ai', model: 'mock-model-id', prompt: '1' },
+      machine: { translator: 'x18n:ai', model: 'mock-model-id', prompt: '1' },
     })
   })
 

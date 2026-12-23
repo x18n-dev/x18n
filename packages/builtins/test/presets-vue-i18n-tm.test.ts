@@ -38,7 +38,7 @@ describe('vue-i18n tm()', () => {
     }, config)
     const analysis = project.analyze()
     expect(analysis.unused).toEqual(['home.home.gone', 'home.home.menu.open'])
-    expect(analysis.diagnostics.filter(d => d.code === 'missing-key')).toEqual([])
+    expect(analysis.diagnostics.filter(d => d.code === 'x18n:missing-key')).toEqual([])
   })
 
   it('reaches the children of an object', async () => {

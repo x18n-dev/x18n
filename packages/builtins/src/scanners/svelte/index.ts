@@ -67,7 +67,7 @@ function textHardString(node: SvelteNode, data: string, raw: string, attribute: 
 /** Svelte components: `<script>` and template expressions through the `js` scanner. Node only at first. */
 export function svelte(): Plugin {
   const scanner: Scanner = {
-    id: 'svelte',
+    id: 'x18n:svelte',
     extensions: ['svelte'],
     runtime: 'node',
     async scan(file, ctx) {

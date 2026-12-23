@@ -110,8 +110,8 @@ describe('tier 1 presets', () => {
     })
     expect(project.usages().map(m => m.usage.key)).toEqual(['app.title', 'app.hello', 'app.count'])
     const codes = project.analyze().diagnostics.map(d => `${d.code}:${d.key}`)
-    expect(codes).toContain('placeholder-mismatch:app.hello')
-    expect(codes).toContain('invalid-syntax:app.count')
+    expect(codes).toContain('x18n:placeholder-mismatch:app.hello')
+    expect(codes).toContain('x18n:invalid-syntax:app.count')
   })
 
   it('next-intl: plural cases whose text differs by locale are not placeholder mismatches', async () => {
@@ -120,7 +120,7 @@ describe('tier 1 presets', () => {
       'messages/en.json': json({ total: '{count, plural, =0 {Empty} one {1 file} other {# files}}' }),
       'messages/fr.json': json({ total: '{count, plural, =0 {Vide} one {1 fichier} other {# fichiers}}' }),
     })
-    expect(project.analyze().diagnostics.filter(d => d.code === 'placeholder-mismatch')).toEqual([])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:placeholder-mismatch')).toEqual([])
   })
 
   it('svelte-i18n: $_ in markup and script', async () => {
@@ -181,7 +181,7 @@ describe('tier 1 presets', () => {
       ].join('\n'),
     })
     expect(project.usages().map(m => m.usage.key).sort()).toEqual(['a', 'b'])
-    expect(project.analyze().diagnostics.filter(d => d.code === 'unused-key').map(d => d.key)).toEqual(['unused'])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:unused-key').map(d => d.key)).toEqual(['unused'])
   })
 
   it('svelte-i18n: a wrapper that imports and exports the store in two statements', async () => {
@@ -228,7 +228,7 @@ describe('tier 1 presets', () => {
         `<p>{format('welcome', { values: { name: 'Ada' } })}</p>`,
       ].join('\n'),
     })
-    const problems = project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')
+    const problems = project.analyze().diagnostics.filter(d => d.code === 'x18n:param-mismatch')
     expect(problems.map(d => [d.key, d.message])).toEqual([
       ['welcome', 'The params of "welcome" differ from its placeholders in en: missing name; unused who, unused.'],
     ])
@@ -252,7 +252,7 @@ describe('tier 1 presets', () => {
         `export const x = t('welcome', { name: 'Ada' })`,
       ].join('\n'),
     })
-    expect(project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')).toEqual([])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:param-mismatch')).toEqual([])
     expect(project.usages().map(m => m.usage.params)).toEqual([
       ['name'],
     ])
@@ -266,7 +266,7 @@ describe('tier 1 presets', () => {
       }),
       'src/App.svelte': `<p>{$t('welcome', { values: { who: 'Ada' } })}</p>`,
     })
-    expect(project.analyze().diagnostics.filter(d => d.code === 'param-mismatch').map(d => d.message)).toEqual([
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:param-mismatch').map(d => d.message)).toEqual([
       'The params of "welcome" differ from its placeholders in en: missing name; unused who.',
     ])
   })
@@ -279,7 +279,7 @@ describe('tier 1 presets', () => {
       }),
       'src/App.svelte': `<p>{$t('welcome', { name: 'Ada' })}</p>`,
     })
-    expect(project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')).toEqual([])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:param-mismatch')).toEqual([])
     expect(project.usages().map(m => m.usage.params)).toEqual([
       ['name'],
     ])
@@ -302,7 +302,7 @@ describe('tier 1 presets', () => {
     expect(project.usages().map(m => m.usage.params)).toEqual([
       ['name'],
     ])
-    expect(project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')).toEqual([])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:param-mismatch')).toEqual([])
   })
 
   it('svelte-i18n: an options object with a spread keeps the params unknown', async () => {
@@ -319,7 +319,7 @@ describe('tier 1 presets', () => {
         `<p>{$_('welcome', { ...options })}</p>`,
       ].join('\n'),
     })
-    expect(project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')).toEqual([])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:param-mismatch')).toEqual([])
     expect(project.usages().map(m => m.usage.params)).toEqual([undefined])
   })
 
@@ -398,7 +398,7 @@ describe('tier 1 presets', () => {
     expect(project.explain().presets.find(p => p.name === 'fluent-react')?.reason).toBe('detected')
     expect(project.keys()).toEqual(['bye', 'hello', 'title'])
     expect(project.usages().map(m => m.usage.key)).toEqual(['hello', 'title', 'bye'])
-    expect(project.analyze().diagnostics.map(d => `${d.code}:${d.key}`)).toContain('placeholder-mismatch:hello')
+    expect(project.analyze().diagnostics.map(d => `${d.code}:${d.key}`)).toContain('x18n:placeholder-mismatch:hello')
   })
 
   it('fluent-react: attributes read through attrs are used', async () => {
@@ -462,7 +462,7 @@ describe('tier 1 presets', () => {
     ])
     const { diagnostics, unused } = project.analyze()
     expect(unused).toEqual(['nav.about'])
-    expect(diagnostics.filter(d => d.code === 'placeholder-mismatch').map(d => d.message)).toEqual([
+    expect(diagnostics.filter(d => d.code === 'x18n:placeholder-mismatch').map(d => d.message)).toEqual([
       '"HI" in de has different placeholders than en: missing name; unexpected who.',
       '"photo" in de has different placeholders than en: missing gender; unexpected sex.',
     ])
@@ -483,8 +483,8 @@ describe('tier 1 presets', () => {
     expect(project.usages().map(m => m.usage.key)).toEqual(['hello-arg', 'login', 'missing-id'])
     const report = project.analyze()
     expect(report.unused).toEqual(['unused'])
-    expect(report.diagnostics.map(d => `${d.code}:${d.key}`)).toEqual(expect.arrayContaining(['placeholder-mismatch:hello-arg', 'missing-key:missing-id']))
-    expect(report.diagnostics.map(d => `${d.code}:${d.key}`)).not.toContain('missing-key:login')
+    expect(report.diagnostics.map(d => `${d.code}:${d.key}`)).toEqual(expect.arrayContaining(['x18n:placeholder-mismatch:hello-arg', 'x18n:missing-key:missing-id']))
+    expect(report.diagnostics.map(d => `${d.code}:${d.key}`)).not.toContain('x18n:missing-key:login')
   })
 
   it('cargo-i18n: workspace dependencies and the default i18n folder', async () => {
@@ -778,7 +778,7 @@ const constant = t('app.constant', { name })
     // French `many` starts at 1,000,000: it is allowed, not required.
     expect(missing).toEqual({ en: [], es: [], fr: [] })
     expect(project.get('translation:apple_many')?.missing).toEqual([])
-    expect(project.analyze().diagnostics.filter(d => d.code === 'missing-translation')).toEqual([])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:missing-translation')).toEqual([])
   })
 
   it('i18next: each locale needs the plural categories of its own language', async () => {
@@ -805,7 +805,7 @@ const constant = t('app.constant', { name })
     expect(project.get('translation:apple_one')?.missing).toEqual([])
     expect(project.lookup('translation:apple', 'ja')?.value).toBe('りんご')
 
-    const diagnostic = project.analyze().diagnostics.find(d => d.code === 'missing-translation' && d.key === 'translation:apple_few')!
+    const diagnostic = project.analyze().diagnostics.find(d => d.code === 'x18n:missing-translation' && d.key === 'translation:apple_few')!
     expect(diagnostic.location?.path).toBe('locales/en/translation.json')
     const copy = diagnostic.fixes.find(fix => fix.title === 'Copy the source value')!
     await project.apply(project.plan(copy.ops))
@@ -961,7 +961,7 @@ ${Object.entries(entries).map(([name, value]) => `  <data name="${name}" xml:spa
       'Strings.resx': data({ Price: '{0:C} for {1,-10} {{literal}}', Hi: 'Hi {name}' }),
       'Strings.de.resx': data({ Price: '{0:N2} für {2} {{other}}', Hi: 'Hallo {name}' }),
     })
-    const mismatches = project.analyze().diagnostics.filter(d => d.code === 'placeholder-mismatch')
+    const mismatches = project.analyze().diagnostics.filter(d => d.code === 'x18n:placeholder-mismatch')
     expect(mismatches.map(d => d.message)).toEqual(['"Price" in de has different placeholders than en: missing 1; unexpected 2.'])
   })
 })
@@ -1376,7 +1376,7 @@ describe('namespaces', () => {
     const analysis = project.analyze()
     expect(analysis.unused).toEqual(['unused.key'])
     expect(analysis.undefinedUsages.map(u => u.key)).toEqual(['missing.key'])
-    expect(analysis.diagnostics.filter(d => d.code === 'placeholder-mismatch').map(d => [d.key, d.locale])).toEqual([
+    expect(analysis.diagnostics.filter(d => d.code === 'x18n:placeholder-mismatch').map(d => [d.key, d.locale])).toEqual([
       ['home.intro', 'es'],
     ])
 
@@ -1455,7 +1455,7 @@ describe('namespaces', () => {
     expect(project.sourceLocale).toBe('en-US')
     expect(project.usages().map(m => m.usage.key)).toEqual(['2023484548631819319', '8889534073701065911'])
     expect(project.analyze().unused).toEqual([])
-    expect(project.analyze().diagnostics.filter(d => d.code === 'missing-translation').map(d => d.key)).toEqual(['8889534073701065911'])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:missing-translation').map(d => d.key)).toEqual(['8889534073701065911'])
     await write(project, [
       {
         type: 'set',
@@ -2171,9 +2171,9 @@ describe('glossary check', () => {
           translations: { de: 'Start' },
         },
       ],
-      checks: { glossary: 'warning' },
+      checks: { 'x18n:glossary': 'warning' },
     })
-    expect(project.analyze().diagnostics.filter(d => d.code === 'glossary').map(d => d.key)).toEqual(['a'])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:glossary').map(d => d.key)).toEqual(['a'])
   })
 
   it('matches terms inside text written without spaces', async () => {
@@ -2192,9 +2192,9 @@ describe('glossary check', () => {
           translations: { en: 'Furigana', zh: '注音' },
         },
       ],
-      checks: { glossary: 'warning' },
+      checks: { 'x18n:glossary': 'warning' },
     })
-    expect(project.analyze().diagnostics.filter(d => d.code === 'glossary').map(d => [d.key, d.locale])).toEqual([
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:glossary').map(d => [d.key, d.locale])).toEqual([
       ['b', 'zh'],
     ])
   })
@@ -2211,7 +2211,7 @@ describe('glossary check', () => {
         { term: 'x18n', doNotTranslate: true },
       ],
     })
-    expect(project.analyze().diagnostics.filter(d => d.code === 'glossary').map(d => [d.key, d.locale, d.severity])).toEqual([
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:glossary').map(d => [d.key, d.locale, d.severity])).toEqual([
       ['b', 'ko', 'warning'],
     ])
   })
@@ -2258,15 +2258,15 @@ describe('glossary check', () => {
           },
         },
       ],
-      checks: { glossary: 'warning' },
+      checks: { 'x18n:glossary': 'warning' },
     })
-    expect(project.analyze().diagnostics.filter(d => d.code === 'glossary').map(d => [d.key, d.locale])).toEqual([
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:glossary').map(d => [d.key, d.locale])).toEqual([
       ['c', 'nb'],
     ])
   })
 })
 
-describe('placeholder-mismatch', () => {
+describe('x18n:placeholder-mismatch', () => {
   it('skips linked messages and the implicit plural names of vue-i18n', async () => {
     const { project } = await createTestProject({
       'package.json': json({
@@ -2289,7 +2289,7 @@ describe('placeholder-mismatch', () => {
         { pattern: 'locales/{locale}.json' },
       ],
     })
-    const problems = project.analyze().diagnostics.filter(d => d.code === 'placeholder-mismatch').map(d => d.message)
+    const problems = project.analyze().diagnostics.filter(d => d.code === 'x18n:placeholder-mismatch').map(d => d.message)
     expect(problems).toEqual([
       '"days" in fr has different placeholders than en: unexpected v.',
       '"hi" in fr has different placeholders than en: missing name.',
@@ -2297,7 +2297,7 @@ describe('placeholder-mismatch', () => {
   })
 })
 
-describe('param-mismatch', () => {
+describe('x18n:param-mismatch', () => {
   it('compares the params of i18next calls with the placeholders of the source message', async () => {
     const { project } = await createTestProject({
       'package.json': pkg('react-i18next'),
@@ -2325,7 +2325,7 @@ describe('param-mismatch', () => {
         `t('items', { count })`,
       ].join('\n'),
     })
-    const problems = project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')
+    const problems = project.analyze().diagnostics.filter(d => d.code === 'x18n:param-mismatch')
     expect(problems.map(d => [d.message, d.severity, d.location?.path])).toEqual([
       ['The params of "translation:greet" differ from its placeholders in en: missing name; unused nam.', 'warning', 'src/a.tsx'],
       ['The params of "translation:greet" differ from its placeholders in en: missing name.', 'warning', 'src/a.tsx'],
@@ -2350,7 +2350,7 @@ describe('param-mismatch', () => {
   <p>{{ $t('hello', { name: 'Ada', count: 2 }) }}</p>
 </template>`,
     })
-    const problems = project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')
+    const problems = project.analyze().diagnostics.filter(d => d.code === 'x18n:param-mismatch')
     expect(problems.map(d => d.message)).toEqual([
       'The params of "greet" differ from its placeholders in en: missing name; unused nam.',
     ])
@@ -2377,7 +2377,7 @@ describe('param-mismatch', () => {
         `}`,
       ].join('\n'),
     })
-    const problems = project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')
+    const problems = project.analyze().diagnostics.filter(d => d.code === 'x18n:param-mismatch')
     expect(problems.map(d => d.message)).toEqual([
       'The params of "greet" differ from its placeholders in en: missing name; unused nam.',
       'The params of "greet" differ from its placeholders in en: missing name.',
@@ -2406,7 +2406,7 @@ describe('param-mismatch', () => {
       'Default C',
       undefined,
     ])
-    for (const diagnostic of project.analyze().diagnostics.filter(d => d.code === 'missing-key'))
+    for (const diagnostic of project.analyze().diagnostics.filter(d => d.code === 'x18n:missing-key'))
       await project.apply(project.plan(diagnostic.fixes[0]!.ops))
     expect(['a', 'b', 'c', 'd'].map(key => project.message(`translation:${key}`, 'en')?.value)).toEqual([
       'Default A',
@@ -2595,10 +2595,10 @@ describe('vue-i18n <i18n src> blocks', () => {
       hosts: ['src/A.vue', 'src/B.vue'],
     })
     expect(unused[0]?.resource).toBeDefined()
-    const empty = project.analyze().diagnostics.filter(d => d.code === 'empty-translation' && d.key === 'dead')
+    const empty = project.analyze().diagnostics.filter(d => d.code === 'x18n:empty-translation' && d.key === 'dead')
     expect(empty.map(d => d.file)).toEqual(['src/A.vue'])
-    expect(project.get('dead', 'src/A.vue')?.diagnostics.filter(d => d.code === 'empty-translation')).toHaveLength(1)
-    expect(project.get('dead', 'src/B.vue')?.diagnostics.filter(d => d.code === 'empty-translation')).toHaveLength(1)
+    expect(project.get('dead', 'src/A.vue')?.diagnostics.filter(d => d.code === 'x18n:empty-translation')).toHaveLength(1)
+    expect(project.get('dead', 'src/B.vue')?.diagnostics.filter(d => d.code === 'x18n:empty-translation')).toHaveLength(1)
     const deletion = project.planUnused()
     expect(deletion.keys.map(({ key, file }) => [key, file])).toEqual([
       ['dead', 'src/A.vue'],
@@ -2700,9 +2700,9 @@ describe('vue-i18n <i18n src> blocks', () => {
       'src/A.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('x') }}</p></template>\n<i18n locale="en">{ "x": "" }</i18n>\n<i18n src="./shared.json"></i18n>\n`,
       'src/B.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('x') }}</p></template>\n<i18n src="./shared.json"></i18n>\n`,
     })
-    expect(project.analyze().diagnostics.filter(d => d.code === 'empty-translation' && d.key === 'x').map(d => d.file)).toEqual(['src/A.vue'])
-    expect(project.get('x', 'src/A.vue')?.diagnostics.filter(d => d.code === 'empty-translation')).toHaveLength(1)
-    expect(project.get('x', 'src/B.vue')?.diagnostics.filter(d => d.code === 'empty-translation')).toEqual([])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:empty-translation' && d.key === 'x').map(d => d.file)).toEqual(['src/A.vue'])
+    expect(project.get('x', 'src/A.vue')?.diagnostics.filter(d => d.code === 'x18n:empty-translation')).toHaveLength(1)
+    expect(project.get('x', 'src/B.vue')?.diagnostics.filter(d => d.code === 'x18n:empty-translation')).toEqual([])
   })
 
   it('reads a global block as global and a normal block as file in one component', async () => {
@@ -2765,7 +2765,7 @@ describe('vue-i18n <i18n src> blocks', () => {
       'nuxt.config.ts': `export default defineNuxtConfig({ i18n: { customBlocks: { defaultSFCLang: 'json5' } } })\n`,
       'src/A.vue': `<script setup>\nconst { t } = useI18n()\n</script>\n<template><p>{{ t('x') }}</p></template>\n<i18n locale="en">\n{\n  // JSON5 comment\n  x: 'X',\n}\n</i18n>\n`,
     })
-    expect(project.resources.find(r => r.path === 'src/A.vue')?.format).toBe('json5')
+    expect(project.resources.find(r => r.path === 'src/A.vue')?.format).toBe('x18n:json5')
     expect(project.message('x', 'en', 'src/A.vue')?.value).toBe('X')
   })
 
@@ -2816,7 +2816,7 @@ describe('vue-i18n <i18n src> blocks', () => {
     ])
     expect(project.message('b', 'en', 'src/A.vue')?.value).toBe('B1')
     expect(project.message('c', 'en', 'src/A.vue')?.value).toBe('C2')
-    const conflicts = project.analyze().diagnostics.filter(d => d.code === 'key-conflict' && d.key === 'a')
+    const conflicts = project.analyze().diagnostics.filter(d => d.code === 'x18n:key-conflict' && d.key === 'a')
     expect(conflicts).toHaveLength(1)
   })
 
@@ -2826,7 +2826,7 @@ describe('vue-i18n <i18n src> blocks', () => {
       'locales/en.json': json({ dup: 'File', move: 'File move' }),
       'src/A.vue': '<script setup>\nimport { useI18n } from \'vue-i18n\'\nuseI18n({ useScope: \'global\' })\n</script>\n<i18n global locale="en">{ "dup": "Block", "move": "Block move" }</i18n>\n',
     })
-    expect(project.analyze().diagnostics.filter(d => d.code === 'key-conflict').map(d => d.key)).toContain('dup')
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:key-conflict').map(d => d.key)).toContain('dup')
     const blockResource = project.resources.find(r => r.path === 'src/A.vue' && r.layer === 'global')!
     const fileResource = project.resources.find(r => r.path === 'locales/en.json' && r.layer === 'global')!
     expect(project.message('dup', 'en', undefined, blockResource.id)?.value).toBe('Block')
@@ -2998,9 +2998,9 @@ const { t } = useI18n({ useScope: 'local' })
     })
     const { diagnostics, unused } = project.analyze()
     // The shared title and the two block titles are three different messages.
-    expect(diagnostics.filter(d => d.code === 'key-conflict')).toEqual([])
+    expect(diagnostics.filter(d => d.code === 'x18n:key-conflict')).toEqual([])
     // Footer's block has no `buy`, and neither does the shared layer, so it is missing.
-    expect(diagnostics.filter(d => d.code === 'missing-key').map(d => [d.key, d.location?.path])).toEqual([
+    expect(diagnostics.filter(d => d.code === 'x18n:missing-key').map(d => [d.key, d.location?.path])).toEqual([
       ['buy', 'src/components/Footer.vue'],
     ])
     // `unused` stays keyed by spelling: the shared `title` counts as read by Banner's file layer usage. The per-message
@@ -3586,7 +3586,7 @@ h1 { color: red; }
       'src/Hello.vue': '<template><p>{{ $t(\'title\') }}</p></template>\n<i18n locale="en">{ "title": "Hello" }</i18n>\n',
     })
     // vue-i18n never merges a plain block into the shared messages, and a template `$t` reads the global composer.
-    expect(project.analyze().diagnostics.filter(d => d.code === 'key-conflict')).toEqual([])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:key-conflict')).toEqual([])
     expect(project.message('title', 'en')?.value).toBe('My App')
     expect(project.message('title', 'en', 'src/Hello.vue')?.value).toBe('Hello')
   })
@@ -3627,7 +3627,7 @@ h1 { color: red; }
       ['src/Hello.vue#0@en', 'file', 'src/Hello.vue'],
     ])
     // The call reads the block, which shadows the shared `title`; `extra` and the shared `title` are unread.
-    expect(project.analyze().diagnostics.filter(d => d.code === 'key-conflict')).toEqual([])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:key-conflict')).toEqual([])
     expect(project.analyze().unusedMessages).toEqual([
       { key: 'extra', file: 'src/Hello.vue' },
       { key: 'title', file: undefined },
@@ -3641,7 +3641,7 @@ h1 { color: red; }
       'src/Hello.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'global' })\n</script>\n<template><p>{{ t('title') }}</p></template>\n<i18n locale="en">{ "title": "Hello" }</i18n>\n`,
     })
     // vue-i18n never registers the block for a global composer, so its message stays the component's own and unread.
-    expect(project.analyze().diagnostics.filter(d => d.code === 'key-conflict')).toEqual([])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:key-conflict')).toEqual([])
     expect(project.message('title', 'en')?.value).toBe('My App')
     expect(project.analyze().unusedMessages).toEqual([
       { key: 'title', file: 'src/Hello.vue' },
@@ -3656,7 +3656,7 @@ h1 { color: red; }
     })
     const analysis = project.analyze()
     // The block is registered with no composer, so it is its own message set and does not collide with the shared one.
-    expect(analysis.diagnostics.filter(d => d.code === 'key-conflict')).toEqual([])
+    expect(analysis.diagnostics.filter(d => d.code === 'x18n:key-conflict')).toEqual([])
     // The call reads the shared title; the block's title is unread.
     expect(analysis.unusedMessages).toEqual([
       { key: 'title', file: 'src/Hello.vue' },
@@ -3670,7 +3670,7 @@ h1 { color: red; }
       'src/Hello.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'isolated' })\n</script>\n<template><p>{{ t('title') }}</p></template>\n<i18n locale="en">{ "title": "Hello" }</i18n>\n`,
     })
     // vue-i18n's isolated composer does not register the component block, so the call reads the shared message.
-    expect(project.analyze().diagnostics.filter(d => d.code === 'key-conflict')).toEqual([])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:key-conflict')).toEqual([])
     expect(project.message('title', 'en')?.value).toBe('My App')
     expect(project.message('title', 'en', 'src/Hello.vue')?.value).toBe('Hello')
     expect(project.get('title')?.usages.map(({ usage }) => usage.layer)).toEqual(['global'])
@@ -3701,8 +3701,8 @@ h1 { color: red; }
       'src/Parent.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'parent' })\n</script>\n<template><p>{{ t('base') }}</p><p>{{ t('only-parent') }}</p></template>\n<i18n locale="en">{ "only-parent": "Parent block" }</i18n>\n`,
     })
     const analysis = project.analyze()
-    expect(analysis.diagnostics.filter(d => d.code === 'key-conflict')).toEqual([])
-    expect(analysis.diagnostics.filter(d => d.code === 'missing-key').map(d => [d.key, d.location?.path])).toEqual([
+    expect(analysis.diagnostics.filter(d => d.code === 'x18n:key-conflict')).toEqual([])
+    expect(analysis.diagnostics.filter(d => d.code === 'x18n:missing-key').map(d => [d.key, d.location?.path])).toEqual([
       ['only-global', 'src/Global.vue'],
       ['only-parent', 'src/Parent.vue'],
     ])
@@ -3732,7 +3732,7 @@ h1 { color: red; }
       'package.json': pkg('vue-i18n'),
       'src/Hello.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('a') }}</p></template>\n<i18n locale="en">{ "a": "A" }</i18n>\n<i18n locale="en">{ "a": "B" }</i18n>\n`,
     })
-    expect(project.analyze().diagnostics.filter(d => d.code === 'key-conflict').map(d => d.key)).toEqual(['a'])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:key-conflict').map(d => d.key)).toEqual(['a'])
   })
 
   it('counts the calls that resolve to each layer of a key', async () => {
@@ -3764,10 +3764,10 @@ h1 { color: red; }
     // Banner's title is used and translated; Footer's unused title is not Banner's diagnostic.
     expect(codes('src/components/Banner.vue')).toEqual([])
     expect(codes('src/components/Footer.vue')).toEqual([
-      ['unused-key', 'title', 'src/components/Footer.vue'],
+      ['x18n:unused-key', 'title', 'src/components/Footer.vue'],
     ])
     expect(codes()).toEqual([
-      ['unused-key', 'title', undefined],
+      ['x18n:unused-key', 'title', undefined],
     ])
   })
 
@@ -3814,7 +3814,7 @@ h1 { color: red; }
       },
     ])
     expect(analysis.undefinedUsages).toEqual([])
-    expect(analysis.diagnostics.filter(d => d.code === 'identical-to-source')).toEqual([])
+    expect(analysis.diagnostics.filter(d => d.code === 'x18n:identical-to-source')).toEqual([])
   })
 
   it('counts a shared message used by a file-layer call in the locale its block lacks', async () => {
@@ -3954,7 +3954,7 @@ describe('gravity-ui-i18n', () => {
     ])
     const analysis = project.analyze()
     expect(analysis.unused).toEqual(['common.started'])
-    expect(analysis.diagnostics.map(d => `${d.code}:${d.key}`)).toContain('placeholder-mismatch:common.hello')
+    expect(analysis.diagnostics.map(d => `${d.code}:${d.key}`)).toContain('x18n:placeholder-mismatch:common.hello')
   })
 
   it('reads every keyset from one file per locale', async () => {

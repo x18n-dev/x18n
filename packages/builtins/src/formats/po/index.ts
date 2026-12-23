@@ -220,7 +220,7 @@ export function po(): Plugin {
     name: 'x18n:format-po',
     formats: [
       {
-        id: 'po',
+        id: 'x18n:po',
         flatKeys: true,
         // A plain replacement drops msgctxt. Keep the entry, including comments and every plural.
         editKeys(text, edits, ctx) {

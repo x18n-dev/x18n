@@ -233,7 +233,7 @@ export function ecmascript(): Plugin {
     name: 'x18n:format-js',
     formats: [
       {
-        id: 'js',
+        id: 'x18n:js',
         extensions: ['js', 'mjs', 'cjs', 'ts', 'mts', 'cts'],
         parse(text, ctx) {
           const { tree, ranges } = readModule(text, ctx.path)

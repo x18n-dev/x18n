@@ -82,7 +82,7 @@ class HtmlTemplate {
  */
 export function html(): Plugin {
   const scanner: Scanner = {
-    id: 'html',
+    id: 'x18n:html',
     extensions: ['html'],
     scan(file, ctx) {
       const template = new HtmlTemplate(file.text, ctx.config.extract.attributes)

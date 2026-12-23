@@ -95,7 +95,7 @@ describe.each(cases)('$id', ({ adapter, messageCase }) => {
       return
     }
 
-    const invalid = project.analyze().diagnostics.some(diagnostic => diagnostic.code === 'invalid-syntax' && diagnostic.key === 'message')
+    const invalid = project.analyze().diagnostics.some(diagnostic => diagnostic.code === 'x18n:invalid-syntax' && diagnostic.key === 'message')
     const x18nValid = !invalid
     expect(parsed.valid, describeFailure('runtime parser did not report syntax validity')).toBeDefined()
     expectConformance({

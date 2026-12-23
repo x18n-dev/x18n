@@ -3,7 +3,7 @@ import { envelope, toWireDiagnostic } from '@x18n/core'
 
 /** The versioned JSON contract of `x18n check --json`. */
 export const jsonReporter: Reporter = {
-  id: 'json',
+  id: 'x18n:json',
   report(inputs, ctx) {
     const diagnostics = inputs.flatMap(input => input.diagnostics.map(d => toWireDiagnostic(input.project, d, input.text)))
     const data = {

@@ -5,30 +5,9 @@ import { doubleBraces, icu, nesting, placeholders } from '../src/placeholders'
 import { createTestProject, json } from './_utils'
 
 describe('built-in check ids', () => {
-  // Bare ids that shipped before the `x18n:` prefix convention. Do not add new ids here.
-  const legacyIds = [
-    'dynamic-key',
-    'empty-translation',
-    'glossary',
-    'hard-string',
-    'identical-to-source',
-    'invalid-syntax',
-    'key-conflict',
-    'key-style',
-    'locale-code-conflict',
-    'missing-key',
-    'missing-translation',
-    'param-mismatch',
-    'placeholder-mismatch',
-    'redundant-translation',
-    'review-changes-requested',
-    'stale-translation',
-    'unused-key',
-  ]
-
-  it('prefixes every built-in check except the legacy ids', () => {
-    const bare = allChecks.map(check => check.id).filter(id => !id.startsWith('x18n:')).sort()
-    expect(bare).toEqual(legacyIds)
+  it('prefixes every built-in check', () => {
+    const bare = allChecks.map(check => check.id).filter(id => !id.startsWith('x18n:'))
+    expect(bare).toEqual([])
   })
 })
 
@@ -69,7 +48,7 @@ describe('x18n:required-locales', () => {
       { type: 'delete', path: 'locales/fr/common.json' },
     ])
     expect(diagnostics()).toEqual([])
-    expect(project.analyze().diagnostics.some(d => d.code === 'missing-translation')).toBe(true)
+    expect(project.analyze().diagnostics.some(d => d.code === 'x18n:missing-translation')).toBe(true)
 
     files.delete('locales/fr/shop.json')
     await project.update([
@@ -243,13 +222,13 @@ async function identical(source: Record<string, string>, target: Record<string, 
     plugins: [
       placeholders(doubleBraces, nesting),
     ],
-    checks: { 'identical-to-source': 'warning' },
+    checks: { 'x18n:identical-to-source': 'warning' },
     ...config,
   })
-  return project.analyze().diagnostics.filter(d => d.code === 'identical-to-source').map(d => `${d.locale}:${d.key}`)
+  return project.analyze().diagnostics.filter(d => d.code === 'x18n:identical-to-source').map(d => `${d.locale}:${d.key}`)
 }
 
-describe('identical-to-source', () => {
+describe('x18n:identical-to-source', () => {
   it('reports at info by default', async () => {
     const { project } = await createTestProject({
       'locales/en.json': json({ save: 'Save' }),
@@ -259,7 +238,7 @@ describe('identical-to-source', () => {
         { pattern: 'locales/{locale}.json' },
       ],
     })
-    expect(project.analyze().diagnostics.filter(d => d.code === 'identical-to-source').map(d => [d.key, d.severity])).toEqual([
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:identical-to-source').map(d => [d.key, d.severity])).toEqual([
       ['save', 'info'],
     ])
   })
@@ -355,7 +334,7 @@ describe('a message of a component block', () => {
     expect(en.missing).not.toContain('hello')
     // The block holds `en` only, so a target locale still needs the message.
     expect(de.missing).toContain('hello')
-    expect(analysis.diagnostics.filter(d => d.code === 'missing-translation').map(d => [d.key, d.file])).toEqual([
+    expect(analysis.diagnostics.filter(d => d.code === 'x18n:missing-translation').map(d => [d.key, d.file])).toEqual([
       ['hello', 'src/Hello.vue'],
     ])
   })
@@ -369,7 +348,7 @@ describe('a message of a component block', () => {
       { key: 'dead', file: undefined },
       { key: 'dead', file: 'src/Hello.vue' },
     ])
-    expect(analysis.diagnostics.filter(d => d.code === 'unused-key').map(d => [d.key, d.file, d.message])).toEqual([
+    expect(analysis.diagnostics.filter(d => d.code === 'x18n:unused-key').map(d => [d.key, d.file, d.message])).toEqual([
       ['dead', 'src/Hello.vue', '"dead" in src/Hello.vue is not used.'],
       ['dead', undefined, '"dead" is not used.'],
     ])
@@ -400,7 +379,7 @@ describe('a message of a component block', () => {
       'src/locales/de.json': json({ shared: 'Geteilt', dead: 'Tot' }),
       'src/Hello.vue': component(`const { t } = useI18n({ useScope: 'local' })`, `{\n  "hello": "Hi",\n  "dead": "Block dead"\n}`),
     })
-    const unused = p.analyze().diagnostics.filter(d => d.code === 'unused-key' && d.file === undefined)
+    const unused = p.analyze().diagnostics.filter(d => d.code === 'x18n:unused-key' && d.file === undefined)
     expect(unused.map(d => d.key)).toEqual(['dead'])
     const fixes = p.planFixes(unused, { unsafe: true })
     expect(fixes.skipped).toEqual([])
@@ -422,7 +401,7 @@ describe('a message of a component block', () => {
       'src/Hello.vue': `<script setup>\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('hello') }}</p></template>\n<i18n locale="en">\n{\n  "hello": ""\n}\n</i18n>\n`,
     })
     // The shared `hello` is a different message, so the diagnostic names the block and points at it.
-    expect(p.analyze().diagnostics.filter(d => d.code === 'empty-translation').map(d => [d.key, d.file, d.location?.path])).toEqual([
+    expect(p.analyze().diagnostics.filter(d => d.code === 'x18n:empty-translation').map(d => [d.key, d.file, d.location?.path])).toEqual([
       ['hello', 'src/Hello.vue', 'src/Hello.vue'],
     ])
   })
@@ -438,11 +417,11 @@ describe('a message of a component block', () => {
     })
     const diagnostics = p.analyze().diagnostics
     // The block's own de message lacks the placeholder of the block's en message.
-    expect(diagnostics.filter(d => d.code === 'placeholder-mismatch').map(d => [d.key, d.file])).toEqual([
+    expect(diagnostics.filter(d => d.code === 'x18n:placeholder-mismatch').map(d => [d.key, d.file])).toEqual([
       ['hi', 'src/Hello.vue'],
     ])
     // A duplicate inside the component names the file that owns it.
-    expect(diagnostics.filter(d => d.code === 'key-conflict').map(d => [d.key, d.file])).toEqual([
+    expect(diagnostics.filter(d => d.code === 'x18n:key-conflict').map(d => [d.key, d.file])).toEqual([
       ['a', 'src/Hello.vue'],
     ])
   })
@@ -467,7 +446,7 @@ const { t } = useI18n({ useScope: 'local' })
 </i18n>
 `,
     })
-    const missing = p.analyze().diagnostics.filter(d => d.code === 'missing-key')
+    const missing = p.analyze().diagnostics.filter(d => d.code === 'x18n:missing-key')
     const local = missing.find(d => d.key === 'new-local')!
     const global = missing.find(d => d.key === 'new-global')!
     expect(local.fixes[0]!.ops).toMatchObject([
@@ -518,7 +497,7 @@ const { t } = useI18n({ useScope: 'local' })
 </i18n>
 `,
     })
-    const diagnostics = p.analyze().diagnostics.filter(d => d.code === 'missing-translation')
+    const diagnostics = p.analyze().diagnostics.filter(d => d.code === 'x18n:missing-translation')
     expect(diagnostics.map(d => [d.key, d.file])).toEqual([
       ['only-en', 'src/Hello.vue'],
     ])
@@ -543,7 +522,7 @@ const { t } = useI18n({ useScope: 'local' })
     expect(files.get('src/Hello.vue')).toContain('<i18n locale="de">')
     expect(p.message('only-en', 'de', 'src/Hello.vue')?.value).toBe('')
     expect(p.message('only-en', 'de')).toBeUndefined()
-    expect(p.analyze().diagnostics.filter(d => d.code === 'missing-translation')).toEqual([])
+    expect(p.analyze().diagnostics.filter(d => d.code === 'x18n:missing-translation')).toEqual([])
   })
 
   it('treats a message as present in a locale when the shared layer holds it', async () => {
@@ -565,7 +544,7 @@ const { t } = useI18n({ useScope: 'local' })
     const analysis = p.analyze()
     // The block holds en only; the shared layer holds de, so the message is present in de.
     expect(analysis.coverage.find(c => c.locale === 'de')!.missing).not.toContain('title')
-    expect(analysis.diagnostics.filter(d => d.code === 'missing-translation')).toEqual([])
+    expect(analysis.diagnostics.filter(d => d.code === 'x18n:missing-translation')).toEqual([])
   })
 
   it('fixes a redundant shared translation without deleting the block message of the same name', async () => {
@@ -590,7 +569,7 @@ const { t } = useI18n({ useScope: 'local' })
     }, {
       localeFallbacks: { de: 'en' },
     })
-    const redundant = p.analyze().diagnostics.filter(d => d.code === 'redundant-translation' && d.file === undefined)
+    const redundant = p.analyze().diagnostics.filter(d => d.code === 'x18n:redundant-translation' && d.file === undefined)
     expect(redundant.map(d => [d.key, d.locale])).toEqual([
       ['title', 'de'],
     ])
@@ -625,15 +604,15 @@ const { t } = useI18n({ useScope: 'local' })
     }, {
       localeFallbacks: { de: 'en' },
       checks: {
-        'identical-to-source': 'warning',
-        'redundant-translation': 'warning',
+        'x18n:identical-to-source': 'warning',
+        'x18n:redundant-translation': 'warning',
       },
     })
     const diagnostics = p.analyze().diagnostics
-    expect(diagnostics.filter(d => d.code === 'redundant-translation').map(d => [d.key, d.locale, d.file])).toEqual([
+    expect(diagnostics.filter(d => d.code === 'x18n:redundant-translation').map(d => [d.key, d.locale, d.file])).toEqual([
       ['title', 'de', 'src/Hello.vue'],
     ])
-    expect(diagnostics.filter(d => d.code === 'identical-to-source').map(d => [d.key, d.locale, d.file])).toEqual([
+    expect(diagnostics.filter(d => d.code === 'x18n:identical-to-source').map(d => [d.key, d.locale, d.file])).toEqual([
       ['title', 'de', 'src/Hello.vue'],
     ])
   })
@@ -654,7 +633,7 @@ const { t } = useI18n({ useScope: 'local' })
 </i18n>
 `,
     })
-    const problems = p.analyze().diagnostics.filter(d => d.code === 'param-mismatch')
+    const problems = p.analyze().diagnostics.filter(d => d.code === 'x18n:param-mismatch')
     expect(problems.map(d => [d.location?.path, d.message]).sort()).toEqual([
       ['src/Global.vue', 'The params of "greet" differ from its placeholders in en: missing user; unused name.'],
       ['src/Hello.vue', 'The params of "greet" differ from its placeholders in en: missing name; unused user.'],
@@ -676,7 +655,7 @@ const { t } = useI18n({ useScope: 'local' })
 </i18n>
 `,
     })
-    const problems = p.analyze().diagnostics.filter(d => d.code === 'param-mismatch')
+    const problems = p.analyze().diagnostics.filter(d => d.code === 'x18n:param-mismatch')
     // The first call matches the block source; the second compares against the block's {name}, not the shared {user}.
     expect(problems).toHaveLength(1)
     expect(problems[0]).toMatchObject({
@@ -699,7 +678,7 @@ const { t } = useI18n({ useScope: 'local' })
 `,
       'src/Footer.vue': '<template><p>{{ $t(\'other\') }}</p></template>\n<i18n locale="en">\n{ "other": "Other" }\n</i18n>\n',
     })
-    expect(p.analyze().diagnostics.filter(d => d.code === 'invalid-syntax').map(d => [d.key, d.file]).sort()).toEqual([
+    expect(p.analyze().diagnostics.filter(d => d.code === 'x18n:invalid-syntax').map(d => [d.key, d.file]).sort()).toEqual([
       ['badMissing', 'src/Banner.vue'],
       ['cross', 'src/Banner.vue'],
       ['sharedBad', undefined],
@@ -722,13 +701,13 @@ const { t } = useI18n({ useScope: 'local' })
 `,
     }, {
       checks: {
-        'key-style': [
+        'x18n:key-style': [
           'warning',
           { case: 'camel' },
         ],
       },
     })
-    expect(p.analyze().diagnostics.filter(d => d.code === 'key-style').map(d => [d.key, d.file])).toEqual([
+    expect(p.analyze().diagnostics.filter(d => d.code === 'x18n:key-style').map(d => [d.key, d.file])).toEqual([
       ['Bad_Key', 'src/Hello.vue'],
     ])
   })
@@ -759,7 +738,7 @@ const { t } = useI18n({ useScope: 'local' })
         },
       ],
     })
-    expect(p.analyze().diagnostics.filter(d => d.code === 'glossary').map(d => [d.key, d.locale, d.file])).toEqual([
+    expect(p.analyze().diagnostics.filter(d => d.code === 'x18n:glossary').map(d => [d.key, d.locale, d.file])).toEqual([
       ['title', 'de', 'src/Hello.vue'],
     ])
   })
@@ -772,7 +751,7 @@ const { t } = useI18n({ useScope: 'local' })
       'src/locales/en.json': json({ title: 'App' }),
       'src/locales/de.json': '{}\n',
     })
-    const diagnostic = p.analyze().diagnostics.find(d => d.code === 'missing-translation')!
+    const diagnostic = p.analyze().diagnostics.find(d => d.code === 'x18n:missing-translation')!
     expect(diagnostic.file).toBeUndefined()
     for (const fix of diagnostic.fixes) {
       for (const op of fix.ops)
@@ -813,17 +792,17 @@ const { t } = useI18n({ useScope: 'local' })
         },
       ],
       checks: {
-        'identical-to-source': 'warning',
-        'redundant-translation': 'warning',
+        'x18n:identical-to-source': 'warning',
+        'x18n:redundant-translation': 'warning',
       },
     })
     const { diagnostics } = project.analyze()
-    expect(diagnostics.filter(d => d.code === 'placeholder-mismatch').map(d => [d.key, d.locale])).toEqual([
+    expect(diagnostics.filter(d => d.code === 'x18n:placeholder-mismatch').map(d => [d.key, d.locale])).toEqual([
       ['greet', 'fr'],
     ])
-    expect(diagnostics.filter(d => d.code === 'glossary')).toEqual([])
-    expect(diagnostics.filter(d => d.code === 'redundant-translation')).toEqual([])
-    expect(diagnostics.filter(d => d.code === 'identical-to-source')).toEqual([])
+    expect(diagnostics.filter(d => d.code === 'x18n:glossary')).toEqual([])
+    expect(diagnostics.filter(d => d.code === 'x18n:redundant-translation')).toEqual([])
+    expect(diagnostics.filter(d => d.code === 'x18n:identical-to-source')).toEqual([])
   })
 })
 
@@ -902,7 +881,7 @@ describe('glossary Unicode boundary and case-folding edge cases', () => {
         },
       ],
     })
-    const diags = project.analyze().diagnostics.filter(d => d.code === 'glossary').map(d => `${d.locale}:${d.key}:${d.message}`)
+    const diags = project.analyze().diagnostics.filter(d => d.code === 'x18n:glossary').map(d => `${d.locale}:${d.key}:${d.message}`)
     // Whole-word, unspaced-script, form-prefix, and Unicode `/iu` simple case-folding checks all pass except `whole` and `multi` in `de`.
     expect(diags).toEqual([
       'de:whole:"whole" in de should use "Zuhause" for "Home".',
@@ -928,13 +907,13 @@ describe('incremental param-mismatch and invalid-syntax parity', () => {
     const { project, files } = await createTestProject(initial)
     const parity = async () => {
       const fresh = await createTestProject(Object.fromEntries(files))
-      const projDiags = project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')
-      const freshDiags = fresh.project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')
+      const projDiags = project.analyze().diagnostics.filter(d => d.code === 'x18n:param-mismatch')
+      const freshDiags = fresh.project.analyze().diagnostics.filter(d => d.code === 'x18n:param-mismatch')
       expect(projDiags).toEqual(freshDiags)
     }
 
     await parity()
-    expect(project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')).toHaveLength(2)
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:param-mismatch')).toHaveLength(2)
 
     // 1. Plain `.ts` edit fixes `src/a.ts` while leaving `src/b.ts` untouched.
     files.set('src/a.ts', `const { t } = useI18n()\nt('greet', { name: 'a' })\n`)
@@ -942,7 +921,7 @@ describe('incremental param-mismatch and invalid-syntax parity', () => {
       { type: 'change', path: 'src/a.ts' },
     ])
     await parity()
-    expect(project.analyze().diagnostics.filter(d => d.code === 'param-mismatch').map(d => d.location?.path)).toEqual(['src/b.ts'])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:param-mismatch').map(d => d.location?.path)).toEqual(['src/b.ts'])
 
     // 2. Global `en.json` value-only edit changes placeholder of `greet`, introducing a mismatch in `src/a.ts`.
     files.set('src/locales/en.json', json({
@@ -953,7 +932,7 @@ describe('incremental param-mismatch and invalid-syntax parity', () => {
       { type: 'change', path: 'src/locales/en.json' },
     ])
     await parity()
-    expect(project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')).toHaveLength(2)
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:param-mismatch')).toHaveLength(2)
 
     // 3. Delete `src/b.ts` removes only its diagnostics.
     files.delete('src/b.ts')
@@ -961,7 +940,7 @@ describe('incremental param-mismatch and invalid-syntax parity', () => {
       { type: 'delete', path: 'src/b.ts' },
     ])
     await parity()
-    expect(project.analyze().diagnostics.filter(d => d.code === 'param-mismatch').map(d => d.location?.path)).toEqual(['src/a.ts'])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:param-mismatch').map(d => d.location?.path)).toEqual(['src/a.ts'])
   })
 
   it('updates param-mismatch cleanly when fallbackNS aliases a source message', async () => {
@@ -988,7 +967,7 @@ describe('incremental param-mismatch and invalid-syntax parity', () => {
       },
     }
     const { project, files } = await createTestProject(initial, config)
-    expect(project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')).toEqual([])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:param-mismatch')).toEqual([])
 
     // Edit the fallback namespace message (`common:shared`) so `feature:shared` now misses `count`.
     files.set('locales/en/common.json', json({
@@ -998,8 +977,8 @@ describe('incremental param-mismatch and invalid-syntax parity', () => {
       { type: 'change', path: 'locales/en/common.json' },
     ])
     const fresh = await createTestProject(Object.fromEntries(files), config)
-    const diags = project.analyze().diagnostics.filter(d => d.code === 'param-mismatch')
-    expect(diags).toEqual(fresh.project.analyze().diagnostics.filter(d => d.code === 'param-mismatch'))
+    const diags = project.analyze().diagnostics.filter(d => d.code === 'x18n:param-mismatch')
+    expect(diags).toEqual(fresh.project.analyze().diagnostics.filter(d => d.code === 'x18n:param-mismatch'))
     expect(diags).toHaveLength(1)
   })
 
@@ -1015,7 +994,7 @@ describe('incremental param-mismatch and invalid-syntax parity', () => {
       }),
       'src/Comp.vue': `<script setup lang="ts">\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template><p>{{ t('a') }}</p></template>\n<i18n locale="en">\n{ "a": "@:missing", "b": "ok" }\n</i18n>\n`,
     })
-    const linkedIds = () => project.analyze().diagnostics.filter(d => d.code === 'invalid-syntax').map(d => [d.key, d.file])
+    const linkedIds = () => project.analyze().diagnostics.filter(d => d.code === 'x18n:invalid-syntax').map(d => [d.key, d.file])
     expect(linkedIds()).toEqual([
       ['a', 'src/Comp.vue'],
     ])
@@ -1054,18 +1033,18 @@ describe('incremental param-mismatch and invalid-syntax parity', () => {
         placeholders(icu),
       ],
     })
-    expect(icuTest.project.analyze().diagnostics.filter(d => d.code === 'invalid-syntax')).toEqual([])
+    expect(icuTest.project.analyze().diagnostics.filter(d => d.code === 'x18n:invalid-syntax')).toEqual([])
 
     icuTest.files.set('locales/en.json', json({ msg: 'Hello {name', other: 'Safe' }))
     await icuTest.project.update([
       { type: 'change', path: 'locales/en.json' },
     ])
-    expect(icuTest.project.analyze().diagnostics.filter(d => d.code === 'invalid-syntax')).toHaveLength(1)
+    expect(icuTest.project.analyze().diagnostics.filter(d => d.code === 'x18n:invalid-syntax')).toHaveLength(1)
 
     icuTest.files.set('locales/en.json', json({ msg: 'Hello {name}', other: 'Safe' }))
     await icuTest.project.update([
       { type: 'change', path: 'locales/en.json' },
     ])
-    expect(icuTest.project.analyze().diagnostics.filter(d => d.code === 'invalid-syntax')).toEqual([])
+    expect(icuTest.project.analyze().diagnostics.filter(d => d.code === 'x18n:invalid-syntax')).toEqual([])
   })
 })

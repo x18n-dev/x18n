@@ -8,7 +8,7 @@ export function json(options: JsonOptions = {}): Plugin {
   return {
     name: 'x18n:format-json',
     formats: [
-      createJsonFormat('json', ['json'], true, options.indent),
+      createJsonFormat('x18n:json', ['json'], true, options.indent),
     ],
   }
 }

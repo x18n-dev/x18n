@@ -24,7 +24,7 @@ export const laravelVueI18nAdapter: RuntimeAdapter = {
   packageName: 'laravel-vue-i18n',
   preset: 'laravel-vue-i18n',
   version: packageVersion('laravel-vue-i18n'),
-  placeholderSyntaxIds: ['colon'],
+  placeholderSyntaxIds: ['x18n:colon'],
   supportsLocaleFallback: true,
   supportsSyntaxValidation: false,
   supportsPluralCategories: false,

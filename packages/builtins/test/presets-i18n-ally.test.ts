@@ -148,7 +148,7 @@ describe('every i18n-ally framework is detected and understood', () => {
     expect(project.keys()).toEqual(['bye', 'hello'])
     // The `<fluent>` block is the component's own bundle, so nothing else lists its keys.
     expect(project.keys({ file: 'src/App.vue' })).toEqual(['local'])
-    expect(project.analyze().diagnostics.map(d => `${d.code}:${d.key}`)).toContain('placeholder-mismatch:hello')
+    expect(project.analyze().diagnostics.map(d => `${d.code}:${d.key}`)).toContain('x18n:placeholder-mismatch:hello')
   })
 
   it('reads a <fluent src> block from the referenced file for each referencing component', async () => {
@@ -173,7 +173,7 @@ describe('every i18n-ally framework is detected and understood', () => {
       'src/App.vue': '<template><p>{{ $t(\'hello\') }}</p></template>\n<fluent locale="en">\nhello = Local hello\n</fluent>\n',
     })
     // The same key in two layers is two messages, so this is not a conflict.
-    expect(project.analyze().diagnostics.filter(d => d.code === 'key-conflict')).toEqual([])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:key-conflict')).toEqual([])
     expect(project.message('hello', 'en')?.value).toBe('Hello')
     expect(project.message('hello', 'en', 'src/App.vue')?.value).toBe('Local hello')
   })
@@ -616,7 +616,7 @@ describe('every i18n-ally framework is detected and understood', () => {
     const analysis = project.analyze()
     expect(analysis.undefinedUsages).toEqual([])
     expect(analysis.unused).toEqual([])
-    expect(analysis.diagnostics.map(d => `${d.code}:${d.key}`)).toContain('placeholder-mismatch:auth.failed')
+    expect(analysis.diagnostics.map(d => `${d.code}:${d.key}`)).toContain('x18n:placeholder-mismatch:auth.failed')
   })
 
   it('laravel-vue-i18n without composer, keyed by sentences in lang/{locale}.json', async () => {
@@ -630,7 +630,7 @@ describe('every i18n-ally framework is detected and understood', () => {
     expect(usedKeys(project)).toEqual(['Welcome, :name!', 'missing.key'])
     const analysis = project.analyze()
     expect(analysis.undefinedUsages.map(u => u.key)).toEqual(['missing.key'])
-    expect(analysis.diagnostics.map(d => `${d.code}:${d.key}`)).toContain('placeholder-mismatch:Welcome, :name!')
+    expect(analysis.diagnostics.map(d => `${d.code}:${d.key}`)).toContain('x18n:placeholder-mismatch:Welcome, :name!')
   })
 
   it('laravel-vue-i18n ignores the lang/php_{locale}.json files its Vite plugin writes', async () => {
@@ -641,7 +641,7 @@ describe('every i18n-ally framework is detected and understood', () => {
       'lang/php_en.json': json({ 'auth.failed': 'Failed' }),
     })
     expect(project.locales).toEqual(['en'])
-    expect(project.analyze().diagnostics.filter(d => d.code === 'missing-translation')).toEqual([])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:missing-translation')).toEqual([])
   })
 
   it('joomla ini files', async () => {
@@ -679,7 +679,7 @@ describe('every i18n-ally framework is detected and understood', () => {
     expect(detected(project)).toEqual(['ruby-rails'])
     expect(project.keys()).toEqual(['hello', 'users.index.title'])
     expect(usedKeys(project)).toEqual(['users.index.title', 'hello'])
-    expect(project.analyze().diagnostics.map(d => `${d.code}:${d.key}`)).toContain('placeholder-mismatch:hello')
+    expect(project.analyze().diagnostics.map(d => `${d.code}:${d.key}`)).toContain('x18n:placeholder-mismatch:hello')
     await project.apply(project.plan([
       {
         type: 'set',
@@ -743,7 +743,7 @@ describe('every i18n-ally framework is detected and understood', () => {
     ])
     const analysis = project.analyze()
     expect(analysis.unused).toEqual([])
-    expect(analysis.diagnostics.map(d => `${d.code}:${d.key}`)).toContain('placeholder-mismatch:msg')
+    expect(analysis.diagnostics.map(d => `${d.code}:${d.key}`)).toContain('x18n:placeholder-mismatch:msg')
   })
 
   it('flutter_translate, with plural forms', async () => {

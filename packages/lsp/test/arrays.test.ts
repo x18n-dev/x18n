@@ -209,7 +209,7 @@ describe('arrays in the language server', () => {
   describe('the quick fix of a missing key', () => {
     it('adds the item right after the last one', async () => {
       const session = await arrays('t(\'list[3]\')\nt(\'list[0]\')\nt(\'list[1]\')\nt(\'list[2]\')\ntm(\'menu\')\nt(\'n\')')
-      await expect.poll(() => session.diagnostics('src/A.vue')?.map(d => d.code)).toEqual(['missing-key'])
+      await expect.poll(() => session.diagnostics('src/A.vue')?.map(d => d.code)).toEqual(['x18n:missing-key'])
       const [fix] = await quickFixes(session, 'src/A.vue')
       expect(fix!.title).toBe('Add "list.3" to en')
       expect(JSON.parse(fix!.files['src/locales/en.json']!).list).toEqual(['A', 'B', 'C', ''])
@@ -217,7 +217,7 @@ describe('arrays in the language server', () => {
 
     it('offers no fix for an item that would leave a gap, as it would change nothing', async () => {
       const session = await arrays('t(\'list[9]\')\ntm(\'list\')\ntm(\'menu\')\nt(\'n\')')
-      await expect.poll(() => session.diagnostics('src/A.vue')?.map(d => d.code)).toEqual(['missing-key'])
+      await expect.poll(() => session.diagnostics('src/A.vue')?.map(d => d.code)).toEqual(['x18n:missing-key'])
       expect(await quickFixes(session, 'src/A.vue')).toEqual([])
     })
   })

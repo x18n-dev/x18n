@@ -25,11 +25,11 @@ const syntax = {
 /** `{name}`, the shape of a named interpolation. */
 const placeholders: readonly PlaceholderSyntax[] = [
   {
-    id: 'braces',
+    id: 'x18n:braces',
     find: value => [
       ...value.matchAll(/\{\s*([\w.-]+)\s*\}/g),
     ].map(match => ({
-      syntax: 'braces',
+      syntax: 'x18n:braces',
       text: match[0],
       name: match[1]!,
       range: { start: match.index, end: match.index + match[0].length },
@@ -288,7 +288,7 @@ describe('createTemplateScorer', () => {
       ...named,
       find: () => [
         {
-          syntax: 'braces',
+          syntax: 'x18n:braces',
           text: 'x\'}!',
           name: 'x',
           range: { start: 3, end: 7 },

@@ -65,8 +65,8 @@ export async function prompt(kind: string, options: PromptCommandOptions): Promi
     ? options.check.split(',').map(id => id.trim()).filter(Boolean)
     : options.check
   const { project, host } = singleProject(await openWorkspace(options))
-  // `stale-translation` reports only with history.
-  if (options.stale || check === true || (Array.isArray(check) && check.includes('stale-translation'))) {
+  // `x18n:stale-translation` reports only with history.
+  if (options.stale || check === true || (Array.isArray(check) && check.includes('x18n:stale-translation'))) {
     await project.loadHistory()
     await host.flush()
   }

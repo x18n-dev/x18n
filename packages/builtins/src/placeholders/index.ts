@@ -1,4 +1,5 @@
 import type { LiteralSyntax, MessageLiteral, MessageSyntax, Placeholder, PlaceholderSyntax, Plugin } from '@x18n/core'
+import { bareId } from '../shared/ids'
 
 const emptyPlaceholders: readonly Placeholder[] = []
 
@@ -87,12 +88,12 @@ function byRegex(id: string, regex: RegExp, example: string, needle?: string, ca
 }
 
 /** `{name}`: vue-i18n named interpolation and similar. */
-export const braces: PlaceholderSyntax = byRegex('braces', /(?<![{$])\{\s*([\w.-]+)\s*\}(?!\})/g, '{name}', '{', () => true)
+export const braces: PlaceholderSyntax = byRegex('x18n:braces', /(?<![{$])\{\s*([\w.-]+)\s*\}(?!\})/g, '{name}', '{', () => true)
 /** `{}`: easy_localization positional arguments. */
-export const positionalBraces: PlaceholderSyntax = byRegex('positional-braces', /\{\}/g, '{}', '{}', () => true)
+export const positionalBraces: PlaceholderSyntax = byRegex('x18n:positional-braces', /\{\}/g, '{}', '{}', () => true)
 /** `{name}` with an optional type, formatters or switch-case: `{name:string}`, `{date|weekday}`, `{gender|{male: his, *: their}}`. `{{a|b}}` plurals are not placeholders. */
 export const typedBraces: PlaceholderSyntax = byRegex(
-  'typed-braces',
+  'x18n:typed-braces',
   /(?<![{$])\{\s*(\w+)\??\s*(?::[^{}|]*)?(?:\|(?:\{[^{}]*\}|[^{}]*))?\}(?!\})/g,
   '{name}',
   '{',
@@ -100,17 +101,17 @@ export const typedBraces: PlaceholderSyntax = byRegex(
 )
 /** `{{name}}`: i18next interpolation, including `{{name, format}}` and `{{- raw}}`. */
 export const doubleBraces: PlaceholderSyntax = byRegex(
-  'double-braces',
+  'x18n:double-braces',
   /\{\{-?\s*([\w.]+)\s*(?:,[^}]*)?\}\}/g,
   '{{name}}',
   '{{',
   canMatchDoubleBraces,
 )
 /** `%{name}`: Rails, Polyglot. */
-export const percentBraces: PlaceholderSyntax = byRegex('percent-braces', /%\{(\w+)\}/g, '%{name}', '%{', () => true)
+export const percentBraces: PlaceholderSyntax = byRegex('x18n:percent-braces', /%\{(\w+)\}/g, '%{name}', '%{', () => true)
 /** `%s`, `%d`, `%1$s`: printf. */
 export const printf: PlaceholderSyntax = byRegex(
-  'printf',
+  'x18n:printf',
   /%(?:(\d+)\$)?[-+ 0#]*(?:[1-9]\d*)?(?:\.\d+)?[sdifoxXeEgGc@]/g,
   '%s',
   '%',
@@ -121,7 +122,7 @@ export const printf: PlaceholderSyntax = byRegex(
  * URL escapes are text too: those with an uppercase hex letter (`%2F`), and any `%XX` after `://` in the same word (`%20a`).
  */
 export const pythonPercent: PlaceholderSyntax = byRegex(
-  'python-percent',
+  'x18n:python-percent',
   /(?<!%)%(?![\dA-F][A-F])(?!(?<=:\/\/\S*%)[\dA-Fa-f]{2})(?:\((\w+)\))?[-#0+]*(?:[1-9]\d*|\*)?(?:\.\d+)?[c-giouxXEFGrsa]/g,
   '%(name)s',
   '%',
@@ -129,25 +130,25 @@ export const pythonPercent: PlaceholderSyntax = byRegex(
 )
 /** `@:key` and `@.modifier:key`: vue-i18n linked messages. */
 export const linked: PlaceholderSyntax = {
-  ...byRegex('linked', /@(?:\.\w+)?:\(?([\w.-]+)\)?/g, '@:key', '@'),
+  ...byRegex('x18n:linked', /@(?:\.\w+)?:\(?([\w.-]+)\)?/g, '@:key', '@'),
   reference: true,
 }
 /** `{ $name }`: Fluent variables. */
-export const fluent: PlaceholderSyntax = byRegex('fluent', /\{\s*\$([\w-]+)(?:\s[^}]*)?\}/g, '{ $name }', '{')
+export const fluent: PlaceholderSyntax = byRegex('x18n:fluent', /\{\s*\$([\w-]+)(?:\s[^}]*)?\}/g, '{ $name }', '{')
 /** `:name`: Laravel. */
-export const colon: PlaceholderSyntax = byRegex('colon', /(?<![\w:]):([a-z_]\w*)/gi, ':name', ':')
+export const colon: PlaceholderSyntax = byRegex('x18n:colon', /(?<![\w:]):([a-z_]\w*)/gi, ':name', ':')
 /** `$name$`: Chrome extension messages. */
-export const dollars: PlaceholderSyntax = byRegex('dollars', /\$(\w+)\$/g, '$name$', '$')
+export const dollars: PlaceholderSyntax = byRegex('x18n:dollars', /\$(\w+)\$/g, '$name$', '$')
 /** `{$INTERPOLATION}`, `{$START_LINK}`: Angular `$localize` placeholders in translation files. */
-export const angular: PlaceholderSyntax = byRegex('angular', /\{\$([A-Z][A-Z0-9_]*)\}/g, '{$NAME}', '{$')
+export const angular: PlaceholderSyntax = byRegex('x18n:angular', /\{\$([A-Z][A-Z0-9_]*)\}/g, '{$NAME}', '{$')
 /** `{$0}`, `{$1}`: the numbered `<x>` elements of a `lit-localize` XLIFF file. */
-export const litXliff: PlaceholderSyntax = byRegex('lit-xliff', /\{\$(\d+)\}/g, '{$0}', '{$')
+export const litXliff: PlaceholderSyntax = byRegex('x18n:lit-xliff', /\{\$(\d+)\}/g, '{$0}', '{$')
 
 const dotnetRe = /\{\{|\}\}|\{\s*(\w+)\s*(?:,\s*-?\d+\s*)?(?::[^{}]*)?\}/g
 
 /** `{0}`, `{0:C}`, `{0,-10}`, `{name}`: .NET composite format items. `{{` and `}}` are literal braces. */
 export const dotnet: PlaceholderSyntax = {
-  id: 'dotnet',
+  id: 'x18n:dotnet',
   example: '{0}',
   canMatchTemplate: value => !complexBracedParam.test(value) && !value.includes('}}'),
   find(value) {
@@ -159,7 +160,7 @@ export const dotnet: PlaceholderSyntax = {
     while (match) {
       if (match[1] !== undefined) {
         out.push({
-          syntax: 'dotnet',
+          syntax: 'x18n:dotnet',
           text: match[0],
           name: match[1],
           range: { start: match.index, end: match.index + match[0].length },
@@ -173,7 +174,7 @@ export const dotnet: PlaceholderSyntax = {
 
 /** `$t(key)` nesting in i18next. */
 export const nesting: PlaceholderSyntax = {
-  ...byRegex('nesting', /\$t\(([\w.:-]+)(?:,[^)]*)?\)/g, '$t(key)', '$t(', value => !value.includes('$t(')),
+  ...byRegex('x18n:nesting', /\$t\(([\w.:-]+)(?:,[^)]*)?\)/g, '$t(key)', '$t(', value => !value.includes('$t(')),
   reference: true,
 }
 
@@ -226,7 +227,7 @@ const icuQuotes = new Set(['{', '}', '<', '>'])
 export const icuSyntax: MessageSyntax = {
   literals: [
     {
-      id: 'icu-quote',
+      id: 'x18n:icu-quote',
       find(value) {
         const out: MessageLiteral[] = []
         let i = 0
@@ -237,7 +238,7 @@ export const icuSyntax: MessageSyntax = {
           }
           if (value[i + 1] === '\'') {
             out.push({
-              syntax: 'icu-quote',
+              syntax: 'x18n:icu-quote',
               text: '\'\'',
               value: '\'',
               range: { start: i, end: i + 2 },
@@ -266,7 +267,7 @@ export const icuSyntax: MessageSyntax = {
             ? value.length
             : close + 1
           out.push({
-            syntax: 'icu-quote',
+            syntax: 'x18n:icu-quote',
             text: value.slice(i, end),
             value: value.slice(i + 1, close === -1
               ? value.length
@@ -283,7 +284,7 @@ export const icuSyntax: MessageSyntax = {
 
 /** ICU MessageFormat arguments: `{name}`, `{count, plural, ...}`. Nested sub-messages are scanned too. */
 export const icu: PlaceholderSyntax = {
-  id: 'icu',
+  id: 'x18n:icu',
   example: '{name}',
   canMatchTemplate: value => !/\{(?!\s*[\w.-]+\s*\})/.test(value) && !richTag.test(value),
   find(value) {
@@ -309,7 +310,7 @@ export const icu: PlaceholderSyntax = {
         const name = /^\s*([\w.-]+)/.exec(body)?.[1]
         if (name) {
           out.push({
-            syntax: 'icu',
+            syntax: 'x18n:icu',
             text: value.slice(i, j),
             name,
             range: { start: i, end: j },
@@ -362,7 +363,7 @@ export const icu: PlaceholderSyntax = {
 
 /** Registers placeholder syntaxes. Presets call it with their library's syntaxes. */
 export function placeholders(...syntaxes: PlaceholderSyntax[]): Plugin {
-  return { name: `x18n:placeholders-${syntaxes.map(s => s.id).join('-')}`, placeholders: syntaxes }
+  return { name: `x18n:placeholders-${syntaxes.map(s => bareId(s.id)).join('-')}`, placeholders: syntaxes }
 }
 
 /** A syntax from a YAML shape such as `{name}`, `{{name}}` or `%{name}`, where `name` marks the name. */
@@ -445,7 +446,7 @@ function quotedLiteralAt(value: string, at: number): MessageLiteral | undefined 
   if (value[end] !== '}')
     return undefined
   return {
-    syntax: 'literal',
+    syntax: 'x18n:literal',
     text: value.slice(at, end + 1),
     value: text,
     range: { start: at, end: end + 1 },
@@ -457,7 +458,7 @@ function quotedLiteralAt(value: string, at: number): MessageLiteral | undefined 
  * `\@`, `\{`, `\}`, `\|` and `\\`; any other `\` stays text, as the syntax reads it.
  */
 export const messageLiteral: LiteralSyntax = {
-  id: 'literal',
+  id: 'x18n:literal',
   find(value) {
     const out: MessageLiteral[] = []
     let i = 0
@@ -472,7 +473,7 @@ export const messageLiteral: LiteralSyntax = {
       }
       else if (value[i] === '\\' && /[\\@{}|]/.test(value[i + 1] ?? '')) {
         out.push({
-          syntax: 'literal',
+          syntax: 'x18n:literal',
           text: value.slice(i, i + 2),
           value: value[i + 1]!,
           range: { start: i, end: i + 2 },

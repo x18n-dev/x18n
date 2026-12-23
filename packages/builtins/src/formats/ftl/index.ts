@@ -237,7 +237,7 @@ export function ftl(): Plugin {
     name: 'x18n:format-ftl',
     formats: [
       {
-        id: 'ftl',
+        id: 'x18n:ftl',
         flatKeys: true,
         // An attribute range covers only its name, without the message id.
         editKeys: (text, edits) => edits.some(e => text[e.range.start - 1] === '.' || e.text.includes('.'))

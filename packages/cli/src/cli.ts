@@ -83,7 +83,7 @@ export function createCli(): CAC {
     .option('--only <checks>', 'Only these check ids (comma separated)')
     .option('--skip <checks>', 'Skip these check ids (comma separated)')
     .option('--max-warnings <n>', 'Fail when there are more warnings')
-    .option('--reporter <id>', 'pretty, json, markdown, github or sarif (repeatable)')
+    .option('--reporter <id>', 'x18n:pretty, x18n:json, x18n:markdown, x18n:github or x18n:sarif (repeatable)')
     .option('--output <file>', 'Write the matching reporter output to a file (repeatable)')
     .option('--baseline <file>', 'Report only diagnostics that are not in this baseline (default: .x18n/check-baseline.json, when it exists)')
     .option('--update-baseline', 'Write the current diagnostics into the baseline')
@@ -141,7 +141,7 @@ export function createCli(): CAC {
     .option('--related [locales]', 'Show the values of related locales next to each message, such as `pt` for `pt-BR` (default); optionally of these locales instead (comma separated)')
     .option('--no-related', 'Leave out the values of related locales')
     .option('--stale', 'Also translate stale translations (needs git history)')
-    .option('--check [ids]', 'Also translate values that checks report in the target locale, such as copies of the source (`identical-to-source`); optionally only these check ids (comma separated)')
+    .option('--check [ids]', 'Also translate values that checks report in the target locale, such as copies of the source (`x18n:identical-to-source`); optionally only these check ids (comma separated)')
     .action(run('prompt', async (kind: string, options: never) => (await promptCommands()).prompt(kind, options)))
 
   cli.command('translate', 'Translate missing messages with the configured translators; values are marked as machine-translated')

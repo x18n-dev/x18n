@@ -136,7 +136,7 @@ describe('translation runs', () => {
     // `again` and `save` share a source, so one item is sent for both.
     expect(translator.batches[0]!.items.map(i => i.text)).toEqual(['Save', 'Cancel', 'Hello {name}'])
     expect(translator.batches[0]!.items[2]!.placeholders).toEqual([
-      { token: '{name}', raw: '{name}', syntax: 'braces' },
+      { token: '{name}', raw: '{name}', syntax: 'x18n:braces' },
     ])
     await project.apply(result.plan)
     expect(JSON.parse(files.get('locales/de.json')!)).toEqual({
@@ -302,7 +302,7 @@ describe('translation runs', () => {
 
     const replacement = fake('fake', () => 'Speichern')
     const { project, cache } = await setup([replacement], {
-      checks: { 'identical-to-source': 'error' },
+      checks: { 'x18n:identical-to-source': 'error' },
     })
     for (const [key, value] of first.cache)
       cache.set(key, value)
@@ -560,18 +560,18 @@ describe('translation runs', () => {
       keys: ['cancel'],
     })
     expect(kept.result.candidates[0]!.issues).toEqual([
-      { code: 'identical-to-source', severity: 'info', message: 'The translation is the same as the en source.' },
+      { code: 'x18n:identical-to-source', severity: 'info', message: 'The translation is the same as the en source.' },
     ])
     const strict = await setup([
       fake('copy', text => text),
     ], {
-      checks: { 'identical-to-source': 'error' },
+      checks: { 'x18n:identical-to-source': 'error' },
     })
     const rejected = await translate(strict.project, {
       to: ['de'],
       keys: ['cancel'],
     })
-    expect(rejected.result.rejected.map(r => r.issues[0]!.code)).toEqual(['identical-to-source'])
+    expect(rejected.result.rejected.map(r => r.issues[0]!.code)).toEqual(['x18n:identical-to-source'])
   })
 
   it('refuses unknown translators, and a project without any', async () => {
@@ -606,13 +606,13 @@ describe('translation runs', () => {
   it('masks the same placeholder text with one token', () => {
     const found = [
       {
-        syntax: 'braces',
+        syntax: 'x18n:braces',
         text: '{a}',
         name: 'a',
         range: { start: 0, end: 3 },
       },
       {
-        syntax: 'braces',
+        syntax: 'x18n:braces',
         text: '{a}',
         name: 'a',
         range: { start: 4, end: 7 },

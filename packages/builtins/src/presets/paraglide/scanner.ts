@@ -22,7 +22,7 @@ async function literalKey(literal: string): Promise<string | undefined> {
 }
 
 export const paraglideScanner: Scanner = {
-  id: 'paraglide',
+  id: 'x18n:paraglide',
   extensions: [
     ...scriptExtensions,
     'vue',

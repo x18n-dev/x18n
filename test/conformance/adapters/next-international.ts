@@ -61,7 +61,7 @@ export const nextInternationalAdapter: RuntimeAdapter = {
   packageName: 'next-international',
   preset: 'next-international',
   version: packageVersion('next-international'),
-  placeholderSyntaxIds: ['braces'],
+  placeholderSyntaxIds: ['x18n:braces'],
   supportsLocaleFallback: true,
   supportsSyntaxValidation: false,
   supportsPluralCategories: false,

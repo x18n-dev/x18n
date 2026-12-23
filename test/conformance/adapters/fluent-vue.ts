@@ -68,7 +68,7 @@ export const fluentVueAdapter: RuntimeAdapter = {
   packageName: 'fluent-vue',
   preset: 'fluent-vue',
   version: packageVersion('fluent-vue'),
-  placeholderSyntaxIds: ['fluent'],
+  placeholderSyntaxIds: ['x18n:fluent'],
   supportsLocaleFallback: false,
   supportsSyntaxValidation: false,
   supportsPluralCategories: false,

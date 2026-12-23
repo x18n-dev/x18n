@@ -115,7 +115,7 @@ export function registerAgentTools(ctx: DevframeNodeContext, projects: readonly 
     }
   })
 
-  tool('check', 'read', 'Run the checks (missing translations, placeholder mismatches, invalid syntax, unused and undefined keys, ...) and return diagnostics, paged. After writing messages, call it with `only: ["placeholder-mismatch", "invalid-syntax"]` and fix what it reports.', AgentCheckSchema, (query) => {
+  tool('check', 'read', 'Run the checks (missing translations, placeholder mismatches, invalid syntax, unused and undefined keys, ...) and return diagnostics, paged. After writing messages, call it with `only: ["x18n:placeholder-mismatch", "x18n:invalid-syntax"]` and fix what it reports.', AgentCheckSchema, (query) => {
     const p = pick(query.project)
     const diagnostics = p.project.analyze().diagnostics.filter(d =>
       (!query.only || query.only.includes(d.code)) && (!query.locale || (d.locale !== undefined && query.locale.includes(d.locale))))

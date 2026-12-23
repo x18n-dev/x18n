@@ -191,7 +191,7 @@ const { t } = useI18n({ useScope: 'local' })
     expect(project.history('title', 'de')).toBeUndefined()
     // A target of the block is stale when its own layer's source moved, even though the shared layer is untouched.
     expect(stale(project)).toEqual(['title:de'])
-    expect(project.analyze().diagnostics.find(d => d.code === 'stale-translation')).toMatchObject({
+    expect(project.analyze().diagnostics.find(d => d.code === 'x18n:stale-translation')).toMatchObject({
       key: 'title',
       file: 'src/Banner.vue',
       locale: 'de',

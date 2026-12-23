@@ -349,7 +349,7 @@ describe('project usages', () => {
     ])
     expect(analysis.unused).toEqual(['local', 'unused'])
     expect(analysis.undefinedUsages.map(u => u.key)).toEqual(['missing.key'])
-    const missing = analysis.diagnostics.find(d => d.code === 'missing-key')!
+    const missing = analysis.diagnostics.find(d => d.code === 'x18n:missing-key')!
     expect(project.text('src/App.vue')!.slice(missing.location!.range.start, missing.location!.range.end)).toBe('missing.key')
     expect(project.keyAt('src/App.vue', project.text('src/App.vue')!.indexOf('b\')'))).toMatchObject({ type: 'key', key: 'b', source: 'usage' })
     expect(project.message('local', 'en', 'src/App.vue')?.value).toBe('L')

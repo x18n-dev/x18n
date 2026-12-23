@@ -33,7 +33,7 @@ export const linguiAdapter: RuntimeAdapter = {
   packageName: '@lingui/core',
   preset: 'lingui',
   version: packageVersion('@lingui/core'),
-  placeholderSyntaxIds: ['icu'],
+  placeholderSyntaxIds: ['x18n:icu'],
   supportsLocaleFallback: false,
   supportsSyntaxValidation: true,
   supportsPluralCategories: true,

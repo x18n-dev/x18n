@@ -268,7 +268,7 @@ export interface Location {
 }
 
 export interface Diagnostic {
-  /** Check id, for example 'missing-translation'. */
+  /** Check id, for example 'x18n:missing-translation'. */
   readonly code: string
   readonly severity: Severity
   readonly message: string

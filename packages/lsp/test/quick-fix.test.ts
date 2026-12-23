@@ -77,14 +77,14 @@ describe('quick fixes of a missing key', () => {
   it('offers the fix that adds the key', async () => {
     const script = 't(\'fresh\')\nt(\'menu.open\')\nt(\'n\')'
     const { codes, actions } = await quickFixes(project(script), 'src/A.vue', script)
-    expect(codes).toEqual(['missing-key'])
+    expect(codes).toEqual(['x18n:missing-key'])
     expect(actions.map(a => a.title)).toEqual(['Add "fresh" to en'])
   })
 
   it('offers no fix that would change nothing: a key under a message is not added', async () => {
     const script = 't(\'menu.open.deeper\')\nt(\'menu.open\')\nt(\'n\')'
     const { codes, actions } = await quickFixes(project(script), 'src/A.vue', script)
-    expect(codes).toEqual(['missing-key'])
+    expect(codes).toEqual(['x18n:missing-key'])
     expect(actions).toEqual([])
   })
 })

@@ -768,7 +768,7 @@ function placeholderIssues(syntaxes: readonly PlaceholderSyntax[], source: strin
   const issues: TranslationIssue[] = []
   const leftover = value.match(XML_TOKEN) ?? value.match(BRACKET_TOKEN)
   if (leftover)
-    issues.push({ code: 'placeholder-mismatch', severity: 'error', message: `Unknown placeholder token ${leftover[0]}.` })
+    issues.push({ code: 'x18n:placeholder-mismatch', severity: 'error', message: `Unknown placeholder token ${leftover[0]}.` })
   const { missing, extra } = createPlaceholderComparer(syntaxes)(source, value)
   if (missing.length > 0 || extra.length > 0) {
     const parts = [
@@ -776,7 +776,7 @@ function placeholderIssues(syntaxes: readonly PlaceholderSyntax[], source: strin
       extra.length > 0 && `extra ${extra.join(', ')}`,
     ]
     issues.push({
-      code: 'placeholder-mismatch',
+      code: 'x18n:placeholder-mismatch',
       severity: 'error',
       message: parts.filter(Boolean).join('; '),
     })
@@ -785,7 +785,7 @@ function placeholderIssues(syntaxes: readonly PlaceholderSyntax[], source: strin
     const known = new Set(syntax.validate?.(source))
     for (const problem of syntax.validate?.(value) ?? []) {
       if (!known.has(problem))
-        issues.push({ code: 'invalid-syntax', severity: 'error', message: problem })
+        issues.push({ code: 'x18n:invalid-syntax', severity: 'error', message: problem })
     }
   }
   return issues

@@ -49,7 +49,7 @@ exports[`x18n binary > keeps the JSON contract of every read command > check 1`]
   "diagnostics": [
     {
       "project": "<fixture>",
-      "code": "missing-key",
+      "code": "x18n:missing-key",
       "severity": "error",
       "message": "\\"app.titel\\" is not defined in en.",
       "key": "app.titel",
@@ -81,7 +81,7 @@ exports[`x18n binary > keeps the JSON contract of every read command > check 1`]
     },
     {
       "project": "<fixture>",
-      "code": "placeholder-mismatch",
+      "code": "x18n:placeholder-mismatch",
       "severity": "error",
       "message": "\\"app.greeting\\" in de has different placeholders than en: missing name.",
       "key": "app.greeting",
@@ -99,7 +99,7 @@ exports[`x18n binary > keeps the JSON contract of every read command > check 1`]
     },
     {
       "project": "<fixture>",
-      "code": "empty-translation",
+      "code": "x18n:empty-translation",
       "severity": "warning",
       "message": "\\"nav.about\\" is empty in de.",
       "key": "nav.about",
@@ -117,7 +117,7 @@ exports[`x18n binary > keeps the JSON contract of every read command > check 1`]
     },
     {
       "project": "<fixture>",
-      "code": "missing-translation",
+      "code": "x18n:missing-translation",
       "severity": "warning",
       "message": "\\"pages.about.title\\" is missing in de.",
       "key": "pages.about.title",
@@ -160,7 +160,7 @@ exports[`x18n binary > keeps the JSON contract of every read command > check 1`]
     },
     {
       "project": "<fixture>",
-      "code": "unused-key",
+      "code": "x18n:unused-key",
       "severity": "warning",
       "message": "\\"unused\\" is not used.",
       "key": "unused",
@@ -190,7 +190,7 @@ exports[`x18n binary > keeps the JSON contract of every read command > check 1`]
     },
     {
       "project": "<fixture>",
-      "code": "unused-key",
+      "code": "x18n:unused-key",
       "severity": "warning",
       "message": "\\"linked\\" is not used.",
       "key": "linked",
@@ -340,7 +340,7 @@ exports[`x18n binary > keeps the JSON contract of every read command > get app.g
         "diagnostics": [
           {
             "project": "<fixture>",
-            "code": "placeholder-mismatch",
+            "code": "x18n:placeholder-mismatch",
             "severity": "error",
             "message": "\\"app.greeting\\" in de has different placeholders than en: missing name.",
             "key": "app.greeting",
@@ -591,7 +591,7 @@ exports[`x18n binary > keeps the JSON contract of every read command > prompt tr
     ],
     "instructions": [
       "Write a JSON file \`{ \\"de\\": { \\"<key>\\": \\"<translation>\\" } }\` and run \`x18n apply <file> --json\`, or run \`x18n set <key> --locale de --value <text>\` per key.",
-      "Then run \`x18n check --only placeholder-mismatch,invalid-syntax --locale de --json\` and fix the reported keys.",
+      "Then run \`x18n check --only x18n:placeholder-mismatch,x18n:invalid-syntax --locale de --json\` and fix the reported keys.",
       "To find more work: \`x18n keys --missing de --json --limit 50\`."
     ]
   },
@@ -801,7 +801,7 @@ exports[`x18n binary > shows the values of related locales in the translate prom
 ## How to write results
 
 - Write a JSON file \`{ "de-CH": { "<key>": "<translation>" } }\` and run \`x18n apply <file> --json\`, or run \`x18n set <key> --locale de-CH --value <text>\` per key.
-- Then run \`x18n check --only placeholder-mismatch,invalid-syntax --locale de-CH --json\` and fix the reported keys.
+- Then run \`x18n check --only x18n:placeholder-mismatch,x18n:invalid-syntax --locale de-CH --json\` and fix the reported keys.
 - To find more work: \`x18n keys --missing de-CH --json --limit 50\`.
 "
 `;

@@ -247,7 +247,7 @@ class AstroTemplate {
 /** Astro components: the `---` frontmatter, `<script>` and template expressions through the `js` scanner. */
 export function astro(): Plugin {
   const scanner: Scanner = {
-    id: 'astro',
+    id: 'x18n:astro',
     extensions: ['astro'],
     async scan(file, ctx) {
       const parse = await loadParser()

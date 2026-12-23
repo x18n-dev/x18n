@@ -8,7 +8,7 @@ function escapeCell(text: string): string {
 
 /** Summary and tables for PR comments and agent context. */
 export const markdownReporter: Reporter = {
-  id: 'markdown',
+  id: 'x18n:markdown',
   report(inputs, ctx) {
     const sum = totals(inputs)
     const out = [

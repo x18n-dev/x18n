@@ -69,7 +69,7 @@ export async function translate(options: TranslateCommandOptions): Promise<numbe
     : options.check
   const loaded = singleProject(await openWorkspace(options))
   const { project, host } = loaded
-  if (options.stale || check === true || (Array.isArray(check) && check.includes('stale-translation')))
+  if (options.stale || check === true || (Array.isArray(check) && check.includes('x18n:stale-translation')))
     await project.loadHistory()
   const translators = list(options.translator)
   const job = await project.planTranslation({

@@ -166,7 +166,7 @@ const { t } = useI18n({ useScope: 'local' })
       time,
       file: 'src/Banner.vue',
     })
-    const diagnostic = project.analyze().diagnostics.find(d => d.code === 'review-changes-requested')!
+    const diagnostic = project.analyze().diagnostics.find(d => d.code === 'x18n:review-changes-requested')!
     expect(diagnostic).toMatchObject({
       key: 'save',
       file: 'src/Banner.vue',
@@ -415,7 +415,7 @@ const { t } = useI18n({ useScope: 'local' })
   it('reports open change requests, with a fix that resolves them', async () => {
     const { project } = await setup()
     await run(project, review('save', 'de', 'request-change', { text: 'Use "Sichern".', id: 'aaaaaa' }))
-    const diagnostic = project.analyze().diagnostics.find(d => d.code === 'review-changes-requested')!
+    const diagnostic = project.analyze().diagnostics.find(d => d.code === 'x18n:review-changes-requested')!
     expect(diagnostic).toMatchObject({
       severity: 'info',
       key: 'save',
@@ -424,7 +424,7 @@ const { t } = useI18n({ useScope: 'local' })
       location: { path: 'locales/de.json' },
     })
     await project.apply(project.plan(diagnostic.fixes[0]!.ops))
-    expect(project.analyze().diagnostics.some(d => d.code === 'review-changes-requested')).toBe(false)
+    expect(project.analyze().diagnostics.some(d => d.code === 'x18n:review-changes-requested')).toBe(false)
   })
 
   it('rejects comments on unknown keys and suggestions without a value', async () => {

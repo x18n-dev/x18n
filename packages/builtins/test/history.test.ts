@@ -47,7 +47,7 @@ async function load(config: UserConfig = {}): Promise<Project> {
 }
 
 function stale(project: Project): string[] {
-  return project.analyze().diagnostics.filter(d => d.code === 'stale-translation').map(d => `${d.key}:${d.locale}`)
+  return project.analyze().diagnostics.filter(d => d.code === 'x18n:stale-translation').map(d => `${d.key}:${d.locale}`)
 }
 
 describe('stale translations', () => {
@@ -61,7 +61,7 @@ describe('stale translations', () => {
       ],
     })
     expect(stale(project)).toEqual(['title:de'])
-    const diagnostic = project.analyze().diagnostics.find(d => d.code === 'stale-translation')!
+    const diagnostic = project.analyze().diagnostics.find(d => d.code === 'x18n:stale-translation')!
     expect(diagnostic.message).toBe('"title" in de is older than en (source changed 1970-01-06 in fake-5).')
     expect(diagnostic.location?.path).toBe('locales/de.json')
     expect(project.analyze().coverage.map(c => [c.locale, c.outdated])).toEqual([

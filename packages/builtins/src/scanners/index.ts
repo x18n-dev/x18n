@@ -10,4 +10,9 @@ import vue from './vue/entry'
  * extensions come from `usage.regex`, so it is always loaded. Nor is `html`: the Angular presets list it, since a plain
  * `index.html` is not where most apps keep their text.
  */
-export const scanners: { readonly [id: string]: ScannerEntry } = { js, vue, svelte, astro }
+export const scanners: { readonly [id: string]: ScannerEntry } = {
+  'x18n:js': js,
+  'x18n:vue': vue,
+  'x18n:svelte': svelte,
+  'x18n:astro': astro,
+}

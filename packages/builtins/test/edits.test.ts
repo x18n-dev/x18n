@@ -824,14 +824,14 @@ describe('prompts', () => {
         'greeting',
         'Hello',
         [
-          { code: 'identical-to-source', message: '"greeting" in de is the same as in en.' },
+          { code: 'x18n:identical-to-source', message: '"greeting" in de is the same as in en.' },
         ],
       ],
     ])
     expect(checked.rules.at(-1)).toMatch(/^A message with a reported problem/)
-    expect(renderPrompt(checked)).toContain('- Reported: "greeting" in de is the same as in en. (`identical-to-source`)')
+    expect(renderPrompt(checked)).toContain('- Reported: "greeting" in de is the same as in en. (`x18n:identical-to-source`)')
     expect(project.prompt('translate', 'de', {
-      check: ['glossary'],
+      check: ['x18n:glossary'],
     }).items.map(i => i.key)).toEqual(['farewell'])
     expect(project.prompt('review', 'de', { check: true }).items.map(i => i.key)).toEqual(['greeting', 'ok', 'save'])
   })

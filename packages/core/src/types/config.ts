@@ -104,7 +104,7 @@ export interface ExtractTemplate {
 }
 
 export interface ExtractOptions {
-  /** Report hard strings as `hard-string` diagnostics. */
+  /** Report hard strings as `x18n:hard-string` diagnostics. */
   readonly autoDetect?: boolean | undefined
   readonly keygen?: 'slug' | 'source' | 'random' | 'empty' | undefined
   readonly keyCase?: 'camel' | 'snake' | 'kebab' | 'dot' | undefined

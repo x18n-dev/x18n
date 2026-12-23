@@ -19,7 +19,7 @@ export const nuxtI18nMicroAdapter: RuntimeAdapter = {
   packageName: '@i18n-micro/core',
   preset: 'nuxt-i18n-micro',
   version: packageVersion('@i18n-micro/core'),
-  placeholderSyntaxIds: ['braces'],
+  placeholderSyntaxIds: ['x18n:braces'],
   supportsLocaleFallback: true,
   supportsSyntaxValidation: false,
   supportsPluralCategories: false,

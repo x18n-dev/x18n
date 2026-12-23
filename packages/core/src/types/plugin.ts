@@ -38,6 +38,7 @@ export interface ConfigContext {
 }
 
 export interface ManifestReader {
+  /** Unique within its kind. Built-in readers use the `x18n:` prefix. */
   readonly id: string
   /** File name relative to the project root, for example 'package.json'. */
   readonly file: string
@@ -97,6 +98,7 @@ export interface FinderCache {
 }
 
 export interface LocaleFinder {
+  /** Unique within its kind. Built-in finders use the `x18n:` prefix. */
   readonly id: string
   readonly override?: boolean | undefined
   readonly find: (ctx: FinderContext) => Promise<readonly ResourceCandidate[]>
@@ -246,6 +248,7 @@ export interface FormatEntry {
 
 /** A format entry under its id, as plugins list it. */
 export interface LazyFormat extends FormatEntry {
+  /** Unique within its kind. Built-in formats use the `x18n:` prefix. */
   readonly id: string
 }
 
@@ -259,10 +262,12 @@ export interface ScannerEntry {
 
 /** A scanner entry under its id, as plugins list it. */
 export interface LazyScanner extends ScannerEntry {
+  /** Unique within its kind. Built-in scanners use the `x18n:` prefix. */
   readonly id: string
 }
 
 export interface Format {
+  /** Unique within its kind. Built-in formats use the `x18n:` prefix. */
   readonly id: string
   /** Each key occupies one property, even when its name contains the key separator. */
   readonly flatKeys?: boolean | undefined
@@ -356,6 +361,7 @@ export interface ScanResult {
 }
 
 export interface Scanner {
+  /** Unique within its kind. Built-in scanners use the `x18n:` prefix. */
   readonly id: string
   /** File extensions without dot. `*` matches every file. */
   readonly extensions: readonly string[]
@@ -364,6 +370,7 @@ export interface Scanner {
 }
 
 export interface Extractor {
+  /** Unique within its kind. Built-in extractors use the `x18n:` prefix. */
   readonly id: string
   /** Replacement templates per hard-string kind for this library. */
   readonly templates: readonly ExtractTemplate[]
@@ -425,6 +432,7 @@ export interface HistoryContext {
 }
 
 export interface HistoryProvider {
+  /** Unique within its kind. Built-in providers use the `x18n:` prefix. */
   readonly id: string
   /** Reads when each message last changed. Undefined when the provider has nothing for this project. */
   readonly load: (ctx: HistoryContext) => Promise<MessageHistory | undefined>
@@ -495,7 +503,7 @@ export interface CheckContext {
 }
 
 export interface Check {
-  /** Unique within the plugin list. Built-in checks use the `x18n:` prefix. */
+  /** Unique within its kind. Built-in checks use the `x18n:` prefix. */
   readonly id: string
   readonly defaultSeverity: Severity | 'off'
   readonly description?: string | undefined
@@ -587,12 +595,14 @@ export interface ReporterContext {
 }
 
 export interface Reporter {
+  /** Unique within its kind. Built-in reporters use the `x18n:` prefix. */
   readonly id: string
   readonly override?: boolean | undefined
   readonly report: (inputs: readonly ReportInput[], ctx: ReporterContext) => string | Promise<string>
 }
 
 export interface PlaceholderSyntax {
+  /** Unique within its kind. Built-in syntaxes use the `x18n:` prefix. */
   readonly id: string
   readonly find: (value: string) => readonly Placeholder[]
   /**
@@ -600,7 +610,7 @@ export interface PlaceholderSyntax {
    * Called once per message, even with no occurrences, so a rule can reject unsupported syntax.
    */
   readonly canMatchTemplate?: ((syntaxText: string, occurrences: readonly Placeholder[]) => boolean) | undefined
-  /** Syntax errors in a value, for the `invalid-syntax` check. */
+  /** Syntax errors in a value, for the `x18n:invalid-syntax` check. */
   readonly validate?: ((value: string) => readonly string[]) | undefined
   /** Text used in prompts, for example `{name}`. */
   readonly example?: string | undefined
@@ -622,6 +632,7 @@ export interface MessageLiteral {
 
 /** Text that a message syntax decodes to fixed text. A plugin registers the forms its library has. */
 export interface LiteralSyntax {
+  /** Unique within its kind. Built-in literals use the `x18n:` prefix. */
   readonly id: string
   /** Every literal span of a value, in value order. */
   readonly find: (value: string) => readonly MessageLiteral[]

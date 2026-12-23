@@ -60,7 +60,7 @@ export const fluentReactAdapter: RuntimeAdapter = {
   packageName: '@fluent/react',
   preset: 'fluent-react',
   version: packageVersion('@fluent/react'),
-  placeholderSyntaxIds: ['fluent'],
+  placeholderSyntaxIds: ['x18n:fluent'],
   supportsLocaleFallback: false,
   supportsSyntaxValidation: false,
   supportsPluralCategories: false,

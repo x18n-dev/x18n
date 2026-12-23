@@ -64,7 +64,7 @@ describe('keySeparator: false', () => {
     const analysis = project.analyze()
     // `Welcome back` is not the parent of `Welcome back.`, and `a` is not the parent of `a.b`.
     expect(analysis.undefinedUsages.map(u => u.key)).toEqual(['Welcome back'])
-    expect(analysis.diagnostics.filter(d => d.code === 'key-conflict')).toEqual([])
+    expect(analysis.diagnostics.filter(d => d.code === 'x18n:key-conflict')).toEqual([])
     expect(project.keys({ glob: 'Welcome*' })).toEqual(['Welcome back.'])
   })
 
@@ -77,7 +77,7 @@ describe('keySeparator: false', () => {
       ],
     })
     expect(project.get('a.b')?.path).toEqual(['a', 'b'])
-    expect(project.analyze().diagnostics.filter(d => d.code === 'key-conflict').map(d => d.key)).toEqual(['a'])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:key-conflict').map(d => d.key)).toEqual(['a'])
   })
 
   it('writes a new key as one property, in place, in a nested file', async () => {

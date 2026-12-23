@@ -66,7 +66,7 @@ export function nuxtI18nMicro(): Preset {
         name: 'x18n:nuxt-i18n-micro-pages',
         scanners: [
           {
-            id: 'nuxt-i18n-micro-pages',
+            id: 'x18n:nuxt-i18n-micro-pages',
             extensions: ['vue'],
             // A page sees its own messages over the global ones.
             scan(file) {

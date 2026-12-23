@@ -11,7 +11,7 @@ export function htmlTemplates(): Plugin {
   return {
     name: 'x18n:scanner-html',
     lazyScanners: [
-      { id: 'html', ...html },
+      { id: 'x18n:html', ...html },
     ],
   }
 }
