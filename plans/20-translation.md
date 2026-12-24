@@ -130,11 +130,4 @@ An editor can bring its own model. The VS Code client advertises `{ id: 'vscode-
 - `packages/translator-ai/test` drives `@x18n/translator-ai` with the AI SDK's `MockLanguageModelV4`.
 - `packages/cli/test/cli.test.ts` runs `x18n translate`, `x18n translators` and `x18n review approve --machine` on a fixture with a fake translator plugin.
 
-## Next
-
-1. `deepl` and `google` translators, with recorded-response tests.
-2. LSP and VS Code, with the client translator; UI panel; MCP tool.
-3. Translation states written by formats: `set` and `MessageOp` gain `state`, so a machine value is `needs-review` in XLIFF and PO, and an approval writes `reviewed`.
-4. More message checks: `leaked-instructions`, `placeholder-like`, `number-mismatch`, `length-ratio`, `glossary-term`, `max-length`; glossary `match` and `accept`.
-5. Plural expansion for derived plural keys: one item per CLDR category the target needs, from the nearest source form.
-6. `matches`: existing translations of the same source under other keys, as hints.
+Remaining translation work is tracked in [backlog.md](./backlog.md).

@@ -69,7 +69,7 @@ Machine translation ([20-translation.md](./20-translation.md)) writes many value
 For one message or many, an approval:
 
 - adds an `approve` review that stores the approved value, as today;
-- (planned, with state writes in [20-translation.md](./20-translation.md#next)) sets the message's translation state to `reviewed` in formats that record state (XLIFF `state="reviewed"`, PO drops `fuzzy`);
+- (planned, tracked as B5 in [backlog.md](./backlog.md)) sets the message's translation state to `reviewed` in formats that record state (XLIFF `state="reviewed"`, PO drops `fuzzy`);
 - clears the machine-translated flag, which is derived: the provenance record stays, and an approval of the current value outranks it (D41, [20-translation.md](./20-translation.md#provenance)).
 
 With `stale: 'mark-fresh'`, it also adds a `mark-fresh` op for the message, so an approved stale translation stops being stale.

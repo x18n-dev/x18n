@@ -279,7 +279,7 @@ Stage 1 and stage 2 are in, on the vue-i18n preset, with the surfaces that read 
 
 The budgets of this document hold with that fixture, measured in CI on both sides of the gate.
 
-Known limits, each a follow-up:
+Known limits:
 
 - Coverage counts a key once, whoever holds it: a key that a block and the shared messages both hold is one row, and its
   `missing` and `outdated` lists name the key, not the layer. A message is present in a locale when either layer has it,

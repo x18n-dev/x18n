@@ -41,6 +41,7 @@ The Zed registry builds the WASM module from `packages/zed`. Do not commit `exte
 ## Rules to keep in mind
 
 - Names follow [`plans/glossary.md`](./plans/glossary.md): resource, message, usage, plugin, preset.
+- Unfinished work lives only in [`plans/backlog.md`](./plans/backlog.md). Add a row when work is decided, link its design or issue, and remove it in the change that finishes it.
 - Layer boundaries are enforced: `@x18n/core` and `@x18n/builtins` MUST NOT import `node:*`, and surfaces reach project state only through the core `Project` API. See [`plans/01-architecture.md`](./plans/01-architecture.md).
 - CLI `--json` output, LSP `x18n/*` requests, RPC functions and MCP tools are wire contracts. Changing them needs schema or snapshot test updates.
 - `test/exports.test.ts` snapshots the public API of every published package. Run `pnpm test -u` only for intended API changes.
