@@ -15,13 +15,21 @@ export interface ApprovalDeps {
 
 const at = (key: KeyString, locale: LocaleCode): string => `${key}\u0000${locale}`
 
-/** Legacy review records keep their bare translator id after 1.0. */
+/** Legacy review records keep their bare translator id after 1.0, unless both forms are registered translators. */
 function sameTranslator(recorded: string, query: string, translators: ReadonlyMap<string, unknown>): boolean {
   if (recorded === query)
     return true
-  if (translators.has(query))
+  const prefixed = recorded.startsWith('x18n:')
+    ? recorded
+    : query.startsWith('x18n:')
+      ? query
+      : undefined
+  if (prefixed === undefined)
     return false
-  return `x18n:${recorded}` === query || recorded === `x18n:${query}`
+  const bare = prefixed.slice('x18n:'.length)
+  if (!((recorded === bare && query === prefixed) || (recorded === prefixed && query === bare)))
+    return false
+  return !(translators.has(bare) && translators.has(prefixed))
 }
 
 function isNarrowed(query: ApprovalQuery): boolean {

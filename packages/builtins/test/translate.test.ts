@@ -678,6 +678,21 @@ describe('batch approval', () => {
     expect(project.planApprovals({ machine: 'ai' }).approved.map(a => a.key)).toEqual(['again', 'cancel', 'greeting', 'save'])
   })
 
+  it('matches a legacy machine record by its prefixed translator id', async () => {
+    const { project, files } = await setup([
+      fake('x18n:ai', upper),
+    ])
+    await project.apply((await translate(project, {
+      to: ['de'],
+    })).result.plan)
+    const reviews = files.get('.x18n/reviews.yml')!
+    files.set('.x18n/reviews.yml', reviews.replaceAll('translator: x18n:ai', 'translator: ai'))
+    await project.update([
+      { type: 'change', path: '.x18n/reviews.yml' },
+    ])
+    expect(project.planApprovals({ machine: 'x18n:ai' }).approved.map(a => a.key)).toEqual(['again', 'cancel', 'greeting', 'save'])
+  })
+
   it('needs a filter, and skips values that changed since the reviewer saw them', async () => {
     const project = await translated()
     expect(() => project.planApprovals({})).toThrow('needs a key glob')
