@@ -12,7 +12,6 @@ Status values: `doing`, `ready`, `blocked`, `parked`. Ready rows are ordered by 
 | B4 | ready | P1 | Typegen (M13) | Split into plugin typegen hook, preset augmentations, CLI `typegen`, `typegen-stale` check and LSP regeneration | [18-typegen.md](./18-typegen.md), [06-cli.md](./06-cli.md) |
 | B5 | ready | P2 | Translation states in formats | Add `state` to `set` and `MessageOp`, write `needs-review` in XLIFF/PO, and write `reviewed` on approval | [20-translation.md](./20-translation.md), [12-reviews.md](./12-reviews.md) |
 | B6 | ready | P2 | Verify or close #237 docs build fix | Check the docs generator against current main, then merge or close | [#237](https://github.com/x18n-dev/x18n/pull/237) |
-| B7 | ready | P2 | Close completed conformance RFC #201 | Point to the implemented conformance suite and #230 outcome, then close | [#201](https://github.com/x18n-dev/x18n/issues/201) |
 | B8 | ready | P2 | Audit M15, M16 and M18 status | Compare current presets, formats, editor docs and DevTools with plans/05 and plans/09, record only residual gaps, and decide official Zed support in #52 | [05-builtins.md](./05-builtins.md), [09-ui.md](./09-ui.md), [#52](https://github.com/x18n-dev/x18n/issues/52) |
 | B9 | blocked | P2 | MCP prompts `translate`, `review` and `extract` | Unblock when devframe supports MCP prompts (D31) | [10-agents.md](./10-agents.md), [decisions.md](./decisions.md) |
 | B10 | blocked | P2 | Test the TS 7 `registerLspMiddleware` path | Wait for the TS 7 API to ship, then add the VS Code test | [08-vscode.md](./08-vscode.md) |
