@@ -36,31 +36,8 @@ These documents are the plan. Each document owns one area. Where code and plan d
 | 20 | [Machine translation](./20-translation.md) | Translators, translation runs, provenance (1.x) |
 | 21 | [Local messages](./21-local-messages.md) | Message layers (global and file), lookup order, cost |
 | 22 | [Runtime scopes and blocks](./22-runtime-scopes.md) | Runtime scope survey, block behavior and settled API decisions |
+| -- | [Backlog](./backlog.md) | The single queue of unfinished tasks |
 | -- | [Decisions](./decisions.md) | Decision log with reasons |
 | -- | [Glossary](./glossary.md) | Canonical names |
 
-## Status
-
-| Milestone | Title | Release | Status |
-| --- | --- | --- | --- |
-| M0 | Plan and monorepo scaffold | 1.0 | DONE |
-| M1 | Core engine (read path) | 1.0 | DONE |
-| M2 | Node host, config loading, CLI read commands, `x18n check` | 1.0 | DONE |
-| M3 | Usage scanning and analysis | 1.0 | DONE |
-| M4 | Edits and write commands | 1.0 | DONE |
-| M5 | Language server and minimal VS Code client | 1.0 | DONE |
-| M6 | Agent surface (prompts, MCP, skill) | 1.0 | DONE |
-| M7 | UI: dev server, static build, VS Code panel | 1.0 | DONE |
-| M8 | VS Code extension complete | 1.0 | DONE |
-| M9 | Extraction | 1.0 | DONE |
-| M10 | i18n-ally migration | 1.0 | DONE |
-| M11 | Performance (1.0 gate) | 1.0 | DONE |
-| M12 | Reviews | 1.x | DONE |
-| M13 | Typegen | 1.x | TODO |
-| M14 | In-browser workspace and docs playground | 1.x | TODO |
-| M15 | Tier 2 and 3 presets and formats | 1.x | TODO |
-| M16 | Other editors (Neovim, Zed, Helix) | 1.x | TODO |
-| M17 | History providers and stale translations | 1.x | DONE |
-| M19 | Machine translation | 1.x | IN PROGRESS |
-
-Status values: TODO, IN PROGRESS, DONE, BLOCKED (with reason). The full breakdown is in [17-roadmap.md](./17-roadmap.md).
+All unfinished work lives in [backlog.md](./backlog.md). Plan documents own design, decisions and scope; GitHub issues own intake and discussion. Add new follow-ups to the backlog, not to other plan sections, and remove a backlog row in the PR or change that completes it.

@@ -10,6 +10,7 @@ x18n views and maintains the i18n files of any project, for humans and agents: a
   `pnpm lint && pnpm knip && pnpm test && pnpm typecheck && pnpm build`.
   Commits follow Conventional Commits.
 - Names MUST follow [`plans/glossary.md`](./plans/glossary.md) (resource, message, usage, plugin, preset, ...).
+- Pending work lives only in [`plans/backlog.md`](./plans/backlog.md). Plans own design and decisions, not task lists.
 - Dependencies go through the pnpm catalogs (`catalog:<name>`); versions MUST NOT be pinned in a `package.json`.
 
 ## Boundary invariants
