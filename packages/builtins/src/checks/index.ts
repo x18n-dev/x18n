@@ -105,71 +105,195 @@ export const missingKey: Check = {
   },
 }
 
+type MessageLayers = ReadonlyMap<string, ReadonlyMap<KeyString, Message>>
+
+function layerIdOf(resource: Resource): string | undefined {
+  if (resource.layer !== 'file')
+    return ''
+  const hosts = resource.hosts ?? (resource.file === undefined
+    ? []
+    : [resource.file])
+  return hosts.length === 0
+    ? undefined
+    : `file:${[...hosts].sort().join('\u0000')}`
+}
+
+/** The messages of each message layer in one locale: the shared layer under `''`, then each file layer host set. */
+function messageLayers(ctx: CheckContext, resourceById: ReadonlyMap<Resource['id'], Resource>, locale: LocaleCode): Map<string, Map<KeyString, Message>> {
+  const layers = new Map<string, Map<KeyString, Message>>()
+  for (const message of ctx.messages(locale)) {
+    const resource = resourceById.get(message.resource)
+    if (!resource)
+      continue
+    const id = layerIdOf(resource)
+    if (id === undefined)
+      continue
+    let keys = layers.get(id)
+    if (!keys) {
+      keys = new Map()
+      layers.set(id, keys)
+    }
+    if (!keys.has(message.key))
+      keys.set(message.key, message)
+  }
+  return layers
+}
+
+function chainHasMessage(layersAt: (locale: LocaleCode) => MessageLayers, layerId: string, key: KeyString, locale: LocaleCode, fallbacks: readonly LocaleCode[]): boolean {
+  for (const at of [
+    locale,
+    ...fallbacks,
+  ]) {
+    const message = layersAt(at).get(layerId)?.get(key)
+    if (message && (at === locale || (message.value !== undefined && message.value !== '')))
+      return true
+  }
+  return false
+}
+
+function messageLayersAt(ctx: CheckContext, cache: Map<LocaleCode, Map<string, Map<KeyString, Message>>>, resourceById: ReadonlyMap<Resource['id'], Resource>, locale: LocaleCode): MessageLayers {
+  let found = cache.get(locale)
+  if (!found) {
+    found = messageLayers(ctx, resourceById, locale)
+    cache.set(locale, found)
+  }
+  return found
+}
+
+/** A file layer resolves through its own host set first, then the shared layer, each through the locale fallback chain. */
+function fileLayerHas(ctx: CheckContext, cache: Map<LocaleCode, Map<string, Map<KeyString, Message>>>, resourceById: ReadonlyMap<Resource['id'], Resource>, layerId: string, key: KeyString, locale: LocaleCode): boolean {
+  const layersAt = (at: LocaleCode): MessageLayers => messageLayersAt(ctx, cache, resourceById, at)
+  const fallbacks = ctx.fallbacks(locale)
+  return chainHasMessage(layersAt, layerId, key, locale, fallbacks)
+    || chainHasMessage(layersAt, '', key, locale, fallbacks)
+}
+
+/** The keys a locale needs from one layer: the layer's source keys plus the plural forms of its derived keys. */
+function expectedLayerKeys(ctx: CheckContext, sourceKeys: readonly KeyString[], layerId: string, locale: LocaleCode, hasDerived: boolean, layerHas: (layerId: string, key: KeyString, locale: LocaleCode) => boolean): readonly KeyString[] {
+  if (!hasDerived)
+    return sourceKeys
+  const info = ctx.localeInfo(locale)
+  const keys = new Set<KeyString>()
+  for (const key of sourceKeys) {
+    const form = ctx.formOf(key)
+    if (!form || layerHas(layerId, key, locale))
+      keys.add(key)
+    if (!form)
+      continue
+    const allowed = form.type === 'ordinal'
+      ? info.ordinalCategories
+      : info.pluralCategories
+    const required = form.type === 'ordinal'
+      ? info.requiredOrdinalCategories
+      : info.requiredPluralCategories
+    for (const category of required) {
+      if (category === 'other' || allowed.includes(category))
+        keys.add(form.keyOf(category))
+    }
+  }
+  return [...keys].sort()
+}
+
+function layerMissingKeys(ctx: CheckContext, sourceKeys: readonly KeyString[], layerId: string, targets: readonly LocaleCode[], hasDerived: boolean, layerHas: (layerId: string, key: KeyString, locale: LocaleCode) => boolean): Map<KeyString, LocaleCode[]> {
+  const missing = new Map<KeyString, LocaleCode[]>()
+  for (const locale of targets) {
+    for (const key of expectedLayerKeys(ctx, sourceKeys, layerId, locale, hasDerived, layerHas)) {
+      if (layerHas(layerId, key, locale))
+        continue
+      let locales = missing.get(key)
+      if (!locales) {
+        locales = []
+        missing.set(key, locales)
+      }
+      locales.push(locale)
+    }
+  }
+  return missing
+}
+
+function missingLayerDiagnostic(ctx: CheckContext, files: ReadonlyMap<string, CheckLayer>, sourceMessages: ReadonlyMap<KeyString, Message>, key: KeyString, locales: readonly LocaleCode[]): DiagnosticInput {
+  const other = ctx.formOf(key)?.keyOf('other')
+  const source = sourceMessages.get(key) ?? (other === undefined
+    ? undefined
+    : sourceMessages.get(other))
+  // A message of a component's own block stays in that file, in a block the plan inserts when it is missing.
+  const fields = source === undefined
+    ? emptyLayer
+    : files.get(source.resource) ?? emptyLayer
+  return {
+    key,
+    ...fields,
+    locale: ctx.sourceLocale,
+    message: `"${key}" is missing in ${list(locales)}.`,
+    fixes: [
+      {
+        title: `Add empty values in ${list(locales)}`,
+        level: 'safe' as const,
+        ops: locales.map(locale => ({
+          type: 'set' as const,
+          key,
+          locale,
+          value: '',
+          ...fields.file === undefined
+            ? {}
+            : { file: fields.file },
+        })),
+      },
+      ...source
+        ? [
+            {
+              title: 'Copy the source value',
+              level: 'safe' as const,
+              ops: locales.map(locale => ({
+                type: 'set' as const,
+                key,
+                locale,
+                value: source.value,
+                ...fields.file === undefined
+                  ? {}
+                  : { file: fields.file },
+              })),
+            },
+          ]
+        : [],
+    ],
+  }
+}
+
 export const missingTranslation: Check = {
   id: prefixedCheckIds.missingTranslation,
   defaultSeverity: 'warning',
-  description: 'A source-locale key that target locales lack, or a plural form their language needs. One diagnostic per key, at the source entry.',
+  description: 'A source-locale key that target locales lack, or a plural form their language needs. One diagnostic per key and layer, at the source entry.',
   * run(ctx) {
-    const missing = new Map<KeyString, string[]>()
-    for (const coverage of ctx.coverage()) {
-      if (coverage.locale === ctx.sourceLocale)
-        continue
-      for (const key of coverage.missing) {
-        const locales = missing.get(key) ?? []
-        missing.set(key, locales)
-        locales.push(coverage.locale)
-      }
-    }
-    if (missing.size === 0)
+    const targets = ctx.locales.filter(locale => locale !== ctx.sourceLocale)
+    if (targets.length === 0)
       return
     const files = filesOf(ctx)
-    for (const [key, locales] of missing) {
-      const other = ctx.formOf(key)?.keyOf('other')
-      const source = ctx.message(key, ctx.sourceLocale) ?? (other === undefined
-        ? undefined
-        : ctx.message(other, ctx.sourceLocale))
-      // A message of a component's own block stays in that file, in a block the plan inserts when it is missing.
-      const fields = source === undefined
-        ? emptyLayer
-        : files.get(source.resource) ?? emptyLayer
-      yield {
-        key,
-        ...fields,
-        locale: ctx.sourceLocale,
-        message: `"${key}" is missing in ${list(locales)}.`,
-        fixes: [
-          {
-            title: `Add empty values in ${list(locales)}`,
-            level: 'safe' as const,
-            ops: locales.map(locale => ({
-              type: 'set' as const,
-              key,
-              locale,
-              value: '',
-              ...fields.file === undefined
-                ? {}
-                : { file: fields.file },
-            })),
-          },
-          ...source
-            ? [
-                {
-                  title: 'Copy the source value',
-                  level: 'safe' as const,
-                  ops: locales.map(locale => ({
-                    type: 'set' as const,
-                    key,
-                    locale,
-                    value: source.value,
-                    ...fields.file === undefined
-                      ? {}
-                      : { file: fields.file },
-                  })),
-                },
-              ]
-            : [],
-        ],
+    const resourceById = new Map(ctx.resources.map(resource => [resource.id, resource]))
+    const cache = new Map<LocaleCode, Map<string, Map<KeyString, Message>>>()
+    const has = (layerId: string, key: KeyString, locale: LocaleCode): boolean => layerId === ''
+      ? ctx.resolves(key, locale)
+      : fileLayerHas(ctx, cache, resourceById, layerId, key, locale)
+    const hasDerived = ctx.config.usage.derivedKeys.length > 0
+    const sourceLayers = new Map<string, Map<KeyString, Message>>()
+    for (const [layerId, messages] of messageLayers(ctx, resourceById, ctx.sourceLocale)) {
+      const source = new Map<KeyString, Message>()
+      for (const [key, message] of messages) {
+        if (!ctx.removed(key))
+          source.set(key, message)
       }
+      if (source.size > 0)
+        sourceLayers.set(layerId, source)
+    }
+    const ordered = [
+      ...sourceLayers.entries(),
+    ].sort(([a], [b]) => a.localeCompare(b))
+    for (const [layerId, source] of ordered) {
+      const sourceKeys = [
+        ...source.keys(),
+      ].sort()
+      for (const [key, locales] of layerMissingKeys(ctx, sourceKeys, layerId, targets, hasDerived, has))
+        yield missingLayerDiagnostic(ctx, files, source, key, locales)
     }
   },
 }
@@ -181,6 +305,27 @@ function changed(change: MessageChange): string {
     ? ` in ${change.revision.slice(0, 7)}`
     : ''
   return `changed ${new Date(change.updatedAt).toISOString().slice(0, 10)}${revision}`
+}
+
+function staleLayerDiagnostic(ctx: CheckContext, getFiles: () => ReadonlyMap<string, CheckLayer>, key: KeyString, locale: LocaleCode, file: string | undefined): DiagnosticInput | undefined {
+  if (ctx.fresh(key, locale, file))
+    return undefined
+  const source = ctx.history(key, ctx.sourceLocale, file)
+  const target = ctx.history(key, locale, file)
+  if (source === undefined || target === undefined || target.updatedAt >= source.updatedAt)
+    return undefined
+  const message = ctx.message(key, locale, file) ?? ctx.message(key, ctx.sourceLocale, file)
+  const fields = message === undefined
+    ? (file === undefined
+        ? emptyLayer
+        : { file })
+    : layerFor(getFiles(), message.resource, file)
+  return {
+    key,
+    ...fields,
+    locale,
+    message: `"${key}" in ${locale} is older than ${ctx.sourceLocale} (source ${changed(source)}).`,
+  }
 }
 
 export const staleTranslation: Check = {
@@ -207,22 +352,9 @@ export const staleTranslation: Check = {
           ...[...layerKeys].filter(([, keys]) => keys.has(key)).map(([file]) => file),
         ]
         for (const file of files) {
-          const source = ctx.history(key, ctx.sourceLocale, file)
-          const target = ctx.history(key, coverage.locale, file)
-          if (source === undefined || target === undefined || target.updatedAt >= source.updatedAt)
-            continue
-          const message = ctx.message(key, coverage.locale, file) ?? ctx.message(key, ctx.sourceLocale, file)
-          const fields = message === undefined
-            ? (file === undefined
-                ? emptyLayer
-                : { file })
-            : layerFor(getFiles(), message.resource, file)
-          yield {
-            key,
-            ...fields,
-            locale: coverage.locale,
-            message: `"${key}" in ${coverage.locale} is older than ${ctx.sourceLocale} (source ${changed(source)}).`,
-          }
+          const diagnostic = staleLayerDiagnostic(ctx, getFiles, key, coverage.locale, file)
+          if (diagnostic)
+            yield diagnostic
         }
       }
     }

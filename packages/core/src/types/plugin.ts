@@ -318,6 +318,8 @@ export interface UsageCandidate {
   readonly layer?: MessageLayer | undefined
   /** Value of the layer option (`CallSpec.layer.option`) when readable: `null` when present but unreadable, undefined when the call omits it. */
   readonly layerOption?: string | null | undefined
+  /** The usage reads its template owner's composer, as `<i18n-t keypath>` does; a preset's usage binder resolves its layer. */
+  readonly templateOwner?: boolean | undefined
   readonly namespace?: string | undefined
   readonly keyPrefix?: string | undefined
   /** The namespace comes from code the scanner cannot read: only a key written with its namespace (`ns:key`) resolves. */
@@ -469,6 +471,8 @@ export interface CheckContext {
   readonly message: (key: KeyString, locale: LocaleCode, file?: string) => Message | undefined
   /** The message the resolution chain reaches for a call in `file`, or the shared layer without one. */
   readonly lookup: (key: KeyString, locale: LocaleCode, file?: string) => Message | undefined
+  /** True when the locale resolves to a message in the key's layer: a non-empty message in any step, or a message of the locale itself (even empty). */
+  readonly resolves: (key: KeyString, locale: LocaleCode, file?: string) => boolean
   /**
    * Every resource message of a key in a locale, more than one when duplicated across files. With `file`, the messages of
    * that file's layer only, which is where a duplicate inside one component shows up.
@@ -499,6 +503,8 @@ export interface CheckContext {
   readonly hardStrings: () => Iterable<HardString & { readonly path: string }>
   /** When a message last changed, from the history providers. Undefined until history is loaded. */
   readonly history: (key: KeyString, locale: LocaleCode, file?: string) => MessageChange | undefined
+  /** True when a review records the target as written against the current source of its layer (`review mark-fresh`). */
+  readonly fresh: (key: KeyString, locale: LocaleCode, file?: string) => boolean
   readonly reviews: (filter?: ReviewFilter) => readonly ReviewThread[]
 }
 

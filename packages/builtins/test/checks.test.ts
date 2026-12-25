@@ -339,6 +339,40 @@ describe('a message of a component block', () => {
     ])
   })
 
+  it('reports a block message missing in a locale another component holds the same key in', async () => {
+    const { project: p } = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': json({}),
+      'src/locales/de.json': json({}),
+      'src/components/Banner.vue': `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+const { t } = useI18n({ useScope: 'local' })
+</script>
+<template><h2>{{ t('title') }}</h2></template>
+<i18n locale="en">
+{ "title": "Sale" }
+</i18n>
+`,
+      'src/components/Footer.vue': `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+const { t } = useI18n({ useScope: 'local' })
+</script>
+<template><h2>{{ t('title') }}</h2></template>
+<i18n locale="en">
+{ "title": "Contacts" }
+</i18n>
+<i18n locale="de">
+{ "title": "Kontakt" }
+</i18n>
+`,
+    })
+    expect(p.analyze().diagnostics.filter(d => d.code === 'x18n:missing-translation').map(d => [d.key, d.file, d.message])).toEqual([
+      ['title', 'src/components/Banner.vue', '"title" is missing in de.'],
+    ])
+  })
+
   it('is unused in the layer nothing reads, not only in the spelling', async () => {
     const { project: p } = await project()
     const analysis = p.analyze()
@@ -1046,5 +1080,69 @@ describe('incremental param-mismatch and invalid-syntax parity', () => {
       { type: 'change', path: 'locales/en.json' },
     ])
     expect(icuTest.project.analyze().diagnostics.filter(d => d.code === 'x18n:invalid-syntax')).toEqual([])
+  })
+})
+
+describe('x18n:missing-translation per message layer', () => {
+  it('reports a target missing when its fallback locale holds only an empty message', async () => {
+    const { project } = await createTestProject({
+      'locales/en.json': json({ title: 'Hello' }),
+      'locales/de.json': json({ title: '' }),
+      'locales/fr.json': '{}\n',
+    }, {
+      sourceLocale: 'en',
+      locales: ['en', 'de', 'fr'],
+      localeFallbacks: { fr: 'de' },
+      resources: [
+        { pattern: 'locales/{locale}.json' },
+      ],
+    })
+    expect(project.analyze().coverage.find(c => c.locale === 'fr')!.missing).toEqual(['title'])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:missing-translation').map(d => [d.key, d.message])).toEqual([
+      ['title', '"title" is missing in fr.'],
+    ])
+  })
+
+  it('does not report a removed array tombstone as missing', async () => {
+    const { project } = await createTestProject({
+      'locales/en.json': json({
+        list: ['A', ''],
+        note: 'N',
+      }),
+      'locales/de.json': json({
+        list: ['a'],
+        note: 'N-de',
+      }),
+    }, {
+      sourceLocale: 'en',
+      locales: ['en', 'de'],
+      resources: [
+        { pattern: 'locales/{locale}.json' },
+      ],
+    })
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:missing-translation')).toEqual([])
+  })
+
+  it('reports a shared src layer missing a locale even when one host has it in another block', async () => {
+    const component = (extra: string) => `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+useI18n({ useScope: 'local' })
+</script>
+<template><i18n-t keypath="k" /></template>
+<i18n locale="en" src="./shared.json"></i18n>
+${extra}`
+    const { project } = await createTestProject({
+      'package.json': json({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'src/locales/en.json': json({}),
+      'src/locales/de.json': json({}),
+      'src/shared.json': json({ k: 'Shared' }),
+      'src/A.vue': component('<i18n locale="de">\n{ "k": "A DE" }\n</i18n>\n'),
+      'src/B.vue': component(''),
+    })
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:missing-translation').map(d => [d.key, d.file, d.message])).toEqual([
+      ['k', 'src/A.vue', '"k" is missing in de.'],
+    ])
   })
 })

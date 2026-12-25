@@ -254,6 +254,9 @@ Stage 1 and stage 2 are in, on the vue-i18n preset, with the surfaces that read 
 
 - The layer reaches a resource through the finder and a usage through the scanner. It is read from the composer option
   (`useScope`) declared on the call spec, and a value that cannot be read statically stays `global`.
+- A template key attribute (`<i18n-t keypath>`) reads its template owner's composer: the owner's local block when the
+  component registers a local composer, else the nearest ancestor local block, and the shared layer otherwise.
+  `scope="global"` reads the shared layer, and an unreadable scope stays on the shared layer.
 - The index holds one table for the global layer and one per source file. Lookup for a file layer usage is its own
   table, then the global one.
 - `x18n:key-conflict` groups by identity, so a duplicate inside one component is still reported and a block no longer
@@ -282,8 +285,10 @@ The budgets of this document hold with that fixture, measured in CI on both side
 Known limits:
 
 - Coverage counts a key once, whoever holds it: a key that a block and the shared messages both hold is one row, and its
-  `missing` and `outdated` lists name the key, not the layer. A message is present in a locale when either layer has it,
-  which is also what a call reads.
+  `missing` and `outdated` lists name the key, not the layer. Coverage treats a message as present in a locale when
+  either layer has it. Diagnostics still ask each message layer separately, so `missing-translation` and
+  `stale-translation` report the layer that lacks the message or went stale, and `review mark-fresh --file` clears
+  that layer's stale record.
 - `unused` is per message: the layer nothing reads is reported, with the file in the diagnostic and in the delete it
   offers. A dynamic, subtree, derived or referenced key still marks every layer of the spelling as used, because those
   reach a key without naming its layer.

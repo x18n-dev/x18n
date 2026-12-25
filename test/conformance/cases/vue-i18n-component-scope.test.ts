@@ -3,7 +3,7 @@ import { createBuiltins } from '@x18n/builtins'
 import { createMemoryHost, createProject, resolveConfig } from '@x18n/core'
 import { describe, expect, it } from 'vitest'
 import { createSSRApp, defineComponent, h, resolveComponent } from 'vue'
-import { createI18n, useI18n } from 'vue-i18n'
+import { createI18n, I18nT, useI18n } from 'vue-i18n'
 import { renderToString } from 'vue/server-renderer'
 import { MISSING_VALUE } from '../adapters/shared'
 import { vueI18nAdapter } from '../adapters/vue-i18n'
@@ -138,6 +138,56 @@ describe('vue-i18n component graph parent scope', () => {
       expected: 'Parent local EN',
       x18n: x18nText(project, 'src/Child.vue', 'local', 'en'),
       runtimeValue: observed,
+    })
+  })
+
+  it('reads a template keypath through the component own local composer', async () => {
+    const project = await projectWith({
+      'src/Banner.vue': [
+        '<script setup lang="ts">',
+        'import { useI18n } from \'vue-i18n\'',
+        'useI18n({ useScope: \'local\' })',
+        '</script>',
+        '<template><i18n-t keypath="sale" tag="p" /></template>',
+        '<i18n locale="en">{ "sale": "Today" }</i18n>',
+        '',
+      ].join('\n'),
+    })
+
+    const Banner = defineComponent({
+      setup() {
+        useI18n({ useScope: 'local' })
+        return () => h(I18nT, { keypath: 'sale', tag: 'p' })
+      },
+    }) as ReturnType<typeof defineComponent> & { __i18n?: readonly VueBlock[] }
+    Banner.__i18n = [
+      {
+        locale: 'en',
+        resource: { sale: 'Today' },
+      },
+    ]
+    const app = createSSRApp({
+      render: () => h(Banner),
+    })
+    app.use(createI18n({
+      legacy: false,
+      locale: 'en',
+      fallbackLocale: false,
+      messages: { en: {} },
+      missingWarn: false,
+      fallbackWarn: false,
+    }))
+    const html = await renderToString(app)
+
+    expectConformance({
+      capability: 'scope',
+      runtime: vueI18nAdapter.id,
+      version: vueI18nAdapter.version,
+      caseId: 'scope-vue-i18n-template-keypath-local',
+      detail: '<i18n-t keypath> reads its template owner local block',
+      expected: 'Today',
+      x18n: x18nText(project, 'src/Banner.vue', 'sale', 'en'),
+      runtimeValue: html.replace(/<[^>]*>/g, '') || undefined,
     })
   })
 

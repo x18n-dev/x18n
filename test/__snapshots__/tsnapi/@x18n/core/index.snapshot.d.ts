@@ -145,6 +145,7 @@ export interface CheckContext {
   readonly messages: (_?: LocaleCode) => Iterable<Message>;
   readonly message: (_: KeyString, _: LocaleCode, _?: string) => Message | undefined;
   readonly lookup: (_: KeyString, _: LocaleCode, _?: string) => Message | undefined;
+  readonly resolves: (_: KeyString, _: LocaleCode, _?: string) => boolean;
   readonly duplicates: (_: KeyString, _: LocaleCode, _?: string) => readonly Message[];
   readonly formOf: (_: KeyString) => PluralForm | undefined;
   readonly usages: () => Iterable<Usage>;
@@ -163,6 +164,7 @@ export interface CheckContext {
     readonly path: string;
   }>;
   readonly history: (_: KeyString, _: LocaleCode, _?: string) => MessageChange | undefined;
+  readonly fresh: (_: KeyString, _: LocaleCode, _?: string) => boolean;
   readonly reviews: (_?: ReviewFilter) => readonly ReviewThread[];
 }
 export interface CheckIds {}
@@ -1642,6 +1644,7 @@ export interface UsageCandidate {
   readonly dynamic: false | "prefix" | "unknown";
   readonly layer?: MessageLayer | undefined;
   readonly layerOption?: string | null | undefined;
+  readonly templateOwner?: boolean | undefined;
   readonly namespace?: string | undefined;
   readonly keyPrefix?: string | undefined;
   readonly unreadableNamespace?: boolean | undefined;
