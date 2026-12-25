@@ -1189,3 +1189,118 @@ describe('vue-i18n global component graph', () => {
     expect(usageOf(project, 'src/Child.vue', 'local').layer).toBe('global')
   })
 })
+
+describe('vue-i18n template key attributes', () => {
+  it('reads a keypath through the component own local composer', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({}),
+      'src/components/Banner.vue': vue({
+        script: 'import { useI18n } from \'vue-i18n\'\nuseI18n({ useScope: \'local\' })',
+        template: '<i18n-t keypath="sale" tag="p" />',
+        blocks: '<i18n locale="en">{ "sale": "Today" }</i18n>',
+      }),
+    })
+    const usage = usageOf(project, 'src/components/Banner.vue', 'sale')
+    expect([usage.layer, usage.file]).toEqual(['file', 'src/components/Banner.vue'])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:missing-key' || d.code === 'x18n:unused-key')).toEqual([])
+  })
+
+  it('reads a bound keypath expression through the component own local composer', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({}),
+      'src/components/Banner.vue': vue({
+        script: 'import { useI18n } from \'vue-i18n\'\nconst { t } = useI18n({ useScope: \'local\' })',
+        template: '<i18n-t :keypath="ok ? \'sale\' : \'other\'" />',
+        blocks: '<i18n locale="en">{ "sale": "Today", "other": "Other" }</i18n>',
+      }),
+    })
+    expect(project.usages().filter(m => m.usage.path === 'src/components/Banner.vue' && m.usage.layer === 'file').map(m => m.usage.key)).toEqual(['sale', 'other'])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:missing-key' || d.code === 'x18n:unused-key')).toEqual([])
+  })
+
+  it('keeps a scope="global" keypath on the shared layer', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({}),
+      'src/components/Banner.vue': vue({
+        script: 'import { useI18n } from \'vue-i18n\'\nuseI18n({ useScope: \'local\' })',
+        template: '<i18n-t keypath="sale" scope="global" />',
+        blocks: '<i18n locale="en">{ "sale": "Today" }</i18n>',
+      }),
+    })
+    const usage = usageOf(project, 'src/components/Banner.vue', 'sale')
+    expect([usage.layer, usage.file]).toEqual(['global', undefined])
+    expect(project.analyze().diagnostics.some(d => d.code === 'x18n:missing-key' && d.key === 'sale')).toBe(true)
+  })
+
+  it('reads a keypath through the nearest parent local composer', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({}),
+      'src/Parent.vue': vue({
+        script: 'import Child from \'./Child.vue\'\nimport { useI18n } from \'vue-i18n\'\nuseI18n()',
+        template: '<Child />',
+        blocks: '<i18n locale="en">{ "local": "Parent local" }</i18n>',
+      }),
+      'src/Child.vue': vue({
+        template: '<i18n-t keypath="local" />',
+      }),
+    })
+    const usage = usageOf(project, 'src/Child.vue', 'local')
+    expect([usage.layer, usage.file]).toEqual(['file', 'src/Parent.vue'])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:missing-key' || d.code === 'x18n:unused-key')).toEqual([])
+  })
+
+  it('re-resolves a keypath when its parent gains a local composer', async () => {
+    const { project, files } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({}),
+      'src/Parent.vue': vue({
+        template: '<Child />',
+      }),
+      'src/Child.vue': vue({
+        template: '<i18n-t keypath="local" />',
+      }),
+    })
+    expect(usageOf(project, 'src/Child.vue', 'local').layer).toBe('global')
+    files.set('src/Parent.vue', vue({
+      script: 'import Child from \'./Child.vue\'\nimport { useI18n } from \'vue-i18n\'\nuseI18n()',
+      template: '<Child />',
+      blocks: '<i18n locale="en">{ "local": "Parent local" }</i18n>',
+    }))
+    await project.update([
+      { type: 'change', path: 'src/Parent.vue' },
+    ])
+    expect([usageOf(project, 'src/Child.vue', 'local').layer, usageOf(project, 'src/Child.vue', 'local').file]).toEqual(['file', 'src/Parent.vue'])
+  })
+
+  it('reads a keypath through the component own local composer when the graph is incomplete', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({}),
+      'src/components/Banner.vue': vue({
+        script: 'import { useI18n } from \'vue-i18n\'\nconst icon = () => h(\'i\')\nuseI18n({ useScope: \'local\' })',
+        template: '<i18n-t keypath="sale" tag="p" />',
+        blocks: '<i18n locale="en">{ "sale": "Today" }</i18n>',
+      }),
+    })
+    const usage = usageOf(project, 'src/components/Banner.vue', 'sale')
+    expect([usage.layer, usage.file]).toEqual(['file', 'src/components/Banner.vue'])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:missing-key' || d.code === 'x18n:unused-key')).toEqual([])
+  })
+
+  it('keeps a v-bind object keypath on the shared layer conservatively', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('vue-i18n'),
+      'src/locales/en.json': json({}),
+      'src/components/Banner.vue': vue({
+        script: 'import { useI18n } from \'vue-i18n\'\nuseI18n({ useScope: \'local\' })',
+        template: '<i18n-t keypath="sale" v-bind="{ scope: \'global\' }" />',
+        blocks: '<i18n locale="en">{ "sale": "Today" }</i18n>',
+      }),
+    })
+    expect(usageOf(project, 'src/components/Banner.vue', 'sale').layer).toBe('global')
+  })
+})

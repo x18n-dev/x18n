@@ -6,7 +6,7 @@ import type { VueImportConfig } from './project-config'
 import { createLibraryPlugin } from '@x18n/core'
 import { sfcBlocks } from '../../finders/sfc-blocks'
 import { braces, linked, messageLiteral } from '../../placeholders'
-import { buildVueComponentGraph, canReuseVueComponentGraph, globalBlockActive, hasLocalBlock, resolveParentScopeWithDependencies } from './graph'
+import { buildVueComponentGraph, canReuseVueComponentGraph, globalBlockActive, hasLocalBlock, resolveOwnerScopeWithDependencies, resolveParentScopeWithDependencies } from './graph'
 import { vueI18nLegacyOptions } from './legacy-options'
 import { emptyVueImportConfig, loadVueProjectConfig } from './project-config'
 
@@ -451,12 +451,15 @@ export function vueI18nPlugins(
         return refreshComponentGraphCache(options, scopeOf, projectOf, ctx).token
       },
       bindUsage(candidate, ctx) {
-        if (candidate.layerOption !== 'parent')
+        const owner = candidate.templateOwner === true
+        if (!owner && candidate.layerOption !== 'parent')
           return undefined
         const cache = componentGraphCache(ctx)
         const graph = cache.graph ?? refreshComponentGraphCache(options, scopeOf, projectOf, ctx).graph
         const resolution = graph
-          ? resolveParentScopeWithDependencies(graph, ctx.path)
+          ? owner
+            ? resolveOwnerScopeWithDependencies(graph, ctx.path)
+            : resolveParentScopeWithDependencies(graph, ctx.path)
           : undefined
         const target = resolution?.target
         const dependencies = resolution?.dependencies.length

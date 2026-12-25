@@ -91,8 +91,8 @@ interface AnalyzerState {
   readonly files: ReadonlyMap<string, { readonly result: ScanResult }>
   readonly hardStringPaths: ReadonlySet<string>
   readonly history: (key: KeyString, locale: LocaleCode, file?: string) => MessageChange | undefined
-  /** Targets the review records mark as written against the current source value. */
-  readonly fresh: (key: KeyString, locale: LocaleCode) => boolean
+  /** Targets the review records mark as written against the current source value of their layer. */
+  readonly fresh: (key: KeyString, locale: LocaleCode, file?: string) => boolean
   readonly reviews: CheckContext['reviews']
   readonly reachInvalidation: 'all' | ReadonlySet<string> | undefined
   readonly clearReachInvalidation: () => void
@@ -144,6 +144,18 @@ function messageAtStep(state: AnalyzerState, query: ResolutionQuery, step: Resol
   return host === undefined
     ? undefined
     : state.fileMessages.get(host)?.get(key)?.get(step.locale)?.[0]
+}
+
+/** Whether a query's resolution reaches a message: non-empty in any step, or any message of the locale itself. */
+function resolvesMessage(state: AnalyzerState, options: AnalyzerOptions, query: ResolutionQuery): boolean {
+  for (const step of options.resolve(query)) {
+    const message = messageAtStep(state, query, step)
+    if (!message)
+      continue
+    if (step.locale === query.locale || (message.value !== undefined && message.value !== ''))
+      return true
+  }
+  return false
 }
 
 /** The queries that can supply a key: the shared layer when it holds the key, and each host that owns a file layer of it. */
@@ -286,9 +298,11 @@ function coverageFlags(state: AnalyzerState, options: AnalyzerOptions, key: KeyS
     return base
   const message = found.message
   let outdated = false
-  if (locale !== state.sourceLocale && !state.fresh(key, locale)) {
-    // A key can be stale in one layer and fresh in the other, so both are asked; coverage still lists it once.
-    const staleAt = (file?: string): boolean => isOutdated(state.history(key, state.sourceLocale, file), state.history(key, locale, file))
+  if (locale !== state.sourceLocale) {
+    // A key can be stale or fresh in each layer, so each layer is asked; coverage still lists the key once.
+    const staleAt = (file?: string): boolean =>
+      !state.fresh(key, locale, file)
+      && isOutdated(state.history(key, state.sourceLocale, file), state.history(key, locale, file))
     outdated = staleAt() || (state.filesByKey.get(key) ?? []).some(layer => layer.hosts.some(file => staleAt(file)))
   }
   return {
@@ -1497,6 +1511,22 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
         }
         return undefined
       },
+      resolves: (key, locale, file) => {
+        deps.messageValues = true
+        const query: ResolutionQuery = {
+          key,
+          locale,
+          layer: file === undefined
+            ? 'global'
+            : 'file',
+          file,
+        }
+        for (const step of options.resolve(query)) {
+          if (step.key !== undefined && step.key !== query.key)
+            deps.aliasedLookup = true
+        }
+        return resolvesMessage(state, options, query)
+      },
       duplicates: (key, locale, file) => {
         deps.messageValues = true
         deps.messagesOrKeys = true
@@ -1544,6 +1574,11 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
       history: (key, locale, file) => {
         deps.history = true
         return state.history(key, locale, file)
+      },
+      fresh: (key, locale, file) => {
+        deps.reviews = true
+        deps.messageValues = true
+        return state.fresh(key, locale, file)
       },
       reviews: (filter) => {
         deps.reviews = true
