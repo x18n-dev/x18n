@@ -17,6 +17,32 @@ function isKeyAttribute(tag: string, name: string): boolean {
   return name === 'keypath' || (name === 'path' && (tag === 'i18n' || tag === 'i18n-d'))
 }
 
+/**
+ * Whether a template key attribute reads the composer of the component whose template holds it, as `<i18n-t>` does
+ * by default (`scope: 'parent'` from the lexical owner). `scope="global"` reads the shared composer instead, and an
+ * unreadable scope stays on the shared layer conservatively.
+ */
+function readsOwnerComposer(element: ElementNode): boolean {
+  for (const prop of element.props) {
+    if (prop.type === ATTRIBUTE) {
+      if (prop.name === 'scope')
+        return prop.value?.content.trim() === 'parent'
+      continue
+    }
+    if (prop.name !== 'bind')
+      continue
+    if (!prop.arg || !('content' in prop.arg))
+      return false
+    if (prop.arg.content !== 'scope')
+      continue
+    if (!prop.exp || !('content' in prop.exp))
+      return false
+    const match = /^\s*(['"`])(global|parent)\1\s*$/.exec(prop.exp.content)
+    return match !== null && match[2] === 'parent'
+  }
+  return true
+}
+
 interface Collected {
   usages: UsageCandidate[]
   keySlots: TextRange[]
@@ -50,7 +76,7 @@ class TemplateScan {
   }
 
   /** `:keypath="cond ? 'a' : 'b'"`: the expression is read as the key argument of a translate call. */
-  keyExpression(content: string, offset: number): void {
+  keyExpression(content: string, offset: number, templateOwner: boolean): void {
     const callee = '__x18nKey('
     try {
       const result = scanSource(this.parse, `${callee}${content})`, {
@@ -64,7 +90,9 @@ class TemplateScan {
       // The call is synthetic: there is no call in the file to hide.
       merge(this.out, {
         ...result,
-        usages: result.usages.map(({ expression: _, ...usage }) => usage),
+        usages: result.usages.map(({ expression: _, ...usage }) => templateOwner
+          ? { ...usage, templateOwner: true }
+          : usage),
       })
     }
     catch {
@@ -104,6 +132,9 @@ class TemplateScan {
           range,
           kind: 'call',
           dynamic: false,
+          ...readsOwnerComposer(element)
+            ? { templateOwner: true }
+            : {},
         })
         this.out.keySlots.push(range)
       }
@@ -125,7 +156,7 @@ class TemplateScan {
     if (exp && 'content' in exp) {
       const isKeyPath = prop.name === 'bind' && prop.arg && 'content' in prop.arg && isKeyAttribute(element.tag, prop.arg.content)
       if (isKeyPath)
-        this.keyExpression(exp.content, exp.loc.start.offset)
+        this.keyExpression(exp.content, exp.loc.start.offset, readsOwnerComposer(element))
       else
         this.expression(exp.content, exp.loc.start.offset)
     }

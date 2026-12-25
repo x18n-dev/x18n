@@ -308,6 +308,74 @@ const { t } = useI18n({ useScope: 'local' })
     expect(data.sources?.save?.de).toBeUndefined()
   })
 
+  it('clears stale-translation with mark-fresh --file on a src block', async () => {
+    const day = 86_400_000
+    const change = (at: number, value: string): MessageChange => ({ updatedAt: at * day, revision: `r${at}`, value })
+    const history: HistoryProvider = {
+      id: 'fake',
+      async load() {
+        return {
+          changes: new Map(),
+          files: new Map([
+            [
+              'src/components/Banner.vue',
+              new Map([
+                [
+                  'title',
+                  new Map([
+                    [
+                      'en',
+                      change(5, 'Sale!'),
+                    ],
+                    [
+                      'de',
+                      change(2, 'Angebot'),
+                    ],
+                  ]),
+                ],
+              ]),
+            ],
+          ]),
+        }
+      },
+    }
+    const { project } = await setup({
+      'package.json': JSON.stringify({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      '.x18n/reviews.yml': 'x18n: 1\n',
+      'src/components/Banner.vue': `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+const { t } = useI18n({ useScope: 'local' })
+</script>
+<template><h2>{{ t('title') }}</h2></template>
+<i18n locale="en" src="./Banner.en.json"></i18n>
+<i18n locale="de" src="./Banner.de.json"></i18n>
+`,
+      'src/components/Banner.en.json': json({ title: 'Sale!' }),
+      'src/components/Banner.de.json': json({ title: 'Angebot' }),
+    }, {
+      plugins: [
+        {
+          name: 'fake-history',
+          histories: [history],
+        },
+      ],
+    })
+    await project.loadHistory()
+    const stale = () => project.analyze().diagnostics.filter(d => d.code === 'x18n:stale-translation').map(d => [d.key, d.locale, d.file])
+    expect(stale()).toEqual([
+      ['title', 'de', 'src/components/Banner.vue'],
+    ])
+    await run(project, {
+      type: 'mark-fresh',
+      key: 'title',
+      locales: ['de'],
+      file: 'src/components/Banner.vue',
+    })
+    expect(stale()).toEqual([])
+  })
+
   it('writes comments to .x18n/reviews.yml, sorted by key', async () => {
     const { project, files } = await setup()
     await run(project, review('save', 'de', 'comment', { text: 'Fine?', id: 'aaaaaa' }), review('login.title', 'de', 'request-change', { text: 'Too formal, use "Anmelden".', id: 'bbbbbb' }))
@@ -748,5 +816,79 @@ describe('reviewEdit hook', () => {
       'apply-suggestion',
     ])
     expect(JSON.parse(files.get('records/de/save.rec')!)).toEqual({ text: 'Sichern', review: 'draft' })
+  })
+})
+
+describe('shared src review freshness', () => {
+  it('clears stale-translation and coverage when any host of a shared src layer is marked fresh', async () => {
+    const day = 86_400_000
+    const change = (at: number, value: string): MessageChange => ({ updatedAt: at * day, revision: `r${at}`, value })
+    const hostHistory = new Map([
+      [
+        'k',
+        new Map([
+          [
+            'en',
+            change(5, 'New'),
+          ],
+          [
+            'de',
+            change(2, 'Alt'),
+          ],
+        ]),
+      ],
+    ])
+    const history: HistoryProvider = {
+      id: 'fake',
+      async load() {
+        return {
+          changes: new Map(),
+          files: new Map([
+            ['src/A.vue', hostHistory],
+            ['src/B.vue', hostHistory],
+          ]),
+        }
+      },
+    }
+    const component = `<script setup lang="ts">
+import { useI18n } from 'vue-i18n'
+const { t } = useI18n({ useScope: 'local' })
+</script>
+<template><p>{{ t('k') }}</p></template>
+<i18n locale="en" src="./shared.en.json"></i18n>
+<i18n locale="de" src="./shared.de.json"></i18n>
+`
+    const { project } = await setup({
+      'package.json': JSON.stringify({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      '.x18n/reviews.yml': 'x18n: 1\n',
+      'src/A.vue': component,
+      'src/B.vue': component,
+      'src/shared.en.json': json({ k: 'New' }),
+      'src/shared.de.json': json({ k: 'Alt' }),
+    }, {
+      plugins: [
+        {
+          name: 'fake-history',
+          histories: [history],
+        },
+      ],
+    })
+    await project.loadHistory()
+    const stale = () => project.analyze().diagnostics.filter(d => d.code === 'x18n:stale-translation').map(d => [d.key, d.locale])
+    const outdated = () => project.analyze().coverage.find(c => c.locale === 'de')!.outdated
+    expect(stale()).toEqual([
+      ['k', 'de'],
+    ])
+    expect(outdated()).toEqual(['k'])
+    await run(project, {
+      type: 'mark-fresh',
+      key: 'k',
+      locales: ['de'],
+      file: 'src/B.vue',
+    })
+    expect(stale()).toEqual([])
+    expect(outdated()).toEqual([])
   })
 })
