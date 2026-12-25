@@ -568,11 +568,26 @@ export function createProject(options: CreateProjectOptions): Project {
     return listThreads(reviewData, filter, locales, (key, locale) => message(key, locale, filter.file)?.value)
   }
 
-  /** A target recorded as written against the current source value. */
-  function fresh(key: KeyString, locale: LocaleCode): boolean {
-    const recorded = reviewData.sources[key]?.[locale]
-    const source = message(key, sourceLocale)?.value
+  function freshRecord(key: KeyString, locale: LocaleCode, file?: string): boolean {
+    const recorded = file === undefined
+      ? reviewData.sources[key]?.[locale]
+      : reviewData.files?.[file]?.sources[key]?.[locale]
+    const source = message(key, sourceLocale, file)?.value
     return recorded !== undefined && source !== undefined && recorded === sourceHash(source)
+  }
+
+  /** A target recorded as written against the current source value of its layer. */
+  function fresh(key: KeyString, locale: LocaleCode, file?: string): boolean {
+    if (file === undefined)
+      return freshRecord(key, locale)
+    if (freshRecord(key, locale, file))
+      return true
+    // A shared `src` layer is one message set: a fresh record on any of its hosts applies to the layer.
+    for (const layer of resIdx().fileLayersByKey.get(key) ?? []) {
+      if (layer.hosts.length > 1 && layer.hosts.includes(file) && layer.hosts.some(host => freshRecord(key, locale, host)))
+        return true
+    }
+    return false
   }
 
   // ---- Discovery and parse ----

@@ -1539,6 +1539,7 @@ function ancestorTargets(graph: VueComponentGraph, path: string, visited: Readon
 }
 
 const parentScopeCache = new WeakMap<VueComponentGraph, Map<string, ParentScopeResolution>>()
+const ownerScopeCache = new WeakMap<VueComponentGraph, Map<string, ParentScopeResolution>>()
 
 /** The file layer host a `useScope: 'parent'` call in `path` reads, and the component files whose graph entries the lookup consulted. */
 export function resolveParentScopeWithDependencies(graph: VueComponentGraph, path: string): ParentScopeResolution {
@@ -1553,6 +1554,79 @@ export function resolveParentScopeWithDependencies(graph: VueComponentGraph, pat
   const result = resolveParentScopeUncached(graph, path)
   cache.set(path, result)
   return result
+}
+
+/**
+ * The file layer host a template key attribute in `path` reads, such as `<i18n-t keypath>`. vue-i18n resolves it
+ * through its lexical owner's composer first (the component whose template holds the tag), then that owner's parents.
+ */
+export function resolveOwnerScopeWithDependencies(graph: VueComponentGraph, path: string): ParentScopeResolution {
+  let cache = ownerScopeCache.get(graph)
+  if (!cache) {
+    cache = new Map()
+    ownerScopeCache.set(graph, cache)
+  }
+  const cached = cache.get(path)
+  if (cached)
+    return cached
+  const result = resolveOwnerScopeUncached(graph, path)
+  cache.set(path, result)
+  return result
+}
+
+function resolveOwnerScopeUncached(graph: VueComponentGraph, path: string): ParentScopeResolution {
+  const dependencies = new Set<string>()
+  addImportDependencies(graph, path, dependencies)
+  const component = graph.components.get(path)
+  if (!component || component.composerUnknown) {
+    return {
+      target: undefined,
+      dependencies: [...dependencies].sort(),
+    }
+  }
+  if (component.registersLocal) {
+    return {
+      target: path,
+      dependencies: [...dependencies].sort(),
+    }
+  }
+  if (!component.complete || graph.potentialTargets.has(path)) {
+    return {
+      target: undefined,
+      dependencies: [...dependencies].sort(),
+    }
+  }
+  const parents = graph.parents.get(path)
+  if (!parents || parents.size === 0) {
+    return {
+      target: undefined,
+      dependencies: [...dependencies].sort(),
+    }
+  }
+  const visited = new Set([path])
+  const targets = new Set<string | null>()
+  for (const parent of parents) {
+    const result = ancestorTargets(graph, parent, visited, dependencies)
+    if (!result) {
+      return {
+        target: undefined,
+        dependencies: [...dependencies].sort(),
+      }
+    }
+    for (const target of result)
+      targets.add(target)
+  }
+  if (targets.size !== 1) {
+    return {
+      target: undefined,
+      dependencies: [...dependencies].sort(),
+    }
+  }
+  const [target] = targets
+  return {
+    target: target ?? undefined,
+    dependencies: [...dependencies].sort(),
+  }
 }
 
 function resolveParentScopeUncached(graph: VueComponentGraph, path: string): ParentScopeResolution {
