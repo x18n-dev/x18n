@@ -6,9 +6,10 @@ on:
       - 'v*'
 
 jobs:
-  # Finds open issues labeled `release-gate` by label, not by number, and fails
-  # while any task item in their body is unchecked. Close the issue, or check
-  # every item, to let a release through.
+  # Finds open issues with the tag's gate label (`release-gate` for stable tags,
+  # `release-gate-prerelease` for prerelease tags) by label, not by number, and
+  # fails while any task item in their body is unchecked. Close the issue, or
+  # check every item, to let a release through.
   gate:
     runs-on: ubuntu-latest
     permissions:
@@ -17,7 +18,26 @@ jobs:
       - uses: actions/github-script@v8
         with:
           script: |
-            const label = 'release-gate'
+            const tag = process.env.GITHUB_REF_NAME
+              ?? context.ref.replace(/^refs\/tags\//, '')
+            const prerelease = tag.includes('-')
+            const label = prerelease
+              ? 'release-gate-prerelease'
+              : 'release-gate'
+            try {
+              await github.rest.issues.getLabel({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                name: label,
+              })
+            }
+            catch (error) {
+              if (error.status === 404) {
+                core.setFailed(`Missing label "${label}"`)
+                return
+              }
+              throw error
+            }
             const issues = await github.paginate(
               github.rest.issues.listForRepo,
               {
@@ -62,7 +82,7 @@ jobs:
 
             if (unchecked.length) {
               const list = unchecked.join('\n')
-              core.setFailed(`Unchecked tasks in release-gate issues:\n${list}`)
+              core.setFailed(`Unchecked tasks in ${label} issues:\n${list}`)
             } else {
               const count = open.length
               core.info(
@@ -95,7 +115,15 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          prev=$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^")
+          case "$GITHUB_REF_NAME" in
+            *-*)
+              prev=$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^")
+              ;;
+            *)
+              prev=$(git describe --tags --exclude='*-*' \
+                --abbrev=0 "$GITHUB_REF_NAME^")
+              ;;
+          esac
           custom=".github/release-notes/${GITHUB_REF_NAME}.md"
           if [ -f "$custom" ]; then
             cp "$custom" notes.md
@@ -104,8 +132,11 @@ jobs:
               --from "$prev" --to "$GITHUB_REF_NAME" --output notes.md
           fi
           node scripts/release-thanks.mjs notes.md "$prev" "$GITHUB_REF_NAME"
-          gh release create "$GITHUB_REF_NAME" \
-            --title "$GITHUB_REF_NAME" --notes-file notes.md
+          args=(--title "$GITHUB_REF_NAME" --notes-file notes.md)
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            args+=(--prerelease)
+          fi
+          gh release create "$GITHUB_REF_NAME" "${args[@]}"
 
   release:
     needs: [gate, notes]
@@ -113,6 +144,8 @@ jobs:
     with:
       github-release: false
       publish: true
+      # Prerelease tags publish under npm's `next` dist-tag.
+      tag: ${{ contains(github.ref_name, '-') && 'next' || '' }}
       # Build before publishing so `packages/cli/skills` (copied by the tsdown hook) exists when files are packed.
       build: pnpm build
     permissions:
@@ -122,6 +155,7 @@ jobs:
   # Publishes the VS Code extension to the Marketplace, Open VSX and the GitHub
   # release. Runs after `release`, which creates the release page vsxpub uploads to.
   extension:
+    if: ${{ !contains(github.ref_name, '-') }}
     needs: [gate, release]
     runs-on: ubuntu-latest
     permissions:
@@ -157,9 +191,10 @@ jobs:
 
   # Opens a pull request on zed-industries/extensions that points the Zed registry at this tag.
   # The registry builds the extension from `packages/zed` itself. Skipped when nothing in
-  # `packages/zed` changed since the previous tag apart from the version bump, since the
-  # extension installs the latest `@x18n/lsp` on its own.
+  # `packages/zed` changed since the previous stable release apart from the
+  # version bump. The extension installs the latest `@x18n/lsp` on its own.
   zed:
+    if: ${{ !contains(github.ref_name, '-') }}
     needs: [gate, release]
     runs-on: ubuntu-latest
     steps:
@@ -170,7 +205,8 @@ jobs:
       - name: Check for Zed extension changes
         id: changes
         run: |
-          prev=$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^" 2>/dev/null || true)
+          prev=$(git describe --tags --exclude='*-*' \
+            --abbrev=0 "$GITHUB_REF_NAME^" 2>/dev/null || true)
           if [ -n "$prev" ] && git diff --quiet "$prev" HEAD -- packages/zed ':!packages/zed/extension.toml'; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
