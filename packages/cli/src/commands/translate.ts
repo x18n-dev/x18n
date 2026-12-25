@@ -4,6 +4,7 @@ import process from 'node:process'
 import { createInterface } from 'node:readline/promises'
 import { errors } from '@x18n/core'
 import { openWorkspace, out, printJson, runPlan, singleProject } from '../context'
+import { migrateFlagIds } from '../legacy'
 
 export interface TranslateCommandOptions extends GlobalOptions {
   /** Comma separated, or repeated; `all` for every target locale. */
@@ -64,14 +65,18 @@ export async function translate(options: TranslateCommandOptions): Promise<numbe
   const write = options.write ?? 'value'
   if (write !== 'value' && write !== 'suggestion' && write !== 'none')
     throw errors.X18N0001({ issue: `--write must be value, suggestion or none, not "${write}"` })
-  const check = typeof options.check === 'string'
+  let check = typeof options.check === 'string'
     ? list(options.check)
     : options.check
   const loaded = singleProject(await openWorkspace(options))
   const { project, host } = loaded
-  if (options.stale || check === true || (Array.isArray(check) && check.includes('stale-translation')))
+  if (Array.isArray(check))
+    check = migrateFlagIds(check, project.checkIds, '--check')
+  if (options.stale || check === true || (Array.isArray(check) && check.includes('x18n:stale-translation')))
     await project.loadHistory()
-  const translators = list(options.translator)
+  const translators = migrateFlagIds(list(options.translator), [
+    ...project.translators.keys(),
+  ], '--translator')
   const job = await project.planTranslation({
     to: targets.includes('all')
       ? 'all'

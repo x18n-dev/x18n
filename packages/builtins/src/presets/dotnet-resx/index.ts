@@ -4,7 +4,7 @@ import { dotnet } from '../../placeholders'
 
 /** .NET satellite assemblies: `X.<culture>.resx` translates `X.resx`, so `Views.Shared.Nav.resx` alone is a source file. */
 const resxFinder: LocaleFinder = {
-  id: 'dotnet-resx',
+  id: 'x18n:dotnet-resx',
   async find(ctx) {
     const paths = new Set(await ctx.host.glob(['**/*.resx'], {
       ignore: ['**/node_modules/**', '**/bin/**', '**/obj/**'],
@@ -19,7 +19,7 @@ const resxFinder: LocaleFinder = {
     })
   },
   resolveNew({ locale, model }, ctx) {
-    if (model?.finder !== 'dotnet-resx')
+    if (model?.finder !== 'x18n:dotnet-resx')
       return undefined
     const suffix = model.path.endsWith(`.${model.locale}.resx`)
       ? `.${model.locale}.resx`

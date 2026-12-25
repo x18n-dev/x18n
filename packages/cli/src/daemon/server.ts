@@ -417,6 +417,7 @@ export async function serveDaemon(target: WorkspaceTarget, executeCli: CliExecut
   let trackers: TrackedProject[] = []
   let configPaths: string[] = []
   let configHash = ''
+  let configWarnings: string[] = []
   let syncChain: Promise<void> = Promise.resolve()
   let requestChain: Promise<void> = Promise.resolve()
   let requests = 0
@@ -448,13 +449,20 @@ export async function serveDaemon(target: WorkspaceTarget, executeCli: CliExecut
   const loadState = async (): Promise<void> => {
     disposeState()
     configHash = ''
+    const warnings: string[] = []
     workspace = await loadWorkspace({
       cwd: target.root,
       configFile: target.configFile,
       upward: false,
       cache: true,
-      logger: stderrLogger,
+      logger: {
+        ...stderrLogger,
+        warn: (message) => {
+          warnings.push(`warning: ${message}\n`)
+        },
+      },
     })
+    configWarnings = warnings
     configPaths = configWatchPaths(target, workspace)
     configHash = computeConfigFingerprint(configPaths)
     trackers = workspace.projects.map(loaded => createProjectTracker(loaded, () => {
@@ -536,7 +544,7 @@ export async function serveDaemon(target: WorkspaceTarget, executeCli: CliExecut
       else
         await queueSync()
       const result = await runCaptured(req, workspace, executeCli)
-      writeRunResponse(socket, result.code, result.stdout, result.stderr)
+      writeRunResponse(socket, result.code, result.stdout, `${configWarnings.join('')}${result.stderr}`)
     }
   }
 

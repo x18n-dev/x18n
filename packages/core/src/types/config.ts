@@ -104,7 +104,7 @@ export interface ExtractTemplate {
 }
 
 export interface ExtractOptions {
-  /** Report hard strings as `hard-string` diagnostics. */
+  /** Report hard strings as `x18n:hard-string` diagnostics. */
   readonly autoDetect?: boolean | undefined
   readonly keygen?: 'slug' | 'source' | 'random' | 'empty' | undefined
   readonly keyCase?: 'camel' | 'snake' | 'kebab' | 'dot' | undefined
@@ -258,6 +258,16 @@ export type PluginOption = Plugin | Preset | PluginSpecifier | false | undefined
 
 /** A key glob (`*` inside a segment, `**` across segments), or a regular expression tested against the whole key. */
 export type KeyPattern = string | RegExp
+
+/** A legacy bare built-in id migrated at config load time to its `x18n:` id. */
+export interface ConfigMigration {
+  /** Config path, for example `checks.unused-key`, `formats.json` or `resources[0].format`. */
+  readonly path: string
+  readonly from: string
+  readonly to: string
+  /** Config layer the id came from. */
+  readonly origin: 'user' | 'parent'
+}
 
 /** The config accepted by `defineConfig`: the serializable part plus plugin objects. */
 export interface UserConfig extends Omit<SerializableConfig, 'presets' | 'plugins' | 'checks' | 'history' | 'ignoreKeys'> {

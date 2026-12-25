@@ -123,7 +123,7 @@ interface ApprovalSkip {
     | 'empty' // nothing to approve
     | 'already-approved' // an open approval already holds this value
     | 'value-changed' // differs from `values`
-    | 'failing-check' // a blocking message check fails on the value (placeholder-mismatch, invalid-syntax, ...)
+    | 'failing-check' // a blocking message check fails on the value (x18n:placeholder-mismatch, x18n:invalid-syntax, ...)
     | 'changes-requested' // open change request, without `overrideChangeRequests`
     | 'stale' // stale translation, with `stale: 'skip'`
     | 'read-only'
@@ -141,14 +141,14 @@ Rules:
 
 ### Batch suggestions (planned)
 
-The same query serves `planSuggestionApplies(query)`: apply the open suggestions it matches, for example every suggestion a translation run left on stale values (`machine: 'ai'`). It reuses the skip reasons and adds `no-suggestion`.
+The same query serves `planSuggestionApplies(query)`: apply the open suggestions it matches, for example every suggestion a translation run left on stale values (`machine` with translator `x18n:ai`). It reuses the skip reasons and adds `no-suggestion`.
 
 ## Surfaces
 
 | Surface | Features |
 | --- | --- |
 | CLI | `x18n review list [key] [--locale] [--open]`, `comment`, `approve`, `request-change --text`, `suggest --value`, `resolve <id>`, `apply-suggestion <id>`, `mark-fresh <key>`. `x18n get` lists the threads. Batch (shipped): `x18n review approve [glob] --locale <l,...> [--namespace] [--machine [translator]] [--state needs-review] [--thread suggested] [--from <file>] [--stale skip\|approve\|mark-fresh] [--override-change-requests] [--text] [--limit] [--dry-run] [--yes] [--json]`. A glob or any filter flag makes it a batch; the bare `approve <key>` stays a single approval. A batch prints what it approves and skips; on a TTY it asks before writing more than 20 approvals unless `--yes`. `--from` reads `{ "de": { "<key>": "<value>" } }` (the shape `x18n apply` takes) as `values`, so a reviewer can approve exactly the file they read. Planned: `x18n review apply-suggestion` with the same flags and no id. |
-| LSP | Diagnostic `review-changes-requested` with a quick fix that resolves it; hover shows the open review state per locale; `x18n/reviews` request; `x18n.review`, `x18n.resolveReview`, `x18n.applySuggestion` commands, which write at once. |
+| LSP | Diagnostic `x18n:review-changes-requested` with a quick fix that resolves it; hover shows the open review state per locale; `x18n/reviews` request; `x18n.review`, `x18n.resolveReview`, `x18n.applySuggestion` commands, which write at once. |
 | VS Code | Comments API threads on the key in each locale's resource, with reply as comment, approve, request change or suggestion, and resolve and apply buttons; "Review Key" from the cursor or the Keys view; Reviews view. Batch (planned): "Approve Selected" in the Keys and Reviews views (multi-select), and "Approve Machine Translations in Locale" with a confirm that shows the counts, through LSP `x18n/planApprovals` and the `x18n.approve` command. |
 | UI | Thread under each locale value on the key page, with a form for new reviews; `/reviews` page filtered by state; filter keys by open reviews and a state icon per cell. Writes go through `x18n:apply`; reads through `x18n:reviews`. Batch (planned): in the keys grid, select cells or rows (checkbox, shift-click, select all in the filter) and "Approve" from the bulk bar; the plan carries the values on screen. `/reviews` gets a **Needs review** queue per locale: machine-translated and `needs-review` messages with source, value, issues, related values and a usage snippet, approved one by one (`a` approve, `e` edit, `s` skip, `j`/`k` move) or all shown at once. The translate panel offers "Apply and approve" for the rows a reviewer accepted. Every batch shows the approved and skipped counts with reasons before it writes. RPC `x18n:plan-approvals` (query) and `x18n:approve` (action, not an agent tool). |
 | Agents | `x18n prompt review` asks for `x18n review suggest` and `request-change` commands; MCP tools `x18n_reviews` and `x18n_review`. |

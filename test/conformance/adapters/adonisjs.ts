@@ -11,7 +11,7 @@ export const adonisjsAdapter: RuntimeAdapter = {
   packageName: '@adonisjs/i18n',
   preset: 'adonisjs',
   version: packageVersion('@adonisjs/i18n'),
-  placeholderSyntaxIds: ['icu'],
+  placeholderSyntaxIds: ['x18n:icu'],
   supportsLocaleFallback: false,
   supportsSyntaxValidation: true,
   supportsPluralCategories: true,

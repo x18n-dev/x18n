@@ -38,7 +38,7 @@ export interface RelatedValue {
 }
 
 export interface PromptIssue {
-  /** Check id, for example `identical-to-source`. */
+  /** Check id, for example `x18n:identical-to-source`. */
   readonly code: string
   readonly message: string
 }
@@ -308,7 +308,7 @@ export function buildPrompt(project: Project, kind: 'translate' | 'review', to: 
   const instructions = kind === 'translate'
     ? [
         `Write a JSON file \`{ "${to}": { "<key>": "<translation>" } }\` and run \`x18n apply <file> --json\`, or run \`x18n set <key> --locale ${to} --value <text>\` per key.`,
-        `Then run \`x18n check --only placeholder-mismatch,invalid-syntax --locale ${to} --json\` and fix the reported keys.`,
+        `Then run \`x18n check --only x18n:placeholder-mismatch,x18n:invalid-syntax --locale ${to} --json\` and fix the reported keys.`,
         nextCursor
           ? `${candidates.length - end} more keys remain: \`x18n prompt translate --to ${to} --cursor ${nextCursor}\`.`
           : `To find more work: \`x18n keys --missing ${to} --json --limit 50\`.`,
@@ -316,7 +316,7 @@ export function buildPrompt(project: Project, kind: 'translate' | 'review', to: 
     : project.reviewFile === undefined
       ? [
           `Fix wrong translations with \`x18n set <key> --locale ${to} --value <text>\`, then list what you changed and why.`,
-          `Then run \`x18n check --only placeholder-mismatch,invalid-syntax --locale ${to} --json\`.`,
+          `Then run \`x18n check --only x18n:placeholder-mismatch,x18n:invalid-syntax --locale ${to} --json\`.`,
         ]
       : [
           `Leave fixes for a human to accept: \`x18n review suggest <key> --locale ${to} --value <text> --text <why>\`. Keep every placeholder in the value.`,

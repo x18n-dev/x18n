@@ -1,5 +1,5 @@
 ---
-title: 'hard-string'
+title: 'x18n:hard-string'
 description: 'A hard-coded string that should probably be a message. On with `extract.autoDetect`.'
 ---
 
@@ -20,12 +20,12 @@ import { defineConfig } from '@x18n/core'
 
 export default defineConfig({
   checks: {
-    'hard-string': 'warning',
+    'x18n:hard-string': 'warning',
   },
 })
 ```
 
-`x18n check --only hard-string` runs this check alone. `x18n check --skip hard-string` skips it for one run.
+`x18n check --only x18n:hard-string` runs this check alone. `x18n check --skip x18n:hard-string` skips it for one run.
 
 ## Source
 

@@ -124,7 +124,7 @@ export function properties(): Plugin {
     name: 'x18n:format-properties',
     formats: [
       {
-        id: 'properties',
+        id: 'x18n:properties',
         flatKeys: true,
         extensions: ['properties'],
         parse(text, ctx) {

@@ -1,5 +1,5 @@
 ---
-title: 'key-style'
+title: 'x18n:key-style'
 description: 'A key that does not match a naming rule (options: case, pattern).'
 ---
 
@@ -16,7 +16,7 @@ import { defineConfig } from '@x18n/core'
 
 export default defineConfig({
   checks: {
-    'key-style': [
+    'x18n:key-style': [
       'warning',
       { case: 'camel' }
     ],
@@ -36,12 +36,12 @@ import { defineConfig } from '@x18n/core'
 
 export default defineConfig({
   checks: {
-    'key-style': 'warning',
+    'x18n:key-style': 'warning',
   },
 })
 ```
 
-`x18n check --only key-style` runs this check alone. `x18n check --skip key-style` skips it for one run.
+`x18n check --only x18n:key-style` runs this check alone. `x18n check --skip x18n:key-style` skips it for one run.
 
 ## Source
 

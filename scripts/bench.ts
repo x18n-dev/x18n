@@ -44,7 +44,7 @@ async function generate(): Promise<void> {
   await writeFile(
     join(root, 'x18n.config.json'),
     `${JSON.stringify({
-      checks: { 'param-mismatch': 'off' },
+      checks: { 'x18n:param-mismatch': 'off' },
     }, null, 2)}\n`,
   )
   await writeFile(join(root, 'package.json'), JSON.stringify({
@@ -199,8 +199,8 @@ async function measureLsp(): Promise<{ rescan: number, blockRescan: number, targ
 
 await generate()
 await rm(join(root, 'node_modules/.cache'), { recursive: true, force: true })
-const checkCold = time(['check', '--reporter', 'json'])
-const checkWarm = time(['check', '--reporter', 'json'])
+const checkCold = time(['check', '--reporter', 'x18n:json'])
+const checkWarm = time(['check', '--reporter', 'x18n:json'])
 const { rescan, blockRescan, targetEdit, memory } = await measureLsp()
 const results = {
   checkCold,

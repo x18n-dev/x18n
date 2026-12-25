@@ -4,4 +4,4 @@
 export const diagnosticPageSize = 200
 
 /** Codes the locale page lists as problems of a locale. */
-export const localeProblemCodes: readonly string[] = ['invalid-syntax', 'placeholder-mismatch']
+export const localeProblemCodes: readonly string[] = ['x18n:invalid-syntax', 'x18n:placeholder-mismatch']

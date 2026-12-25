@@ -1,5 +1,5 @@
 ---
-title: 'invalid-syntax'
+title: 'x18n:invalid-syntax'
 description: 'Message syntax errors (ICU, linked messages, nesting).'
 ---
 
@@ -20,12 +20,12 @@ import { defineConfig } from '@x18n/core'
 
 export default defineConfig({
   checks: {
-    'invalid-syntax': 'off',
+    'x18n:invalid-syntax': 'off',
   },
 })
 ```
 
-`x18n check --only invalid-syntax` runs this check alone. `x18n check --skip invalid-syntax` skips it for one run.
+`x18n check --only x18n:invalid-syntax` runs this check alone. `x18n check --skip x18n:invalid-syntax` skips it for one run.
 
 ## Source
 

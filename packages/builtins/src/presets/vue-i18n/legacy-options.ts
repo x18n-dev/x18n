@@ -119,7 +119,7 @@ function scriptOptionCandidates(script: { readonly content: string, readonly off
       namespace: undefined,
       layer: global ? 'global' : 'file',
       file: global ? undefined : path,
-      format: 'json5',
+      format: 'x18n:json5',
       block: {
         index: 100_000 + localeIndex++,
         range: {
@@ -150,7 +150,7 @@ function optionCandidates(path: string, text: string, options: LegacyParseOption
 /** Finds inline `i18n` option messages of legacy Options API components and indexes them as a component resource. */
 export function vueI18nLegacyOptions(projectOf: (config: ResolvedConfig) => LegacyProjectState | undefined): LocaleFinder {
   return {
-    id: 'vue-i18n-component-options',
+    id: 'x18n:vue-i18n-component-options',
     holdsBlock: text => /(?<![\w$])i18n['"]?\s*:/.test(text),
     async find(ctx) {
       const project = projectOf(ctx.config)

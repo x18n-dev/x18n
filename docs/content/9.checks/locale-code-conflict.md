@@ -1,5 +1,5 @@
 ---
-title: 'locale-code-conflict'
+title: 'x18n:locale-code-conflict'
 description: 'Locale codes that differ only in spelling, such as zh_CN and zh-CN.'
 ---
 
@@ -20,12 +20,12 @@ import { defineConfig } from '@x18n/core'
 
 export default defineConfig({
   checks: {
-    'locale-code-conflict': 'off',
+    'x18n:locale-code-conflict': 'off',
   },
 })
 ```
 
-`x18n check --only locale-code-conflict` runs this check alone. `x18n check --skip locale-code-conflict` skips it for one run.
+`x18n check --only x18n:locale-code-conflict` runs this check alone. `x18n check --skip x18n:locale-code-conflict` skips it for one run.
 
 ## Source
 

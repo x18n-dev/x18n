@@ -1,5 +1,5 @@
 ---
-title: 'dynamic-key'
+title: 'x18n:dynamic-key'
 description: 'A fully dynamic key that no check can follow.'
 ---
 
@@ -20,12 +20,12 @@ import { defineConfig } from '@x18n/core'
 
 export default defineConfig({
   checks: {
-    'dynamic-key': 'warning',
+    'x18n:dynamic-key': 'warning',
   },
 })
 ```
 
-`x18n check --only dynamic-key` runs this check alone. `x18n check --skip dynamic-key` skips it for one run.
+`x18n check --only x18n:dynamic-key` runs this check alone. `x18n check --skip x18n:dynamic-key` skips it for one run.
 
 ## Source
 

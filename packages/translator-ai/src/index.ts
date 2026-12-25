@@ -9,7 +9,7 @@ export interface AiTranslatorOptions {
    * provider, the Vercel AI Gateway (`'anthropic/claude-sonnet-5-5'`, with `AI_GATEWAY_API_KEY` set).
    */
   readonly model: LanguageModel
-  /** Translator id, for config `translate.translators`. Default `ai`; set it to use two models. */
+  /** Translator id, for config `translate.translators`. Default `x18n:ai`; set it to use two models. */
   readonly id?: string | undefined
   /** Messages per request. Default 40. */
   readonly maxItems?: number | undefined
@@ -93,7 +93,7 @@ function usageOf(options: AiTranslatorOptions, usage: { inputTokens?: number | u
 export function aiTranslator(options: AiTranslatorOptions): Translator {
   const name = modelName(options.model)
   return defineTranslator({
-    id: options.id ?? 'ai',
+    id: options.id ?? 'x18n:ai',
     features: {
       placeholders: 'raw',
       context: true,

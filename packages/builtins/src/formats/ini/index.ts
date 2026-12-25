@@ -194,7 +194,7 @@ export function ini(): Plugin {
     name: 'x18n:format-ini',
     formats: [
       {
-        id: 'ini',
+        id: 'x18n:ini',
         extensions: ['ini'],
         parse(text, ctx) {
           const { entries } = read(text, ctx.path)

@@ -70,7 +70,7 @@ Commands that write files (\`set\`, \`apply\`, \`rename\`, \`delete\`, \`fill\`,
     title: 'No format for resource',
     notes: `x18n found a locale file, but no format reads its extension.
 
-1. Map the extension to a format id in the config: \`formats: { lang: 'json' }\`.
+1. Map the extension to a format id in the config: \`formats: { lang: 'x18n:json' }\`.
 2. Or add a plugin that has a format for the extension.
 
 \`x18n check\` reports this as an \`invalid-resource\` diagnostic on the file.`,
@@ -247,25 +247,25 @@ Choose another destination or move the blocking message first. When several file
 
 /** Extra text on the page of a check. */
 export const checkNotes: { readonly [id: string]: string } = {
-  'missing-key': `Usages with a dynamic key are not reported. A usage with a static prefix, such as \`\`t(\`pages.\${id}.title\`)\`\`, is a prefix usage: it makes every key under \`pages\` count as used, and it is never a missing key.
+  [prefixedCheckIds.missingKey]: `Usages with a dynamic key are not reported. A usage with a static prefix, such as \`\`t(\`pages.\${id}.title\`)\`\`, is a prefix usage: it makes every key under \`pages\` count as used, and it is never a missing key.
 
 The fix adds the key with the default value written in the call (\`t('save', 'Save')\` or \`t('save', { defaultValue: 'Save' })\` with i18next), else with an empty value.`,
-  'param-mismatch': `The check compares the params a translate call passes with the placeholders of the source message. For \`"greet": "Hello {{name}}"\`, it reports \`t('greet', { nam })\`: \`name\` is missing and \`nam\` is unused.
+  [prefixedCheckIds.paramMismatch]: `The check compares the params a translate call passes with the placeholders of the source message. For \`"greet": "Hello {{name}}"\`, it reports \`t('greet', { nam })\`: \`name\` is missing and \`nam\` is unused.
 
 It needs a preset that tells where the params of a call are; the i18next presets do. Options the library reads itself, such as i18next \`count\`, \`context\` and \`defaultValue\`, are never unused. Unused params are reported only when the message has placeholders and no nested messages (\`$t(key)\`), which may use them.
 
 The check skips a call whose params it cannot read, such as a variable or a spread (\`t('greet', opts)\`), and a key whose source message is not a string, such as a plural key that only has \`greet_one\` and \`greet_other\`.`,
-  'missing-translation': 'The check reports one diagnostic per key, at the entry in the source locale, and lists the locales that lack the key. An empty string is not missing: the `empty-translation` check reports it.',
+  [prefixedCheckIds.missingTranslation]: 'The check reports one diagnostic per key, at the entry in the source locale, and lists the locales that lack the key. An empty string is not missing: the `x18n:empty-translation` check reports it.',
   [prefixedCheckIds.requiredLocales]: `If the last French resource disappears, French can disappear from coverage too. List \`fr\` here to report that loss. One French resource in any namespace of the project is enough. Extra locales are allowed. The check leaves the locale list and coverage unchanged.
 
-List each required code exactly as it appears in the project. Include the source locale if you require it. A fallback to \`fr\` cannot satisfy \`fr-CA\`. Empty resources and resources with parse errors count as present. See [missing-translation](/checks/missing-translation) for missing messages and [invalid-resource](/checks/invalid-resource) for parse errors.
+List each required code exactly as it appears in the project. Include the source locale if you require it. A fallback to \`fr\` cannot satisfy \`fr-CA\`. Empty resources and resources with parse errors count as present. See [x18n:missing-translation](/checks/missing-translation) for missing messages and [invalid-resource](/checks/invalid-resource) for parse errors.
 
 Use a non-empty array of non-empty strings. An invalid list produces one error.
 
 A required code can also be excluded by a filter. \`ignoreLocales\` excludes a code when its list contains that code. \`locales\` excludes a code when its list omits that code. For example, \`ignoreLocales: ['fr']\` excludes \`fr\`, while \`locales: ['en']\` excludes \`fr\` by omission. In both cases the check reports an error for that code and continues, and the error names the root config or the plugin that set the filter when the project did not. Only missing resources use the configured severity.
 
 Each affected locale gets one diagnostic. These diagnostics have no file location, so use the CLI, the UI's Diagnostics page or MCP to see them.`,
-  'unused-key': `A key counts as used when:
+  [prefixedCheckIds.unusedKey]: `A key counts as used when:
 
 - a usage names it,
 - a prefix usage covers it,
@@ -274,14 +274,14 @@ Each affected locale gets one diagnostic. These diagnostics have no file locatio
 - a linked message or nesting placeholder (\`@:key\`, \`$t(key)\`) names it.
 
 The check runs only when the project has at least one scanner.`,
-  'key-style': `The check takes options. Set them with the array form:
+  [prefixedCheckIds.keyStyle]: `The check takes options. Set them with the array form:
 
 \`\`\`ts [x18n.config.ts]
 import { defineConfig } from '@x18n/core'
 
 export default defineConfig({
   checks: {
-    'key-style': [
+    'x18n:key-style': [
       'warning',
       { case: 'camel' }
     ],
@@ -291,15 +291,15 @@ export default defineConfig({
 
 - \`case\`: \`camel\`, \`snake\`, \`kebab\` or \`pascal\`. Each segment of the key path must match.
 - \`pattern\`: a regular expression that the whole key must match.`,
-  'hard-string': 'The check is on when `extract.autoDetect` is `true`, or when you set a severity for it in `checks`. Run `x18n extract` to turn the reported strings into keys.',
-  'glossary': `The check reads the \`glossary\` config. For each term in a source value, it expects the target value to hold the translation of the term, or the term itself when \`doNotTranslate\` is \`true\`. A term and a translation match as whole words, so "Home" does not match "Homepage".
+  [prefixedCheckIds.hardString]: 'The check is on when `extract.autoDetect` is `true`, or when you set a severity for it in `checks`. Run `x18n extract` to turn the reported strings into keys.',
+  [prefixedCheckIds.glossary]: `The check reads the \`glossary\` config. For each term in a source value, it expects the target value to hold the translation of the term, or the term itself when \`doNotTranslate\` is \`true\`. A term and a translation match as whole words, so "Home" does not match "Homepage".
 
 In a language that inflects or compounds its nouns, list the forms the check should also accept under \`forms\`, per locale: \`{ term: 'Date', translations: { nb: 'Dato' }, forms: { nb: ['datoen', 'datoer'] } }\`. A form matches at the start of a word, so a compound stem such as \`bestillings\` covers "bestillingssiden". Forms under the source locale count as uses of the term, so \`forms: { en: ['bookings'] }\` has "Your bookings" checked too.`,
-  'stale-translation': `A translation is stale when it last changed before its source message did. Inside a git repo, x18n reads the commits that touched the locale files and compares the parsed messages, so reformatting, sorting and moving keys between files do not count. Uncommitted edits count as changed now. A message without history is never stale.
+  [prefixedCheckIds.staleTranslation]: `A translation is stale when it last changed before its source message did. Inside a git repo, x18n reads the commits that touched the locale files and compares the parsed messages, so reformatting, sorting and moving keys between files do not count. Uncommitted edits count as changed now. A message without history is never stale.
 
 In CI, fetch the full history: a shallow clone (the \`actions/checkout\` default) reports nothing. Set \`fetch-depth: 0\`. Limit the walk with \`history: { git: { maxDepth, since } }\`, or turn history off with \`history: false\`. \`x18n prompt translate --to <locale> --stale\` adds stale translations to the prompt, with the source text from when they last changed.`,
-  'review-changes-requested': 'The check reports each message whose open review comments end in a change request, at the message in the reviewed locale. The quick fix resolves the request. A later approval by anyone clears it too. See [Reviews](/guide/reviews).',
-  'identical-to-source': `A target value equal to the source value is often an untranslated copy. The check skips:
+  [prefixedCheckIds.reviewChangesRequested]: 'The check reports each message whose open review comments end in a change request, at the message in the reviewed locale. The quick fix resolves the request. A later approval by anyone clears it too. See [Reviews](/guide/reviews).',
+  [prefixedCheckIds.identicalToSource]: `A target value equal to the source value is often an untranslated copy. The check skips:
 
 - locales of the source locale's language (\`en-GB\` and \`en_US\` against \`en\`),
 - values with no letters once placeholders, nesting references and tags are removed (\`{{count}}\`, \`100 %\`, \`<0/>\`),
@@ -309,12 +309,12 @@ In CI, fetch the full history: a shallow clone (the \`actions/checkout\` default
 
 Words that are the same in both languages, such as "Plugins" in German, are still reported. That is why the check reports at \`info\`, which \`strict\` does not turn into an error. \`ignoreKeys\` removes such keys, from every check.
 
-\`x18n prompt translate --to <locale> --check identical-to-source\` puts the reported values on the translate prompt. See [Translate reported values](/agents/prompts#translate-reported-values).`,
-  'dynamic-key': 'A fully dynamic key, such as `t(key)`, has no static prefix. No check can follow it. Turn this check on to find such usages.',
+\`x18n prompt translate --to <locale> --check x18n:identical-to-source\` puts the reported values on the translate prompt. See [Translate reported values](/agents/prompts#translate-reported-values).`,
+  [prefixedCheckIds.dynamicKey]: 'A fully dynamic key, such as `t(key)`, has no static prefix. No check can follow it. Turn this check on to find such usages.',
 }
 
 /** Checks that have a severity but run only when the config turns them on. */
-export const optInChecks: readonly string[] = ['hard-string']
+export const optInChecks: readonly string[] = [prefixedCheckIds.hardString]
 
 /** `invalid-resource` is not a check: the analysis reports files it could not read with this code. */
 export const invalidResource = {
@@ -338,7 +338,7 @@ export const configNotes: { readonly [field: string]: string } = {
   'SerializableConfig.extract': 'How `x18n extract` finds hard strings and makes keys.',
   'SerializableConfig.glossary': 'Terms with fixed translations. Translate prompts list them, and the `glossary` check compares values with them.',
   'SerializableConfig.keyStyle': 'Key style of a file that has no keys yet. `flat` writes `"a.b"` keys. `nested` and `auto` write nested objects. A file that already has keys keeps its own style.',
-  'ResourceSpec.format': 'Format id for the matching files, for example `json` or `yaml`. Without it, the file extension picks the format.',
+  'ResourceSpec.format': 'Format id for the matching files, for example `x18n:json` or `x18n:yaml`. Without it, the file extension picks the format.',
   'UsageOptions.include': 'Globs of the source files to scan for usages.',
   'UsageOptions.exclude': 'Globs of the source files to skip. Your list adds to the default list.',
   'UsageOptions.calls': 'Translate calls to add to the ones of the presets. See [Supported syntax](/plugins/yaml#scanners).',

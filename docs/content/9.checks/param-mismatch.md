@@ -1,5 +1,5 @@
 ---
-title: 'param-mismatch'
+title: 'x18n:param-mismatch'
 description: 'A translate call whose params differ from the placeholders of the source message.'
 ---
 
@@ -24,12 +24,12 @@ import { defineConfig } from '@x18n/core'
 
 export default defineConfig({
   checks: {
-    'param-mismatch': 'off',
+    'x18n:param-mismatch': 'off',
   },
 })
 ```
 
-`x18n check --only param-mismatch` runs this check alone. `x18n check --skip param-mismatch` skips it for one run.
+`x18n check --only x18n:param-mismatch` runs this check alone. `x18n check --skip x18n:param-mismatch` skips it for one run.
 
 ## Source
 

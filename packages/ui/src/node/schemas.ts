@@ -53,7 +53,7 @@ export const PromptQuerySchema: v.GenericSchema<PromptQuery> = v.object({
   check: v.optional(v.pipe(v.union([
     v.boolean(),
     v.array(v.string()),
-  ]), v.description('Also translate values that checks report in the target locale, such as copies of the source (`identical-to-source`): `true` for every check, or a list of check ids.'))),
+  ]), v.description('Also translate values that checks report in the target locale, such as copies of the source (`x18n:identical-to-source`): `true` for every check, or a list of check ids.'))),
   related: v.optional(v.pipe(v.union([
     v.boolean(),
     v.array(v.string()),
@@ -217,7 +217,7 @@ export const AgentUsagesSchema: v.GenericSchema<AgentUsagesQuery> = v.object({
 
 export const AgentCheckSchema: v.GenericSchema<AgentCheckQuery> = v.object({
   project,
-  only: v.optional(v.pipe(v.array(v.string()), v.description('Only these check ids, for example `placeholder-mismatch`, `invalid-syntax`, `missing-translation`.'))),
+  only: v.optional(v.pipe(v.array(v.string()), v.description('Only these check ids, for example `x18n:placeholder-mismatch`, `x18n:invalid-syntax`, `x18n:missing-translation`.'))),
   locale: v.optional(v.pipe(v.array(v.string()), v.description('Only diagnostics for these locales.'))),
   limit: v.optional(v.pipe(v.number(), v.integer(), v.minValue(1), v.description('Page size. Default 100.'))),
   cursor: v.optional(text('`nextCursor` of the previous page.')),

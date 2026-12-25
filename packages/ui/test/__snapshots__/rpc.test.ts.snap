@@ -165,7 +165,7 @@ exports[`agent tools > names the tools for MCP 1`] = `
     "safety": "read",
   },
   {
-    "description": "Run the checks (missing translations, placeholder mismatches, invalid syntax, unused and undefined keys, ...) and return diagnostics, paged. After writing messages, call it with \`only: ["placeholder-mismatch", "invalid-syntax"]\` and fix what it reports.",
+    "description": "Run the checks (missing translations, placeholder mismatches, invalid syntax, unused and undefined keys, ...) and return diagnostics, paged. After writing messages, call it with \`only: ["x18n:placeholder-mismatch", "x18n:invalid-syntax"]\` and fix what it reports.",
     "id": "x18n:check",
     "inputSchema": {
       "$schema": "http://json-schema.org/draft-07/schema#",
@@ -187,7 +187,7 @@ exports[`agent tools > names the tools for MCP 1`] = `
           "type": "array",
         },
         "only": {
-          "description": "Only these check ids, for example \`placeholder-mismatch\`, \`invalid-syntax\`, \`missing-translation\`.",
+          "description": "Only these check ids, for example \`x18n:placeholder-mismatch\`, \`x18n:invalid-syntax\`, \`x18n:missing-translation\`.",
           "items": {
             "type": "string",
           },
@@ -221,7 +221,7 @@ exports[`agent tools > names the tools for MCP 1`] = `
               "type": "array",
             },
           ],
-          "description": "Also translate values that checks report in the target locale, such as copies of the source (\`identical-to-source\`): \`true\` for every check, or a list of check ids.",
+          "description": "Also translate values that checks report in the target locale, such as copies of the source (\`x18n:identical-to-source\`): \`true\` for every check, or a list of check ids.",
         },
         "cursor": {
           "description": "\`nextCursor\` of the previous prompt.",
@@ -727,22 +727,22 @@ exports[`agent tools > reports status, keys, check and the translate prompt 1`] 
       "diagnostics": {
         "byCode": [
           {
-            "code": "unused-key",
+            "code": "x18n:unused-key",
             "count": 2,
             "severity": "warning",
           },
           {
-            "code": "empty-translation",
+            "code": "x18n:empty-translation",
             "count": 1,
             "severity": "warning",
           },
           {
-            "code": "missing-key",
+            "code": "x18n:missing-key",
             "count": 1,
             "severity": "error",
           },
           {
-            "code": "missing-translation",
+            "code": "x18n:missing-translation",
             "count": 1,
             "severity": "warning",
           },
@@ -845,7 +845,7 @@ exports[`agent tools > reports status, keys, check and the translate prompt 4`] 
 {
   "diagnostics": [
     {
-      "code": "missing-translation",
+      "code": "x18n:missing-translation",
       "file": "src/locales/en.json",
       "fixes": [
         {
@@ -1098,7 +1098,7 @@ exports[`rpc functions > builds the translate prompt 1`] = `
 ## How to write results
 
 - Write a JSON file \`{ "de": { "<key>": "<translation>" } }\` and run \`x18n apply <file> --json\`, or run \`x18n set <key> --locale de --value <text>\` per key.
-- Then run \`x18n check --only placeholder-mismatch,invalid-syntax --locale de --json\` and fix the reported keys.
+- Then run \`x18n check --only x18n:placeholder-mismatch,x18n:invalid-syntax --locale de --json\` and fix the reported keys.
 - To find more work: \`x18n keys --missing de --json --limit 50\`.
 "
 `;
@@ -1107,7 +1107,7 @@ exports[`rpc functions > details one key with usages and diagnostics 1`] = `
 {
   "diagnostics": [
     {
-      "code": "placeholder-mismatch",
+      "code": "x18n:placeholder-mismatch",
       "file": "src/locales/de.json",
       "fixes": [],
       "key": "app.greeting",
@@ -1432,23 +1432,24 @@ exports[`rpc functions > explains the project 1`] = `
           "sort": false,
         },
       },
+      "configMigrations": [],
       "conflicts": [],
       "duplicates": [],
       "errors": [],
       "finders": [
         {
-          "id": "pattern",
+          "id": "x18n:pattern",
           "resources": [
             "src/locales/de.json",
             "src/locales/en.json",
           ],
         },
         {
-          "id": "vue-i18n-component-options",
+          "id": "x18n:vue-i18n-component-options",
           "resources": [],
         },
         {
-          "id": "sfc-blocks",
+          "id": "x18n:sfc-blocks",
           "resources": [],
         },
       ],
@@ -1457,21 +1458,21 @@ exports[`rpc functions > explains the project 1`] = `
           "extensions": [
             "json",
           ],
-          "id": "json",
+          "id": "x18n:json",
           "resources": 2,
         },
         {
           "extensions": [
             "jsonc",
           ],
-          "id": "jsonc",
+          "id": "x18n:jsonc",
           "resources": 0,
         },
         {
           "extensions": [
             "json5",
           ],
-          "id": "json5",
+          "id": "x18n:json5",
           "resources": 0,
         },
         {
@@ -1479,7 +1480,7 @@ exports[`rpc functions > explains the project 1`] = `
             "yml",
             "yaml",
           ],
-          "id": "yaml",
+          "id": "x18n:yaml",
           "resources": 0,
         },
         {
@@ -1487,28 +1488,28 @@ exports[`rpc functions > explains the project 1`] = `
             "po",
             "pot",
           ],
-          "id": "po",
+          "id": "x18n:po",
           "resources": 0,
         },
         {
           "extensions": [
             "properties",
           ],
-          "id": "properties",
+          "id": "x18n:properties",
           "resources": 0,
         },
         {
           "extensions": [
             "resx",
           ],
-          "id": "resx",
+          "id": "x18n:resx",
           "resources": 0,
         },
         {
           "extensions": [
             "xml",
           ],
-          "id": "android-xml",
+          "id": "x18n:android-xml",
           "resources": 0,
         },
         {
@@ -1516,7 +1517,7 @@ exports[`rpc functions > explains the project 1`] = `
             "xlf",
             "xliff",
           ],
-          "id": "xliff",
+          "id": "x18n:xliff",
           "resources": 0,
         },
         {
@@ -1524,35 +1525,35 @@ exports[`rpc functions > explains the project 1`] = `
             "xmb",
             "xtb",
           ],
-          "id": "xmb",
+          "id": "x18n:xmb",
           "resources": 0,
         },
         {
           "extensions": [
             "arb",
           ],
-          "id": "arb",
+          "id": "x18n:arb",
           "resources": 0,
         },
         {
           "extensions": [
             "ftl",
           ],
-          "id": "ftl",
+          "id": "x18n:ftl",
           "resources": 0,
         },
         {
           "extensions": [
             "ini",
           ],
-          "id": "ini",
+          "id": "x18n:ini",
           "resources": 0,
         },
         {
           "extensions": [
             "php",
           ],
-          "id": "php",
+          "id": "x18n:php",
           "resources": 0,
         },
         {
@@ -1564,22 +1565,22 @@ exports[`rpc functions > explains the project 1`] = `
             "mts",
             "cts",
           ],
-          "id": "js",
+          "id": "x18n:js",
           "resources": 0,
         },
         {
           "extensions": [],
-          "id": "sfc-json",
+          "id": "x18n:sfc-json",
           "resources": 0,
         },
         {
           "extensions": [],
-          "id": "sfc-json5",
+          "id": "x18n:sfc-json5",
           "resources": 0,
         },
         {
           "extensions": [],
-          "id": "sfc-yaml",
+          "id": "x18n:sfc-yaml",
           "resources": 0,
         },
       ],
@@ -1824,33 +1825,33 @@ exports[`rpc functions > explains the project 1`] = `
             "cts",
           ],
           "files": 1,
-          "id": "js",
+          "id": "x18n:js",
         },
         {
           "extensions": [
             "vue",
           ],
           "files": 1,
-          "id": "vue",
+          "id": "x18n:vue",
         },
         {
           "extensions": [
             "svelte",
           ],
           "files": 0,
-          "id": "svelte",
+          "id": "x18n:svelte",
         },
         {
           "extensions": [
             "astro",
           ],
           "files": 0,
-          "id": "astro",
+          "id": "x18n:astro",
         },
         {
           "extensions": [],
           "files": 0,
-          "id": "regex",
+          "id": "x18n:regex",
         },
       ],
       "skipped": [],
@@ -2179,34 +2180,34 @@ exports[`rpc functions > pages diagnostics, errors first, filtered by code and l
 {
   "byCode": [
     {
-      "code": "unused-key",
+      "code": "x18n:unused-key",
       "count": 2,
       "severity": "warning",
     },
     {
-      "code": "empty-translation",
+      "code": "x18n:empty-translation",
       "count": 1,
       "severity": "warning",
     },
     {
-      "code": "missing-key",
+      "code": "x18n:missing-key",
       "count": 1,
       "severity": "error",
     },
     {
-      "code": "missing-translation",
+      "code": "x18n:missing-translation",
       "count": 1,
       "severity": "warning",
     },
     {
-      "code": "placeholder-mismatch",
+      "code": "x18n:placeholder-mismatch",
       "count": 1,
       "severity": "error",
     },
   ],
   "items": [
     {
-      "code": "missing-key",
+      "code": "x18n:missing-key",
       "file": "src/App.vue",
       "fixes": [
         {
@@ -2238,7 +2239,7 @@ exports[`rpc functions > pages diagnostics, errors first, filtered by code and l
       "severity": "error",
     },
     {
-      "code": "placeholder-mismatch",
+      "code": "x18n:placeholder-mismatch",
       "file": "src/locales/de.json",
       "fixes": [],
       "key": "app.greeting",
@@ -2256,7 +2257,7 @@ exports[`rpc functions > pages diagnostics, errors first, filtered by code and l
       "severity": "error",
     },
     {
-      "code": "empty-translation",
+      "code": "x18n:empty-translation",
       "file": "src/locales/de.json",
       "fixes": [],
       "key": "nav.about",
@@ -2274,7 +2275,7 @@ exports[`rpc functions > pages diagnostics, errors first, filtered by code and l
       "severity": "warning",
     },
     {
-      "code": "missing-translation",
+      "code": "x18n:missing-translation",
       "file": "src/locales/en.json",
       "fixes": [
         {
@@ -2317,7 +2318,7 @@ exports[`rpc functions > pages diagnostics, errors first, filtered by code and l
       "severity": "warning",
     },
     {
-      "code": "unused-key",
+      "code": "x18n:unused-key",
       "file": "src/locales/en.json",
       "fixes": [
         {
@@ -2347,7 +2348,7 @@ exports[`rpc functions > pages diagnostics, errors first, filtered by code and l
       "severity": "warning",
     },
     {
-      "code": "unused-key",
+      "code": "x18n:unused-key",
       "file": "src/locales/en.json",
       "fixes": [
         {
@@ -2414,27 +2415,27 @@ exports[`rpc functions > summarizes projects 1`] = `
       "diagnostics": {
         "byCode": [
           {
-            "code": "unused-key",
+            "code": "x18n:unused-key",
             "count": 2,
             "severity": "warning",
           },
           {
-            "code": "empty-translation",
+            "code": "x18n:empty-translation",
             "count": 1,
             "severity": "warning",
           },
           {
-            "code": "missing-key",
+            "code": "x18n:missing-key",
             "count": 1,
             "severity": "error",
           },
           {
-            "code": "missing-translation",
+            "code": "x18n:missing-translation",
             "count": 1,
             "severity": "warning",
           },
           {
-            "code": "placeholder-mismatch",
+            "code": "x18n:placeholder-mismatch",
             "count": 1,
             "severity": "error",
           },

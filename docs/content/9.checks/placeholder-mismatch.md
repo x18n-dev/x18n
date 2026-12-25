@@ -1,5 +1,5 @@
 ---
-title: 'placeholder-mismatch'
+title: 'x18n:placeholder-mismatch'
 description: 'Target value placeholders differ from the source value.'
 ---
 
@@ -20,12 +20,12 @@ import { defineConfig } from '@x18n/core'
 
 export default defineConfig({
   checks: {
-    'placeholder-mismatch': 'off',
+    'x18n:placeholder-mismatch': 'off',
   },
 })
 ```
 
-`x18n check --only placeholder-mismatch` runs this check alone. `x18n check --skip placeholder-mismatch` skips it for one run.
+`x18n check --only x18n:placeholder-mismatch` runs this check alone. `x18n check --skip x18n:placeholder-mismatch` skips it for one run.
 
 ## Source
 

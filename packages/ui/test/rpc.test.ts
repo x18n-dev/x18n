@@ -245,7 +245,7 @@ describe('agent tools', () => {
     expect(wire(await ctx.agent.invoke('x18n:keys', { missing: 'de', values: true, limit: 2 }))).toMatchSnapshot()
     expect(wire(await ctx.agent.invoke('x18n:search', { query: 'welcome' }))).toMatchSnapshot()
     expect(wire(await ctx.agent.invoke('x18n:check', {
-      only: ['missing-translation'],
+      only: ['x18n:missing-translation'],
     }))).toMatchSnapshot()
     expect(wire(await ctx.agent.invoke('x18n:usages', { key: 'nav.home' }))).toMatchSnapshot()
     expect(wire(await ctx.agent.invoke('x18n:get', { key: 'nav.home' }))).toMatchSnapshot()
@@ -734,7 +734,7 @@ const { t } = useI18n({ useScope: 'local' })
         file: 'src/Banner.vue',
       })) as Detail
       expect(dead.diagnostics.map(d => [d.code, d.file])).toEqual([
-        ['unused-key', 'src/Banner.vue'],
+        ['x18n:unused-key', 'src/Banner.vue'],
       ])
       const sharedDead = wire(await context.rpc.invokeLocal('x18n:key', {
         project: name,
@@ -760,7 +760,7 @@ const { t } = useI18n({ useScope: 'local' })
         key: 'dup',
         file: 'src/Hello.vue',
       })) as { diagnostics: { code: string, file?: string }[] }
-      expect(detail.diagnostics.map(d => [d.code, d.file])).toContainEqual(['key-conflict', 'src/Hello.vue'])
+      expect(detail.diagnostics.map(d => [d.code, d.file])).toContainEqual(['x18n:key-conflict', 'src/Hello.vue'])
     })
   })
 

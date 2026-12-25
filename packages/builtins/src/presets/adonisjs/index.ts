@@ -21,7 +21,7 @@ const quotedKey = '[\'"`]([^\'"`\n]+)[\'"`]'
 
 /** `i18nManager.locale('fr').t('key')`, and `.t` on a variable that holds `i18nManager.locale('fr')`. */
 const managerScanner: Scanner = {
-  id: 'adonisjs-manager',
+  id: 'x18n:adonisjs-manager',
   extensions: ['ts', 'js', 'mts', 'mjs'],
   scan(file) {
     if (!file.text.includes('i18nManager'))

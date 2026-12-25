@@ -5,7 +5,7 @@ const bundleFile = /^(?:(.*)\/)?bundle\.l10n(?:\.([\w-]+))?\.json$/
 
 /** VS Code extension strings: `package.nls[.locale].json` and `l10n/bundle.l10n[.locale].json`. */
 export const nlsFinder: LocaleFinder = {
-  id: 'nls',
+  id: 'x18n:nls',
   async find(ctx) {
     const paths = await ctx.host.glob(['**/package.nls*.json', '**/bundle.l10n*.json'], {
       ignore: ['**/node_modules/**'],
@@ -24,7 +24,7 @@ export const nlsFinder: LocaleFinder = {
         path,
         locale: match[2] ?? ctx.config.sourceLocale,
         namespace: undefined,
-        format: 'json',
+        format: 'x18n:json',
       })
     }
     return out

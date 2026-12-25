@@ -9,17 +9,18 @@ import { recommended } from './checks'
 import { pattern } from './finders/pattern'
 import { manifests } from './manifests'
 import { reviews } from './reviews'
+import { bareId } from './shared/ids'
 
 /** Plugins that are always on, and the presets that `'auto'` detects. Formats, scanners, presets and reporters load on demand; `regex` is always loaded. */
 export async function createBuiltins(): Promise<Builtins> {
   const formatPlugins: Plugin[] = Object.entries(formats).map(([id, entry]) => ({
-    name: `x18n:format-${id}`,
+    name: `x18n:format-${bareId(id)}`,
     lazyFormats: [
       { id, ...entry },
     ],
   }))
   const scannerPlugins: Plugin[] = Object.entries(scanners).map(([id, entry]) => ({
-    name: `x18n:scanner-${id}`,
+    name: `x18n:scanner-${bareId(id)}`,
     lazyScanners: [
       { id, ...entry },
     ],

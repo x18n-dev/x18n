@@ -1,15 +1,16 @@
 // Adapted from i18n-ally (MIT), src/utils/Regex.ts
 import type { Plugin, Scope } from '@x18n/core'
+import { bareId } from '../../shared/ids'
 
 /**
  * Regions after each match of `pattern` (group 1 = namespace, or key prefix with `as: 'keyPrefix'`; or the
  * named groups `namespace` and `keyPrefix`), up to the next match: i18n-ally `scopeRangeRegex`.
  * With `wholeFile`, the first match scopes the whole file. Matches that capture nothing are skipped.
  */
-export function regexScopes(pattern: string, id = 'scopes', options: { readonly as?: 'namespace' | 'keyPrefix', readonly extensions?: readonly string[], readonly wholeFile?: boolean } = {}): Plugin {
+export function regexScopes(pattern: string, id = 'x18n:scopes', options: { readonly as?: 'namespace' | 'keyPrefix', readonly extensions?: readonly string[], readonly wholeFile?: boolean } = {}): Plugin {
   const re = new RegExp(pattern, 'g')
   return {
-    name: `x18n:scanner-${id}`,
+    name: `x18n:scanner-${bareId(id)}`,
     scanners: [
       {
         id,

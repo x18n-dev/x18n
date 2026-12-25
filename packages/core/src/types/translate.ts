@@ -45,7 +45,7 @@ export interface TranslatorContext {
 
 /** Turns a batch of source messages into target values, through a service or a model. */
 export interface Translator {
-  /** Unique, kebab-case: `'ai'`, `'deepl'`. */
+  /** Unique within its kind. Built-ins use the `x18n:` prefix, for example `x18n:ai`. */
   readonly id: string
   readonly features: TranslatorFeatures
   /** Whether the translator serves a locale pair. Without it, every pair. */
@@ -205,7 +205,7 @@ export interface TranslationJob {
 }
 
 export interface TranslationIssue {
-  /** Check id, such as `placeholder-mismatch`, or `response` and `translator-error`. */
+  /** Check id, such as `x18n:placeholder-mismatch`, or `response` and `translator-error`. */
   readonly code: string
   readonly severity: 'error' | 'warning' | 'info'
   readonly message: string

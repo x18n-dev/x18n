@@ -518,7 +518,7 @@ test('the static report renders keys without edit controls', async ({ page }) =>
     await expect(page.getByRole('button', { name: 'Copy translate prompt' })).toHaveCount(0)
     // Diagnostics come a page at a time; the SPA must ask exactly what the build dumped.
     await page.goto(`${server.url}#/diagnostics`)
-    await expect(page.getByText('placeholder-mismatch').first()).toBeVisible()
+    await expect(page.getByText('x18n:placeholder-mismatch').first()).toBeVisible()
     await page.getByRole('button', { name: /unused-key/ }).click()
     await expect(page.locator('main').getByText('is not used.').first()).toBeVisible()
     await expect(page.locator('main').getByText('has different placeholders')).toHaveCount(0)

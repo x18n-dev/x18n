@@ -14,9 +14,9 @@ import { defineConfig } from '@x18n/core'
 
 export default defineConfig({
   checks: {
-    'unused-key': 'error',
-    'identical-to-source': 'warning',
-    'key-style': [
+    'x18n:unused-key': 'error',
+    'x18n:identical-to-source': 'warning',
+    'x18n:key-style': [
       'warning',
       { case: 'camel' }
     ],
@@ -28,24 +28,24 @@ A severity is `error`, `warning`, `info`, `hint` or `off`. `strict: true` (or `x
 
 | Check | Default | Description |
 | --- | --- | --- |
-| [missing-key](/checks/missing-key) | `error` | A usage whose key is not defined in the source locale. |
-| [invalid-syntax](/checks/invalid-syntax) | `error` | Message syntax errors (ICU, linked messages, nesting). |
-| [placeholder-mismatch](/checks/placeholder-mismatch) | `error` | Target value placeholders differ from the source value. |
-| [param-mismatch](/checks/param-mismatch) | `warning` | A translate call whose params differ from the placeholders of the source message. |
-| [key-conflict](/checks/key-conflict) | `error` | A key that is both a leaf and a parent, or is duplicated across files of one locale. |
-| [missing-translation](/checks/missing-translation) | `warning` | A source-locale key that target locales lack, or a plural form their language needs. One diagnostic per key, at the source entry. |
-| [stale-translation](/checks/stale-translation) | `warning` | A translation that last changed before its source message, by the history providers (git). |
-| [review-changes-requested](/checks/review-changes-requested) | `info` | A message with an open "request change" review. |
-| [empty-translation](/checks/empty-translation) | `warning` | A message with an empty string value. |
-| [redundant-translation](/checks/redundant-translation) | `warning` | A message in a locale with a fallback that equals the message it falls back to, so it can be removed. |
-| [unused-key](/checks/unused-key) | `warning` | A key with no usage, after keysInUse, derived keys and dynamic prefixes. |
-| [locale-code-conflict](/checks/locale-code-conflict) | `warning` | Locale codes that differ only in spelling, such as zh_CN and zh-CN. |
+| [x18n:missing-key](/checks/missing-key) | `error` | A usage whose key is not defined in the source locale. |
+| [x18n:invalid-syntax](/checks/invalid-syntax) | `error` | Message syntax errors (ICU, linked messages, nesting). |
+| [x18n:placeholder-mismatch](/checks/placeholder-mismatch) | `error` | Target value placeholders differ from the source value. |
+| [x18n:param-mismatch](/checks/param-mismatch) | `warning` | A translate call whose params differ from the placeholders of the source message. |
+| [x18n:key-conflict](/checks/key-conflict) | `error` | A key that is both a leaf and a parent, or is duplicated across files of one locale. |
+| [x18n:missing-translation](/checks/missing-translation) | `warning` | A source-locale key that target locales lack, or a plural form their language needs. One diagnostic per key, at the source entry. |
+| [x18n:stale-translation](/checks/stale-translation) | `warning` | A translation that last changed before its source message, by the history providers (git). |
+| [x18n:review-changes-requested](/checks/review-changes-requested) | `info` | A message with an open "request change" review. |
+| [x18n:empty-translation](/checks/empty-translation) | `warning` | A message with an empty string value. |
+| [x18n:redundant-translation](/checks/redundant-translation) | `warning` | A message in a locale with a fallback that equals the message it falls back to, so it can be removed. |
+| [x18n:unused-key](/checks/unused-key) | `warning` | A key with no usage, after keysInUse, derived keys and dynamic prefixes. |
+| [x18n:locale-code-conflict](/checks/locale-code-conflict) | `warning` | Locale codes that differ only in spelling, such as zh_CN and zh-CN. |
 | [x18n:required-locales](/checks/required-locales) | `off` | A required locale has no resource in the project or a filter excludes it. |
-| [dynamic-key](/checks/dynamic-key) | `off` | A fully dynamic key that no check can follow. |
-| [identical-to-source](/checks/identical-to-source) | `info` | A target value that equals the source value, except values that stay the same in every language. |
-| [key-style](/checks/key-style) | `off` | A key that does not match a naming rule (options: case, pattern). |
-| [hard-string](/checks/hard-string) | `info` | A hard-coded string that should probably be a message. On with `extract.autoDetect`. |
-| [glossary](/checks/glossary) | `warning` | A glossary term translated differently from the glossary. |
+| [x18n:dynamic-key](/checks/dynamic-key) | `off` | A fully dynamic key that no check can follow. |
+| [x18n:identical-to-source](/checks/identical-to-source) | `info` | A target value that equals the source value, except values that stay the same in every language. |
+| [x18n:key-style](/checks/key-style) | `off` | A key that does not match a naming rule (options: case, pattern). |
+| [x18n:hard-string](/checks/hard-string) | `info` | A hard-coded string that should probably be a message. On with `extract.autoDetect`. |
+| [x18n:glossary](/checks/glossary) | `warning` | A glossary term translated differently from the glossary. |
 | [invalid-resource](/checks/invalid-resource) | `error` | A locale file or source file that x18n failed to read, parse or scan. |
 
-The reporters of `x18n check --reporter` are `pretty`, `json`, `markdown`, `github`, `sarif`. See [CLI and x18n check](/surfaces/cli#reporters).
+The reporters of `x18n check --reporter` are `x18n:pretty`, `x18n:json`, `x18n:markdown`, `x18n:github`, `x18n:sarif`. See [CLI and x18n check](/surfaces/cli#reporters).

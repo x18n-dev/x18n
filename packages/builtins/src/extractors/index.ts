@@ -26,51 +26,51 @@ const textKinds = new Set([
 /** Built-in rules, applied in order. A `must-*` wins at once; otherwise the last `should-*` decides. */
 export const rules: readonly ExtractionRule[] = [
   {
-    id: 'letters',
+    id: 'x18n:letters',
     test: text => /\p{L}/u.test(text)
       ? 'none'
       : 'must-exclude',
   },
   {
-    id: 'digits',
+    id: 'x18n:digits',
     test: text => /^[\d\s.,:%+-]+$/.test(text)
       ? 'must-exclude'
       : 'none',
   },
   {
-    id: 'url',
+    id: 'x18n:url',
     test: text => /^(?:[a-z][\w+.-]*:\/\/|mailto:|#|\/\/)/i.test(text.trim())
       ? 'must-exclude'
       : 'none',
   },
   {
-    id: 'path',
+    id: 'x18n:path',
     test: text => /^(?:\.{0,2}\/|~\/|@\/)[\w./@-]*$/.test(text.trim()) || /^[\w-]+\.[a-z]{2,4}$/i.test(text.trim())
       ? 'must-exclude'
       : 'none',
   },
   {
-    id: 'translate-call',
+    id: 'x18n:translate-call',
     test: text => /\$?t\(['"`]/.test(text) || text.includes('{{')
       ? 'must-exclude'
       : 'none',
   },
   // `<svg viewBox="0 0 {0} {1}">{2}</svg>`: markup whose only letters sit inside tags.
   {
-    id: 'markup',
+    id: 'x18n:markup',
     test: text => /^<.*>$/s.test(text.trim()) && !/\p{L}/u.test(text.replace(/<[^>]*>|\{\d+\}/g, ''))
       ? 'must-exclude'
       : 'none',
   },
   {
-    id: 'svg-path',
+    id: 'x18n:svg-path',
     test: text => /^\s*M\s*-?[\d.]/i.test(text) && /^[MLHVCSQTAZ\d\s.,-]+$/i.test(text)
       ? 'must-exclude'
       : 'none',
   },
   // `!color-base underline underline-offset-6`: utility class lists, where most tokens carry a `-`, `:`, `!`, `/`, `[` or digit.
   {
-    id: 'class-list',
+    id: 'x18n:class-list',
     test: (text) => {
       const tokens = text.trim().split(/\s+/)
       return tokens.every(t => /^!?[a-z][\w:/[\].#%!-]*$/.test(t)) && tokens.filter(t => /[-:!/[\d]/.test(t)).length * 2 > tokens.length
@@ -80,7 +80,7 @@ export const rules: readonly ExtractionRule[] = [
   },
   // `text="xs secondary"`, `sm:text="lg"`: attributify utilities on an attribute that is also a common text prop.
   {
-    id: 'attributify',
+    id: 'x18n:attributify',
     test: (text, kind, attribute) => kind.endsWith('attribute') && (attribute === 'text' || attribute?.includes(':') === true)
       && text.trim().split(/\s+/).every(t => /^!?-?[a-z\d$[(][\w:/[\]().,#%!$+~-]*$/.test(t))
       ? 'must-exclude'
@@ -88,44 +88,44 @@ export const rules: readonly ExtractionRule[] = [
   },
   // `repeating-linear-gradient(to right, var(--c-primary) 0%, ...)`, `calc(100% - 2rem)`: CSS values.
   {
-    id: 'css-value',
+    id: 'x18n:css-value',
     test: text => /^-?[a-z][\w-]*\(.*\)$/s.test(text.trim()) || /\bvar\(--/.test(text)
       ? 'must-exclude'
       : 'none',
   },
   {
-    id: 'non-ascii',
+    id: 'x18n:non-ascii',
     test: text => /\P{ASCII}/u.test(text) && /\p{L}/u.test(text)
       ? 'must-include'
       : 'none',
   },
   {
-    id: 'sentence',
+    id: 'x18n:sentence',
     test: text => /\p{L}\s+\p{L}/u.test(text)
       ? 'should-include'
       : 'none',
   },
   {
-    id: 'text-node',
+    id: 'x18n:text-node',
     test: (_text, kind) => textKinds.has(kind) || kind.endsWith('attribute')
       ? 'should-include'
       : 'none',
   },
   {
-    id: 'single-word',
+    id: 'x18n:single-word',
     test: (text, kind) => !textKinds.has(kind) && !kind.endsWith('attribute') && !/\s/.test(text.trim())
       ? 'should-exclude'
       : 'none',
   },
   // `tag="p"`, `type="submit"`: attribute values that are one lowercase token are code, not text.
   {
-    id: 'attribute-token',
+    id: 'x18n:attribute-token',
     test: (text, kind) => kind.endsWith('attribute') && /^[a-z][\w-]*$/.test(text.trim())
       ? 'must-exclude'
       : 'none',
   },
   {
-    id: 'identifier',
+    id: 'x18n:identifier',
     test: text => /^[a-z]+(?:[A-Z][a-z\d]*)+$/.test(text) || /^[A-Z\d]+(?:_[A-Z\d]+)+$/.test(text) || /^[a-z\d]+(?:[-_.:][a-z\d]+)+$/.test(text)
       ? 'should-exclude'
       : 'none',

@@ -77,7 +77,7 @@ Commands below use `x18n`; without the dev dependency, run them as `npx @x18n/cl
 
 ## Glossary (terms table)
 
-The `glossary` in the config is the project's terms table. Translate prompts include it, and the `glossary` check reports messages that translate a term differently.
+The `glossary` in the config is the project's terms table. Translate prompts include it, and the `x18n:glossary` check reports messages that translate a term differently.
 
 ```ts
 // x18n.config.ts
@@ -96,7 +96,7 @@ export default defineConfig({
       note: 'The button label, not "rescue"'
     },
   ],
-  checks: { glossary: 'warning' },
+  checks: { 'x18n:glossary': 'warning' },
 })
 ```
 
@@ -104,7 +104,7 @@ Maintain it while you work:
 
 - Before you translate, read the current entries: `x18n doctor --json` lists them under `config.glossary`.
 - When you meet a term that recurs across messages or has a product meaning, propose an entry to the user, with a translation for each locale.
-- Add the entries the user approves, then run `x18n check --only glossary --json` and fix the messages it reports.
+- Add the entries the user approves, then run `x18n check --only x18n:glossary --json` and fix the messages it reports.
 
 ## Loops
 
@@ -141,7 +141,7 @@ Follow the prompt. It holds the rules, the glossary, examples of existing transl
 
 ```sh
 x18n apply translations.json --json
-x18n check --only placeholder-mismatch,invalid-syntax,glossary --locale de --json
+x18n check --only x18n:placeholder-mismatch,x18n:invalid-syntax,x18n:glossary --locale de --json
 ```
 
 `x18n apply` refuses values whose placeholders differ from the source and lists them in `data.rejected`. Fix them and apply again. When the prompt reports more keys, continue with `x18n prompt translate --to de --cursor <nextCursor>`.
@@ -149,7 +149,7 @@ x18n check --only placeholder-mismatch,invalid-syntax,glossary --locale de --jso
 The prompt lists missing and empty messages. Two flags add messages that already have a value:
 
 - `--stale`: translations older than their source message (needs git history). Each one shows the source text from when the translation last changed.
-- `--check`: values that checks report in the target locale, such as a copy of the source text (`identical-to-source`) or a wrong glossary term (`glossary`). Each one shows what was reported. `--check identical-to-source,glossary` limits it to those checks. Leave out a value that is right as it is, such as a word that is the same in both languages.
+- `--check`: values that checks report in the target locale, such as a copy of the source text (`x18n:identical-to-source`) or a wrong glossary term (`x18n:glossary`). Each one shows what was reported. `--check x18n:identical-to-source,x18n:glossary` limits it to those checks. Leave out a value that is right as it is, such as a word that is the same in both languages.
 
 ### Review translations
 

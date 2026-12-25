@@ -15,6 +15,23 @@ export interface ApprovalDeps {
 
 const at = (key: KeyString, locale: LocaleCode): string => `${key}\u0000${locale}`
 
+/** Legacy review records keep their bare translator id after 1.0, unless both forms are registered translators. */
+function sameTranslator(recorded: string, query: string, translators: ReadonlyMap<string, unknown>): boolean {
+  if (recorded === query)
+    return true
+  const prefixed = recorded.startsWith('x18n:')
+    ? recorded
+    : query.startsWith('x18n:')
+      ? query
+      : undefined
+  if (prefixed === undefined)
+    return false
+  const bare = prefixed.slice('x18n:'.length)
+  if (!((recorded === bare && query === prefixed) || (recorded === prefixed && query === bare)))
+    return false
+  return !(translators.has(bare) && translators.has(prefixed))
+}
+
 function isNarrowed(query: ApprovalQuery): boolean {
   return query.glob !== undefined
     || query.namespace !== undefined
@@ -60,7 +77,7 @@ interface Selected {
 function selects(deps: ApprovalDeps, query: ApprovalQuery, key: KeyString, locale: LocaleCode): Selected | undefined {
   const { project } = deps
   const machine = deps.machine(key, locale)
-  if (query.machine !== undefined && query.machine !== false && (!machine || (typeof query.machine === 'string' && machine.translator !== query.machine)))
+  if (query.machine !== undefined && query.machine !== false && (!machine || (typeof query.machine === 'string' && !sameTranslator(machine.translator, query.machine, deps.project.translators))))
     return undefined
   if (query.state !== undefined && project.message(key, locale)?.state !== query.state)
     return undefined

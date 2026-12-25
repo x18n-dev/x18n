@@ -11,7 +11,7 @@ export const reactIntlAdapter: RuntimeAdapter = {
   packageName: 'react-intl',
   preset: 'react-intl',
   version: packageVersion('react-intl'),
-  placeholderSyntaxIds: ['icu'],
+  placeholderSyntaxIds: ['x18n:icu'],
   supportsLocaleFallback: false,
   supportsSyntaxValidation: true,
   supportsPluralCategories: true,

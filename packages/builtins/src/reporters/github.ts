@@ -11,7 +11,7 @@ function escapeData(text: string): string {
 
 /** GitHub Actions workflow commands, which become annotations on the PR. */
 export const githubReporter: Reporter = {
-  id: 'github',
+  id: 'x18n:github',
   report(inputs, ctx) {
     const out: string[] = []
     for (const input of inputs) {

@@ -11,7 +11,7 @@ export const formatjsIntlAdapter: RuntimeAdapter = {
   packageName: '@formatjs/intl',
   preset: 'formatjs-intl',
   version: packageVersion('@formatjs/intl'),
-  placeholderSyntaxIds: ['icu'],
+  placeholderSyntaxIds: ['x18n:icu'],
   supportsLocaleFallback: false,
   supportsSyntaxValidation: true,
   supportsPluralCategories: true,

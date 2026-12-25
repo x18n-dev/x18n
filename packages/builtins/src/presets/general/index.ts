@@ -10,7 +10,7 @@ export function general(): Preset {
       {
         name: 'x18n:general',
         extractors: [
-          { id: 'general', templates: defaultTemplates },
+          { id: 'x18n:general', templates: defaultTemplates },
         ],
       },
     ],

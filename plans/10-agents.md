@@ -6,7 +6,7 @@ Agents are first-class users. They get three things: a CLI with stable JSON, pro
 
 - An agent never has to parse human output: every command has `--json` ([06-cli.md](./06-cli.md)).
 - An agent never has to edit locale files by hand. `x18n set` and `x18n apply` keep formatting, key style and file choice correct, and validate placeholders.
-- Every write can be a dry run first (`--dry-run`), and every write is followed by a check the agent can run (`x18n check --only placeholder-mismatch,invalid-syntax --json`).
+- Every write can be a dry run first (`--dry-run`), and every write is followed by a check the agent can run (`x18n check --only x18n:placeholder-mismatch,x18n:invalid-syntax --json`).
 - Output size is bounded: list commands take `--limit` and return `nextCursor`, so a large project does not flood the context.
 
 ## Translate prompt
@@ -22,12 +22,12 @@ The translate prompt is how an agent or a human with an LLM translates. x18n can
 5. **Items**: for each key: key, source value, placeholders, **description** (what the resources or the code say about the message for translators; see below), **values in related locales** (up to 2, nearest first; see below), existing value (when re-translating), the reports of checks on it (`issues`, with `--check`), max length when configured, and **usage context**: file path and a few lines of code around up to 2 usages. Context helps with short ambiguous strings like "Open" or "Save".
 6. **How to write results**:
    - Write a JSON file `{ "de": { "<key>": "<translation>" } }` and run `x18n apply <file> --json`, or run `x18n set <key> --locale de --value <text>` per key.
-   - Then run `x18n check --only placeholder-mismatch,invalid-syntax --locale de --json` and fix any reported keys.
+   - Then run `x18n check --only x18n:placeholder-mismatch,x18n:invalid-syntax --locale de --json` and fix any reported keys.
    - To find more work: `x18n keys --missing de --json --limit 50`.
 
 Options: `--keys <glob>`, `--namespace`, `--limit` (default 50 items; prompt says how many remain and how to get the next batch), `--format markdown|json` (JSON gives the same parts as data for tools that build their own prompt), `--no-context`, `--stale`, `--check [ids]`, `--related [locales]` / `--no-related`.
 
-The prompt holds keys without a value. `--stale` adds stale translations ([19-history.md](./19-history.md)). `--check` adds values that enabled checks report in the target locale (all checks, or the listed ids), such as copies of the source (`identical-to-source`), so a value that never became empty can still be re-translated. A rule tells the model to leave out a value that is right as it is. Missing and empty values carry no `issues`: they are on the page anyway.
+The prompt holds keys without a value. `--stale` adds stale translations ([19-history.md](./19-history.md)). `--check` adds values that enabled checks report in the target locale (all checks, or the listed ids), such as copies of the source (`x18n:identical-to-source`), so a value that never became empty can still be re-translated. A rule tells the model to leave out a value that is right as it is. Missing and empty values carry no `issues`: they are on the page anyway.
 
 **Descriptions** come from formats (`ParseResult.descriptions`, keyed by stored path), resource transforms (`describe`), and code (`CallSpec.description` names the property beside the key, giving `Usage.description`). Core takes the source locale's message description, else another locale's, else a usage's; it never names a format (D42). Built-ins: ARB `@key.description`, Chrome `description`, gettext `#.` and `# ` comments, XLIFF notes (not locations), XMB `desc`/`meaning`, RESX `<comment>`, react-intl `description`.
 
@@ -76,7 +76,7 @@ MCP prompts: `translate`, `review`, `extract`.
 The source is the root `skills/` directory, so `skills add x18n-dev/x18n` finds it on GitHub. The `@x18n/cli` build copies it into the package (like devframe ships its skill), where `skills-npm` discovers it at the installed CLI's version. Three skills, each with its own trigger, with no text shared between them:
 
 - `x18n-setup`: `x18n doctor`, `x18n init` only when detection needs help, the dev dependency and script, and the first `x18n check` summary. Holds `references/migrate-i18n-ally.md`.
-- `x18n-check`: run `x18n check --json`, fix diagnostics per check id, and bring unused-key deletes, glossary terms, check severities and `--strict` to the user.
+- `x18n-check`: run `x18n check --json`, fix diagnostics per check id, and bring x18n:unused-key deletes, glossary terms, check severities and `--strict` to the user.
 - `x18n`: the day-to-day skill, below.
 
 `x18n` content:

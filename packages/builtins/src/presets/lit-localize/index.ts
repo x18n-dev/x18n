@@ -43,7 +43,7 @@ function messageAt(code: string, at: number): Message | undefined {
 }
 
 const scanner: Scanner = {
-  id: 'lit-localize',
+  id: 'x18n:lit-localize',
   extensions: ['ts', 'js', 'mts', 'mjs', 'tsx', 'jsx'],
   scan(file) {
     if (!file.text.includes('@lit/localize'))
@@ -77,7 +77,7 @@ const scanner: Scanner = {
  * from one of them, as a source file reads, with `target-language` and `<target>` blanked so that offsets still match.
  */
 const sourceFormat: Format = {
-  id: 'lit-xliff-source',
+  id: 'x18n:lit-xliff-source',
   extensions: [],
   parse(text, ctx) {
     const blank = (match: string): string => ' '.repeat(match.length)
@@ -108,7 +108,7 @@ function parseConfig(text: string | undefined): LitConfig {
 
 /** One XLIFF per target locale, and the source locale read from the first of them, as a block that is the whole file. */
 const finder: LocaleFinder = {
-  id: 'lit-localize',
+  id: 'x18n:lit-localize',
   async find(ctx) {
     const config = parseConfig(await ctx.host.readFile('lit-localize.json'))
     const dir = (config.interchange?.xliffDir ?? 'xliff').replace(/^\.\//, '').replace(/\/$/, '')
@@ -140,7 +140,7 @@ const finder: LocaleFinder = {
     ]
   },
   resolveNew({ locale, model }) {
-    return model?.finder === 'lit-localize'
+    return model?.finder === 'x18n:lit-localize'
       ? `${model.path.slice(0, model.path.lastIndexOf('/') + 1)}${locale}.xlf`
       : undefined
   },

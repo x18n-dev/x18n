@@ -66,7 +66,7 @@ describe.each(modes)('adding and renaming around arrays, files %s', (_name, base
   describe('adding a key whose name is not an index to an array', () => {
     it('is skipped by the fix of a missing key, and the array stays', async () => {
       const opened = await open('t(\'list.foo\')')
-      const [diagnostic] = opened.project.analyze().diagnostics.filter(d => d.code === 'missing-key')
+      const [diagnostic] = opened.project.analyze().diagnostics.filter(d => d.code === 'x18n:missing-key')
       expect(await apply(opened, diagnostic!.fixes[0]!.ops as EditOp[])).toEqual([
         expect.stringContaining('"list.foo" is not added'),
       ])

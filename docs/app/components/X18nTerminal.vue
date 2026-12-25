@@ -179,13 +179,13 @@ const outputs: Record<typeof props.name, { command: string, busy?: string, lines
     command: 'pnpx @x18n/cli check',
     busy: 'Checking 5 locales, 6 resources, 137 keys',
     lines: [
-      ...diagnostic('src/App.vue', '17:15', 'error', '"app.titel" is not defined in en.', 'missing-key', 16, [
+      ...diagnostic('src/App.vue', '17:15', 'error', '"app.titel" is not defined in en.', 'x18n:missing-key', 16, [
         '  <main>',
         `    <p>{{ $t('app.titel') }}</p>`,
         '  </main>',
       ], [14, 9]),
       [''],
-      ...diagnostic('src/locales/en.json', '18:4', 'warning', '"unused" is not used.', 'unused-key', 17, [
+      ...diagnostic('src/locales/en.json', '18:4', 'warning', '"unused" is not used.', 'x18n:unused-key', 17, [
         '  "app.save": "Save",',
         '  "unused": "Nobody uses me",',
         '  "app.title": "Welcome back"',

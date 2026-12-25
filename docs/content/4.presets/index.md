@@ -195,7 +195,7 @@ The resource patterns of all applied presets add up. For example, a project with
 
 ## Placeholders
 
-A placeholder syntax tells x18n how placeholders look in messages. The [`placeholder-mismatch`](/checks/placeholder-mismatch) check and `x18n apply` compare the placeholders of each translation with the source value. Translate prompts list them.
+A placeholder syntax tells x18n how placeholders look in messages. The [`x18n:placeholder-mismatch`](/checks/placeholder-mismatch) check and `x18n apply` compare the placeholders of each translation with the source value. Translate prompts list them.
 
 | Syntax | Example | Used by |
 | --- | --- | --- |
@@ -215,7 +215,7 @@ A placeholder syntax tells x18n how placeholders look in messages. The [`placeho
 | dotnet | `{0}`, `{0:C}`, `{0,-10}`, `{name}` | dotnet-resx |
 | angular | `{$INTERPOLATION}`, `{$START_LINK}` | angular-localize |
 
-A linked message (`@:key`) and a nesting placeholder (`$t(key)`) name another key. That key then counts as used. The [`invalid-syntax`](/checks/invalid-syntax) check reports a linked message whose key does not exist, and ICU messages that do not parse or that lack an `other` case.
+A linked message (`@:key`) and a nesting placeholder (`$t(key)`) name another key. That key then counts as used. The [`x18n:invalid-syntax`](/checks/invalid-syntax) check reports a linked message whose key does not exist, and ICU messages that do not parse or that lack an `other` case.
 
 Plugins can use all of these syntaxes from `@x18n/builtins/placeholders`. A [YAML plugin](/plugins/yaml#placeholders) can declare a shape such as `%{name}`.
 

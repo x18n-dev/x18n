@@ -1,6 +1,6 @@
 # x18n for VS Code
 
-Manage and view the i18n files of any project: inline translations, missing-key diagnostics, key rename, hard-string extraction, and the x18n UI in a panel.
+Manage and view the i18n files of any project: inline translations, x18n:missing-key diagnostics, key rename, x18n:hard-string extraction, and the x18n UI in a panel.
 
 See the [documentation](https://x18n.dev/surfaces/vscode) for setup and usage.
 

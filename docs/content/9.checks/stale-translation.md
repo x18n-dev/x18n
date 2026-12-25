@@ -1,5 +1,5 @@
 ---
-title: 'stale-translation'
+title: 'x18n:stale-translation'
 description: 'A translation that last changed before its source message, by the history providers (git).'
 ---
 
@@ -22,12 +22,12 @@ import { defineConfig } from '@x18n/core'
 
 export default defineConfig({
   checks: {
-    'stale-translation': 'off',
+    'x18n:stale-translation': 'off',
   },
 })
 ```
 
-`x18n check --only stale-translation` runs this check alone. `x18n check --skip stale-translation` skips it for one run.
+`x18n check --only x18n:stale-translation` runs this check alone. `x18n check --skip x18n:stale-translation` skips it for one run.
 
 ## Source
 

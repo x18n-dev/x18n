@@ -417,7 +417,7 @@ describe('define helpers', () => {
     defineConfig({
       sourceLocale: 'en',
       checks: {
-        'unused-key': 'error',
+        'x18n:unused-key': 'error',
         'custom': [
           'warning',
           { a: 1 },
@@ -428,7 +428,7 @@ describe('define helpers', () => {
     defineConfig({ sourceLocal: 'en' })
     defineConfig({
       // @ts-expect-error invalid severity
-      checks: { 'unused-key': 'fatal' },
+      checks: { 'x18n:unused-key': 'fatal' },
     })
   })
 })

@@ -12,7 +12,7 @@ export const svelteI18nAdapter: RuntimeAdapter = {
   packageName: 'svelte-i18n',
   preset: 'svelte-i18n',
   version: packageVersion('svelte-i18n'),
-  placeholderSyntaxIds: ['icu'],
+  placeholderSyntaxIds: ['x18n:icu'],
   supportsLocaleFallback: true,
   supportsSyntaxValidation: true,
   supportsPluralCategories: true,

@@ -296,7 +296,7 @@ function scopeFor(path: string, offset: number, facts: ProjectFacts): PipeScope 
  */
 export function angularI18nextScanner(facts: ProjectFacts): Scanner {
   return {
-    id: 'angular-i18next',
+    id: 'x18n:angular-i18next',
     extensions: [...angularTemplates, 'mts', 'mjs'],
     scan(file) {
       const code = file.extension !== 'html'

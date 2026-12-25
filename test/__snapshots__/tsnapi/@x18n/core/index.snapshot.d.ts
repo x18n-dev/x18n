@@ -172,6 +172,12 @@ export interface ConfigContext {
   readonly dependencies: ReadonlySet<string>;
   readonly hasDependency: (_: string) => boolean;
 }
+export interface ConfigMigration {
+  readonly path: string;
+  readonly from: string;
+  readonly to: string;
+  readonly origin: "user" | "parent";
+}
 export interface CreateProjectOptions {
   readonly host: Host;
   readonly setup: Setup;
@@ -430,6 +436,10 @@ export interface LazyFormat extends FormatEntry {
 }
 export interface LazyScanner extends ScannerEntry {
   readonly id: string;
+}
+export interface LegacyIds {
+  readonly exact: ReadonlySet<string>;
+  readonly legacy: ReadonlyMap<string, string>;
 }
 export interface LibraryOptions {
   readonly name: string;
@@ -792,6 +802,8 @@ export interface Project {
   readonly resources: readonly Resource[];
   readonly namespaced: boolean;
   readonly reporters: ReadonlyMap<string, Reporter>;
+  readonly checkIds: readonly string[];
+  readonly formatIds: readonly string[];
   readonly placeholderSyntaxes: readonly PlaceholderSyntax[];
   readonly messageSyntax: MessageSyntax;
   readonly extractTemplates: readonly ExtractTemplate[];
@@ -888,6 +900,7 @@ export interface ProjectExplanation {
     readonly files: number;
   }[];
   readonly conflicts: readonly CapabilityConflict[];
+  readonly configMigrations: readonly ConfigMigration[];
   readonly errors: readonly (ErrorInfo & {
     readonly path?: string | undefined;
   })[];
@@ -1328,6 +1341,7 @@ export interface Setup {
     readonly name: string;
     readonly reason: string;
   }[];
+  readonly configMigrations: readonly ConfigMigration[];
 }
 export interface SourceFile {
   readonly path: string;
@@ -1875,6 +1889,7 @@ export declare function applyMessageOps(_: MessageTree, _: readonly MessageOp[])
 export declare function applyTextEdits(_: string, _: readonly TextEdit[]): string;
 export declare function buildTree(_: Iterable<TreeLeaf>): MessageTree;
 export declare function compareKeyPath(_: KeyString, _: KeyString): number;
+export declare function createLegacyIds(_: Iterable<string>): LegacyIds;
 export declare function createLibraryPlugin(_: LibraryOptions): Plugin;
 export declare function createLineIndex(_: string): LineIndex;
 export declare function createMemoryHost(_?: Readonly<Record<string, string>>, _?: string): MemoryHost;
@@ -1906,6 +1921,7 @@ export declare function joinKey(_: string | undefined, _: readonly string[], _?:
 export declare function keyMatcher(_: readonly KeyPattern[], _?: KeySeparator): (_: KeyString) => boolean;
 export declare function localeSpellingKey(_: LocaleCode): string;
 export declare function maskPlaceholders(_: string, _: readonly Placeholder[], _: "xml" | "token" | "raw"): Masked;
+export declare function migrateLegacyId(_: string, _: LegacyIds): string | undefined;
 export declare function parseLocaleInfo(_: LocaleCode): LocaleInfo;
 export declare function parseMessageBatch(_: Project, _: JsonValue): EditOp[];
 export declare function pathId(_: readonly string[]): string;

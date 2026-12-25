@@ -47,9 +47,9 @@ describe('project read path', () => {
       ],
     ])
     expect(analysis.diagnostics.map(d => `${d.code}:${d.key}:${d.location?.path}`)).toEqual([
-      'empty-translation:empty:src/locales/de.json',
-      'missing-translation:home.subtitle:src/locales/en.json',
-      'missing-translation:empty:src/locales/en.json',
+      'x18n:empty-translation:empty:src/locales/de.json',
+      'x18n:missing-translation:home.subtitle:src/locales/en.json',
+      'x18n:missing-translation:empty:src/locales/en.json',
     ])
     const missing = analysis.diagnostics.find(d => d.key === 'home.subtitle')!
     expect(missing.message).toBe('"home.subtitle" is missing in fr.')
@@ -107,8 +107,8 @@ describe('project read path', () => {
     for (const key of project.keys())
       expect(project.get(key)?.diagnostics).toEqual(all.filter(d => d.key === key))
     expect(project.get('a')?.diagnostics).toEqual([])
-    expect(project.get('b')?.diagnostics.map(d => d.code)).toEqual(['empty-translation'])
-    expect(project.get('c')?.diagnostics.map(d => d.code)).toEqual(['missing-translation'])
+    expect(project.get('b')?.diagnostics.map(d => d.code)).toEqual(['x18n:empty-translation'])
+    expect(project.get('c')?.diagnostics.map(d => d.code)).toEqual(['x18n:missing-translation'])
     // Answers are copies: changing one does not reach the next call.
     ;(project.get('c')!.diagnostics as unknown[]).length = 0
     expect(project.get('c')?.diagnostics).toHaveLength(1)
@@ -214,7 +214,7 @@ describe('project read path', () => {
       ['en-GB', 2, [], []],
       ['en-US', 2, [], []],
     ])
-    expect(analysis.diagnostics.map(d => `${d.code}:${d.key}`)).toEqual(['missing-translation:save'])
+    expect(analysis.diagnostics.map(d => `${d.code}:${d.key}`)).toEqual(['x18n:missing-translation:save'])
   })
 
   it('derives fallbacks from parent languages with "auto"', async () => {
@@ -244,7 +244,7 @@ describe('project read path', () => {
         ['cancel', 'save'],
       ],
     ])
-    const redundant = analysis.diagnostics.filter(d => d.code === 'redundant-translation')
+    const redundant = analysis.diagnostics.filter(d => d.code === 'x18n:redundant-translation')
     expect(redundant.map(d => `${d.locale}:${d.key}`)).toEqual(['en-GB:cancel', 'en-US:save'])
     expect(redundant[1]!.message).toBe('"save" in en-US is the same as in en, which it falls back to.')
     expect(redundant[1]!.fixes[0]!.ops).toEqual([
@@ -298,7 +298,7 @@ describe('project read path', () => {
       'other/readme.json': json({ a: 'A' }),
     })
     expect(project.locales).toEqual(['en', 'zh-CN', 'zh_CN'])
-    expect(project.analyze().diagnostics.map(d => d.code)).toContain('locale-code-conflict')
+    expect(project.analyze().diagnostics.map(d => d.code)).toContain('x18n:locale-code-conflict')
     expect(project.localeInfo('zh_CN')).toMatchObject({
       language: 'zh',
       region: 'CN',
@@ -317,7 +317,7 @@ describe('project read path', () => {
       ],
     })
     const codes = project.analyze().diagnostics.map(d => d.code)
-    expect(codes).toContain('key-conflict')
+    expect(codes).toContain('x18n:key-conflict')
     expect(codes).toContain('invalid-resource')
   })
 
@@ -349,7 +349,7 @@ describe('project read path', () => {
       ],
       strict: true,
       ignoreKeys: ['skip.**', /^step\.s\d{2}$/],
-      checks: { 'empty-translation': 'off' },
+      checks: { 'x18n:empty-translation': 'off' },
     })
     expect(project.analyze().diagnostics.map(d => `${d.severity}:${d.key}`)).toEqual(['error:a', 'error:b'])
   })
@@ -361,10 +361,10 @@ describe('project read path', () => {
     const explanation = project.explain()
     expect(explanation.finders).toEqual([
       {
-        id: 'pattern',
+        id: 'x18n:pattern',
         resources: ['locales/en.json'],
       },
     ])
-    expect(explanation.formats.find(f => f.id === 'json')?.resources).toBe(1)
+    expect(explanation.formats.find(f => f.id === 'x18n:json')?.resources).toBe(1)
   })
 })

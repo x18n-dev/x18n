@@ -86,7 +86,7 @@ describe('python-gettext', () => {
       'One apple',
       'Welcome, %(name)s!',
     ])
-    expect(project.analyze().diagnostics.map(d => `${d.code}:${d.key}`)).toContain('missing-key:Help')
+    expect(project.analyze().diagnostics.map(d => `${d.code}:${d.key}`)).toContain('x18n:missing-key:Help')
   })
 
   it('babel alone is not detected, as it is also an npm package', async () => {
@@ -100,7 +100,7 @@ describe('python-gettext', () => {
       'locale/en/LC_MESSAGES/django.po': 'msgid "x"\nmsgstr "Read a%2Fb at https://x.com/%20and/?q=%s, %2d %(n)s"\n',
       'locale/de/LC_MESSAGES/django.po': 'msgid "x"\nmsgstr "Lies %s, %2d %(n)s"\n',
     })
-    expect(project.analyze().diagnostics.filter(d => d.code === 'placeholder-mismatch')).toEqual([])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:placeholder-mismatch')).toEqual([])
   })
 
   it('flask-babel: translations dir and lazy_gettext', async () => {
@@ -134,7 +134,7 @@ describe('i18nice', () => {
     expect(usedKeys(project)).toEqual(['foo.hi', 'admin.users.title', 'foo.mail'])
     const analysis = project.analyze()
     expect(analysis.unused).toEqual([])
-    expect(analysis.diagnostics.filter(d => d.code !== 'missing-translation').map(d => `${d.code}:${d.key}`)).toEqual(['placeholder-mismatch:foo.hi'])
+    expect(analysis.diagnostics.filter(d => d.code !== 'x18n:missing-translation').map(d => `${d.code}:${d.key}`)).toEqual(['x18n:placeholder-mismatch:foo.hi'])
     await project.apply(project.plan([
       {
         type: 'set',

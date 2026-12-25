@@ -72,7 +72,7 @@ function baseProjectFiles(): Record<string, string> {
     }),
     'x18n.config.json': JSON.stringify({
       sourceLocale: 'en',
-      checks: { 'stale-translation': 'off' },
+      checks: { 'x18n:stale-translation': 'off' },
     }, null, 2),
     'locales/en.json': JSON.stringify({
       home: { title: 'Hello', subtitle: 'World' },
@@ -318,7 +318,7 @@ describe('x18n daemon lifecycle and IPC', { timeout: 30_000 }, () => {
       const first = await runBin(dir, ['check', '--json', '--daemon'], env)
       expect(first.code).toBe(0)
       const firstData = parseJson<{ diagnostics: Array<{ code: string, key?: string }> }>(first)
-      expect(firstData.diagnostics.map(d => d.code)).toContain('missing-translation')
+      expect(firstData.diagnostics.map(d => d.code)).toContain('x18n:missing-translation')
 
       // Immediately fix the missing translation in de.json (no sleep) -> diagnostics disappear.
       await writeFile(join(dir, 'locales/de.json'), JSON.stringify({
@@ -333,7 +333,7 @@ describe('x18n daemon lifecycle and IPC', { timeout: 30_000 }, () => {
       await writeFile(extraFile, `<template><span>{{ $t('home.missingKey') }}</span></template>\n`)
       const afterCreate = await runBin(dir, ['check', '--json', '--daemon'], env)
       expect(afterCreate.code).toBe(1)
-      expect(parseJson<{ diagnostics: Array<{ code: string }> }>(afterCreate).diagnostics.map(d => d.code)).toContain('missing-key')
+      expect(parseJson<{ diagnostics: Array<{ code: string }> }>(afterCreate).diagnostics.map(d => d.code)).toContain('x18n:missing-key')
 
       // Immediately delete the new file -> back to clean (exit 0).
       await unlink(extraFile)
@@ -382,7 +382,7 @@ describe('x18n daemon lifecycle and IPC', { timeout: 30_000 }, () => {
         'check',
         '--fix',
         '--only',
-        'missing-key',
+        'x18n:missing-key',
         '--json',
         '--daemon',
       ], env)
@@ -413,7 +413,7 @@ describe('x18n daemon lifecycle and IPC', { timeout: 30_000 }, () => {
       await writeFile(join(dir, 'x18n.config.json'), JSON.stringify({
         sourceLocale: 'en',
         strict: true,
-        checks: { 'stale-translation': 'off' },
+        checks: { 'x18n:stale-translation': 'off' },
       }, null, 2))
       const afterConfig = await runBin(dir, ['check', '--json', '--daemon'], { ...env, X18N_DAEMON_VERSION: '0.0.1-old' })
       expect(afterConfig.code).toBe(1)

@@ -1,6 +1,6 @@
 # 21 - Local messages
 
-A component can hold messages that belong to it alone, and fall back to the project's shared messages. vue-i18n does this with `useScope: 'local'` and a `<i18n>` block. Today x18n has no place for such a message, so it reads every block as a shared one. That produces a wrong `key-conflict` and hides a real `missing-key` (issue #190).
+A component can hold messages that belong to it alone, and fall back to the project's shared messages. vue-i18n does this with `useScope: 'local'` and a `<i18n>` block. Today x18n has no place for such a message, so it reads every block as a shared one. That produces a wrong `x18n:key-conflict` and hides a real `x18n:missing-key` (issue #190).
 
 This document settles the model, the lookup order, the user-visible behaviour of each case, the size of the change, and what it costs in performance. Where code and this document disagree after implementation, the code and its tests win, and this document gets fixed.
 
@@ -59,12 +59,12 @@ The same project as #190 under each setup. `en.json` holds `title`. Banner's blo
 
 | Setup | Diagnostics | Runtime truth | Verdict |
 | --- | --- | --- | --- |
-| Default config, inline blocks | `key-conflict`: `title` 3 times in `en` | No conflict, three separate message sets | Wrong, and the real `Footer:buy` gap is silent |
+| Default config, inline blocks | `x18n:key-conflict`: `title` 3 times in `en` | No conflict, three separate message sets | Wrong, and the real `Footer:buy` gap is silent |
 | `namespace.byFile` only | Same as default | Same | Wrong: `byFile` does nothing while namespaces are off |
-| `byFile` + `separator: ':'` + `fallback: ['global']` + `resources[].namespace`, inline blocks | `key-conflict` stays. No `missing-key` for `Footer:buy`, because the `global` bucket holds Banner's `buy` and the rename at scan time finds it | Still wrong at runtime | Wrong: the fallback hides the mistake instead of fixing it |
-| Same config, blocks moved to `src` files | No conflict, `Footer:buy` is `missing-key` | Matches | Right, at the cost of one pattern and one `byFile` entry per component |
-| This model, no config | No conflict, `Footer:buy` is `missing-key`, Banner's `title` shadows the shared one so the shared key may be reported `unused-key` | Matches | Right, and no config |
-| A component uses `global` scope and its block repeats a key from `en.json` | One key, reported as `key-conflict` | The block value wins, so it is a real duplicate | Right |
+| `byFile` + `separator: ':'` + `fallback: ['global']` + `resources[].namespace`, inline blocks | `x18n:key-conflict` stays. No `x18n:missing-key` for `Footer:buy`, because the `global` bucket holds Banner's `buy` and the rename at scan time finds it | Still wrong at runtime | Wrong: the fallback hides the mistake instead of fixing it |
+| Same config, blocks moved to `src` files | No conflict, `Footer:buy` is `x18n:missing-key` | Matches | Right, at the cost of one pattern and one `byFile` entry per component |
+| This model, no config | No conflict, `Footer:buy` is `x18n:missing-key`, Banner's `title` shadows the shared one so the shared key may be reported `x18n:unused-key` | Matches | Right, and no config |
+| A component uses `global` scope and its block repeats a key from `en.json` | One key, reported as `x18n:key-conflict` | The block value wins, so it is a real duplicate | Right |
 
 Two rules fall out of the table:
 
@@ -120,7 +120,7 @@ A usage carries its own layer, because one file can call both composers. Lookup 
                        ├── yes ──▶ that message
                        └── no ───▶ global layer + namespace chain
                                      ├── yes ──▶ that message
-                                     └── no ───▶ missing-key
+                                     └── no ───▶ x18n:missing-key
 ```
 
 Layers and namespaces are orthogonal. A project can have file layer resources with namespaces and global resources without one. The layer does not become a namespace, and no prefix is invented, which is what keeps `t()` calls and key strings unchanged.
@@ -189,7 +189,7 @@ Ordered by dependency. A group cannot start before the one above it lands.
 | G1 | Domain model | `Resource` gains `layer` and `file`, `Usage` and the plugin candidate types gain `layer` |
 | G2 | Index | The message index splits into two levels, `parents` and key lookup follow, `hasKey` takes a file |
 | G3 | Resolve | The scan time rewrite at `usages.ts:152` gives way to a layer kept until lookup. `namespace.fallback` keeps its i18next meaning and stacks with the layer |
-| G4 | Analysis and checks | Dependency versions gain the layer, `undefinedUsages`, `unused` and coverage follow, `CheckContext` can tell two messages with one spelling apart. `key-conflict`, `unused-key` and coverage must enumerate identities, not bare keys: once a block leaves the global table, a bare-key pass stops seeing it and a real duplicate or a dead key goes unreported |
+| G4 | Analysis and checks | Dependency versions gain the layer, `undefinedUsages`, `unused` and coverage follow, `CheckContext` can tell two messages with one spelling apart. `x18n:key-conflict`, `x18n:unused-key` and coverage must enumerate identities, not bare keys: once a block leaves the global table, a bare-key pass stops seeing it and a real duplicate or a dead key goes unreported |
 | G5 | Planner | Target selection and `relativePath` gain the layer. New: inserting a `<i18n>` block for a locale the component does not have yet |
 | G6 | Plugins and presets | `CallSpec` declares where the layer comes from and what it defaults to. vue-i18n reads `useScope` with `local` as the file layer and `parent` as a shared call; nuxt-i18n inherits it; fluent-vue has no option and defaults to `file`; `sfc-blocks` applies the `src` rule |
 | G7 | Surfaces | `KeyQuery.file`, optional file on the four `Project` queries, baseline and review identity, LSP hover and completion, UI key tree, `--json` fields |
@@ -256,9 +256,9 @@ Stage 1 and stage 2 are in, on the vue-i18n preset, with the surfaces that read 
   (`useScope`) declared on the call spec, and a value that cannot be read statically stays `global`.
 - The index holds one table for the global layer and one per source file. Lookup for a file layer usage is its own
   table, then the global one.
-- `key-conflict` groups by identity, so a duplicate inside one component is still reported and a block no longer
+- `x18n:key-conflict` groups by identity, so a duplicate inside one component is still reported and a block no longer
   collides with a shared key of the same spelling.
-- `missing-key` follows the layer. This closes issue #190: a local block no longer shadows a real gap and no longer
+- `x18n:missing-key` follows the layer. This closes issue #190: a local block no longer shadows a real gap and no longer
   invents a conflict.
 - A Vue template now sees the composer its script declares. Before this, a factory's namespace and prefix did not reach
   template expressions at all, so `t()` in a template was always the global, unnamespaced call.

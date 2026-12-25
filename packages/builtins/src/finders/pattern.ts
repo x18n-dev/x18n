@@ -1,5 +1,6 @@
 // Adapted from i18n-ally (MIT), src/utils/PathMatcher.ts and src/core/loaders/LocaleLoader.ts
 import type { FinderContext, LocaleFinder, NamespaceFromPath, Plugin, ResourceCandidate, ResourceSpec } from '@x18n/core'
+import { bareId } from '../shared/ids'
 
 const localeLike = /^[a-z]{2,3}(?:[-_][a-z\d]{2,8})*$/i
 
@@ -212,7 +213,7 @@ async function findBySpecs(ctx: FinderContext, specs: readonly ResourceSpec[], s
 }
 
 export const patternFinder: LocaleFinder = {
-  id: 'pattern',
+  id: 'x18n:pattern',
   resolveNew(target, ctx) {
     const style = ctx.config.namespace.fromPath
     for (const spec of ctx.config.resources) {
@@ -227,9 +228,11 @@ export const patternFinder: LocaleFinder = {
           ? target.namespace ?? ''
           : (target.namespace ?? '').replace(/\./g, '/'))
         .replace('{namespace}', target.namespace ?? '')
-        .replace('{ext}', spec.format === 'yaml'
-          ? 'yml'
-          : spec.format ?? 'json')
+        .replace('{ext}', spec.format === undefined
+          ? 'json'
+          : bareId(spec.format) === 'yaml'
+            ? 'yml'
+            : bareId(spec.format))
       if (!/[*?{}[\]]/.test(path))
         return path
     }

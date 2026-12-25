@@ -218,7 +218,7 @@ export function resx(): Plugin {
     name: 'x18n:format-resx',
     formats: [
       {
-        id: 'resx',
+        id: 'x18n:resx',
         flatKeys: true,
         extensions: ['resx'],
         parse(text, ctx) {

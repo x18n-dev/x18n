@@ -25,7 +25,7 @@ export const vscodeL10nAdapter: RuntimeAdapter = {
   packageName: '@vscode/l10n',
   preset: 'vscode-extension',
   version: packageVersion('@vscode/l10n'),
-  placeholderSyntaxIds: ['braces'],
+  placeholderSyntaxIds: ['x18n:braces'],
   supportsLocaleFallback: false,
   supportsSyntaxValidation: false,
   supportsPluralCategories: false,

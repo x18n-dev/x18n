@@ -135,8 +135,8 @@ describe('write commands keep files tidy', () => {
     expect(await read(dir, '.vscode/settings.json')).toContain('"x18n.displayLocale": "zh-CN"')
     // `keysInUse` came from the i18n-ally settings, so the dynamic keys are not unused.
     expect(await diagnostics(dir)).toEqual([
-      'missing-translation dynamic.a src/lang/en.json:4',
-      'missing-translation dynamic.b src/lang/en.json:5',
+      'x18n:missing-translation dynamic.a src/lang/en.json:4',
+      'x18n:missing-translation dynamic.b src/lang/en.json:5',
     ])
   }, 30_000)
 
@@ -279,7 +279,7 @@ describe('the language server on the playgrounds', () => {
         'src/locales/ja.yml',
       ])
 
-      await expect.poll(() => client.diagnostics.get('src/App.vue')).toEqual(['missing-key'])
+      await expect.poll(() => client.diagnostics.get('src/App.vue')).toEqual(['x18n:missing-key'])
       const app = await read(client.root, 'src/App.vue')
       await client.connection.sendNotification('textDocument/didOpen', {
         textDocument: {

@@ -21,7 +21,7 @@ function descriptionsOf(tree: MessageTree): Map<string, string> {
 
 /** Application Resource Bundle files: JSON, where `@@locale` and `@key` entries are metadata that presets set aside. `@key.description` describes `key`. */
 export function arb(options: JsonOptions = {}): Plugin {
-  const json = createJsonFormat('arb', ['arb'], true, options.indent)
+  const json = createJsonFormat('x18n:arb', ['arb'], true, options.indent)
   return {
     name: 'x18n:format-arb',
     formats: [

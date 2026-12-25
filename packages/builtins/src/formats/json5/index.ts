@@ -141,7 +141,7 @@ export function json5(): Plugin {
     name: 'x18n:format-json5',
     formats: [
       {
-        id: 'json5',
+        id: 'x18n:json5',
         extensions: ['json5'],
         parse(text, ctx) {
           if (text.trim() === '') {

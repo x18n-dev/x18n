@@ -3,7 +3,7 @@ import type { CapabilityConflict } from '../plugins'
 import type { PromptData, PromptOptions } from '../project/prompt'
 import type { PresetExplanation } from '../resolve'
 import type { StaticText } from '../static-text'
-import type { ExtractTemplate, ResolvedConfig } from './config'
+import type { ConfigMigration, ExtractTemplate, ResolvedConfig } from './config'
 import type { FileEvent } from './host'
 import type {
   Diagnostic,
@@ -189,6 +189,8 @@ export interface ProjectExplanation {
   readonly formats: readonly { readonly id: string, readonly extensions: readonly string[], readonly resources: number }[]
   readonly scanners: readonly { readonly id: string, readonly extensions: readonly string[], readonly files: number }[]
   readonly conflicts: readonly CapabilityConflict[]
+  /** Legacy bare built-in ids mapped at config load time to `x18n:` ids. */
+  readonly configMigrations: readonly ConfigMigration[]
   readonly errors: readonly (ErrorInfo & { readonly path?: string | undefined })[]
   readonly config: ResolvedConfig
 }
@@ -255,6 +257,10 @@ export interface Project {
   /** True when keys carry a namespace (`ns:key`). */
   readonly namespaced: boolean
   readonly reporters: ReadonlyMap<string, Reporter>
+  /** Check ids of the registered checks, built-in and plugin. */
+  readonly checkIds: readonly string[]
+  /** Format ids of the registered formats, built-in and plugin, loaded or lazy. */
+  readonly formatIds: readonly string[]
   readonly placeholderSyntaxes: readonly PlaceholderSyntax[]
   /** How message text decodes to the text it renders, merged from every plugin. */
   readonly messageSyntax: MessageSyntax

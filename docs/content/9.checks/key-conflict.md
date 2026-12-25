@@ -1,5 +1,5 @@
 ---
-title: 'key-conflict'
+title: 'x18n:key-conflict'
 description: 'A key that is both a leaf and a parent, or is duplicated across files of one locale.'
 ---
 
@@ -20,12 +20,12 @@ import { defineConfig } from '@x18n/core'
 
 export default defineConfig({
   checks: {
-    'key-conflict': 'off',
+    'x18n:key-conflict': 'off',
   },
 })
 ```
 
-`x18n check --only key-conflict` runs this check alone. `x18n check --skip key-conflict` skips it for one run.
+`x18n check --only x18n:key-conflict` runs this check alone. `x18n check --skip x18n:key-conflict` skips it for one run.
 
 ## Source
 

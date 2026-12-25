@@ -26,7 +26,7 @@ export const angularLocalizeAdapter: RuntimeAdapter = {
   packageName: '@angular/localize',
   preset: 'angular-localize',
   version: packageVersion('@angular/localize'),
-  placeholderSyntaxIds: ['angular'],
+  placeholderSyntaxIds: ['x18n:angular'],
   supportsLocaleFallback: false,
   supportsSyntaxValidation: false,
   supportsPluralCategories: false,

@@ -136,7 +136,7 @@ describe('translation runs', () => {
     // `again` and `save` share a source, so one item is sent for both.
     expect(translator.batches[0]!.items.map(i => i.text)).toEqual(['Save', 'Cancel', 'Hello {name}'])
     expect(translator.batches[0]!.items[2]!.placeholders).toEqual([
-      { token: '{name}', raw: '{name}', syntax: 'braces' },
+      { token: '{name}', raw: '{name}', syntax: 'x18n:braces' },
     ])
     await project.apply(result.plan)
     expect(JSON.parse(files.get('locales/de.json')!)).toEqual({
@@ -302,7 +302,7 @@ describe('translation runs', () => {
 
     const replacement = fake('fake', () => 'Speichern')
     const { project, cache } = await setup([replacement], {
-      checks: { 'identical-to-source': 'error' },
+      checks: { 'x18n:identical-to-source': 'error' },
     })
     for (const [key, value] of first.cache)
       cache.set(key, value)
@@ -560,18 +560,18 @@ describe('translation runs', () => {
       keys: ['cancel'],
     })
     expect(kept.result.candidates[0]!.issues).toEqual([
-      { code: 'identical-to-source', severity: 'info', message: 'The translation is the same as the en source.' },
+      { code: 'x18n:identical-to-source', severity: 'info', message: 'The translation is the same as the en source.' },
     ])
     const strict = await setup([
       fake('copy', text => text),
     ], {
-      checks: { 'identical-to-source': 'error' },
+      checks: { 'x18n:identical-to-source': 'error' },
     })
     const rejected = await translate(strict.project, {
       to: ['de'],
       keys: ['cancel'],
     })
-    expect(rejected.result.rejected.map(r => r.issues[0]!.code)).toEqual(['identical-to-source'])
+    expect(rejected.result.rejected.map(r => r.issues[0]!.code)).toEqual(['x18n:identical-to-source'])
   })
 
   it('refuses unknown translators, and a project without any', async () => {
@@ -606,13 +606,13 @@ describe('translation runs', () => {
   it('masks the same placeholder text with one token', () => {
     const found = [
       {
-        syntax: 'braces',
+        syntax: 'x18n:braces',
         text: '{a}',
         name: 'a',
         range: { start: 0, end: 3 },
       },
       {
-        syntax: 'braces',
+        syntax: 'x18n:braces',
         text: '{a}',
         name: 'a',
         range: { start: 4, end: 7 },
@@ -652,6 +652,45 @@ describe('batch approval', () => {
       ['greeting', 'already-approved'],
       ['save', 'already-approved'],
     ])
+  })
+
+  it('matches legacy and prefixed translator ids when filtering machine approvals', async () => {
+    const legacy = await translated()
+    expect(legacy.planApprovals({ machine: 'x18n:fake' }).approved.map(a => a.key)).toEqual(['again', 'cancel', 'greeting', 'save'])
+    const { project } = await setup([
+      fake('x18n:ai', upper),
+    ])
+    await project.apply((await translate(project, {
+      to: ['de'],
+    })).result.plan)
+    expect(project.planApprovals({ machine: 'ai' }).approved.map(a => a.key)).toEqual(['again', 'cancel', 'greeting', 'save'])
+  })
+
+  it('lets an exact plugin translator id win over legacy matching', async () => {
+    const { project } = await setup([
+      fake('ai', upper),
+      fake('x18n:ai', upper),
+    ])
+    await project.apply((await translate(project, {
+      to: ['de'],
+    })).result.plan)
+    expect(project.planApprovals({ machine: 'x18n:ai' }).approved).toEqual([])
+    expect(project.planApprovals({ machine: 'ai' }).approved.map(a => a.key)).toEqual(['again', 'cancel', 'greeting', 'save'])
+  })
+
+  it('matches a legacy machine record by its prefixed translator id', async () => {
+    const { project, files } = await setup([
+      fake('x18n:ai', upper),
+    ])
+    await project.apply((await translate(project, {
+      to: ['de'],
+    })).result.plan)
+    const reviews = files.get('.x18n/reviews.yml')!
+    files.set('.x18n/reviews.yml', reviews.replaceAll('translator: x18n:ai', 'translator: ai'))
+    await project.update([
+      { type: 'change', path: '.x18n/reviews.yml' },
+    ])
+    expect(project.planApprovals({ machine: 'x18n:ai' }).approved.map(a => a.key)).toEqual(['again', 'cancel', 'greeting', 'save'])
   })
 
   it('needs a filter, and skips values that changed since the reviewer saw them', async () => {

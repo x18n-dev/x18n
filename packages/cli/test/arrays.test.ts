@@ -77,7 +77,7 @@ describe('x18n binary with arrays', { timeout: 30_000 }, () => {
 
   it('check reports the items nothing reads', async () => {
     const dir = await project(`t('list[0]')\n${used}`)
-    expect(codes(await x18n(dir, ['check', '--json']))).toEqual(['unused-key'])
+    expect(codes(await x18n(dir, ['check', '--json']))).toEqual(['x18n:unused-key'])
   })
 
   it('check keeps the items of an array that tm() reads when keys are literal', async () => {
@@ -171,7 +171,7 @@ describe('x18n binary with arrays', { timeout: 30_000 }, () => {
       list: ['', ''],
       n: 'N',
     })
-    expect(codes(await x18n(dir, ['check', '--json']))).toEqual(['empty-translation'])
+    expect(codes(await x18n(dir, ['check', '--json']))).toEqual(['x18n:empty-translation'])
     // Nothing left to delete: the emptied item keeps its place and stops being planned.
     expect((await x18n(dir, ['delete', '--unused'])).stdout).toContain('No unused keys')
   })
@@ -181,7 +181,7 @@ describe('x18n binary with arrays', { timeout: 30_000 }, () => {
       list: ['A', '', 'C'],
       n: 'N',
     })
-    expect(codes(await x18n(dir, ['check', '--json']))).toEqual(['empty-translation'])
+    expect(codes(await x18n(dir, ['check', '--json']))).toEqual(['x18n:empty-translation'])
   })
 
   it('check reports an empty item a subtree call reads', async () => {
@@ -189,7 +189,7 @@ describe('x18n binary with arrays', { timeout: 30_000 }, () => {
       list: ['A', '', 'C'],
       n: 'N',
     })
-    expect(codes(await x18n(dir, ['check', '--json']))).toEqual(['empty-translation'])
+    expect(codes(await x18n(dir, ['check', '--json']))).toEqual(['x18n:empty-translation'])
   })
 
   it('check reports an empty item that a call still reads', async () => {
@@ -197,7 +197,7 @@ describe('x18n binary with arrays', { timeout: 30_000 }, () => {
       list: ['A', '', 'C'],
       n: 'N',
     })
-    expect(codes(await x18n(dir, ['check', '--json']))).toEqual(['empty-translation', 'unused-key'])
+    expect(codes(await x18n(dir, ['check', '--json']))).toEqual(['x18n:empty-translation', 'x18n:unused-key'])
   })
 
   it('keeps the messages a subtree call reads when keys are literal', async () => {

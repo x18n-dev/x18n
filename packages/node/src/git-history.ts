@@ -558,7 +558,7 @@ export function gitHistory(): Plugin {
     }
   }
 
-  const provider: HistoryProvider = { id: 'git', load, watch }
+  const provider: HistoryProvider = { id: 'x18n:git', load, watch }
   return {
     name: 'x18n:git-history',
     runtime: 'node',

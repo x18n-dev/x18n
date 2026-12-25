@@ -455,7 +455,7 @@ Surveyed on 2026-12-16 from package source, types and documentation (evidence le
 | Default scope | The active build/runtime locale catalog; `$localize.locale` or the compile-time locale determines the message table. No namespace, fallback locale or component scope. |
 | Selection | `angular.json` `i18n.sourceLocale` and `i18n.locales` file mapping; template `i18n` attributes and `$localize` metadata; locale chosen at build or `$localize` runtime loading. |
 | Block syntax | None; `i18n` template attributes and `$localize` are markers, not custom blocks. |
-| Lookup order | Exact message id lookup in the active locale catalog; computed ids can match legacy ids. Missing `$localize` translations throw a missing-translation error; no nested key path or fallback namespace. |
+| Lookup order | Exact message id lookup in the active locale catalog; computed ids can match legacy ids. Missing `$localize` translations throw a x18n:missing-translation error; no nested key path or fallback namespace. |
 | Ownership | Each locale file owns its translation targets keyed by message id; the source message and its id identify the entry; dots in ids are literal. |
 | Static readability | `i18n` markup, `$localize` metadata and custom ids are readable; computed ids depend on Angular's message-id algorithm; the locale and translation file set come from `angular.json`. |
 | Write behavior | Writes update locale translation files and source extraction files; placeholder markup is preserved; no block insertion. |

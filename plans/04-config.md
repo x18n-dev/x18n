@@ -26,7 +26,7 @@ export default defineConfig({
   resources: [
     { pattern: 'src/locales/{locale}.json' }
   ],
-  checks: { 'unused-key': 'error' },
+  checks: { 'x18n:unused-key': 'error' },
 })
 ```
 

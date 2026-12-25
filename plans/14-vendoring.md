@@ -20,7 +20,7 @@ i18n-ally is MIT licensed (Copyright Lokalise Inc., Anthony Fu, think2011). x18n
 | `frameworks/*.ts` | `@x18n/builtins/presets` | Regexes become `regex` scanner config for parity; call specs for the `js` scanner are new. Refactor templates, derived key rules, `rewriteKeys`, scope rules, data transforms (Rails, chrome-ext). Fix `perferredKeystyle` typos while porting. Register `ruby-i18n-js` (never registered upstream). |
 | `frameworks/custom.ts` | YAML plugin format + migration | |
 | `utils/Regex.ts` (`handleRegexMatch`, `regexFindKeys`, `normalizeUsageMatchRegex`) | `regex` scanner | Replace `lastIndexOf` positioning with capture group indices (`d` flag). |
-| `core/Analyst.ts` usage report | core analysis + `unused-key` / `missing-key` checks | |
+| `core/Analyst.ts` usage report | core analysis + `x18n:unused-key` / `x18n:missing-key` checks | |
 | `core/Nodes.ts` linked messages | `vue-i18n` preset placeholder syntax and resolution | |
 | `extraction/rules/*`, `extraction/shouldExtract.ts`, `extraction/parseHardString.ts` | `@x18n/builtins/extractors` | On oxc and Vue compiler ASTs instead of Babel and htmlparser2. |
 | `core/Extract.ts` `generateKeyFromText` | key generation in extraction | |

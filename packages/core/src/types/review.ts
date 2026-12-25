@@ -63,6 +63,7 @@ export interface MachineRecord {
 
 /** Reads and writes the review file (`review.file`). Core does the I/O and puts writes into edit plans. */
 export interface ReviewStore {
+  /** Unique within its kind. Built-in stores use the `x18n:` prefix. */
   readonly id: string
   /** Throws on invalid content; core reports it as a coded error. */
   readonly parse: (text: string) => ReviewData

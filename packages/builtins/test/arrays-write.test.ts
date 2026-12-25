@@ -407,7 +407,7 @@ describe.each(modes)('arrays, files %s', (_name, base) => {
 })
 
 /**
- * The fix that a `missing-key` diagnostic carries. An editor applies it with `project.plan(fix.ops)` (a quick fix), and
+ * The fix that a `x18n:missing-key` diagnostic carries. An editor applies it with `project.plan(fix.ops)` (a quick fix), and
  * `x18n check --fix` with `project.planFixes`. It sets the key with `replace: false`, which is another branch than a plain set.
  */
 describe.each(modes)('the missing-key fix on an array, files %s', (_name, base) => {
@@ -421,7 +421,7 @@ describe.each(modes)('the missing-key fix on an array, files %s', (_name, base) 
   })
 
   const missingKeys = ({ project }: Opened): ReturnType<Opened['project']['analyze']>['diagnostics'] =>
-    project.analyze().diagnostics.filter(d => d.code === 'missing-key')
+    project.analyze().diagnostics.filter(d => d.code === 'x18n:missing-key')
 
   async function quickFix(opened: Opened): Promise<readonly string[]> {
     const warnings: string[] = []

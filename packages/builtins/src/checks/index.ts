@@ -67,7 +67,7 @@ function usageFile(usage: Pick<Usage, 'layer' | 'file'>): string | undefined {
 }
 
 export const missingKey: Check = {
-  id: 'missing-key',
+  id: prefixedCheckIds.missingKey,
   defaultSeverity: 'error',
   description: 'A usage whose key is not defined in the source locale.',
   * run(ctx) {
@@ -106,7 +106,7 @@ export const missingKey: Check = {
 }
 
 export const missingTranslation: Check = {
-  id: 'missing-translation',
+  id: prefixedCheckIds.missingTranslation,
   defaultSeverity: 'warning',
   description: 'A source-locale key that target locales lack, or a plural form their language needs. One diagnostic per key, at the source entry.',
   * run(ctx) {
@@ -184,7 +184,7 @@ function changed(change: MessageChange): string {
 }
 
 export const staleTranslation: Check = {
-  id: 'stale-translation',
+  id: prefixedCheckIds.staleTranslation,
   defaultSeverity: 'warning',
   description: 'A translation that last changed before its source message, by the history providers (git).',
   * run(ctx) {
@@ -230,7 +230,7 @@ export const staleTranslation: Check = {
 }
 
 export const reviewChangesRequested: Check = {
-  id: 'review-changes-requested',
+  id: prefixedCheckIds.reviewChangesRequested,
   defaultSeverity: 'info',
   description: 'A message with an open "request change" review.',
   * run(ctx) {
@@ -264,7 +264,7 @@ export const reviewChangesRequested: Check = {
 }
 
 export const emptyTranslation: Check = {
-  id: 'empty-translation',
+  id: prefixedCheckIds.emptyTranslation,
   incremental: true,
   defaultSeverity: 'warning',
   description: 'A message with an empty string value.',
@@ -291,7 +291,7 @@ export const emptyTranslation: Check = {
 }
 
 export const redundantTranslation: Check = {
-  id: 'redundant-translation',
+  id: prefixedCheckIds.redundantTranslation,
   incremental: true,
   defaultSeverity: 'warning',
   description: 'A message in a locale with a fallback that equals the message it falls back to, so it can be removed.',
@@ -394,7 +394,7 @@ function duplicateDiagnostics(
 }
 
 export const keyConflict: Check = {
-  id: 'key-conflict',
+  id: prefixedCheckIds.keyConflict,
   defaultSeverity: 'error',
   description: 'A key that is both a leaf and a parent, or is duplicated across files of one locale.',
   * run(ctx) {
@@ -431,7 +431,7 @@ export const keyConflict: Check = {
 }
 
 export const localeCodeConflict: Check = {
-  id: 'locale-code-conflict',
+  id: prefixedCheckIds.localeCodeConflict,
   defaultSeverity: 'warning',
   description: 'Locale codes that differ only in spelling, such as zh_CN and zh-CN.',
   * run(ctx) {
@@ -512,7 +512,7 @@ export const requiredLocales: Check = {
 }
 
 export const unusedKey: Check = {
-  id: 'unused-key',
+  id: prefixedCheckIds.unusedKey,
   defaultSeverity: 'warning',
   description: 'A key with no usage, after keysInUse, derived keys and dynamic prefixes.',
   * run(ctx) {
@@ -599,7 +599,7 @@ function* placeholderConflicts(ctx: CheckContext, key: KeyString, file: string |
 }
 
 export const placeholderMismatch: Check = {
-  id: 'placeholder-mismatch',
+  id: prefixedCheckIds.placeholderMismatch,
   incremental: true,
   defaultSeverity: 'error',
   description: 'Target value placeholders differ from the source value.',
@@ -613,7 +613,7 @@ export const placeholderMismatch: Check = {
 
 /** After the interpolation check of i18next-cli (MIT), src/linter.ts: https://github.com/i18next/i18next-cli */
 export const paramMismatch: Check = {
-  id: 'param-mismatch',
+  id: prefixedCheckIds.paramMismatch,
   incremental: true,
   defaultSeverity: 'warning',
   description: 'A translate call whose params differ from the placeholders of the source message.',
@@ -714,7 +714,7 @@ function linkedSyntaxDiagnostics(
   const out: DiagnosticInput[] = []
   let layer: CheckLayer | undefined
   for (const placeholder of ctx.placeholders(value)) {
-    if (placeholder.syntax !== 'linked')
+    if (placeholder.syntax !== 'x18n:linked')
       continue
     layer ??= getFiles().get(message.resource) ?? emptyLayer
     if (!keyExistsIn(ctx, cache, layer.file)(placeholder.name)) {
@@ -730,12 +730,12 @@ function linkedSyntaxDiagnostics(
 }
 
 export const invalidSyntax: Check = {
-  id: 'invalid-syntax',
+  id: prefixedCheckIds.invalidSyntax,
   defaultSeverity: 'error',
   description: 'Message syntax errors (ICU, linked messages, nesting).',
   * run(ctx) {
     const hasValidators = ctx.placeholderSyntaxes.some(syntax => syntax.validate !== undefined)
-    const hasLinked = ctx.placeholderSyntaxes.some(syntax => syntax.id === 'linked')
+    const hasLinked = ctx.placeholderSyntaxes.some(syntax => syntax.id === 'x18n:linked')
     if (!hasValidators && !hasLinked)
       return
     const cache = new Map<string | undefined, (key: string) => boolean>()
@@ -767,7 +767,7 @@ export const invalidSyntax: Check = {
 }
 
 export const dynamicKey: Check = {
-  id: 'dynamic-key',
+  id: prefixedCheckIds.dynamicKey,
   incremental: true,
   defaultSeverity: 'off',
   description: 'A fully dynamic key that no check can follow.',
@@ -802,7 +802,7 @@ function staysTheSame(value: string, placeholders: readonly Placeholder[], terms
 }
 
 export const identicalToSource: Check = {
-  id: 'identical-to-source',
+  id: prefixedCheckIds.identicalToSource,
   incremental: true,
   defaultSeverity: 'info',
   description: 'A target value that equals the source value, except values that stay the same in every language.',
@@ -846,7 +846,7 @@ const caseRules: Readonly<Record<string, RegExp>> = {
 }
 
 export const keyStyle: Check = {
-  id: 'key-style',
+  id: prefixedCheckIds.keyStyle,
   incremental: true,
   defaultSeverity: 'off',
   description: 'A key that does not match a naming rule (options: case, pattern).',
@@ -892,11 +892,11 @@ export const keyStyle: Check = {
 }
 
 export const hardString: Check = {
-  id: 'hard-string',
+  id: prefixedCheckIds.hardString,
   defaultSeverity: 'info',
   description: 'A hard-coded string that should probably be a message. On with `extract.autoDetect`.',
   * run(ctx) {
-    if (!ctx.config.extract.autoDetect && ctx.config.checks['hard-string'] === undefined)
+    if (!ctx.config.extract.autoDetect && ctx.config.checks['x18n:hard-string'] === undefined)
       return
     for (const hard of extractableHardStrings(ctx.config.extract, ctx.hardStrings(), ctx.text)) {
       yield {
@@ -1068,7 +1068,7 @@ function readLoweredTarget(
 }
 
 export const glossary: Check = {
-  id: 'glossary',
+  id: prefixedCheckIds.glossary,
   incremental: true,
   defaultSeverity: 'warning',
   description: 'A glossary term translated differently from the glossary.',

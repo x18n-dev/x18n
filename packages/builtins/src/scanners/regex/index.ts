@@ -1,5 +1,6 @@
 // Adapted from i18n-ally (MIT), src/utils/Regex.ts
 import type { Plugin, RegexScannerSpec, Scanner, UsageCandidate } from '@x18n/core'
+import { bareId } from '../../shared/ids'
 import { commentRanges, maskRanges } from '../shared/comments'
 
 /** The key part of i18n-ally `usageMatchRegex` patterns. */
@@ -34,7 +35,7 @@ export function scanWithRegex(text: string, regexes: readonly RegExp[]): UsageCa
 }
 
 /** The `regex` scanner over `usage.regex` specs, plus extra specs given here (YAML plugins). */
-export function regex(specs: readonly RegexScannerSpec[] = [], id = 'regex'): Plugin {
+export function regex(specs: readonly RegexScannerSpec[] = [], id = 'x18n:regex'): Plugin {
   const cache = new Map<string, RegExp[]>()
   const regexesFor = (extension: string, all: readonly RegexScannerSpec[]): RegExp[] => {
     const key = `${extension}\0${all.length}`
@@ -70,7 +71,7 @@ export function regex(specs: readonly RegexScannerSpec[] = [], id = 'regex'): Pl
     },
   }
   return {
-    name: `x18n:scanner-${id}`,
+    name: `x18n:scanner-${bareId(id)}`,
     configResolved(config) {
       extensions = [
         ...new Set([

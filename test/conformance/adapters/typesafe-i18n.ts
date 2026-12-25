@@ -32,7 +32,7 @@ export const typesafeI18nAdapter: RuntimeAdapter = {
   packageName: 'typesafe-i18n',
   preset: 'typesafe-i18n',
   version: packageVersion('typesafe-i18n'),
-  placeholderSyntaxIds: ['typed-braces'],
+  placeholderSyntaxIds: ['x18n:typed-braces'],
   supportsLocaleFallback: false,
   supportsSyntaxValidation: false,
   supportsPluralCategories: false,

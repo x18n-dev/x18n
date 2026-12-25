@@ -102,7 +102,7 @@ function indentOf(text: string): number {
 
 export function yaml(): Plugin {
   const format: Format = {
-    id: 'yaml',
+    id: 'x18n:yaml',
     extensions: ['yml', 'yaml'],
     parse(text, ctx) {
       const doc = parse(text, ctx.path)

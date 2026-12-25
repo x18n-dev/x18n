@@ -1,5 +1,5 @@
 ---
-title: 'missing-translation'
+title: 'x18n:missing-translation'
 description: 'A source-locale key that target locales lack, or a plural form their language needs. One diagnostic per key, at the source entry.'
 ---
 
@@ -9,7 +9,7 @@ A source-locale key that target locales lack, or a plural form their language ne
 
 The check is on by default, with the severity `warning`.
 
-The check reports one diagnostic per key, at the entry in the source locale, and lists the locales that lack the key. An empty string is not missing: the `empty-translation` check reports it.
+The check reports one diagnostic per key, at the entry in the source locale, and lists the locales that lack the key. An empty string is not missing: the `x18n:empty-translation` check reports it.
 
 ## Configure
 
@@ -20,12 +20,12 @@ import { defineConfig } from '@x18n/core'
 
 export default defineConfig({
   checks: {
-    'missing-translation': 'off',
+    'x18n:missing-translation': 'off',
   },
 })
 ```
 
-`x18n check --only missing-translation` runs this check alone. `x18n check --skip missing-translation` skips it for one run.
+`x18n check --only x18n:missing-translation` runs this check alone. `x18n check --skip x18n:missing-translation` skips it for one run.
 
 ## Source
 

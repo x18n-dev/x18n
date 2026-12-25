@@ -45,7 +45,7 @@ function scopesOf(template: string): Scope[] {
 }
 
 const scanner: Scanner = {
-  id: 'transloco-prefix',
+  id: 'x18n:transloco-prefix',
   extensions: ['html', 'ts'],
   scan(file) {
     if (file.extension === 'html') {

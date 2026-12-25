@@ -32,7 +32,7 @@ function component(script: string): string {
 }
 
 function missing(project: Project): string[] {
-  return project.analyze().diagnostics.filter(d => d.code === 'missing-key').map(d => d.message)
+  return project.analyze().diagnostics.filter(d => d.code === 'x18n:missing-key').map(d => d.message)
 }
 
 describe('vue-i18n bracket paths in code', () => {

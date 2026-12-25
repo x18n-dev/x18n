@@ -37,7 +37,7 @@ export const polyglotAdapter: RuntimeAdapter = {
   packageName: 'node-polyglot',
   preset: 'polyglot',
   version: packageVersion('node-polyglot'),
-  placeholderSyntaxIds: ['percent-braces'],
+  placeholderSyntaxIds: ['x18n:percent-braces'],
   supportsLocaleFallback: false,
   supportsSyntaxValidation: false,
   supportsPluralCategories: false,

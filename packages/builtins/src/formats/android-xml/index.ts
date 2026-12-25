@@ -350,7 +350,7 @@ export function androidXml(): Plugin {
     name: 'x18n:format-android-xml',
     formats: [
       {
-        id: 'android-xml',
+        id: 'x18n:android-xml',
         flatKeys: true,
         extensions: ['xml'],
         parse(text) {

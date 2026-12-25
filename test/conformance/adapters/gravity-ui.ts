@@ -78,7 +78,7 @@ export const gravityUiAdapter: RuntimeAdapter = {
   packageName: '@gravity-ui/i18n',
   preset: 'gravity-ui-i18n',
   version: packageVersion('@gravity-ui/i18n'),
-  placeholderSyntaxIds: ['double-braces'],
+  placeholderSyntaxIds: ['x18n:double-braces'],
   supportsLocaleFallback: true,
   supportsSyntaxValidation: false,
   supportsPluralCategories: false,

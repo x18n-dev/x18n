@@ -23,7 +23,7 @@ Find hard-coded user-facing strings in source code and turn them into keys. Port
 ## Surfaces
 
 - CLI: `x18n extract src/**/*.vue --list --json` gives candidates and proposed keys. `--plan out.json` writes the plan to a file; an agent or a human edits keys and templates; `x18n extract --apply out.json` applies it. Without flags in a TTY, an interactive review per string.
-- LSP: diagnostics (`hard-string` check, off by default, on with `extract.autoDetect`), code actions "Extract to key", "Extract all in file", "Ignore".
+- LSP: diagnostics (`x18n:hard-string` check, off by default, on with `extract.autoDetect`), code actions "Extract to key", "Extract all in file", "Ignore".
 - UI: `/extract` page with the same plan editing.
 - MCP: `x18n_extract_plan`, `x18n_extract_apply`.
 
