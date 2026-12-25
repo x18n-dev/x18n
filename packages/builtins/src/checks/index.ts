@@ -105,67 +105,136 @@ export const missingKey: Check = {
   },
 }
 
-type MessageLayers = ReadonlyMap<string, ReadonlyMap<KeyString, Message>>
+type KeyLayers = ReadonlyMap<KeyString, string | string[]>
 
-function layerIdOf(resource: Resource): string | undefined {
-  if (resource.layer !== 'file')
-    return ''
-  const hosts = resource.hosts ?? (resource.file === undefined
-    ? []
-    : [resource.file])
-  return hosts.length === 0
-    ? undefined
-    : `file:${[...hosts].sort().join('\u0000')}`
+interface LayerIndex {
+  readonly hosts: ReadonlyMap<string, readonly string[]>
+  readonly resources: ReadonlyMap<Resource['id'], string>
+  readonly keys: KeyLayers
 }
 
-/** The messages of each message layer in one locale: the shared layer under `''`, then each file layer host set. */
-function messageLayers(ctx: CheckContext, resourceById: ReadonlyMap<Resource['id'], Resource>, locale: LocaleCode): Map<string, Map<KeyString, Message>> {
-  const layers = new Map<string, Map<KeyString, Message>>()
-  for (const message of ctx.messages(locale)) {
-    const resource = resourceById.get(message.resource)
-    if (!resource)
-      continue
-    const id = layerIdOf(resource)
-    if (id === undefined)
-      continue
-    let keys = layers.get(id)
-    if (!keys) {
-      keys = new Map()
-      layers.set(id, keys)
-    }
-    if (!keys.has(message.key))
-      keys.set(message.key, message)
+interface LayerMessages {
+  readonly layers: ReadonlyMap<string, ReadonlyMap<KeyString, Message>>
+  readonly sources: Map<string, Message | null>
+  readonly owners: Map<KeyString, string[]>
+}
+
+function markKeyLayer(keys: Map<KeyString, string | string[]>, key: KeyString, layerId: string): void {
+  const previous = keys.get(key)
+  if (previous === undefined) {
+    keys.set(key, layerId)
+    return
   }
-  return layers
+  if (typeof previous === 'string') {
+    if (previous !== layerId)
+      keys.set(key, [previous, layerId])
+    return
+  }
+  if (!previous.includes(layerId))
+    previous.push(layerId)
 }
 
-function chainHasMessage(layersAt: (locale: LocaleCode) => MessageLayers, layerId: string, key: KeyString, locale: LocaleCode, fallbacks: readonly LocaleCode[]): boolean {
-  for (const at of [
+/** Every file layer host set and the layers that hold a key, without reading message values. */
+function buildLayerIndex(ctx: CheckContext): LayerIndex {
+  const hosts = new Map<string, readonly string[]>()
+  const resources = new Map<Resource['id'], string>()
+  for (const resource of ctx.resources) {
+    if (resource.layer !== 'file')
+      continue
+    const list = [
+      ...(resource.hosts ?? (resource.file === undefined
+        ? []
+        : [resource.file])),
+    ].sort()
+    if (list.length === 0)
+      continue
+    const id = `file:${list.join('\u0000')}`
+    hosts.set(id, list)
+    resources.set(resource.id, id)
+  }
+  const keys = new Map<KeyString, string | string[]>()
+  for (const key of ctx.keys())
+    markKeyLayer(keys, key, '')
+  const keysByHost = new Map<string, readonly KeyString[]>()
+  for (const [id, list] of hosts) {
+    const host = list[0]!
+    let found = keysByHost.get(host)
+    if (!found) {
+      found = ctx.keysOf(host)
+      keysByHost.set(host, found)
+    }
+    for (const key of found)
+      markKeyLayer(keys, key, id)
+  }
+  return {
+    hosts,
+    resources,
+    keys,
+  }
+}
+
+function layersOfKey(index: LayerIndex, key: KeyString): readonly string[] {
+  const value = index.keys.get(key)
+  return value === undefined
+    ? []
+    : typeof value === 'string'
+      ? [value]
+      : value
+}
+
+function sourceMessageOf(ctx: CheckContext, index: LayerIndex, messages: LayerMessages, layerId: string, key: KeyString): Message | undefined {
+  const cacheKey = `${layerId}\u0000${key}`
+  const cached = messages.sources.get(cacheKey)
+  if (cached !== undefined)
+    return cached ?? undefined
+  let message: Message | undefined
+  if (layerId === '') {
+    message = ctx.duplicates(key, ctx.sourceLocale)[0]
+  }
+  else {
+    const host = index.hosts.get(layerId)?.[0]
+    if (host !== undefined)
+      message = ctx.duplicates(key, ctx.sourceLocale, host).find(item => index.resources.get(item.resource) === layerId)
+  }
+  messages.sources.set(cacheKey, message ?? null)
+  return message
+}
+
+function ownersOfKey(ctx: CheckContext, index: LayerIndex, messages: LayerMessages, key: KeyString): readonly string[] {
+  const cached = messages.owners.get(key)
+  if (cached)
+    return cached
+  const owners: string[] = []
+  for (const layerId of layersOfKey(index, key)) {
+    if (sourceMessageOf(ctx, index, messages, layerId, key))
+      owners.push(layerId)
+  }
+  messages.owners.set(key, owners)
+  return owners
+}
+
+/** Whether a layer resolves a key in the locale: its own host set first, then the shared layer, each through locale fallbacks. */
+function layerHasMessage(ctx: CheckContext, layerId: string, index: LayerIndex, key: KeyString, locale: LocaleCode): boolean {
+  if (layerId === '')
+    return ctx.resolves(key, locale)
+  const host = index.hosts.get(layerId)?.[0]
+  if (host === undefined)
+    return false
+  const chain = [
     locale,
-    ...fallbacks,
-  ]) {
-    const message = layersAt(at).get(layerId)?.get(key)
+    ...ctx.fallbacks(locale),
+  ]
+  for (const at of chain) {
+    const message = ctx.duplicates(key, at, host).find(item => index.resources.get(item.resource) === layerId)
+    if (message && (at === locale || (message.value !== undefined && message.value !== '')))
+      return true
+  }
+  for (const at of chain) {
+    const message = ctx.duplicates(key, at)[0]
     if (message && (at === locale || (message.value !== undefined && message.value !== '')))
       return true
   }
   return false
-}
-
-function messageLayersAt(ctx: CheckContext, cache: Map<LocaleCode, Map<string, Map<KeyString, Message>>>, resourceById: ReadonlyMap<Resource['id'], Resource>, locale: LocaleCode): MessageLayers {
-  let found = cache.get(locale)
-  if (!found) {
-    found = messageLayers(ctx, resourceById, locale)
-    cache.set(locale, found)
-  }
-  return found
-}
-
-/** A file layer resolves through its own host set first, then the shared layer, each through the locale fallback chain. */
-function fileLayerHas(ctx: CheckContext, cache: Map<LocaleCode, Map<string, Map<KeyString, Message>>>, resourceById: ReadonlyMap<Resource['id'], Resource>, layerId: string, key: KeyString, locale: LocaleCode): boolean {
-  const layersAt = (at: LocaleCode): MessageLayers => messageLayersAt(ctx, cache, resourceById, at)
-  const fallbacks = ctx.fallbacks(locale)
-  return chainHasMessage(layersAt, layerId, key, locale, fallbacks)
-    || chainHasMessage(layersAt, '', key, locale, fallbacks)
 }
 
 /** The keys a locale needs from one layer: the layer's source keys plus the plural forms of its derived keys. */
@@ -211,11 +280,96 @@ function layerMissingKeys(ctx: CheckContext, sourceKeys: readonly KeyString[], l
   return missing
 }
 
-function missingLayerDiagnostic(ctx: CheckContext, files: ReadonlyMap<string, CheckLayer>, sourceMessages: ReadonlyMap<KeyString, Message>, key: KeyString, locales: readonly LocaleCode[]): DiagnosticInput {
-  const other = ctx.formOf(key)?.keyOf('other')
-  const source = sourceMessages.get(key) ?? (other === undefined
-    ? undefined
-    : sourceMessages.get(other))
+function buildLayerMessages(ctx: CheckContext, index: LayerIndex): LayerMessages {
+  const layers = new Map<string, Map<KeyString, Message>>()
+  const messages: LayerMessages = {
+    layers,
+    sources: new Map(),
+    owners: new Map(),
+  }
+  for (const key of index.keys.keys()) {
+    if (ctx.removed(key))
+      continue
+    for (const layerId of layersOfKey(index, key)) {
+      const message = sourceMessageOf(ctx, index, messages, layerId, key)
+      if (!message)
+        continue
+      let source = layers.get(layerId)
+      if (!source) {
+        source = new Map()
+        layers.set(layerId, source)
+      }
+      if (!source.has(key))
+        source.set(key, message)
+    }
+  }
+  return messages
+}
+
+function addMissing(byLayer: Map<string, Map<KeyString, LocaleCode[]>>, layerId: string, key: KeyString, locale: LocaleCode): void {
+  let keys = byLayer.get(layerId)
+  if (!keys) {
+    keys = new Map()
+    byLayer.set(layerId, keys)
+  }
+  let locales = keys.get(key)
+  if (!locales) {
+    locales = []
+    keys.set(key, locales)
+  }
+  if (!locales.includes(locale))
+    locales.push(locale)
+}
+
+function coverageMissing(ctx: CheckContext, targets: readonly LocaleCode[]): { readonly sets: ReadonlyMap<LocaleCode, ReadonlySet<KeyString>>, readonly aggregate: ReadonlyMap<KeyString, readonly LocaleCode[]> } {
+  const sets = new Map<LocaleCode, Set<KeyString>>()
+  const aggregate = new Map<KeyString, LocaleCode[]>()
+  for (const coverage of ctx.coverage()) {
+    if (!targets.includes(coverage.locale))
+      continue
+    sets.set(coverage.locale, new Set(coverage.missing))
+    for (const key of coverage.missing) {
+      let locales = aggregate.get(key)
+      if (!locales) {
+        locales = []
+        aggregate.set(key, locales)
+      }
+      locales.push(coverage.locale)
+    }
+  }
+  return {
+    sets,
+    aggregate,
+  }
+}
+
+/** Keys missing per layer: coverage settles single-layer keys; overlapping keys ask each layer. */
+function missingFromCoverage(ctx: CheckContext, index: LayerIndex, messages: LayerMessages, targets: readonly LocaleCode[], layerHas: (layerId: string, key: KeyString, locale: LocaleCode) => boolean): Map<string, Map<KeyString, LocaleCode[]>> {
+  const byLayer = new Map<string, Map<KeyString, LocaleCode[]>>()
+  const { sets, aggregate } = coverageMissing(ctx, targets)
+  for (const [key, locales] of aggregate) {
+    for (const layerId of ownersOfKey(ctx, index, messages, key)) {
+      for (const locale of locales)
+        addMissing(byLayer, layerId, key, locale)
+    }
+  }
+  for (const [key, value] of index.keys) {
+    if (typeof value === 'string')
+      continue
+    const owners = ownersOfKey(ctx, index, messages, key)
+    for (const locale of targets) {
+      if (sets.get(locale)?.has(key))
+        continue
+      for (const layerId of owners) {
+        if (!layerHas(layerId, key, locale))
+          addMissing(byLayer, layerId, key, locale)
+      }
+    }
+  }
+  return byLayer
+}
+
+function missingLayerDiagnostic(ctx: CheckContext, files: ReadonlyMap<string, CheckLayer>, source: Message | undefined, key: KeyString, locales: readonly LocaleCode[]): DiagnosticInput {
   // A message of a component's own block stays in that file, in a block the plan inserts when it is missing.
   const fields = source === undefined
     ? emptyLayer
@@ -269,31 +423,36 @@ export const missingTranslation: Check = {
     if (targets.length === 0)
       return
     const files = filesOf(ctx)
-    const resourceById = new Map(ctx.resources.map(resource => [resource.id, resource]))
-    const cache = new Map<LocaleCode, Map<string, Map<KeyString, Message>>>()
-    const has = (layerId: string, key: KeyString, locale: LocaleCode): boolean => layerId === ''
-      ? ctx.resolves(key, locale)
-      : fileLayerHas(ctx, cache, resourceById, layerId, key, locale)
-    const hasDerived = ctx.config.usage.derivedKeys.length > 0
-    const sourceLayers = new Map<string, Map<KeyString, Message>>()
-    for (const [layerId, messages] of messageLayers(ctx, resourceById, ctx.sourceLocale)) {
-      const source = new Map<KeyString, Message>()
-      for (const [key, message] of messages) {
-        if (!ctx.removed(key))
-          source.set(key, message)
-      }
-      if (source.size > 0)
-        sourceLayers.set(layerId, source)
+    const index = buildLayerIndex(ctx)
+    const messages: LayerMessages = {
+      layers: new Map(),
+      sources: new Map(),
+      owners: new Map(),
     }
-    const ordered = [
-      ...sourceLayers.entries(),
-    ].sort(([a], [b]) => a.localeCompare(b))
-    for (const [layerId, source] of ordered) {
-      const sourceKeys = [
-        ...source.keys(),
-      ].sort()
-      for (const [key, locales] of layerMissingKeys(ctx, sourceKeys, layerId, targets, hasDerived, has))
-        yield missingLayerDiagnostic(ctx, files, source, key, locales)
+    const has = (layerId: string, key: KeyString, locale: LocaleCode): boolean => layerHasMessage(ctx, layerId, index, key, locale)
+    if (ctx.config.usage.derivedKeys.length > 0) {
+      const layers = buildLayerMessages(ctx, index)
+      for (const [layerId, source] of [
+        ...layers.layers.entries(),
+      ].sort(([a], [b]) => a.localeCompare(b))) {
+        const sourceKeys = [
+          ...source.keys(),
+        ].sort()
+        for (const [key, locales] of layerMissingKeys(ctx, sourceKeys, layerId, targets, true, has)) {
+          const other = ctx.formOf(key)?.keyOf('other')
+          const message = source.get(key) ?? (other === undefined
+            ? undefined
+            : source.get(other))
+          yield missingLayerDiagnostic(ctx, files, message, key, locales)
+        }
+      }
+      return
+    }
+    for (const [layerId, missing] of missingFromCoverage(ctx, index, messages, targets, has)) {
+      for (const key of [
+        ...missing.keys(),
+      ].sort())
+        yield missingLayerDiagnostic(ctx, files, sourceMessageOf(ctx, index, messages, layerId, key), key, missing.get(key)!)
     }
   },
 }
