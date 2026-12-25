@@ -3,7 +3,8 @@
   "include": [
     "*.ts",
     "test",
-    "scripts"
+    "scripts",
+    "docs/scripts"
   ],
   "exclude": [
     "test/fixtures"
