@@ -51,11 +51,15 @@ if (!/^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(tag))
 if (git(['tag', '--list', tag]))
   fail(`tag ${tag} already exists`)
 
+const stable = !tag.includes('-')
 let previous: string
 try {
   previous = git([
     'describe',
     '--tags',
+    ...(stable
+      ? ['--exclude=*-*']
+      : []),
     '--abbrev=0',
     'HEAD',
   ])

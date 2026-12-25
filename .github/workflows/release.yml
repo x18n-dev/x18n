@@ -24,6 +24,20 @@ jobs:
             const label = prerelease
               ? 'release-gate-prerelease'
               : 'release-gate'
+            try {
+              await github.rest.issues.getLabel({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                name: label,
+              })
+            }
+            catch (error) {
+              if (error.status === 404) {
+                core.setFailed(`Missing label "${label}"`)
+                return
+              }
+              throw error
+            }
             const issues = await github.paginate(
               github.rest.issues.listForRepo,
               {
@@ -101,7 +115,15 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          prev=$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^")
+          case "$GITHUB_REF_NAME" in
+            *-*)
+              prev=$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^")
+              ;;
+            *)
+              prev=$(git describe --tags --exclude='*-*' \
+                --abbrev=0 "$GITHUB_REF_NAME^")
+              ;;
+          esac
           custom=".github/release-notes/${GITHUB_REF_NAME}.md"
           if [ -f "$custom" ]; then
             cp "$custom" notes.md
@@ -169,8 +191,8 @@ jobs:
 
   # Opens a pull request on zed-industries/extensions that points the Zed registry at this tag.
   # The registry builds the extension from `packages/zed` itself. Skipped when nothing in
-  # `packages/zed` changed since the previous tag apart from the version bump, since the
-  # extension installs the latest `@x18n/lsp` on its own.
+  # `packages/zed` changed since the previous stable release apart from the
+  # version bump. The extension installs the latest `@x18n/lsp` on its own.
   zed:
     if: ${{ !contains(github.ref_name, '-') }}
     needs: [gate, release]
@@ -183,7 +205,8 @@ jobs:
       - name: Check for Zed extension changes
         id: changes
         run: |
-          prev=$(git describe --tags --abbrev=0 "$GITHUB_REF_NAME^" 2>/dev/null || true)
+          prev=$(git describe --tags --exclude='*-*' \
+            --abbrev=0 "$GITHUB_REF_NAME^" 2>/dev/null || true)
           if [ -n "$prev" ] && git diff --quiet "$prev" HEAD -- packages/zed ':!packages/zed/extension.toml'; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
