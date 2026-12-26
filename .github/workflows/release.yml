@@ -7,9 +7,10 @@ on:
 
 jobs:
   # Finds open issues with the tag's gate label (`release-gate` for stable tags,
-  # `release-gate-prerelease` for prerelease tags) by label, not by number, and
-  # fails while any task item in their body is unchecked. Close the issue, or
-  # check every item, to let a release through.
+  # `release-gate-prerelease` for prerelease tags) and a milestone for the tag's
+  # `major.minor` line, by label, not by number, and fails while any task item
+  # in their body is unchecked. An issue without a milestone applies to every
+  # line. Close the issue, or check every item, to let a release through.
   gate:
     runs-on: ubuntu-latest
     permissions:
@@ -24,6 +25,11 @@ jobs:
             const label = prerelease
               ? 'release-gate-prerelease'
               : 'release-gate'
+            const line = tag
+              .replace(/^v/, '')
+              .split('.')
+              .slice(0, 2)
+              .join('.')
             try {
               await github.rest.issues.getLabel({
                 owner: context.repo.owner,
@@ -48,9 +54,16 @@ jobs:
                 per_page: 100,
               },
             )
-            const open = issues.filter(issue => !issue.pull_request)
+            const open = issues.filter((issue) => {
+              if (issue.pull_request)
+                return false
+              const milestone = issue.milestone?.title ?? ''
+              return !milestone
+                || milestone === line
+                || milestone.startsWith(`${line}.`)
+            })
             if (!open.length) {
-              core.info(`No open issue labeled "${label}".`)
+              core.info(`No open issue labeled "${label}" for ${line}.`)
               return
             }
 
@@ -87,7 +100,7 @@ jobs:
               const count = open.length
               core.info(
                 `All items checked in ${count} open issue(s) `
-                + `labeled "${label}".`,
+                + `labeled "${label}" for ${line}.`,
               )
             }
 
