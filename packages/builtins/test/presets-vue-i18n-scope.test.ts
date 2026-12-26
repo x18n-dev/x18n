@@ -1203,7 +1203,7 @@ describe('vue-i18n template key attributes', () => {
     })
     const usage = usageOf(project, 'src/components/Banner.vue', 'sale')
     expect([usage.layer, usage.file]).toEqual(['file', 'src/components/Banner.vue'])
-    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:missing-key' || d.code === 'x18n:unused-key')).toEqual([])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'missing-key' || d.code === 'unused-key')).toEqual([])
   })
 
   it('reads a bound keypath expression through the component own local composer', async () => {
@@ -1217,7 +1217,7 @@ describe('vue-i18n template key attributes', () => {
       }),
     })
     expect(project.usages().filter(m => m.usage.path === 'src/components/Banner.vue' && m.usage.layer === 'file').map(m => m.usage.key)).toEqual(['sale', 'other'])
-    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:missing-key' || d.code === 'x18n:unused-key')).toEqual([])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'missing-key' || d.code === 'unused-key')).toEqual([])
   })
 
   it('keeps a scope="global" keypath on the shared layer', async () => {
@@ -1232,7 +1232,7 @@ describe('vue-i18n template key attributes', () => {
     })
     const usage = usageOf(project, 'src/components/Banner.vue', 'sale')
     expect([usage.layer, usage.file]).toEqual(['global', undefined])
-    expect(project.analyze().diagnostics.some(d => d.code === 'x18n:missing-key' && d.key === 'sale')).toBe(true)
+    expect(project.analyze().diagnostics.some(d => d.code === 'missing-key' && d.key === 'sale')).toBe(true)
   })
 
   it('reads a keypath through the nearest parent local composer', async () => {
@@ -1250,7 +1250,7 @@ describe('vue-i18n template key attributes', () => {
     })
     const usage = usageOf(project, 'src/Child.vue', 'local')
     expect([usage.layer, usage.file]).toEqual(['file', 'src/Parent.vue'])
-    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:missing-key' || d.code === 'x18n:unused-key')).toEqual([])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'missing-key' || d.code === 'unused-key')).toEqual([])
   })
 
   it('re-resolves a keypath when its parent gains a local composer', async () => {
@@ -1288,7 +1288,7 @@ describe('vue-i18n template key attributes', () => {
     })
     const usage = usageOf(project, 'src/components/Banner.vue', 'sale')
     expect([usage.layer, usage.file]).toEqual(['file', 'src/components/Banner.vue'])
-    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:missing-key' || d.code === 'x18n:unused-key')).toEqual([])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'missing-key' || d.code === 'unused-key')).toEqual([])
   })
 
   it('keeps a v-bind object keypath on the shared layer conservatively', async () => {

@@ -363,7 +363,7 @@ const { t } = useI18n({ useScope: 'local' })
       ],
     })
     await project.loadHistory()
-    const stale = () => project.analyze().diagnostics.filter(d => d.code === 'x18n:stale-translation').map(d => [d.key, d.locale, d.file])
+    const stale = () => project.analyze().diagnostics.filter(d => d.code === 'stale-translation').map(d => [d.key, d.locale, d.file])
     expect(stale()).toEqual([
       ['title', 'de', 'src/components/Banner.vue'],
     ])
@@ -876,7 +876,7 @@ const { t } = useI18n({ useScope: 'local' })
       ],
     })
     await project.loadHistory()
-    const stale = () => project.analyze().diagnostics.filter(d => d.code === 'x18n:stale-translation').map(d => [d.key, d.locale])
+    const stale = () => project.analyze().diagnostics.filter(d => d.code === 'stale-translation').map(d => [d.key, d.locale])
     const outdated = () => project.analyze().coverage.find(c => c.locale === 'de')!.outdated
     expect(stale()).toEqual([
       ['k', 'de'],
