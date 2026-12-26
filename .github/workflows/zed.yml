@@ -4,13 +4,13 @@ name: Zed extension
 # so only its files and the `zed` catalog in `pnpm-workspace.yaml` can break it.
 on:
   push:
-    branches: [main]
+    branches: [main, 'release/*']
     paths:
       - packages/zed/**
       - pnpm-workspace.yaml
       - .github/workflows/zed.yml
   pull_request:
-    branches: [main]
+    branches: [main, 'release/*']
     paths:
       - packages/zed/**
       - pnpm-workspace.yaml
