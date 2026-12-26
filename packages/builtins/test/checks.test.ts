@@ -389,7 +389,7 @@ const { t } = useI18n({ useScope: 'local' })
 </i18n>
 `,
     })
-    expect(p.analyze().diagnostics.filter(d => d.code === 'x18n:missing-translation').map(d => [d.key, d.file, d.message])).toEqual([
+    expect(p.analyze().diagnostics.filter(d => d.code === 'missing-translation').map(d => [d.key, d.file, d.message])).toEqual([
       ['title', 'src/components/Banner.vue', '"title" is missing in de.'],
     ])
   })
@@ -1104,7 +1104,7 @@ describe('incremental param-mismatch and invalid-syntax parity', () => {
   })
 })
 
-describe('x18n:missing-translation per message layer', () => {
+describe('missing-translation per message layer', () => {
   it('reports a target missing when its fallback locale holds only an empty message', async () => {
     const { project } = await createTestProject({
       'locales/en.json': json({ title: 'Hello' }),
@@ -1119,7 +1119,7 @@ describe('x18n:missing-translation per message layer', () => {
       ],
     })
     expect(project.analyze().coverage.find(c => c.locale === 'fr')!.missing).toEqual(['title'])
-    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:missing-translation').map(d => [d.key, d.message])).toEqual([
+    expect(project.analyze().diagnostics.filter(d => d.code === 'missing-translation').map(d => [d.key, d.message])).toEqual([
       ['title', '"title" is missing in fr.'],
     ])
   })
@@ -1141,7 +1141,7 @@ describe('x18n:missing-translation per message layer', () => {
         { pattern: 'locales/{locale}.json' },
       ],
     })
-    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:missing-translation')).toEqual([])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'missing-translation')).toEqual([])
   })
 
   it('reports a shared src layer missing a locale even when one host has it in another block', async () => {
@@ -1162,7 +1162,7 @@ ${extra}`
       'src/A.vue': component('<i18n locale="de">\n{ "k": "A DE" }\n</i18n>\n'),
       'src/B.vue': component(''),
     })
-    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:missing-translation').map(d => [d.key, d.file, d.message])).toEqual([
+    expect(project.analyze().diagnostics.filter(d => d.code === 'missing-translation').map(d => [d.key, d.file, d.message])).toEqual([
       ['k', 'src/A.vue', '"k" is missing in de.'],
     ])
   })
