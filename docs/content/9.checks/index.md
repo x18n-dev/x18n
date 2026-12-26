@@ -33,7 +33,7 @@ A severity is `error`, `warning`, `info`, `hint` or `off`. `strict: true` (or `x
 | [x18n:placeholder-mismatch](/checks/placeholder-mismatch) | `error` | Target value placeholders differ from the source value. |
 | [x18n:param-mismatch](/checks/param-mismatch) | `warning` | A translate call whose params differ from the placeholders of the source message. |
 | [x18n:key-conflict](/checks/key-conflict) | `error` | A key that is both a leaf and a parent, or is duplicated across files of one locale. |
-| [x18n:missing-translation](/checks/missing-translation) | `warning` | A source-locale key that target locales lack, or a plural form their language needs. One diagnostic per key, at the source entry. |
+| [x18n:missing-translation](/checks/missing-translation) | `warning` | A source-locale key that target locales lack, or a plural form their language needs. One diagnostic per key and layer, at the source entry. |
 | [x18n:stale-translation](/checks/stale-translation) | `warning` | A translation that last changed before its source message, by the history providers (git). |
 | [x18n:review-changes-requested](/checks/review-changes-requested) | `info` | A message with an open "request change" review. |
 | [x18n:empty-translation](/checks/empty-translation) | `warning` | A message with an empty string value. |
