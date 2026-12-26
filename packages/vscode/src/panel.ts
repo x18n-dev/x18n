@@ -8,6 +8,8 @@ import { frameUrl, panelHtml, uiTheme } from './model/panel'
 /** The x18n UI in a webview panel, reused across calls; `open(ref)` shows a project or a key. */
 export function useUiPanel(x18n: X18nClient): { open: (ref?: Partial<KeyRef>) => Promise<void> } {
   let panel: WebviewPanel | undefined
+  let disposed = false
+  let requestSeq = 0
 
   useDisposable(window.onDidChangeActiveColorTheme(({ kind }) => {
     void panel?.webview.postMessage({
@@ -17,8 +19,13 @@ export function useUiPanel(x18n: X18nClient): { open: (ref?: Partial<KeyRef>) =>
   }))
 
   async function open(ref?: Partial<KeyRef>): Promise<void> {
+    const seq = ++requestSeq
     const { url, token } = await x18n.request('x18n/openUi', { project: ref?.project })
+    if (disposed || seq !== requestSeq)
+      return
     const external = await env.asExternalUri(Uri.parse(url))
+    if (disposed || seq !== requestSeq)
+      return
     const src = frameUrl(external.toString(true), {
       token,
       theme: uiTheme(window.activeColorTheme.kind),
@@ -38,7 +45,11 @@ export function useUiPanel(x18n: X18nClient): { open: (ref?: Partial<KeyRef>) =>
   }
 
   useDisposable({
-    dispose: () => panel?.dispose(),
+    dispose: () => {
+      disposed = true
+      requestSeq++
+      panel?.dispose()
+    },
   })
   return { open }
 }

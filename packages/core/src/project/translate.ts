@@ -551,13 +551,13 @@ async function call(run: Run, translator: Translator, request: TranslateBatch, c
     failure = error instanceof Error
       ? error.message
       : String(error)
-    run.deps.host.logger?.warn(`Translator ${translator.id} failed: ${failure}`)
+    if (!run.signal.aborted)
+      run.deps.host.logger?.warn(`Translator ${translator.id} failed: ${failure}`)
   }
   const spent = reply?.usage ?? { requests: 1 }
   const counted = { ...spent, characters: spent.characters ?? characters }
   run.usage[translator.id] = addUsage(run.usage[translator.id], counted)
   run.spentUsd += counted.costUsd ?? 0
-  run.spentChars += characters
   run.emit({ type: 'usage', translator: translator.id, usage: counted })
   return { reply, failure }
 }
@@ -633,6 +633,9 @@ async function runBatch(run: Run, batch: readonly Unit[], translator: Translator
     run.skipped.push(...all.map(a => ({ key: a.work.key, locale: a.work.locale, reason: stop })))
     return
   }
+  // Reserve character budget before awaiting so concurrent workers cannot overrun the limit.
+  if (translator.features.paid)
+    run.spentChars += characters
   const { project } = run.deps
   const masks = batch.map((unit) => {
     const source = unit[0]!.work.item.source
@@ -646,6 +649,11 @@ async function runBatch(run: Run, batch: readonly Unit[], translator: Translator
     items: all.length,
   })
   const { reply, failure } = await call(run, translator, request, characters)
+  if (failure !== undefined && run.signal.aborted) {
+    run.cancelled = true
+    run.skipped.push(...all.map(a => ({ key: a.work.key, locale: a.work.locale, reason: 'cancelled' as const })))
+    return
+  }
   const answers = new Map<string, Answer>()
   for (const answer of reply?.items ?? []) {
     if (!answers.has(answer.id))

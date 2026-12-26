@@ -289,6 +289,7 @@ class Server {
   }
 
   ready: Promise<void> = Promise.resolve()
+  private readyResolve: (() => void) | undefined
   folders: string[] = []
   watchRegistration = false
 
@@ -435,6 +436,9 @@ class Server {
       this.settings.showFlags = settings.showFlags
     if (Array.isArray(settings?.hoverCommands))
       this.settings.hoverCommands = new Set(settings.hoverCommands.filter(command => typeof command === 'string'))
+    this.ready = new Promise<void>((resolve) => {
+      this.readyResolve = resolve
+    })
     return {
       serverInfo: { name: 'x18n', version },
       capabilities: {
@@ -463,10 +467,22 @@ class Server {
   }
 
   async initialized(): Promise<void> {
-    const progress = await this.connection.window.createWorkDoneProgress().catch(() => undefined)
-    progress?.begin('x18n', 0, 'Indexing keys and usages', false)
-    this.ready = this.load().finally(() => progress?.done())
-    await this.ready
+    const done = this.readyResolve
+    this.readyResolve = undefined
+    const run = (async () => {
+      const progress = await this.connection.window.createWorkDoneProgress().catch(() => undefined)
+      progress?.begin('x18n', 0, 'Indexing keys and usages', false)
+      try {
+        await this.load()
+      }
+      finally {
+        progress?.done()
+        done?.()
+      }
+    })()
+    if (!done)
+      this.ready = run
+    await run
     this.publishDiagnostics()
     if (this.watchRegistration) {
       void this.connection.client.register(DidChangeWatchedFilesNotification.type, {

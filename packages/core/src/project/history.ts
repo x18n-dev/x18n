@@ -30,8 +30,11 @@ export function createHistory(input: HistoryInput): ProjectHistory {
   let histories: MessageHistory[] = []
   let loading: Promise<void> | undefined
   let watchers: Disposable[] | undefined
+  let reloadSeq = 0
+  let disposed = false
 
   async function reload(): Promise<void> {
+    const seq = ++reloadSeq
     const ctx = input.context()
     const loaded = await Promise.all(providers.map(provider => provider.load(ctx).catch((error: unknown) => {
       input.logger?.warn(`History provider "${provider.id}" failed: ${error instanceof Error
@@ -39,6 +42,8 @@ export function createHistory(input: HistoryInput): ProjectHistory {
         : String(error)}`)
       return undefined
     })))
+    if (disposed || seq !== reloadSeq)
+      return
     histories = loaded.filter(history => history !== undefined)
     input.onLoad()
   }
@@ -57,7 +62,7 @@ export function createHistory(input: HistoryInput): ProjectHistory {
 
   return {
     load(options) {
-      if (providers.length === 0)
+      if (disposed || providers.length === 0)
         return Promise.resolve()
       loading ??= reload()
       if (options.watch && !watchers) {
@@ -65,7 +70,8 @@ export function createHistory(input: HistoryInput): ProjectHistory {
         watchers = providers.flatMap(provider => provider.watch
           ? [
               provider.watch(ctx, () => {
-                loading = reload()
+                if (!disposed)
+                  loading = reload()
               }),
             ]
           : [])
@@ -83,6 +89,8 @@ export function createHistory(input: HistoryInput): ProjectHistory {
     },
     valueAt: (key, locale, at, file) => owner(key, locale, file)?.history.valueAt?.(key, locale, at, file),
     dispose() {
+      disposed = true
+      reloadSeq++
       watchers?.forEach(watcher => watcher.dispose())
       watchers = undefined
     },
