@@ -7,7 +7,6 @@ Status values: `doing`, `ready`, `blocked`, `parked`. Ready rows are ordered by 
 | ID | Status | Priority | Task | Next step | Design / links |
 | --- | --- | --- | --- | --- | --- |
 | B1 | doing | P0 | Async concurrency, caching and lifecycle hardening | Review and split #247 by package, rebase on main, land it, and decide whether to keep reproducible TLA-ts models | [#247](https://github.com/x18n-dev/x18n/pull/247) |
-| B2 | doing | P0 | Prefix built-in capability ids and legacy migration | Rebase #278 onto v0.3.2, resolve conflicts, change remaining 1.0 wording to 0.4, merge | [#204](https://github.com/x18n-dev/x18n/issues/204), [#278](https://github.com/x18n-dev/x18n/pull/278) |
 | B3 | ready | P0 | Release v0.4.0 | After B1 and B2, open the release-gate issue with blockers, check release notes, tag and publish | [CONTRIBUTING.md](../CONTRIBUTING.md) |
 | B4 | ready | P1 | Typegen (M13) | Split into plugin typegen hook, preset augmentations, CLI `typegen`, `typegen-stale` check and LSP regeneration | [18-typegen.md](./18-typegen.md), [06-cli.md](./06-cli.md) |
 | B5 | ready | P2 | Translation states in formats | Add `state` to `set` and `MessageOp`, write `needs-review` in XLIFF/PO, and write `reviewed` on approval | [20-translation.md](./20-translation.md), [12-reviews.md](./12-reviews.md) |
