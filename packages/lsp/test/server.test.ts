@@ -1,13 +1,17 @@
+import type { DevframeRpcClientFunctions, DevframeRpcServerFunctions } from 'devframe/types'
 import type { MessageConnection } from 'vscode-jsonrpc/node'
 import type { InitializeParams, Location, PublishDiagnosticsParams, WorkspaceEdit } from 'vscode-languageserver/node'
 import type { ReviewsResult, UnusedDeletionResult } from '../src'
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { applyTextEdits, createLineIndex } from '@x18n/core'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { createRpcClient } from 'devframe/rpc/client'
+import { createWsRpcChannel } from 'devframe/rpc/transports/ws-client'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { createMessageConnection, StreamMessageReader, StreamMessageWriter } from 'vscode-jsonrpc/node'
 import { createConnection, InitializeRequest, TextDocumentSyncKind } from 'vscode-languageserver/node'
 import { version } from '../package.json' with { type: 'json' }
@@ -907,14 +911,43 @@ describe('language server', () => {
     expect(changed.get('src/Rename.vue')).toContain('Rename block')
   })
 
-  it('starts the UI on loopback with a one-time code, reuses it, and stops it on shutdown', async () => {
-    const opened: { url: string, token: string } = await client.sendRequest(methods.openUi, {})
-    expect(opened.url).toMatch(/^http:\/\/(?:localhost|127\.0\.0\.1):\d+\/$/)
-    expect(opened.token).toMatch(/^\d{6}$/)
-    expect((await client.sendRequest<{ url: string }>(methods.openUi, {})).url).toBe(opened.url)
-    expect(await (await fetch(`${opened.url}__connection.json`)).json()).toMatchObject({ backend: 'websocket' })
-    await client.sendRequest('shutdown')
-    await expect(fetch(`${opened.url}__connection.json`)).rejects.toThrow()
+  it('starts the UI on loopback with a one-time code, reuses it, and keeps its storage project-local', async () => {
+    const registryDir = await mkdtemp(join(tmpdir(), 'x18n-lsp-registry-'))
+    vi.stubEnv('DEVFRAME_INSTANCES_DIR', registryDir)
+    vi.stubEnv('DEVFRAME_DISABLE_INSTANCE_REGISTRY', '0')
+    try {
+      const opened: { url: string, token: string } = await client.sendRequest(methods.openUi, {})
+      expect(opened.url).toMatch(/^http:\/\/(?:localhost|127\.0\.0\.1):\d+\/$/)
+      expect(opened.token).toMatch(/^\d{6}$/)
+      expect((await client.sendRequest<{ url: string }>(methods.openUi, {})).url).toBe(opened.url)
+      expect(await (await fetch(`${opened.url}__connection.json`)).json()).toMatchObject({ backend: 'websocket' })
+
+      const rpc = createRpcClient<DevframeRpcServerFunctions, DevframeRpcClientFunctions>(
+        {} as DevframeRpcClientFunctions,
+        {
+          channel: createWsRpcChannel({ url: `${opened.url}__ws` }),
+        },
+      )
+      try {
+        await rpc.$call('anonymous:devframe:auth' as any, { authToken: '', ua: 'test', origin: 'http://localhost' })
+        const exchange = await rpc.$call('anonymous:devframe:auth:exchange' as any, { code: opened.token, ua: 'test', origin: 'http://localhost' }) as { authToken: string | null }
+        expect(exchange.authToken).toBeTruthy()
+      }
+      finally {
+        rpc.$close()
+      }
+
+      // Temporary patch: devframe storage and the instance registry stay project-local while upstream PR is pending.
+      const authFile = join(root, 'node_modules/.cache/x18n/devframe/global/auth.json')
+      await vi.waitFor(() => expect(existsSync(authFile)).toBe(true), { timeout: 2000 })
+      expect(await readdir(registryDir)).toEqual([])
+
+      await client.sendRequest('shutdown')
+      await expect(fetch(`${opened.url}__connection.json`)).rejects.toThrow()
+    }
+    finally {
+      vi.unstubAllEnvs()
+    }
   })
 })
 
