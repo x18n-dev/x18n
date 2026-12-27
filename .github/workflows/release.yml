@@ -205,7 +205,8 @@ jobs:
   # Opens a pull request on zed-industries/extensions that points the Zed registry at this tag.
   # The registry builds the extension from `packages/zed` itself. Skipped when nothing in
   # `packages/zed` changed since the previous stable release apart from the
-  # version bump. The extension installs the latest `@x18n/lsp` on its own.
+  # version bump and README. The extension installs the latest `@x18n/lsp` on
+  # its own.
   zed:
     if: ${{ !contains(github.ref_name, '-') }}
     needs: [gate, release]
@@ -220,7 +221,11 @@ jobs:
         run: |
           prev=$(git describe --tags --exclude='*-*' \
             --abbrev=0 "$GITHUB_REF_NAME^" 2>/dev/null || true)
-          if [ -n "$prev" ] && git diff --quiet "$prev" HEAD -- packages/zed ':!packages/zed/extension.toml'; then
+          if [ -n "$prev" ] \
+            && git diff --quiet "$prev" HEAD -- \
+              packages/zed \
+              ':!packages/zed/extension.toml' \
+              ':!packages/zed/README.md'; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
