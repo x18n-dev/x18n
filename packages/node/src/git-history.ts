@@ -197,31 +197,57 @@ async function collectCommits(input: WalkInput): Promise<Map<string, Commit>> {
   return commits
 }
 
-/** A cached reader of the messages in one blob, per resource. */
-function parsedMessagesOf(ctx: HistoryContext, blobs: ReadonlyMap<string, string>): (resource: Resource, sha: string | undefined) => ReadonlyMap<KeyString, MessageLeaf> | undefined {
-  const parsed = new Map<string, ReadonlyMap<KeyString, MessageLeaf> | undefined>()
-  return (resource, sha) => {
+type MessagesOf = (resource: Resource, sha: string | undefined) => Promise<ReadonlyMap<KeyString, MessageLeaf> | undefined>
+
+/** File versions read from git at once. */
+const readAhead = 32
+
+/**
+ * Reads the messages of file versions as the walk asks for them, and drops a version after its last use, so a long
+ * history does not have to fit in memory.
+ */
+function versionReader(ctx: HistoryContext, top: string, uses: Map<string, number>): MessagesOf {
+  const shas = [
+    ...uses.keys(),
+  ]
+  const texts = new Map<string, string | undefined>()
+  const parsed = new Map<string, Map<string, ReadonlyMap<KeyString, MessageLeaf> | undefined>>()
+  let next = 0
+  return async (resource, sha) => {
     if (sha === undefined)
       return new Map()
-    const id = `${resource.id}\0${sha}`
-    if (!parsed.has(id)) {
-      const text = blobs.get(sha)
-      parsed.set(id, text === undefined
+    while (!texts.has(sha) && next < shas.length) {
+      const batch = shas.slice(next, next += readAhead)
+      const blobs = await readBlobs(top, batch)
+      for (const id of batch)
+        texts.set(id, blobs.get(id))
+    }
+    const byResource = parsed.get(sha) ?? new Map<string, ReadonlyMap<KeyString, MessageLeaf> | undefined>()
+    parsed.set(sha, byResource)
+    if (!byResource.has(resource.id)) {
+      const text = texts.get(sha)
+      byResource.set(resource.id, text === undefined
         ? undefined
         : ctx.messagesIn(resource, text))
     }
-    return parsed.get(id)
+    const left = uses.get(sha)! - 1
+    uses.set(sha, left)
+    if (left === 0) {
+      texts.delete(sha)
+      parsed.delete(sha)
+    }
+    return byResource.get(resource.id)
   }
 }
 
 /** The messages a commit changed in one layer, merged into that layer's changes. */
-function recordChanges(changes: Changes, files: readonly FileChange[], commit: Commit, sha: string, messagesOf: (resource: Resource, sha: string | undefined) => ReadonlyMap<KeyString, MessageLeaf> | undefined): void {
+async function recordChanges(changes: Changes, files: readonly FileChange[], commit: Commit, sha: string, messagesOf: MessagesOf): Promise<void> {
   for (const [locale, list] of Map.groupBy(files, file => file.resource.locale)) {
     const before = new Map<KeyString, MessageLeaf>()
     const after = new Map<KeyString, MessageLeaf>()
     for (const file of list) {
-      const old = messagesOf(file.resource, file.before)
-      const next = messagesOf(file.resource, file.after)
+      const old = await messagesOf(file.resource, file.before)
+      const next = await messagesOf(file.resource, file.after)
       // A version that does not parse says nothing about what changed.
       if (!old || !next)
         continue
@@ -249,14 +275,25 @@ function historyLayersOf(resource: Resource): readonly string[] {
     : hosts
 }
 
+/** How often the walk reads each file version, in walk order: once per layer of its resource. */
+function usesOf(commits: Iterable<Commit>): Map<string, number> {
+  const uses = new Map<string, number>()
+  for (const { files } of commits) {
+    for (const { resource, before, after } of files) {
+      const layers = historyLayersOf(resource).length
+      for (const sha of [before, after]) {
+        if (sha !== undefined)
+          uses.set(sha, (uses.get(sha) ?? 0) + layers)
+      }
+    }
+  }
+  return uses
+}
+
 /** Message changes per layer, key and locale: in each commit, the messages of a locale's changed files before and after. */
 async function walk(input: WalkInput): Promise<Layers> {
   const commits = await collectCommits(input)
-  const shas = new Set([
-    ...commits.values(),
-  ].flatMap(commit => commit.files.flatMap(file => [file.before, file.after].filter(sha => sha !== undefined))))
-  const blobs = await readBlobs(input.top, [...shas])
-  const messagesOf = parsedMessagesOf(input.ctx, blobs)
+  const messagesOf = versionReader(input.ctx, input.top, usesOf(commits.values()))
   const layers: Layers = new Map()
   for (const [sha, commit] of commits) {
     const byLayer = new Map<string, FileChange[]>()
@@ -275,7 +312,7 @@ async function walk(input: WalkInput): Promise<Layers> {
         changes = new Map()
         layers.set(layer, changes)
       }
-      recordChanges(changes, files, commit, sha, messagesOf)
+      await recordChanges(changes, files, commit, sha, messagesOf)
     }
   }
   for (const changes of layers.values()) {
