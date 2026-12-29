@@ -141,15 +141,15 @@ watch([
           :style="{ paddingInlineStart: `${8 + row.depth * 12}px` }"
         >
           <template v-if="view === 'tree'">
-            <button v-if="row.branch" type="button" class="focus-ring size-4 flex shrink-0 items-center justify-center" :aria-expanded="row.open" :aria-label="row.label" @click="toggle(row)">
+            <button v-if="row.branch" type="button" class="ui-focus size-4 flex shrink-0 items-center justify-center" :aria-expanded="row.open" :aria-label="row.label" @click="toggle(row)">
               <span class="i-ph-caret-right-duotone transition-transform" :class="row.open ? 'rotate-90' : 'rtl:rotate-180'" />
             </button>
             <span v-else class="size-4 shrink-0" />
           </template>
-          <NuxtLink v-if="row.key" :to="keyRoute(row.key, row.file)" dir="ltr" class="focus-ring ms-1 min-w-0 flex-auto truncate text-start" :aria-current="row.key === activeKey ? 'page' : undefined" :title="row.key">
+          <NuxtLink v-if="row.key" :to="keyRoute(row.key, row.file)" dir="ltr" class="ui-focus-inset ms-1 min-w-0 flex-auto truncate text-start" :aria-current="row.key === activeKey ? 'page' : undefined" :title="row.key">
             {{ row.label }}
           </NuxtLink>
-          <button v-else type="button" class="focus-ring ms-1 min-w-0 flex-auto truncate text-start" @click="toggle(row)">
+          <button v-else type="button" class="ui-focus-inset ms-1 min-w-0 flex-auto truncate text-start" @click="toggle(row)">
             {{ row.label }}
           </button>
         </div>

@@ -100,7 +100,7 @@ onMounted(async () => {
   <div class="h-full flex flex-col bg-base color-base font-sans text-sm">
     <header class="shrink-0 border-b border-base">
       <div class="h-12 flex items-center gap-6 border-b border-base px-4">
-        <NuxtLink to="/" class="focus-ring flex items-center gap-2.5 font-mono text-sm font-medium">
+        <NuxtLink to="/" class="ui-focus flex items-center gap-2.5 font-mono text-sm font-medium">
           <LogoMark class="size-6 shrink-0" />
           {{ t('app.name') }}
         </NuxtLink>
@@ -109,7 +109,7 @@ onMounted(async () => {
             v-for="item in nav"
             :key="item.to"
             :to="item.to"
-            class="focus-ring whitespace-nowrap px-2 py-1 font-mono text-xs uppercase tracking-[0.12em] color-muted transition-colors hover:color-base"
+            class="ui-focus whitespace-nowrap px-2 py-1 font-mono text-xs uppercase tracking-[0.12em] color-muted transition-colors hover:color-base"
             :active-class="item.to === '/' ? '' : '!color-base'"
             exact-active-class="!color-base"
           >

@@ -16,7 +16,7 @@ const emit = defineEmits<{
 <template>
   <button
     type="button"
-    class="focus-ring flex h-8 w-full items-center gap-2 border-b border-base bg-base px-4 text-start transition-colors"
+    class="ui-focus-inset flex h-8 w-full items-center gap-2 border-b border-base bg-base px-4 text-start transition-colors"
     :class="sticky ? undefined : 'hover:bg-hover'"
     :aria-expanded="open"
     @click="emit('toggle')"
