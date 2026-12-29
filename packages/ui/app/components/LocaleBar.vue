@@ -81,16 +81,17 @@ function onDragEnd(): void {
         {{ locale.code }}
       </button>
     </div>
-    <div class="flex-auto" />
-    <span class="font-mono text-[11px] color-muted tabular-nums">{{ t('localeBar.shown', { shown: visibleLocales.length, total: locales.length }) }}</span>
-    <button v-if="visibleLocales.length < locales.length" type="button" class="btn-ghost h-7" @click="showAllLocales">
-      {{ t('localeBar.showAll') }}
-    </button>
-    <button v-if="isLocaleOrderCustom" type="button" class="btn-ghost h-7" @click="resetLocaleOrder">
-      {{ t('localeBar.resetOrder') }}
-    </button>
-    <button type="button" class="btn-icon h-7 w-7" :aria-pressed="showFlags" :title="t('localeBar.flags')" @click="showFlags = !showFlags">
-      <span :class="showFlags ? 'i-ph-flag-fill' : 'i-ph-flag-duotone'" />
-    </button>
+    <div class="ms-auto flex shrink-0 items-center gap-x-3 gap-y-1">
+      <span class="font-mono text-[11px] color-muted tabular-nums">{{ t('localeBar.shown', { shown: visibleLocales.length, total: locales.length }) }}</span>
+      <button v-if="visibleLocales.length < locales.length" type="button" class="btn-ghost h-7" @click="showAllLocales">
+        {{ t('localeBar.showAll') }}
+      </button>
+      <button v-if="isLocaleOrderCustom" type="button" class="btn-ghost h-7" @click="resetLocaleOrder">
+        {{ t('localeBar.resetOrder') }}
+      </button>
+      <button type="button" class="btn-icon h-7 w-7" :aria-pressed="showFlags" :title="t('localeBar.flags')" @click="showFlags = !showFlags">
+        <span :class="showFlags ? 'i-ph-flag-fill' : 'i-ph-flag-duotone'" />
+      </button>
+    </div>
   </div>
 </template>

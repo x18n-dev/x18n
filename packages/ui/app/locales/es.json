@@ -143,7 +143,8 @@
     "overview": "Resumen",
     "project": "Proyecto",
     "usages": "Usos",
-    "reviews": "Revisiones"
+    "reviews": "Revisiones",
+    "diagnostics": "Diagnósticos"
   },
   "overview": {
     "clean": "No se encontraron problemas.",

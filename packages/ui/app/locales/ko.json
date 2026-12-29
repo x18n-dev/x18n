@@ -143,7 +143,8 @@
     "overview": "개요",
     "project": "프로젝트",
     "usages": "사용처",
-    "reviews": "리뷰"
+    "reviews": "리뷰",
+    "diagnostics": "진단"
   },
   "overview": {
     "clean": "문제가 없습니다.",
