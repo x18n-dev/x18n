@@ -13,7 +13,9 @@ import MessageText from '../../components/MessageText.vue'
 import ReviewComposer from '../../components/ReviewComposer.vue'
 import SourceFileFilter from '../../components/SourceFileFilter.vue'
 import UiSegmented from '../../components/ui/UiSegmented.vue'
+import UiSelect from '../../components/ui/UiSelect.vue'
 import UiToggle from '../../components/ui/UiToggle.vue'
+import UiTooltip from '../../components/ui/UiTooltip.vue'
 import { applyEdit, describeProblem, setMessage } from '../../edit'
 import { t } from '../../i18n'
 import { isComposing } from '../../keyboard'
@@ -297,7 +299,7 @@ const stickyGroup = computed<DisplayGroup | undefined>(() => {
   if (!headers.length)
     return undefined
   const at = Math.floor(scrollTop.value / ROW_HEIGHT)
-  let current = headers[0]
+  let current = headers[0]!
   for (const header of headers) {
     if (header.start > at)
       break
@@ -423,6 +425,13 @@ watch([rows, table], async ([next, current], [before, previous]) => {
 const columns = computed(() => locales.value.length
   ? `minmax(16rem, 1.2fr) repeat(${locales.value.length}, minmax(12rem, 1fr))`
   : '1fr')
+
+const minWidth = computed(() => `calc(16rem + ${locales.value.length} * 12rem)`)
+
+const wrapperStyle = computed(() => ({
+  ...wrapperProps.value.style,
+  minWidth: minWidth.value,
+}))
 
 function inView(row: number): boolean {
   const index = viewIndex(row)
@@ -1043,22 +1052,22 @@ function closeReview(): void {
         v-model="sourcePath"
         :files="sourceFiles"
       />
-      <select v-if="namespaces.length" v-model="namespace" class="input text-xs" :aria-label="t('keys.namespace')">
+      <UiSelect v-if="namespaces.length" v-model="namespace" class="text-xs" :aria-label="t('keys.namespace')">
         <option value="">
           {{ t('keys.allNamespaces') }}
         </option>
         <option v-for="ns in namespaces" :key="ns" :value="ns">
           {{ ns }}
         </option>
-      </select>
-      <select v-model="missingIn" class="input text-xs" :aria-label="t('keys.missingIn')">
+      </UiSelect>
+      <UiSelect v-model="missingIn" class="text-xs" :aria-label="t('keys.missingIn')">
         <option value="">
           {{ t('keys.anyLocale') }}
         </option>
         <option v-for="locale in locales" :key="locale" :value="locale">
           {{ t('keys.missingInLocale', { locale }) }}
         </option>
-      </select>
+      </UiSelect>
       <UiToggle v-model="unusedOnly">
         {{ t('keys.unused') }}
       </UiToggle>
@@ -1068,14 +1077,14 @@ function closeReview(): void {
       <UiToggle v-if="hasReviews" v-model="reviewedOnly">
         {{ t('keys.reviewed') }}
       </UiToggle>
-      <select v-if="hasStates" v-model="stateFilter" class="input text-xs" :aria-label="t('state.filter')">
+      <UiSelect v-if="hasStates" v-model="stateFilter" class="text-xs" :aria-label="t('state.filter')">
         <option value="">
           {{ t('state.any') }}
         </option>
         <option v-for="(info, state) in messageStates" :key="state" :value="state">
           {{ t(info.label) }}
         </option>
-      </select>
+      </UiSelect>
       <template v-if="hasHistory">
         <UiToggle v-model="outdatedOnly">
           {{ t('keys.outdated') }}
@@ -1084,10 +1093,10 @@ function closeReview(): void {
       </template>
       <div class="ms-auto flex shrink-0 items-center gap-3">
         <div v-if="groupIds.length" class="flex items-center gap-1">
-          <button type="button" class="btn-outline h-7" :disabled="allCollapsed" @click="collapseAll">
+          <button type="button" class="btn-outline" :disabled="allCollapsed" @click="collapseAll">
             {{ t('keys.collapseAll') }}
           </button>
-          <button type="button" class="btn-outline h-7" :disabled="!collapsed.size" @click="expandAll">
+          <button type="button" class="btn-outline" :disabled="!collapsed.size" @click="expandAll">
             {{ t('keys.expandAll') }}
           </button>
         </div>
@@ -1131,26 +1140,25 @@ function closeReview(): void {
       @dblclick="activatePressed"
       @contextmenu="onContextMenu"
     >
-      <div class="sticky top-0 z-20 grid border-b border-strong bg-base" :style="{ gridTemplateColumns: columns, height: `${ROW_HEIGHT}px` }" role="row">
-        <div class="label flex items-center px-4" role="columnheader">
+      <div class="sticky top-0 z-20 grid bg-base" :style="{ gridTemplateColumns: columns, height: `${ROW_HEIGHT}px`, minWidth }" role="row">
+        <div class="label sticky left-0 z-30 flex items-center border-e border-b border-base bg-base px-4" style="border-bottom-color: var(--x-line-strong)" role="columnheader">
           {{ t('keys.key') }}
         </div>
-        <div v-for="locale in locales" :key="locale" class="flex items-center gap-2 border-s border-base px-3" role="columnheader">
+        <div v-for="(locale, col) in locales" :key="locale" class="flex items-center gap-2 border-b border-base px-3" :class="col === 0 ? '' : 'border-s'" style="border-bottom-color: var(--x-line-strong)" role="columnheader">
           <LocaleFlag :code="locale" />
           <span class="label color-base">{{ locale }}</span>
           <span v-if="locale === currentProject?.sourceLocale" class="badge">{{ t('overview.source') }}</span>
         </div>
       </div>
-      <div v-if="stickyGroup" class="sticky top-8 z-10 h-0">
+      <div v-if="stickyGroup" class="sticky top-8 z-10 h-0" :style="{ minWidth }">
         <LayerHeader
           :file="stickyGroup.file"
           :count="stickyGroup.count"
           :open="!collapsed.has(stickyGroup.id)"
-          sticky
           @toggle="toggleGroup(stickyGroup.id)"
         />
       </div>
-      <div v-bind="wrapperProps">
+      <div :style="wrapperStyle">
         <template v-for="{ data: row } in list" :key="row.id">
           <LayerHeader
             v-if="row.type === 'group'"
@@ -1161,7 +1169,7 @@ function closeReview(): void {
           />
           <div
             v-else
-            class="grid border-b border-base"
+            class="grid"
             :class="row.rowIndex === active.row ? 'bg-hover' : ''"
             :style="{ gridTemplateColumns: columns, height: `${ROW_HEIGHT}px` }"
             role="row"
@@ -1170,8 +1178,11 @@ function closeReview(): void {
             :data-row="row.rowIndex"
           >
             <div
-              class="flex min-w-0 cursor-pointer items-center gap-1.5 px-4 font-mono text-xs"
-              :class="row.rowIndex === active.row && active.col === 0 ? 'outline outline-1 outline-[var(--x-fg)] -outline-offset-1' : ''"
+              class="sticky left-0 z-[1] flex min-w-0 cursor-pointer items-center gap-1.5 border-e border-b border-base bg-base px-4 font-mono text-xs"
+              :class="[
+                row.rowIndex === active.row ? 'shadow-[inset_0_0_0_999px_var(--x-hover)]' : '',
+                row.rowIndex === active.row && active.col === 0 ? 'outline outline-1 outline-[var(--x-fg)] -outline-offset-1' : '',
+              ]"
               role="gridcell"
               data-col="0"
             >
@@ -1186,7 +1197,9 @@ function closeReview(): void {
                 @dblclick.stop
               >
               <template v-else>
-                <span dir="ltr" class="min-w-0 truncate text-start leading-tight" :title="titleOf(row)">{{ nameOf(row) }}</span>
+                <UiTooltip :text="titleOf(row)" class="min-w-0">
+                  <span dir="ltr" class="min-w-0 truncate text-start leading-tight">{{ nameOf(row) }}</span>
+                </UiTooltip>
                 <span v-if="row.unused" class="i-ph-ghost-duotone shrink-0 color-faint" :title="t('keys.unusedHint')" />
                 <span v-if="row.diagnostics" class="badge shrink-0 border-current color-error" :title="t('keys.diagnosticsHint')">{{ row.diagnostics }}</span>
               </template>
@@ -1194,8 +1207,11 @@ function closeReview(): void {
             <div
               v-for="(locale, col) in locales"
               :key="locale"
-              class="flex min-w-0 items-center border-s border-base px-3"
-              :class="row.rowIndex === active.row && active.col === col + 1 ? 'outline outline-1 outline-[var(--x-fg)] -outline-offset-1' : ''"
+              class="flex min-w-0 items-center border-b border-base px-3"
+              :class="[
+                col === 0 ? '' : 'border-s',
+                row.rowIndex === active.row && active.col === col + 1 ? 'outline outline-1 outline-[var(--x-fg)] -outline-offset-1' : '',
+              ]"
               role="gridcell"
               :data-locale="locale"
               :data-col="col + 1"
@@ -1212,7 +1228,9 @@ function closeReview(): void {
                 @dblclick.stop
               >
               <template v-else>
-                <span class="truncate" dir="auto" :title="String(row.values[locale] ?? '')"><MessageText :value="row.values[locale]" inline /></span>
+                <UiTooltip :text="String(row.values[locale] ?? '')" class="min-w-0">
+                  <span class="truncate" dir="auto"><MessageText :value="row.values[locale]" inline /></span>
+                </UiTooltip>
                 <span class="ms-auto flex shrink-0 gap-2 ps-2 empty:hidden">
                   <span v-if="row.states[locale]" :class="messageStates[row.states[locale]].color" :title="t(messageStates[row.states[locale]].label)"><span class="block" :class="messageStates[row.states[locale]].icon" /></span>
                   <span v-if="row.reviews[locale]" :class="reviewStates[row.reviews[locale]].color" :title="t(reviewStates[row.reviews[locale]].label)"><span class="block" :class="reviewStates[row.reviews[locale]].icon" /></span>
