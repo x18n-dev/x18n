@@ -5,10 +5,13 @@ import { NuxtLink } from '#components'
 import ChangedValues from '../components/ChangedValues.vue'
 import ChangeInfo from '../components/ChangeInfo.vue'
 import CopyPrompt from '../components/CopyPrompt.vue'
+import KeyLink from '../components/KeyLink.vue'
 import LocaleFlag from '../components/LocaleFlag.vue'
+import UiCross from '../components/ui/UiCross.vue'
 import UiPage from '../components/ui/UiPage.vue'
 import UiSection from '../components/ui/UiSection.vue'
 import UiStat from '../components/ui/UiStat.vue'
+import UiTooltip from '../components/ui/UiTooltip.vue'
 import { formatPercent, languageName, t } from '../i18n'
 import { keyIdentity, keyRoute } from '../links'
 import { translatePrompt } from '../prompt'
@@ -23,21 +26,33 @@ function share(locale: LocaleSummary, count: number): number {
 // With translation states, values not yet reviewed show lighter.
 const hasStates = computed(() => (project.value?.locales ?? []).some(l => l.reviewed + l.needsReview > 0))
 
-function bar(locale: LocaleSummary): { readonly class: string, readonly width: number }[] {
+function bar(locale: LocaleSummary): { readonly class?: string, readonly width: number, readonly stripe?: boolean, readonly tooltip: string }[] {
   const states = hasStates.value && locale.code !== project.value?.sourceLocale
   const reviewed = states
     ? share(locale, locale.reviewed)
     : 0
   const needsReview = share(locale, locale.needsReview)
   const outdated = share(locale, locale.outdated)
+  const plain = Math.max(0, locale.translated - locale.outdated - locale.reviewed - locale.needsReview)
+  const untranslated = share(locale, locale.missing + locale.empty)
+  const missing = [
+    locale.missing
+      ? t('overview.missingCount', { count: locale.missing })
+      : '',
+    locale.empty
+      ? t('overview.emptyCount', { count: locale.empty })
+      : '',
+  ].filter(Boolean).join(t('overview.separator'))
   return [
-    { class: 'bg-inverse', width: reviewed },
+    { class: 'bg-inverse', width: reviewed, tooltip: `${t('state.reviewed')}: ${locale.reviewed} (${formatPercent(reviewed)})` },
     {
       class: states ? 'bg-[var(--x-faint)]' : 'bg-inverse',
       width: Math.max(0, locale.percent - outdated - reviewed - needsReview),
+      tooltip: `${t('state.translated')}: ${plain} (${formatPercent(share(locale, plain))})`,
     },
-    { class: 'bg-[var(--x-info)]', width: needsReview },
-    { class: 'bg-[var(--x-warn)]', width: outdated },
+    { class: 'bg-[var(--x-info)]', width: needsReview, tooltip: `${t('state.needsReview')}: ${locale.needsReview} (${formatPercent(needsReview)})` },
+    { class: 'bg-[var(--x-warn)]', width: outdated, tooltip: `${t('overview.outdated', { count: locale.outdated })} (${formatPercent(outdated)})` },
+    { width: untranslated, stripe: true, tooltip: `${missing} (${formatPercent(untranslated)})` },
   ]
 }
 
@@ -76,6 +91,39 @@ const shownRecent = computed(() => recentKeys.value.slice(0, RECENT_LIMIT).map(k
 const translatable = computed(() => (project.value?.locales ?? []).filter(l => l.code !== project.value?.sourceLocale))
 const todo = computed(() => translatable.value.filter(l => l.missing + l.empty + l.outdated > 0))
 
+function countParts(locale: LocaleSummary): { readonly text: string, readonly class?: string, readonly underline?: boolean }[] {
+  const parts: { readonly text: string, readonly class?: string, readonly underline?: boolean }[] = []
+  if (hasStates.value && locale.reviewed) {
+    parts.push({
+      text: t('overview.reviewedCount', { count: locale.reviewed }),
+      class: 'color-base',
+    })
+  }
+  if (locale.needsReview) {
+    parts.push({
+      text: t('overview.toReview', { count: locale.needsReview }),
+      class: 'color-info',
+    })
+  }
+  if (locale.outdated) {
+    parts.push({
+      text: t('overview.outdated', { count: locale.outdated }),
+      class: 'color-warn',
+    })
+  }
+  const missing = [
+    locale.missing
+      ? t('overview.missingCount', { count: locale.missing })
+      : '',
+    locale.empty
+      ? t('overview.emptyCount', { count: locale.empty })
+      : '',
+  ].filter(Boolean).join(t('overview.separator'))
+  if (missing)
+    parts.push({ text: missing, underline: true })
+  return parts
+}
+
 const stats = computed(() => project.value && [
   {
     label: t('overview.keys'),
@@ -104,8 +152,10 @@ const stats = computed(() => project.value && [
 
 <template>
   <UiPage v-if="project">
-    <div class="grid grid-cols-2 border-b border-base md:grid-cols-4">
-      <NuxtLink v-for="stat in stats" :key="stat.label" :to="stat.to" class="ui-focus-inset border-e border-base transition-colors last:border-e-0 hover:bg-hover">
+    <div class="relative grid grid-cols-2 border-b border-strong md:grid-cols-4">
+      <UiCross class="-left-[6px] -bottom-[6px]" />
+      <UiCross class="-right-[6px] -bottom-[6px]" />
+      <NuxtLink v-for="stat in stats" :key="stat.label" :to="stat.to" class="border-e border-base transition-colors last:border-e-0 hover:bg-hover ui-focus-inset max-md:nth-[n+3]:border-t">
         <UiStat :label="stat.label" :value="stat.value" :detail="stat.detail" />
       </NuxtLink>
     </div>
@@ -118,7 +168,7 @@ const stats = computed(() => project.value && [
       <div v-for="locale in locales" :key="locale.code" class="flex items-center border-b border-base transition-colors last:border-b-0 hover:bg-hover">
         <NuxtLink
           :to="`/locales/${encodeURIComponent(locale.code)}`"
-          class="ui-focus-inset grid flex-auto grid-cols-[7rem_1fr_4.5rem_14rem] items-center gap-4 py-2 ps-4"
+          class="ui-focus-inset grid flex-auto grid-cols-[7rem_minmax(0,1fr)_4.5rem_14rem] items-center gap-4 py-2 ps-4 max-md:grid-cols-[7rem_minmax(0,1fr)_4.5rem] max-sm:grid-cols-[7rem_minmax(0,1fr)]"
         >
           <span class="flex items-center gap-2 font-mono">
             <LocaleFlag :code="locale.code" />
@@ -126,14 +176,27 @@ const stats = computed(() => project.value && [
             <span v-if="locale.code === project.sourceLocale" class="badge">{{ t('overview.source') }}</span>
           </span>
           <span class="h-1.5 flex border border-strong" :title="languageName(locale.code)">
-            <span v-for="(part, i) in bar(locale)" :key="i" class="h-full" :class="part.class" :style="{ width: `${part.width}%` }" />
+            <UiTooltip
+              v-for="(part, i) in bar(locale)"
+              :key="i"
+              :text="part.tooltip"
+              always
+              class="h-full"
+              :style="{ width: `${part.width}%` }"
+            >
+              <span
+                class="block h-full w-full"
+                :class="part.class"
+                :style="{ backgroundImage: part.stripe ? 'repeating-linear-gradient(135deg, var(--x-faint) 0 1px, transparent 1px 4px)' : undefined }"
+              />
+            </UiTooltip>
           </span>
-          <span class="text-end font-mono tabular-nums" :class="locale.percent >= 100 && 'color-ok'">{{ formatPercent(locale.percent) }}</span>
-          <span class="text-xs color-muted tabular-nums">
-            {{ t('overview.missing', { missing: locale.missing, empty: locale.empty }) }}
-            <span v-if="locale.outdated" class="color-warn">· {{ t('overview.outdated', { count: locale.outdated }) }}</span>
-            <span v-if="locale.needsReview" class="color-info"> · {{ t('overview.toReview', { count: locale.needsReview }) }}</span>
-            <span v-if="hasStates && locale.reviewed"> · {{ t('overview.reviewedCount', { count: locale.reviewed }) }}</span>
+          <span class="max-sm:hidden text-end font-mono tabular-nums" :class="locale.percent >= 100 && 'color-ok'">{{ formatPercent(locale.percent) }}</span>
+          <span class="max-md:hidden text-xs color-muted tabular-nums">
+            <template v-for="(part, i) in countParts(locale)" :key="i">
+              <span v-if="i" class="color-muted">{{ t('overview.separator') }}</span>
+              <span :class="part.class" :style="part.underline ? { textDecoration: 'underline dashed var(--x-faint)', textUnderlineOffset: '2px' } : undefined">{{ part.text }}</span>
+            </template>
           </span>
         </NuxtLink>
         <span class="flex w-12 shrink-0 justify-center">
@@ -173,9 +236,7 @@ const stats = computed(() => project.value && [
         <UiSection index="04" :title="t('overview.recent')">
           <div class="flex flex-wrap gap-1 px-4 py-3">
             <ChangedValues v-for="entry in shownRecent" :key="keyIdentity(entry.key, entry.file)" :project="project.name" :key-name="entry.key" :file="entry.file">
-              <NuxtLink :to="keyRoute(entry.key, entry.file)" class="ui-focus border border-base px-1.5 font-mono text-xs hover:border-inverse">
-                {{ entry.key }}
-              </NuxtLink>
+              <KeyLink :key-name="entry.key" :file="entry.file" />
             </ChangedValues>
             <span v-if="!recentKeys.length" class="color-muted">{{ t('overview.noRecent') }}</span>
             <span v-else-if="recentKeys.length > RECENT_LIMIT" class="color-muted">{{ t('history.more', { count: recentKeys.length - RECENT_LIMIT }) }}</span>
