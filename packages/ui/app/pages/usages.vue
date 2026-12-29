@@ -171,7 +171,7 @@ const tabs = computed(() => [
       <VirtualList :items="unusedRows" :estimate="29" :get-key="row => row.key">
         <template #default="{ item: row }">
           <LayerHeader v-if="row.type === 'section'" :file="row.file" :count="row.count" :open="!collapsed.has(row.id)" @toggle="toggleSection(row.id)" />
-          <NuxtLink v-else :to="keyRoute(row.item.key, row.item.file)" class="focus-ring flex items-center gap-2 border-b border-base px-4 py-1.5 font-mono text-xs transition-colors hover:bg-hover">
+          <NuxtLink v-else :to="keyRoute(row.item.key, row.item.file)" class="ui-focus-inset flex items-center gap-2 border-b border-base px-4 py-1.5 font-mono text-xs transition-colors hover:bg-hover">
             <span class="i-ph-ghost-duotone color-faint" />
             <span class="truncate">{{ row.item.key }}</span>
           </NuxtLink>

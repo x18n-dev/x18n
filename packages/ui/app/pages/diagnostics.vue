@@ -73,7 +73,7 @@ function select(next: string | undefined): void {
           </div>
           <p>{{ d.message }}</p>
           <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <NuxtLink v-if="d.key" :to="keyRoute(d.key, d.file)" class="focus-ring font-mono text-xs hover:underline">
+            <NuxtLink v-if="d.key" :to="keyRoute(d.key, d.file)" class="ui-focus font-mono text-xs hover:underline">
               {{ d.key }}
             </NuxtLink>
             <FilePath v-if="d.file" :path="d.file" :line="d.range?.line" :column="d.range?.column" />
