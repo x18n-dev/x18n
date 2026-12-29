@@ -105,7 +105,7 @@ const stats = computed(() => project.value && [
 <template>
   <UiPage v-if="project">
     <div class="grid grid-cols-2 border-b border-base md:grid-cols-4">
-      <NuxtLink v-for="stat in stats" :key="stat.label" :to="stat.to" class="focus-ring border-e border-base transition-colors last:border-e-0 hover:bg-hover">
+      <NuxtLink v-for="stat in stats" :key="stat.label" :to="stat.to" class="ui-focus-inset border-e border-base transition-colors last:border-e-0 hover:bg-hover">
         <UiStat :label="stat.label" :value="stat.value" :detail="stat.detail" />
       </NuxtLink>
     </div>
@@ -118,7 +118,7 @@ const stats = computed(() => project.value && [
       <div v-for="locale in locales" :key="locale.code" class="flex items-center border-b border-base transition-colors last:border-b-0 hover:bg-hover">
         <NuxtLink
           :to="`/locales/${encodeURIComponent(locale.code)}`"
-          class="focus-ring grid flex-auto grid-cols-[7rem_1fr_4.5rem_14rem] items-center gap-4 py-2 ps-4"
+          class="ui-focus-inset grid flex-auto grid-cols-[7rem_1fr_4.5rem_14rem] items-center gap-4 py-2 ps-4"
         >
           <span class="flex items-center gap-2 font-mono">
             <LocaleFlag :code="locale.code" />
@@ -146,7 +146,7 @@ const stats = computed(() => project.value && [
       <UiSection index="02" :title="t('overview.diagnostics')" class="md:border-e">
         <template #aside>
           <span class="flex-auto" />
-          <NuxtLink to="/diagnostics" class="focus-ring font-mono text-xs color-muted hover:underline">
+          <NuxtLink to="/diagnostics" class="ui-focus font-mono text-xs color-muted hover:underline">
             {{ t('diagnostics.viewAll') }}
           </NuxtLink>
           <span class="font-mono text-xs color-error tabular-nums">{{ t('overview.errors', { count: project.diagnostics.errors }) }}</span>
@@ -155,7 +155,7 @@ const stats = computed(() => project.value && [
         <p v-if="!project.diagnostics.byCode.length" class="px-4 py-3 color-muted">
           {{ t('overview.clean') }}
         </p>
-        <NuxtLink v-for="d in project.diagnostics.byCode" :key="d.code" :to="{ path: '/diagnostics', query: { code: d.code } }" class="focus-ring flex items-center gap-2 px-4 py-1.5 transition-colors hover:bg-hover">
+        <NuxtLink v-for="d in project.diagnostics.byCode" :key="d.code" :to="{ path: '/diagnostics', query: { code: d.code } }" class="ui-focus-inset flex items-center gap-2 px-4 py-1.5 transition-colors hover:bg-hover">
           <span :class="d.severity === 'error' ? 'i-ph-x-circle-duotone color-error' : 'i-ph-warning-duotone color-warn'" />
           <span class="flex-auto font-mono text-xs">{{ d.code }}</span>
           <span class="font-mono tabular-nums">{{ d.count }}</span>
@@ -173,7 +173,7 @@ const stats = computed(() => project.value && [
         <UiSection index="04" :title="t('overview.recent')">
           <div class="flex flex-wrap gap-1 px-4 py-3">
             <ChangedValues v-for="entry in shownRecent" :key="keyIdentity(entry.key, entry.file)" :project="project.name" :key-name="entry.key" :file="entry.file">
-              <NuxtLink :to="keyRoute(entry.key, entry.file)" class="focus-ring border border-base px-1.5 font-mono text-xs hover:border-inverse">
+              <NuxtLink :to="keyRoute(entry.key, entry.file)" class="ui-focus border border-base px-1.5 font-mono text-xs hover:border-inverse">
                 {{ entry.key }}
               </NuxtLink>
             </ChangedValues>
@@ -186,7 +186,7 @@ const stats = computed(() => project.value && [
 
     <UiSection v-if="project.changes.length" index="05" :title="t('history.title')">
       <div v-for="(change, i) in project.changes" :key="change.revision ?? 'local'" class="border-b border-base last:border-b-0">
-        <button type="button" class="focus-ring flex w-full items-center gap-3 px-4 py-2 text-start transition-colors hover:bg-hover" :aria-expanded="isOpen(change, i)" @click="toggle(change)">
+        <button type="button" class="ui-focus-inset flex w-full items-center gap-3 px-4 py-2 text-start transition-colors hover:bg-hover" :aria-expanded="isOpen(change, i)" @click="toggle(change)">
           <span class="i-ph-caret-right-duotone shrink-0 transition-transform" :class="isOpen(change, i) ? 'rotate-90' : 'rtl:rotate-180'" />
           <ChangeInfo :change="change" />
           <span class="flex-auto" />
@@ -197,7 +197,7 @@ const stats = computed(() => project.value && [
             v-for="entry in change.keys"
             :key="keyIdentity(entry.key, entry.file)"
             :to="keyRoute(entry.key, entry.file)"
-            class="focus-ring grid grid-cols-[minmax(0,20rem)_1fr] items-center gap-4 border-b border-base py-1.5 ps-10 pe-4 transition-colors last:border-b-0 hover:bg-hover"
+            class="ui-focus-inset grid grid-cols-[minmax(0,20rem)_1fr] items-center gap-4 border-b border-base py-1.5 ps-10 pe-4 transition-colors last:border-b-0 hover:bg-hover"
           >
             <span dir="ltr" class="truncate font-mono text-xs">{{ entry.key }}</span>
             <ChangedValues :project="project.name" :key-name="entry.key" :file="entry.file" :locales="entry.locales" />

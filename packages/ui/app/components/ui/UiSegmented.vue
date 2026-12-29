@@ -15,7 +15,7 @@ const model = defineModel<T>({ required: true })
       type="button"
       role="tab"
       :aria-selected="model === option.value"
-      class="focus-ring h-8 px-3 text-xs font-medium transition-colors"
+      class="ui-focus h-8 px-3 text-xs font-medium transition-colors"
       :class="[
         model === option.value ? 'bg-inverse color-inverse' : 'color-muted hover:color-base hover:bg-hover',
         i > 0 && 'border-s border-strong',

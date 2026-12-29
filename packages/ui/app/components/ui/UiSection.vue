@@ -9,7 +9,7 @@ defineProps<{
 </script>
 
 <template>
-  <section class="relative border-b border-base">
+  <section class="relative border-b border-strong">
     <UiCross class="-left-[6px] -bottom-[6px]" />
     <UiCross class="-right-[6px] -bottom-[6px]" />
     <header class="flex min-h-10 items-center gap-3 border-b border-base px-4 py-2">
