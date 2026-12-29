@@ -143,7 +143,8 @@
     "overview": "概览",
     "project": "项目",
     "usages": "引用",
-    "reviews": "审阅"
+    "reviews": "审阅",
+    "diagnostics": "诊断"
   },
   "overview": {
     "clean": "未发现问题。",

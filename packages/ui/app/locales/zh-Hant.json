@@ -143,7 +143,8 @@
     "overview": "總覽",
     "project": "專案",
     "usages": "使用處",
-    "reviews": "審閱"
+    "reviews": "審閱",
+    "diagnostics": "診斷"
   },
   "overview": {
     "clean": "未發現問題。",

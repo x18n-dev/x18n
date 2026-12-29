@@ -22,7 +22,8 @@
     "usages": "Kullanımlar",
     "extract": "Çıkar",
     "project": "Proje",
-    "reviews": "İncelemeler"
+    "reviews": "İncelemeler",
+    "diagnostics": "Tanılamalar"
   },
   "localeBar": {
     "title": "Yerel ayarlar",
