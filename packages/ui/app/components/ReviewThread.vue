@@ -40,7 +40,6 @@ function author(comment: ReviewThread['comments'][number]): string {
           <time class="color-faint" :datetime="comment.time" :title="new Date(comment.time).toLocaleString(uiLocale)">{{ formatAgo(Date.parse(comment.time)) }}</time>
           <span v-if="comment.resolved" class="badge ms-1">{{ t('review.resolved') }}</span>
           <span v-if="comment.stale" class="badge ms-1 border-current color-warn">{{ t('review.stale') }}</span>
-          <span class="flex-auto" />
           <button
             v-if="write && !comment.resolved"
             type="button"

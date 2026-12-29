@@ -2,11 +2,11 @@
 import type { ExtractDraft as Draft } from '../extract-drafts'
 import { computed, ref, watch } from 'vue'
 import FilePath from '../components/FilePath.vue'
-import InfoPop from '../components/InfoPop.vue'
 import LocaleFlag from '../components/LocaleFlag.vue'
 import MessageText from '../components/MessageText.vue'
 import UiPage from '../components/ui/UiPage.vue'
 import UiSection from '../components/ui/UiSection.vue'
+import UiTooltip from '../components/ui/UiTooltip.vue'
 import { describeProblem } from '../edit'
 import { mergeDrafts } from '../extract-drafts'
 import { t } from '../i18n'
@@ -128,40 +128,44 @@ function differs(draft: Draft): boolean {
         <label class="contents">
           <input v-model="draft.picked" type="checkbox" class="accent-[var(--x-fg)]" :disabled="!backend?.capabilities.write">
           <span class="text-end font-mono text-xs color-faint tabular-nums">{{ draft.candidate.line }}</span>
-          <span class="truncate" :title="draft.candidate.text">{{ draft.candidate.text }}</span>
+          <UiTooltip :text="draft.candidate.text">
+            <span class="truncate">{{ draft.candidate.text }}</span>
+          </UiTooltip>
         </label>
         <div class="flex items-center gap-2">
-          <InfoPop v-if="existing.get(draft.key)" :label="t('extract.existing')" :pinnable="false" align="left">
-            <template #trigger>
-              <span
-                class="i-ph-link-simple-duotone shrink-0 text-base"
-                :class="differs(draft) ? 'color-warn' : 'color-info'"
-                role="img"
-                :aria-label="t('extract.existing')"
-              />
+          <UiTooltip v-if="existing.get(draft.key)" always :text="t('extract.existing')" :delay="0" placement="bottom">
+            <span
+              class="i-ph-link-simple-duotone shrink-0 text-base"
+              :class="differs(draft) ? 'color-warn' : 'color-info'"
+              role="img"
+              :aria-label="t('extract.existing')"
+            />
+            <template #content>
+              <p class="text-xs color-muted">
+                {{ t('extract.existing') }}
+              </p>
+              <p v-if="differs(draft)" class="text-xs color-warn">
+                {{ t('extract.differs') }}
+              </p>
+              <div class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
+                <template v-for="locale in locales" :key="locale.code">
+                  <span class="flex items-center gap-1.5 font-mono"><LocaleFlag :code="locale.code" />{{ locale.code }}</span>
+                  <MessageText :value="existing.get(draft.key)?.values[locale.code]" />
+                </template>
+              </div>
             </template>
-            <p class="mb-1.5 text-xs color-muted">
-              {{ t('extract.existing') }}
-            </p>
-            <p v-if="differs(draft)" class="mb-1.5 text-xs color-warn">
-              {{ t('extract.differs') }}
-            </p>
-            <div class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
-              <template v-for="locale in locales" :key="locale.code">
-                <span class="flex items-center gap-1.5 font-mono"><LocaleFlag :code="locale.code" />{{ locale.code }}</span>
-                <MessageText :value="existing.get(draft.key)?.values[locale.code]" />
-              </template>
-            </div>
-          </InfoPop>
-          <span v-else class="i-ph-plus-circle-duotone shrink-0 text-base color-ok" role="img" :title="t('extract.new')" :aria-label="t('extract.new')" />
-          <InfoPop v-if="draft.uncertain" :label="t('extract.uncertain')" :pinnable="false" align="right">
-            <template #trigger>
-              <button type="button" class="i-ph-warning-circle-duotone shrink-0 text-base color-warn" :title="t('extract.uncertain')" :aria-label="t('extract.uncertain')" />
+          </UiTooltip>
+          <UiTooltip v-else always :text="t('extract.new')" :delay="0" placement="bottom">
+            <span class="i-ph-plus-circle-duotone shrink-0 text-base color-ok" role="img" :aria-label="t('extract.new')" />
+          </UiTooltip>
+          <UiTooltip v-if="draft.uncertain" always :text="t('extract.uncertain')" :delay="0" placement="bottom" align="right">
+            <button type="button" class="i-ph-warning-circle-duotone shrink-0 text-base color-warn" :aria-label="t('extract.uncertain')" />
+            <template #content>
+              <p class="text-xs color-warn">
+                {{ t('extract.uncertain') }}
+              </p>
             </template>
-            <p class="text-xs color-warn">
-              {{ t('extract.uncertain') }}
-            </p>
-          </InfoPop>
+          </UiTooltip>
           <!-- The slot stays empty on the other rows, so the key inputs line up down a file. -->
           <span v-else class="w-[18px] shrink-0" aria-hidden="true" />
           <input v-model="draft.key" class="input min-w-0 flex-auto font-mono text-xs" :readonly="!backend?.capabilities.write" :aria-label="t('extract.key')">
