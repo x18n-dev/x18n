@@ -5,7 +5,6 @@ defineProps<{
   file?: string | undefined
   count: number
   open: boolean
-  sticky?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -16,8 +15,8 @@ const emit = defineEmits<{
 <template>
   <button
     type="button"
-    class="ui-focus-inset flex h-8 w-full items-center gap-2 border-b border-base bg-base px-4 text-start transition-colors"
-    :class="sticky ? undefined : 'hover:bg-hover'"
+    class="sticky left-0 z-[1] flex h-8 w-full items-center gap-2 border-b border-base bg-base px-4 text-start transition-colors hover:bg-hover ui-focus-inset"
+    style="max-width: 100vw"
     :aria-expanded="open"
     @click="emit('toggle')"
   >

@@ -132,7 +132,7 @@ onMounted(async () => {
       <LocaleBar v-if="projectName && !pendingAuth" />
     </header>
 
-    <main class="flex-auto min-h-0 of-auto">
+    <main class="flex-auto min-h-0 of-auto" style="overflow-x: clip">
       <form v-if="pendingAuth" class="max-w-sm mx-auto mt-20 flex flex-col gap-4" @submit.prevent="submitCode">
         <span class="label">{{ t('auth.label') }}</span>
         <h1 class="text-2xl font-semibold tracking-tight">
