@@ -159,19 +159,19 @@ describe('git history provider', { timeout: 30_000 }, () => {
       'locales/en.json': { a: 'A', n: '0' },
       'locales/de.json': { a: 'A de', n: '0 de' },
     })
-    // Past one read of git, and back at the first version halfway.
-    for (let i = 1; i <= 40; i++) {
+    // More versions than one read of git, and back at the first version halfway.
+    for (let i = 1; i <= 80; i++) {
       await commit({
         'locales/en.json': {
           a: 'A',
-          n: String(i % 20),
+          n: String(i % 40),
         },
       })
     }
     const project = await open()
     expect(project.history('a', 'en')?.updatedAt).toBe(at(1))
-    expect(project.history('n', 'en')?.updatedAt).toBe(at(41))
-    expect([1, 2, 20, 21, 22, 41].map(day => project.valueAt('n', 'en', at(day)))).toEqual(['0', '1', '19', '0', '1', '0'])
+    expect(project.history('n', 'en')?.updatedAt).toBe(at(81))
+    expect([1, 2, 40, 41, 42, 81].map(day => project.valueAt('n', 'en', at(day)))).toEqual(['0', '1', '39', '0', '1', '0'])
     expect(stale(project)).toEqual(['n:de'])
   })
 
