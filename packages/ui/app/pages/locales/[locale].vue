@@ -71,7 +71,7 @@ function showInGrid(): void {
     <UiSection v-if="missing.length" index="01" :title="t('locale.missing', { count: missing.length })">
       <VirtualList :items="missing" :estimate="33" :get-key="row => row.key">
         <template #default="{ item: row }">
-          <NuxtLink :to="keyRoute(row.key, row.file)" class="focus-ring grid grid-cols-[minmax(0,20rem)_1fr] items-baseline gap-4 border-b border-base px-4 py-1.5 transition-colors hover:bg-hover">
+          <NuxtLink :to="keyRoute(row.key, row.file)" class="ui-focus-inset grid grid-cols-[minmax(0,20rem)_1fr] items-baseline gap-4 border-b border-base px-4 py-1.5 transition-colors hover:bg-hover">
             <span class="truncate font-mono text-xs">{{ row.key }}</span>
             <span class="truncate color-muted"><MessageText :value="row.values[currentProject?.sourceLocale ?? '']" inline /></span>
           </NuxtLink>
@@ -82,7 +82,7 @@ function showInGrid(): void {
     <UiSection v-if="empty.length" index="02" :title="t('locale.empty', { count: empty.length })">
       <VirtualList :items="empty" :estimate="33" :get-key="row => row.key">
         <template #default="{ item: row }">
-          <NuxtLink :to="keyRoute(row.key, row.file)" class="focus-ring grid grid-cols-[minmax(0,20rem)_1fr] items-baseline gap-4 border-b border-base px-4 py-1.5 transition-colors hover:bg-hover">
+          <NuxtLink :to="keyRoute(row.key, row.file)" class="ui-focus-inset grid grid-cols-[minmax(0,20rem)_1fr] items-baseline gap-4 border-b border-base px-4 py-1.5 transition-colors hover:bg-hover">
             <span class="truncate font-mono text-xs">{{ row.key }}</span>
             <span class="truncate color-muted"><MessageText :value="row.values[currentProject?.sourceLocale ?? '']" inline /></span>
           </NuxtLink>
@@ -93,7 +93,7 @@ function showInGrid(): void {
     <UiSection v-if="outdated.length" index="03" :title="t('locale.outdated', { count: outdated.length })">
       <VirtualList :items="outdated" :estimate="33" :get-key="row => row.key">
         <template #default="{ item: row }">
-          <NuxtLink :to="keyRoute(row.key, row.file)" class="focus-ring grid grid-cols-[minmax(0,20rem)_1fr_1fr] items-center gap-4 border-b border-base px-4 py-1.5 transition-colors hover:bg-hover">
+          <NuxtLink :to="keyRoute(row.key, row.file)" class="ui-focus-inset grid grid-cols-[minmax(0,20rem)_1fr_1fr] items-center gap-4 border-b border-base px-4 py-1.5 transition-colors hover:bg-hover">
             <span class="flex min-w-0 items-center gap-2 font-mono text-xs">
               <span class="i-ph-clock-counter-clockwise-duotone shrink-0 color-warn" />
               <span class="truncate">{{ row.key }}</span>

@@ -27,7 +27,7 @@ function pick(locale: typeof uiLocales[number]): void {
         role="menuitemradio"
         :aria-checked="option === uiLocale"
         :lang="option"
-        class="focus-ring flex w-full items-center gap-2 px-3 py-1.5 text-start text-xs transition-colors hover:bg-hover"
+        class="ui-focus-inset flex w-full items-center gap-2 px-3 py-1.5 text-start text-xs transition-colors hover:bg-hover"
         :class="option === uiLocale ? 'color-base' : 'color-muted'"
         @click="pick(option)"
       >

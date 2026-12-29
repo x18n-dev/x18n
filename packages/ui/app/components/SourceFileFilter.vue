@@ -52,7 +52,7 @@ function select(path: string): void {
 
 <template>
   <div ref="root" class="relative flex items-center" @keydown.escape="!isComposing($event) && close()" @focusout="onFocusOut">
-    <button ref="trigger" type="button" class="input focus-ring max-w-60 flex items-center gap-2 text-xs" :aria-expanded="open" :title="selected || undefined" @click="toggle">
+    <button ref="trigger" type="button" class="input ui-focus max-w-60 flex items-center gap-2 text-xs" :aria-expanded="open" :title="selected || undefined" @click="toggle">
       <span class="i-ph-file-code-duotone shrink-0" />
       <span class="truncate" :dir="selected ? 'ltr' : undefined">{{ selected || t('keys.sourceFile') }}</span>
     </button>
@@ -63,7 +63,7 @@ function select(path: string): void {
       <input ref="search" v-model="query" class="input w-full text-xs" :placeholder="t('keys.searchFiles')" :aria-label="t('keys.searchFiles')">
       <div v-if="matches.length" v-bind="containerProps" class="max-h-60">
         <div v-bind="wrapperProps">
-          <button v-for="{ data: file } in list" :key="file.path" type="button" dir="ltr" class="focus-ring block h-7 w-full truncate px-2 text-left font-mono text-xs hover:bg-hover" :title="file.path" :aria-pressed="file.path === selected" @click="select(file.path)">
+          <button v-for="{ data: file } in list" :key="file.path" type="button" dir="ltr" class="ui-focus-inset block h-7 w-full truncate px-2 text-left font-mono text-xs hover:bg-hover" :title="file.path" :aria-pressed="file.path === selected" @click="select(file.path)">
             {{ file.path }}
           </button>
         </div>

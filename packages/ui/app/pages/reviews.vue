@@ -83,7 +83,7 @@ const threadRows = computed(() => layerRows('reviews', rows.value, thread => thr
         <article v-else class="grid grid-cols-[minmax(0,18rem)_1fr] gap-6 border-b border-base px-4 py-4 max-md:grid-cols-1" :data-thread="`${row.item.key}:${row.item.locale}:${row.item.file ?? ''}`">
           <div class="grid content-start gap-2">
             <div class="flex items-center gap-2">
-              <NuxtLink :to="keyRoute(row.item.key, row.item.file)" class="focus-ring truncate font-mono text-xs font-medium hover:underline" :title="row.item.key">
+              <NuxtLink :to="keyRoute(row.item.key, row.item.file)" class="ui-focus truncate font-mono text-xs font-medium hover:underline" :title="row.item.key">
                 {{ row.item.key }}
               </NuxtLink>
               <span class="flex-auto" />

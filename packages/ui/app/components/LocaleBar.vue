@@ -54,7 +54,7 @@ function onDragEnd(): void {
         :key="locale.code"
         type="button"
         draggable="true"
-        class="focus-ring h-7 flex cursor-grab items-center gap-1.5 border px-2 font-mono text-xs transition-colors active:cursor-grabbing"
+        class="ui-focus h-7 flex cursor-grab items-center gap-1.5 border px-2 font-mono text-xs transition-colors active:cursor-grabbing"
         :class="[
           isLocaleVisible(locale.code) ? 'border-strong color-base hover:border-inverse' : 'border-dashed border-base color-faint hover:color-muted',
           dragged === locale.code && 'op-40',
