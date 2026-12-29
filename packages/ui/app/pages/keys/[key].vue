@@ -7,6 +7,7 @@ import { useRoute } from '#imports'
 import ChangeInfo from '../../components/ChangeInfo.vue'
 import CodeSnippet from '../../components/CodeSnippet.vue'
 import CopyPrompt from '../../components/CopyPrompt.vue'
+import DiagnosticRow from '../../components/DiagnosticRow.vue'
 import FilePath from '../../components/FilePath.vue'
 import InfoPop from '../../components/InfoPop.vue'
 import KeySidebar from '../../components/KeySidebar.vue'
@@ -16,6 +17,7 @@ import MessageText from '../../components/MessageText.vue'
 import ReviewComposer from '../../components/ReviewComposer.vue'
 import ReviewThread from '../../components/ReviewThread.vue'
 import UiSection from '../../components/ui/UiSection.vue'
+import UiTooltip from '../../components/ui/UiTooltip.vue'
 import { applyEdit, describeProblem, setMessage } from '../../edit'
 import { t } from '../../i18n'
 import { translatePrompt } from '../../prompt'
@@ -75,8 +77,33 @@ function edit(locale: string, value: MessageLeaf | undefined): void {
   problem.value = undefined
 }
 
+function fixIcon(fix: Fix): string {
+  const first = fix.ops[0]
+  if (first?.type === 'delete')
+    return 'i-ph-trash-duotone'
+  if (first?.type === 'set') {
+    return first.value === ''
+      ? 'i-ph-plus-duotone'
+      : 'i-ph-copy-duotone'
+  }
+  return 'i-ph-wrench-duotone'
+}
+
 function isUiOp(op: Fix['ops'][number]): op is UiEditOp {
   return op.type !== 'extract' && op.type !== 'format'
+}
+
+function markFresh(locale: string): void {
+  void applyEdit([
+    {
+      type: 'mark-fresh',
+      key: key.value,
+      ...file.value === undefined
+        ? {}
+        : { file: file.value },
+      locales: [locale],
+    },
+  ])
 }
 
 function openUsage(usage: UsageView): void {
@@ -94,7 +121,7 @@ function openUsage(usage: UsageView): void {
     <aside class="hidden w-72 shrink-0 flex-col border-e border-base xl:flex">
       <KeySidebar />
     </aside>
-    <div class="min-w-0 flex-auto of-y-auto">
+    <div class="min-w-0 flex-auto of-y-auto" style="overflow-x: clip">
       <header class="flex items-center gap-3 border-b border-base px-4 py-4">
         <NuxtLink to="/keys" class="btn-icon" :aria-label="t('detail.back')">
           <span class="i-ph-arrow-left-duotone rtl:-scale-x-100" />
@@ -119,15 +146,22 @@ function openUsage(usage: UsageView): void {
           <p v-if="!rows.length" class="px-4 py-3 color-muted">
             {{ t('localeBar.noneShown') }}
           </p>
-          <div v-for="row in rows" :key="row.locale" class="grid grid-cols-[7rem_1fr_auto] items-start gap-4 border-b border-base px-4 py-3 last:border-b-0" :data-locale="row.locale">
-            <span class="flex flex-wrap items-center gap-2 pt-0.5 font-mono">
-              <LocaleFlag :code="row.locale" />
-              {{ row.locale }}
-              <span v-if="row.locale === currentProject?.sourceLocale" class="badge">{{ t('overview.source') }}</span>
-              <span v-if="row.message?.outdated" class="badge border-current color-warn" :title="t('history.outdatedHint')">{{ t('history.outdated') }}</span>
-              <span v-if="row.message?.state" class="badge gap-1 border-current" :class="messageStates[row.message.state].color"><span :class="messageStates[row.message.state].icon" />{{ t(messageStates[row.message.state].label) }}</span>
-              <span v-if="row.thread?.state" class="badge gap-1 border-current" :class="reviewStates[row.thread.state].color" :title="t(reviewStates[row.thread.state].label)"><span :class="reviewStates[row.thread.state].icon" />{{ row.thread.comments.filter(c => !c.resolved).length }}</span>
-            </span>
+          <div v-for="row in rows" :key="row.locale" class="grid grid-cols-[7rem_1fr_auto] items-start gap-4 border-b border-base px-4 py-2 last:border-b-0" :data-locale="row.locale">
+            <div class="flex flex-wrap items-center gap-x-2 gap-y-1 pt-0.5">
+              <span class="flex items-center gap-2 font-mono">
+                <LocaleFlag :code="row.locale" />
+                {{ row.locale }}
+              </span>
+              <span
+                v-if="row.locale === currentProject?.sourceLocale || row.message?.outdated || row.message?.state || row.thread?.state"
+                class="flex flex-wrap items-center gap-1"
+              >
+                <span v-if="row.locale === currentProject?.sourceLocale" class="badge">{{ t('overview.source') }}</span>
+                <span v-if="row.message?.outdated" class="badge border-current color-warn" :title="t('history.outdatedHint')">{{ t('history.outdated') }}</span>
+                <span v-if="row.message?.state" class="badge gap-1 border-current" :class="messageStates[row.message.state].color"><span :class="messageStates[row.message.state].icon" />{{ t(messageStates[row.message.state].label) }}</span>
+                <span v-if="row.thread?.state" class="badge gap-1 border-current" :class="reviewStates[row.thread.state].color" :title="t(reviewStates[row.thread.state].label)"><span :class="reviewStates[row.thread.state].icon" />{{ row.thread.comments.filter(c => !c.resolved).length }}</span>
+              </span>
+            </div>
             <MessageEditor
               v-if="editing?.locale === row.locale"
               v-model="editing.draft"
@@ -158,13 +192,28 @@ function openUsage(usage: UsageView): void {
               <button v-if="canReview" type="button" class="btn-icon h-6 w-6 text-sm" :class="reviewing === row.locale && 'bg-hover color-base'" :aria-label="t('review.add')" :title="t('review.add')" :aria-expanded="reviewing === row.locale" @click="reviewing = reviewing === row.locale ? undefined : row.locale">
                 <span class="i-ph-chat-circle-text-duotone" />
               </button>
-              <CopyPrompt v-if="row.locale !== currentProject?.sourceLocale" :text="translatePrompt([{ locale: row.locale, key }])" :label="t('prompt.copy')" :hint="t('prompt.hint')" />
-              <InfoPop v-if="row.message" icon="i-ph-file-text-duotone" :label="t('detail.file')">
-                <FilePath :path="row.message.path" :line="row.message.line" />
-              </InfoPop>
-              <InfoPop v-if="row.message?.changed" icon="i-ph-clock-counter-clockwise-duotone" :label="t('history.title')">
-                <ChangeInfo :change="row.message.changed" />
-              </InfoPop>
+              <UiTooltip v-if="backend?.capabilities.write && row.message?.outdated" always align="right" :delay="0" placement="bottom" :text="t('menu.markFresh')">
+                <button type="button" class="btn-icon h-6 w-6 text-sm" :aria-label="t('menu.markFresh')" @click="markFresh(row.locale)">
+                  <span class="i-ph-clock-clockwise-duotone" />
+                </button>
+              </UiTooltip>
+              <CopyPrompt v-if="row.locale !== currentProject?.sourceLocale" :text="translatePrompt([{ locale: row.locale, key }])" :label="t('prompt.copy')" :hint="t('prompt.hint')" :delay="0" placement="bottom" />
+              <UiTooltip v-if="row.message" always align="right" :delay="0" placement="bottom" :text="t('detail.file')">
+                <button type="button" class="btn-icon h-6 w-6 text-sm" :aria-label="t('detail.file')">
+                  <span class="i-ph-file-text-duotone" />
+                </button>
+                <template #content>
+                  <FilePath :path="row.message.path" :line="row.message.line" />
+                </template>
+              </UiTooltip>
+              <UiTooltip v-if="row.message?.changed" always align="right" :delay="0" placement="bottom" :text="t('history.title')">
+                <button type="button" class="btn-icon h-6 w-6 text-sm" :aria-label="t('history.title')">
+                  <span class="i-ph-clock-counter-clockwise-duotone" />
+                </button>
+                <template #content>
+                  <ChangeInfo :change="row.message.changed" />
+                </template>
+              </UiTooltip>
             </div>
             <div v-if="row.thread?.comments.length || reviewing === row.locale" class="col-span-2 col-start-2 grid gap-3 pb-1">
               <ReviewThread v-if="row.thread?.comments.length" :thread="row.thread" :current="row.message?.value" />
@@ -176,17 +225,26 @@ function openUsage(usage: UsageView): void {
           </button>
         </UiSection>
 
-        <UiSection v-if="detail.diagnostics.length" index="02" :title="t('detail.diagnostics')">
-          <div v-for="(d, i) in detail.diagnostics" :key="i" class="flex items-center gap-2 border-b border-base px-4 py-2 last:border-b-0">
-            <span :class="d.severity === 'error' ? 'i-ph-x-circle-duotone color-error' : 'i-ph-warning-duotone color-warn'" />
-            <span class="font-mono text-xs color-muted">{{ d.code }}</span>
-            <span class="flex-auto">{{ d.message }}</span>
-            <template v-if="backend?.capabilities.write">
-              <button v-for="fix in d.fixes.filter(f => f.ops.every(isUiOp))" :key="fix.title" class="btn-outline h-7" @click="applyEdit(fix.ops.filter(isUiOp))">
-                {{ fix.title }}
-              </button>
+        <UiSection index="02" :title="t('detail.diagnostics')">
+          <p v-if="!detail.diagnostics.length" class="px-4 py-3 color-muted">
+            {{ t('overview.clean') }}
+          </p>
+          <DiagnosticRow v-for="(d, i) in detail.diagnostics" :key="i" :diagnostic="d">
+            <template v-if="backend?.capabilities.write" #actions>
+              <div class="flex flex-wrap justify-end gap-1">
+                <InfoPop
+                  v-for="fix in d.fixes.filter(f => f.ops.every(isUiOp))"
+                  :key="fix.title"
+                  :icon="fixIcon(fix)"
+                  :label="fix.title"
+                  :pinnable="false"
+                  @click="applyEdit(fix.ops.filter(isUiOp))"
+                >
+                  <span class="text-xs">{{ fix.title }}</span>
+                </InfoPop>
+              </div>
             </template>
-          </div>
+          </DiagnosticRow>
         </UiSection>
 
         <UiSection index="03" :title="t('detail.usages', { count: usageTitle })">
