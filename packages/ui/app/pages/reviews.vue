@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { ReviewState } from '@x18n/core'
 import { computed, ref } from 'vue'
-import { NuxtLink } from '#components'
+import KeyLink from '../components/KeyLink.vue'
 import LayerHeader from '../components/LayerHeader.vue'
 import LocaleFlag from '../components/LocaleFlag.vue'
 import MessageText from '../components/MessageText.vue'
@@ -10,7 +10,7 @@ import UiPage from '../components/ui/UiPage.vue'
 import UiToggle from '../components/ui/UiToggle.vue'
 import { t } from '../i18n'
 import { layerRows } from '../layer-rows'
-import { keyIdentity, keyRoute } from '../links'
+import { keyIdentity } from '../links'
 import { reviewStates } from '../review'
 import { currentProject, useLive, visibleLocales } from '../state'
 
@@ -68,8 +68,7 @@ const threadRows = computed(() => layerRows('reviews', rows.value, thread => thr
           <span :class="[reviewStates[s].icon, reviewStates[s].color]" />
           {{ t(reviewStates[s].label) }} <span class="tabular-nums color-muted">{{ count }}</span>
         </button>
-        <span class="flex-auto" />
-        <UiToggle v-model="showResolved">
+        <UiToggle v-model="showResolved" class="ms-auto">
           {{ t('review.showResolved') }}
         </UiToggle>
       </div>
@@ -83,13 +82,7 @@ const threadRows = computed(() => layerRows('reviews', rows.value, thread => thr
         <article v-else class="grid grid-cols-[minmax(0,18rem)_1fr] gap-6 border-b border-base px-4 py-4 max-md:grid-cols-1" :data-thread="`${row.item.key}:${row.item.locale}:${row.item.file ?? ''}`">
           <div class="grid content-start gap-2">
             <div class="flex items-center gap-2">
-              <NuxtLink :to="keyRoute(row.item.key, row.item.file)" class="ui-focus truncate font-mono text-xs font-medium hover:underline" :title="row.item.key">
-                {{ row.item.key }}
-              </NuxtLink>
-              <span class="flex-auto" />
-              <span v-if="row.item.state" class="badge shrink-0 gap-1 border-current" :class="reviewStates[row.item.state].color">
-                <span :class="reviewStates[row.item.state].icon" /> {{ t(reviewStates[row.item.state].label) }}
-              </span>
+              <KeyLink :key-name="row.item.key" :file="row.item.file" class="font-medium" :title="row.item.key" />
             </div>
             <dl class="grid grid-cols-[auto_1fr] items-baseline gap-x-3 gap-y-1 text-sm">
               <template v-if="currentProject && row.item.locale !== currentProject.sourceLocale">
@@ -107,6 +100,9 @@ const threadRows = computed(() => layerRows('reviews', rows.value, thread => thr
                 <MessageText :value="values.get(keyIdentity(row.item.key, row.item.file))?.[row.item.locale]" />
               </dd>
             </dl>
+            <span v-if="row.item.state" class="badge justify-self-start gap-1 border-current" :class="reviewStates[row.item.state].color">
+              <span :class="reviewStates[row.item.state].icon" /> {{ t(reviewStates[row.item.state].label) }}
+            </span>
           </div>
           <ReviewThread :thread="row.item" :current="values.get(keyIdentity(row.item.key, row.item.file))?.[row.item.locale]" />
         </article>
