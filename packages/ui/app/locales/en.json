@@ -22,7 +22,8 @@
     "usages": "Usages",
     "extract": "Extract",
     "project": "Project",
-    "reviews": "Reviews"
+    "reviews": "Reviews",
+    "diagnostics": "Diagnostics"
   },
   "localeBar": {
     "title": "Locales",
