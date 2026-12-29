@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
 import { NuxtLink, NuxtPage } from '#components'
-import { useHead, useRoute } from '#imports'
+import { useHead, useRoute, useRouter } from '#imports'
 import { pendingAuth, useBackend } from './backend'
 import LanguageMenu from './components/LanguageMenu.vue'
 import LocaleBar from './components/LocaleBar.vue'
 import LogoMark from './components/LogoMark.vue'
+import UiSelect from './components/ui/UiSelect.vue'
 import { setupI18n, t } from './i18n'
 import { backend, currentProject, projectList, projectName, recentKeys, revision } from './state'
 import { setupTheme } from './theme'
@@ -14,6 +15,13 @@ const nav = computed<{ to: string, label: string, count?: number }[]>(() => [
   {
     to: '/',
     label: t('nav.overview'),
+  },
+  {
+    to: '/diagnostics',
+    label: t('nav.diagnostics'),
+    count: currentProject.value
+      ? currentProject.value.diagnostics.errors + currentProject.value.diagnostics.warnings
+      : 0,
   },
   {
     to: '/keys',
@@ -44,6 +52,7 @@ const nav = computed<{ to: string, label: string, count?: number }[]>(() => [
 
 // `Keys · my-app · x18n`: the page, then the project when there is a choice of projects.
 const route = useRoute()
+const router = useRouter()
 useHead({
   title: computed(() => {
     const page = nav.value.filter(item => item.to === '/'
@@ -58,6 +67,44 @@ useHead({
       t('app.name'),
     ].filter(Boolean).join(' · ')
   }),
+})
+
+const bar = useTemplateRef<HTMLElement>('bar')
+const navArea = useTemplateRef<HTMLElement>('navArea')
+const desktopNav = useTemplateRef<HTMLElement>('desktopNav')
+const desktopNavFits = ref(true)
+let navObserver: ResizeObserver | undefined
+
+function measureNav(): void {
+  const area = navArea.value
+  const navEl = desktopNav.value
+  if (!area || !navEl)
+    return
+  desktopNavFits.value = area.clientWidth >= navEl.scrollWidth
+}
+
+onMounted(() => {
+  measureNav()
+  navObserver = new ResizeObserver(measureNav)
+  for (const el of [bar.value, navArea.value, desktopNav.value]) {
+    if (el)
+      navObserver.observe(el)
+  }
+})
+
+onBeforeUnmount(() => navObserver?.disconnect())
+
+function isActive(to: string): boolean {
+  return to === '/'
+    ? route.path === '/'
+    : route.path === to || route.path.startsWith(`${to}/`)
+}
+
+const mobileNav = computed({
+  get: () => nav.value.find(item => isActive(item.to))?.to ?? '/',
+  set: (to: string) => {
+    void router.push(to)
+  },
 })
 
 const error = ref<string>()
@@ -98,36 +145,41 @@ onMounted(async () => {
 
 <template>
   <div class="h-full flex flex-col bg-base color-base font-sans text-sm">
-    <header class="shrink-0 border-b border-base">
-      <div class="h-12 flex items-center gap-6 border-b border-base px-4">
-        <NuxtLink to="/" class="ui-focus flex items-center gap-2.5 font-mono text-sm font-medium">
+    <header class="shrink-0 border-b border-strong">
+      <div ref="bar" class="h-12 flex items-center gap-3 border-b border-base px-4 lg:gap-6">
+        <NuxtLink to="/" class="ui-focus flex shrink-0 items-center gap-2.5 font-mono text-sm font-medium">
           <LogoMark class="size-6 shrink-0" />
-          {{ t('app.name') }}
+          <span class="max-sm:hidden">{{ t('app.name') }}</span>
         </NuxtLink>
-        <nav class="flex items-center gap-1">
-          <NuxtLink
-            v-for="item in nav"
-            :key="item.to"
-            :to="item.to"
-            class="ui-focus whitespace-nowrap px-2 py-1 font-mono text-xs uppercase tracking-[0.12em] color-muted transition-colors hover:color-base"
-            :active-class="item.to === '/' ? '' : '!color-base'"
-            exact-active-class="!color-base"
-          >
-            {{ item.label }}
-            <span v-if="item.count" class="ms-1 tabular-nums color-warn">{{ item.count }}</span>
-          </NuxtLink>
-        </nav>
-        <div class="flex-auto" />
+        <div ref="navArea" class="relative min-w-0 flex-auto">
+          <UiSelect v-if="!desktopNavFits" v-model="mobileNav" class="max-w-28 truncate font-mono text-xs" :aria-label="t('app.name')">
+            <option v-for="item in nav" :key="item.to" :value="item.to">
+              {{ item.label }}{{ item.count ? ` (${item.count})` : '' }}
+            </option>
+          </UiSelect>
+          <nav ref="desktopNav" class="items-center gap-1" :class="desktopNavFits ? 'flex shrink-0' : 'invisible pointer-events-none absolute start-0 top-0 flex'">
+            <NuxtLink
+              v-for="item in nav"
+              :key="item.to"
+              :to="item.to"
+              class="ui-focus whitespace-nowrap px-2 py-1 font-mono text-xs uppercase tracking-[0.12em] color-muted transition-colors hover:color-base"
+              :class="isActive(item.to) && '!color-base'"
+            >
+              {{ item.label }}
+              <span v-if="item.count" class="ms-0.5 tabular-nums color-warn">{{ item.count }}</span>
+            </NuxtLink>
+          </nav>
+        </div>
         <span v-if="backend?.mode === 'static'" class="badge" :title="t('app.staticHint')">{{ t('app.static') }}</span>
-        <label v-if="(projectList?.projects.length ?? 0) > 1" class="flex items-center gap-2">
-          <span class="label">{{ t('app.project') }}</span>
-          <select v-model="projectName" class="input font-mono text-xs">
+        <label v-if="(projectList?.projects.length ?? 0) > 1" class="flex min-w-0 items-center gap-2">
+          <span class="label max-md:hidden">{{ t('app.project') }}</span>
+          <UiSelect v-model="projectName" class="max-w-28 truncate font-mono text-xs">
             <option v-for="p in projectList?.projects" :key="p.name" :value="p.name">
               {{ p.name }}
             </option>
-          </select>
+          </UiSelect>
         </label>
-        <LanguageMenu />
+        <LanguageMenu class="shrink-0" />
       </div>
       <LocaleBar v-if="projectName && !pendingAuth" />
     </header>

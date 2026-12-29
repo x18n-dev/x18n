@@ -22,7 +22,8 @@
     "usages": "الاستخدامات",
     "extract": "الاستخراج",
     "project": "المشروع",
-    "reviews": "المراجعات"
+    "reviews": "المراجعات",
+    "diagnostics": "التشخيصات"
   },
   "localeBar": {
     "title": "اللغات",
