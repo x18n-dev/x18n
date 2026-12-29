@@ -4,6 +4,7 @@ import { computed, ref } from 'vue'
 import { NuxtLink } from '#components'
 import CodeSnippet from '../components/CodeSnippet.vue'
 import FilePath from '../components/FilePath.vue'
+import KeyLink from '../components/KeyLink.vue'
 import LayerHeader from '../components/LayerHeader.vue'
 import UiPage from '../components/ui/UiPage.vue'
 import UiSegmented from '../components/ui/UiSegmented.vue'
@@ -133,7 +134,7 @@ const tabs = computed(() => [
         <p class="flex-auto text-xs color-muted">
           {{ t('usages.unusedHint') }}
         </p>
-        <button v-if="backend?.capabilities.write && unused.length && !deletion" class="btn-outline" :disabled="busy" @click="planDeletion">
+        <button v-if="backend?.capabilities.write && unused.length && !deletion" class="btn-outline ms-auto" :disabled="busy" @click="planDeletion">
           {{ t('usages.deleteUnused') }}
         </button>
       </div>
@@ -204,9 +205,7 @@ const tabs = computed(() => [
           <div v-else class="grid grid-cols-[minmax(0,22rem)_1fr] items-center gap-4 border-b border-base px-4 py-1 transition-colors hover:bg-hover">
             <FilePath :path="row.item.path" :line="row.item.line" />
             <div class="flex min-w-0 items-center gap-2">
-              <NuxtLink v-if="row.item.key" :to="keyRoute(row.item.key, row.item.messageFile)" class="truncate font-mono text-xs hover:underline">
-                {{ row.item.key }}
-              </NuxtLink>
+              <KeyLink v-if="row.item.key" :key-name="row.item.key" :file="row.item.messageFile" />
               <span v-else class="truncate font-mono text-xs color-muted">{{ row.item.raw }}</span>
               <span v-if="row.item.key && !undefinedKeys.has(row.item.key) && row.item.messageFile !== row.item.file" class="shrink-0 text-[10px] color-faint">{{ row.item.messageFile ?? t('detail.sharedLayer') }}</span>
             </div>
