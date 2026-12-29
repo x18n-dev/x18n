@@ -1,15 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { NuxtLink } from '#components'
 import { useRoute, useRouter } from '#imports'
 import CopyPrompt from '../components/CopyPrompt.vue'
-import FilePath from '../components/FilePath.vue'
-import LocaleFlag from '../components/LocaleFlag.vue'
+import DiagnosticRow from '../components/DiagnosticRow.vue'
 import UiPage from '../components/ui/UiPage.vue'
 import VirtualList from '../components/VirtualList.vue'
 import { useDiagnostics } from '../diagnostics'
 import { t } from '../i18n'
-import { keyRoute } from '../links'
 import { fixPrompt } from '../prompt'
 
 const route = useRoute()
@@ -64,21 +61,7 @@ function select(next: string | undefined): void {
     </p>
     <VirtualList :items="rows" :estimate="88" @end="more">
       <template #default="{ item: d }">
-        <div class="grid gap-1 border-b border-base px-4 py-3">
-          <div class="flex items-center gap-2">
-            <span :class="d.severity === 'error' ? 'i-ph-x-circle-duotone color-error' : 'i-ph-warning-duotone color-warn'" />
-            <span class="font-mono text-xs color-muted">{{ d.code }}</span>
-            <span class="flex-auto" />
-            <span v-if="d.locale" class="inline-flex items-center gap-1.5 font-mono text-xs"><LocaleFlag :code="d.locale" />{{ d.locale }}</span>
-          </div>
-          <p>{{ d.message }}</p>
-          <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <NuxtLink v-if="d.key" :to="keyRoute(d.key, d.file)" class="ui-focus font-mono text-xs hover:underline">
-              {{ d.key }}
-            </NuxtLink>
-            <FilePath v-if="d.file" :path="d.file" :line="d.range?.line" :column="d.range?.column" />
-          </div>
-        </div>
+        <DiagnosticRow :diagnostic="d" />
       </template>
     </VirtualList>
   </UiPage>
