@@ -76,5 +76,7 @@
   "Progress": "進度",
   "Keys": "鍵",
   "Usage Report": "使用報告",
-  "Reviews": "審閱"
+  "Reviews": "審閱",
+  "(not defined)": "(未定義)",
+  "x18n: no fix is available for {0}.": "x18n: {0} 沒有可用的修正。"
 }

@@ -14,7 +14,7 @@ export interface Item {
   /** Locale whose flag replaces the icon when `x18n.showFlags` is on. */
   readonly locale?: { readonly code: string, readonly flag: string | undefined } | undefined
   /** `x18n.key` for leaves, `x18n.prefix` for parents; drives the context menu. */
-  readonly context?: 'x18n.key' | 'x18n.prefix' | undefined
+  readonly context?: 'x18n.key' | 'x18n.prefix' | 'x18n.missingKey' | undefined
   readonly ref?: KeyRef | undefined
   /** Revealed on click. */
   readonly location?: Location | undefined
@@ -31,8 +31,28 @@ function percent(translated: number, total: number): string {
 }
 
 function keyItem(node: TreeNode, project: string | undefined, client: X18nClient): Item {
-  const ref = { project, key: node.key }
+  const ref = {
+    project,
+    key: node.key,
+    ...node.file === undefined
+      ? {}
+      : { file: node.file },
+  }
   if (node.leaf) {
+    if (node.missingKey) {
+      return {
+        label: node.label,
+        description: l10n.t('(not defined)'),
+        tooltip: node.file === undefined
+          ? node.key
+          : `${node.key}\n${node.file}`,
+        icon: 'warning',
+        color: 'errorForeground',
+        context: 'x18n.missingKey',
+        ref,
+        openKey: ref,
+      }
+    }
     return {
       label: node.label,
       description: node.value ?? l10n.t('(missing)'),

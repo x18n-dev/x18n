@@ -83,6 +83,7 @@
     "namespace": "Namespace",
     "search": "Schlüssel und Werte durchsuchen",
     "unused": "Unbenutzt",
+    "missing": "Fehlend",
     "unusedHint": "Kein Code verwendet diesen Schlüssel",
     "withDiagnostics": "Mit Problemen",
     "outdated": "Veraltet",

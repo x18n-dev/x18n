@@ -3,11 +3,13 @@ import { computed } from 'vue'
 import { useRoute, useRouter } from '#imports'
 import CopyPrompt from '../components/CopyPrompt.vue'
 import DiagnosticRow from '../components/DiagnosticRow.vue'
+import FixActions from '../components/FixActions.vue'
 import UiPage from '../components/ui/UiPage.vue'
 import VirtualList from '../components/VirtualList.vue'
 import { useDiagnostics } from '../diagnostics'
 import { t } from '../i18n'
 import { fixPrompt } from '../prompt'
+import { backend } from '../state'
 
 const route = useRoute()
 const router = useRouter()
@@ -61,7 +63,11 @@ function select(next: string | undefined): void {
     </p>
     <VirtualList :items="rows" :estimate="88" @end="more">
       <template #default="{ item: d }">
-        <DiagnosticRow :diagnostic="d" />
+        <DiagnosticRow :diagnostic="d">
+          <template v-if="backend?.capabilities.write" #actions>
+            <FixActions :fixes="d.fixes" />
+          </template>
+        </DiagnosticRow>
       </template>
     </VirtualList>
   </UiPage>

@@ -9,6 +9,7 @@ export interface ChangedParams {
 }
 export interface Commands {
   readonly set: "x18n.set";
+  readonly addMissingKey: "x18n.addMissingKey";
   readonly delete: "x18n.delete";
   readonly deleteUnused: "x18n.deleteUnused";
   readonly renamePrefix: "x18n.renamePrefix";
@@ -217,6 +218,8 @@ export interface TreeNode {
   readonly translated: number;
   readonly total: number;
   readonly value: string | undefined;
+  readonly missingKey?: boolean | undefined;
+  readonly file?: string | undefined;
 }
 export interface TreeParams {
   readonly project?: string | undefined;

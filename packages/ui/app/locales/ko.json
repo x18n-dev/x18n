@@ -83,6 +83,7 @@
     "namespace": "네임스페이스",
     "search": "키와 값 검색",
     "unused": "미사용",
+    "missing": "누락",
     "unusedHint": "이 키를 사용하는 코드가 없습니다",
     "withDiagnostics": "문제 있음",
     "outdated": "오래된 번역",

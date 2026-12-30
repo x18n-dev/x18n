@@ -83,6 +83,7 @@
     "namespace": "命名空间",
     "search": "搜索键和值",
     "unused": "未使用",
+    "missing": "未定义",
     "unusedHint": "没有代码使用此键",
     "withDiagnostics": "有问题",
     "outdated": "过时",

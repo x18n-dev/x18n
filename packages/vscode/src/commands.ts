@@ -197,6 +197,21 @@ export function useCommands({ client, x18n, openUi, displayLocale }: CommandDeps
     if (ref)
       await openUi(ref)
   })
+  register(commands.fixMissingKey, async (arg) => {
+    const ref = await resolveRef(arg)
+    const info = ref && await project(ref.project)
+    if (!ref || !info)
+      return
+    const applied = await execute(serverCommands.addMissingKey, {
+      project: info.name,
+      key: ref.key,
+      ...ref.file === undefined
+        ? {}
+        : { file: ref.file },
+    })
+    if (applied !== true)
+      void window.showWarningMessage(l10n.t('x18n: no fix is available for {0}.', ref.key))
+  })
 
   register(commands.findKeyByText, async () => {
     const editor = window.activeTextEditor

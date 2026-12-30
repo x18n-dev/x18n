@@ -1,5 +1,5 @@
 import type { ExtractCandidate, ExtractSelection, ExtractSelectionInput } from '@x18n/builtins/extractors'
-import type { Decision, EditOp, FileChange, KeyString, LocaleCode, MessageLeaf, MessageRef, MessageState, PlaceholderProblem, Project, ProjectExplanation, ReviewState, ReviewThread, ReviewType, Severity, TextRange, UsageKind, WireDiagnostic } from '@x18n/core'
+import type { Decision, EditOp, FileChange, Fix, KeyString, LocaleCode, MessageLeaf, MessageRef, MessageState, PlaceholderProblem, Project, ProjectExplanation, ReviewState, ReviewThread, ReviewType, Severity, TextRange, UsageKind, WireDiagnostic } from '@x18n/core'
 // Puts `devframe` into every program that sees these types, so the augmentation below resolves (the SPA only imports `devframe/client`).
 import type {} from 'devframe'
 
@@ -250,6 +250,8 @@ export interface KeyRow {
   readonly key: KeyString
   /** The source file that owns the message, when it belongs to the file layer. */
   readonly file?: string | undefined
+  /** Code uses the key, but no locale defines it. */
+  readonly missingKey?: boolean | undefined
   readonly namespace: string | undefined
   /** Display label of the key from the format. */
   readonly label: string | undefined
@@ -309,6 +311,8 @@ export interface UsageView {
   /** True for prefix usages that may refer to the key. */
   readonly possible: boolean
   readonly snippet: Snippet
+  /** Fixes that add or repair this usage, such as the missing-key fix. */
+  readonly fixes?: readonly Fix[] | undefined
 }
 
 export interface MessageView {

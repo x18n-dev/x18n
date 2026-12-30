@@ -33,6 +33,7 @@ Project settings live in `x18n.config.ts`; the settings below only change the ed
 | `x18n.openUiKeys`            | x18n: Open Keys in UI            |
 | `x18n.openUiUsageReport`     | x18n: Open Usage Report in UI     |
 | `x18n.openUiReviews`         | x18n: Open Reviews in UI         |
+| `x18n.fixMissingKey`         | x18n: Add Missing Key         |
 | `x18n.openKey`               | x18n: Open Key in UI               |
 | `x18n.setDisplayLocale`      | x18n: Set Display Locale      |
 | `x18n.setLanguage`           | x18n: Set Extension UI Language           |

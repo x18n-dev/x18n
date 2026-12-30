@@ -6,6 +6,7 @@
   "command.openUiKeys": "在 UI 中開啟鍵",
   "command.openUiUsageReport": "在 UI 中開啟引用報告",
   "command.openUiReviews": "在 UI 中開啟審閱",
+  "command.addMissingKey": "新增缺少的鍵",
   "command.openKey": "在 UI 中開啟鍵",
   "command.setDisplayLocale": "設定顯示語系",
   "command.setLanguage": "設定擴充功能介面語言",

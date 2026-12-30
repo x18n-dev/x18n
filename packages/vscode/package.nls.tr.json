@@ -6,6 +6,7 @@
   "command.openUiKeys": "Anahtarları arayüzde aç",
   "command.openUiUsageReport": "Kullanım raporunu arayüzde aç",
   "command.openUiReviews": "İncelemeleri arayüzde aç",
+  "command.addMissingKey": "Eksik anahtarı ekle",
   "command.openKey": "Anahtarı arayüzde aç",
   "command.setDisplayLocale": "Görüntüleme yerel ayarını seç",
   "command.setLanguage": "Eklenti arayüz dilini ayarla",
