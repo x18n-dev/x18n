@@ -29,6 +29,10 @@ Project settings live in `x18n.config.ts`; the settings below only change the ed
 | ---------------------------- | ------------------------------------- |
 | `x18n.findKeyByText`         | x18n: Find Key by Text         |
 | `x18n.openUi`                | x18n: Open UI                |
+| `x18n.openUiCurrentFile`     | x18n: Open Current File in UI     |
+| `x18n.openUiKeys`            | x18n: Open Keys in UI            |
+| `x18n.openUiUsageReport`     | x18n: Open Usage Report in UI     |
+| `x18n.openUiReviews`         | x18n: Open Reviews in UI         |
 | `x18n.openKey`               | x18n: Open Key in UI               |
 | `x18n.setDisplayLocale`      | x18n: Set Display Locale      |
 | `x18n.setLanguage`           | x18n: Set Extension UI Language           |
