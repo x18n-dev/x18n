@@ -52,6 +52,7 @@ it('writes a static report with the SPA and the dumped data', async () => {
           { key: 'app.title' },
           { key: 'nav.about' },
           { key: 'nav.home' },
+          { key: 'app.titel' },
         ],
         dynamic: true,
       },

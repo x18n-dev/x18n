@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import type { Fix } from '@x18n/core'
 import type { UnusedDeletionView, UsageView } from '../../src/node/types'
 import { computed, ref } from 'vue'
 import { NuxtLink } from '#components'
 import CodeSnippet from '../components/CodeSnippet.vue'
 import FilePath from '../components/FilePath.vue'
+import FixActions from '../components/FixActions.vue'
 import KeyLink from '../components/KeyLink.vue'
 import LayerHeader from '../components/LayerHeader.vue'
 import UiPage from '../components/ui/UiPage.vue'
@@ -30,13 +32,28 @@ function toggleSection(id: string): void {
 }
 
 const missingGroups = computed(() => {
-  const groups = new Map<string, { key: string, file: string | undefined, usages: UsageView[] }>()
+  const groups = new Map<string, { key: string, file: string | undefined, usages: UsageView[], fixes: Fix[] }>()
+  const seenFixes = new Map<string, Set<string>>()
   for (const usage of analysis.value?.undefinedUsages ?? []) {
     const key = usage.key ?? usage.raw
     const id = `${usage.file ?? ''}\u0000${key}`
-    const group = groups.get(id) ?? { key, file: usage.file, usages: [] }
+    const group = groups.get(id) ?? {
+      key,
+      file: usage.file,
+      usages: [],
+      fixes: [],
+    }
     groups.set(id, group)
     group.usages.push(usage)
+    const seen = seenFixes.get(id) ?? new Set<string>()
+    seenFixes.set(id, seen)
+    for (const fix of usage.fixes ?? []) {
+      const fixId = `${fix.title}\u0000${JSON.stringify(fix.ops)}`
+      if (!seen.has(fixId)) {
+        seen.add(fixId)
+        group.fixes.push(fix)
+      }
+    }
   }
   return Array.from(groups.values())
 })
@@ -119,7 +136,11 @@ const tabs = computed(() => [
         <template #default="{ item: row }">
           <LayerHeader v-if="row.type === 'section'" :file="row.file" :count="row.count" :open="!collapsed.has(row.id)" @toggle="toggleSection(row.id)" />
           <div v-else class="grid gap-2 border-b border-base px-4 py-3">
-            <span class="font-mono font-medium color-error">{{ row.item.key }}</span>
+            <div class="flex items-center gap-2">
+              <span class="font-mono font-medium color-error">{{ row.item.key }}</span>
+              <span class="flex-auto" />
+              <FixActions v-if="backend?.capabilities.write" :fixes="row.item.fixes" />
+            </div>
             <div v-for="(usage, i) in row.item.usages" :key="i" class="grid gap-1">
               <FilePath :path="usage.path" :line="usage.line" :column="usage.column" />
               <CodeSnippet :usage="usage" />

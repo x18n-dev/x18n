@@ -83,6 +83,7 @@
     "namespace": "Espace de noms",
     "search": "Rechercher clés et valeurs",
     "unused": "Inutilisées",
+    "missing": "Manquantes",
     "unusedHint": "Aucun code n’utilise cette clé",
     "withDiagnostics": "Avec problèmes",
     "outdated": "Obsolètes",

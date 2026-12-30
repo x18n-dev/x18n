@@ -83,6 +83,7 @@
     "namespace": "命名空間",
     "search": "搜尋鍵與值",
     "unused": "未使用",
+    "missing": "未定義",
     "unusedHint": "沒有程式碼使用此鍵",
     "withDiagnostics": "有問題",
     "outdated": "過時",

@@ -76,5 +76,7 @@
   "Progress": "İlerleme",
   "Keys": "Anahtarlar",
   "Usage Report": "Kullanım raporu",
-  "Reviews": "İncelemeler"
+  "Reviews": "İncelemeler",
+  "(not defined)": "(tanımlı değil)",
+  "x18n: no fix is available for {0}.": "x18n: {0} için kullanılabilir bir düzeltme yok."
 }

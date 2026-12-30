@@ -654,6 +654,7 @@ const methodDocs = {
 
 const commandDocs = {
   set: { args: '{ project?, key, file?, locale?, value }', doc: 'Sets one value. `locale` defaults to the source locale. With `file`, sets the message of that component block (the file layer).' },
+  addMissingKey: { args: '{ project?, key, file? }', doc: 'Applies the missing-key fix to the source locale through `workspace/applyEdit`. Returns `false` when no fix can apply.' },
   delete: { args: '{ project?, key, file?, locale? }', doc: 'Deletes a key in one locale, or in all locales. With `file`, deletes only the message of that component block.' },
   deleteUnused: { args: '{ project? }', doc: 'Deletes the keys that `x18n/unusedDeletion` lists, in every locale, through `workspace/applyEdit`. Default: every project.' },
   renamePrefix: { args: '{ project?, key, to }', doc: 'Renames every key under a prefix, in locale files and code.' },

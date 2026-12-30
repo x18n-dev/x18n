@@ -83,6 +83,7 @@
     "namespace": "Namespace",
     "search": "Buscar chaves e valores",
     "unused": "Não usadas",
+    "missing": "Ausentes",
     "unusedHint": "Nenhum código usa esta chave",
     "withDiagnostics": "Com problemas",
     "outdated": "Desatualizadas",

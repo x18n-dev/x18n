@@ -1976,6 +1976,20 @@ exports[`rpc functions > lists keys with values and flags 1`] = `
         "en": "Nobody uses me",
       },
     },
+    {
+      "diagnostics": 1,
+      "key": "app.titel",
+      "missing": [
+        "en",
+        "de",
+      ],
+      "missingKey": true,
+      "outdated": [],
+      "reviews": {},
+      "states": {},
+      "unused": false,
+      "values": {},
+    },
   ],
   "sourceFiles": [
     {
@@ -1992,6 +2006,9 @@ exports[`rpc functions > lists keys with values and flags 1`] = `
         },
         {
           "key": "nav.home",
+        },
+        {
+          "key": "app.titel",
         },
       ],
       "path": "src/App.vue",
@@ -2139,6 +2156,21 @@ exports[`rpc functions > lists usages and the analysis 2`] = `
     {
       "column": 15,
       "dynamic": false,
+      "fixes": [
+        {
+          "level": "safe",
+          "ops": [
+            {
+              "key": "app.titel",
+              "locale": "en",
+              "replace": false,
+              "type": "set",
+              "value": "",
+            },
+          ],
+          "title": "Add "app.titel" to en",
+        },
+      ],
       "key": "app.titel",
       "kind": "call",
       "length": 9,

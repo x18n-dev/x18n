@@ -6,6 +6,7 @@
   "command.openUiKeys": "Open Keys in UI",
   "command.openUiUsageReport": "Open Usage Report in UI",
   "command.openUiReviews": "Open Reviews in UI",
+  "command.addMissingKey": "Add Missing Key",
   "command.openKey": "Open Key in UI",
   "command.setDisplayLocale": "Set Display Locale",
   "command.setLanguage": "Set Extension UI Language",

@@ -76,5 +76,7 @@
   "Progress": "Прогресс",
   "Keys": "Ключи",
   "Usage Report": "Отчёт об использовании",
-  "Reviews": "Ревью"
+  "Reviews": "Ревью",
+  "(not defined)": "(не определено)",
+  "x18n: no fix is available for {0}.": "x18n: для {0} нет доступного исправления."
 }

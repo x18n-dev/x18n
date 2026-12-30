@@ -76,5 +76,7 @@
   "Progress": "进度",
   "Keys": "键",
   "Usage Report": "引用报告",
-  "Reviews": "审阅"
+  "Reviews": "审阅",
+  "(not defined)": "(未定义)",
+  "x18n: no fix is available for {0}.": "x18n: {0} 没有可用的修复。"
 }

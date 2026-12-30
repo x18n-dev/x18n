@@ -133,6 +133,7 @@ export interface KeyQuery extends ProjectQuery {
 export interface KeyRow {
   readonly key: KeyString;
   readonly file?: string | undefined;
+  readonly missingKey?: boolean | undefined;
   readonly namespace: string | undefined;
   readonly label: string | undefined;
   readonly values: Readonly<Record<LocaleCode, MessageLeaf>>;
@@ -290,6 +291,7 @@ export interface UsageView {
   readonly dynamic: false | "prefix" | "unknown";
   readonly possible: boolean;
   readonly snippet: Snippet;
+  readonly fixes?: readonly Fix[] | undefined;
 }
 export interface X18nDevframeOptions {
   readonly openInEditor?: ((_: UiLocation) => Promise<void>) | undefined;

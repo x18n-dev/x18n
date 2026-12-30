@@ -1,4 +1,5 @@
 import type { Workspace } from '@x18n/node'
+import type { UiEditOp } from '@x18n/ui'
 import type { DevframeNodeContext } from 'devframe'
 import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -97,6 +98,19 @@ describe('rpc functions', () => {
     expect(wire(await ctx.rpc.invokeLocal('x18n:keys', { project }))).toMatchSnapshot()
   })
 
+  it('lists missing keys with the layer that uses them', async () => {
+    const table = await ctx.rpc.invokeLocal('x18n:keys', { project })
+    expect(table.rows.find(row => row.key === 'app.titel')).toMatchObject({
+      key: 'app.titel',
+      missingKey: true,
+      values: {},
+      unused: false,
+      diagnostics: 1,
+    })
+    expect(table.rows.find(row => row.key === 'app.titel')?.missing).toEqual(['en', 'de'])
+    expect(table.sourceFiles?.find(file => file.path === 'src/App.vue')?.messages).toContainEqual({ key: 'app.titel' })
+  })
+
   it('groups definite keys by source file, including plural forms and files without a definite match', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'x18n-source-files-'))
     await cp(join(fixtures, 'i18next'), dir, { recursive: true })
@@ -124,7 +138,13 @@ describe('rpc functions', () => {
           dynamic: true,
         },
         { path: 'src/Dynamic.ts', messages: [], dynamic: true },
-        { path: 'src/Undefined.ts', messages: [], dynamic: false },
+        {
+          path: 'src/Undefined.ts',
+          messages: [
+            { key: 'common:absent' },
+          ],
+          dynamic: false,
+        },
       ])
     }
     finally {
@@ -136,6 +156,22 @@ describe('rpc functions', () => {
   it('details one key with usages and diagnostics', async () => {
     expect(wire(await ctx.rpc.invokeLocal('x18n:key', { project, key: 'app.greeting' }))).toMatchSnapshot()
     expect(await ctx.rpc.invokeLocal('x18n:key', { project, key: 'nope' })).toBeNull()
+    const missing = await ctx.rpc.invokeLocal('x18n:key', { project, key: 'app.titel' })
+    expect(missing).toMatchObject({
+      key: 'app.titel',
+      messages: [],
+      usages: [
+        { path: 'src/App.vue' },
+      ],
+      diagnostics: [
+        {
+          code: 'x18n:missing-key',
+          fixes: [
+            { title: 'Add "app.titel" to en' },
+          ],
+        },
+      ],
+    })
   })
 
   it('lists usages and the analysis', async () => {
@@ -227,6 +263,83 @@ describe('rpc functions', () => {
     expect(JSON.parse(await readFile(join(root, 'src/locales/de.json'), 'utf8')).app.greeting).toBe('Hallo {name}')
     await expect.poll(() => state.value().revision).toBeGreaterThan(0)
     expect(state.value().changedKeys).toContain('app.greeting')
+  })
+
+  it('applies a missing-key fix and keeps replace: false', async () => {
+    await withLayers({
+      'package.json': pkg,
+      'src/locales/en.json': JSON.stringify({ parent: 'Parent' }),
+      'src/App.vue': `<template>\n  <p>{{ $t('parent.child') }}</p>\n  <p>{{ $t('fresh.key') }}</p>\n</template>\n`,
+    }, async (context, name, dir) => {
+      const detail = await context.rpc.invokeLocal('x18n:key', { project: name, key: 'fresh.key' })
+      const fix = detail!.diagnostics[0]!.fixes[0]!
+      expect(fix.ops[0]).toMatchObject({
+        type: 'set',
+        key: 'fresh.key',
+        locale: 'en',
+        value: '',
+        replace: false,
+      })
+      const applied = await context.rpc.invokeLocal('x18n:apply', {
+        project: name,
+        ops: fix.ops.filter((op): op is UiEditOp => op.type !== 'extract' && op.type !== 'format'),
+      })
+      expect(applied.applied).toBe(true)
+      expect(JSON.parse(await readFile(join(dir, 'src/locales/en.json'), 'utf8')).fresh.key).toBe('')
+
+      const conflict = await context.rpc.invokeLocal('x18n:key', { project: name, key: 'parent.child' })
+      const conflictFix = conflict!.diagnostics[0]!.fixes[0]!
+      const skipped = await context.rpc.invokeLocal('x18n:apply', {
+        project: name,
+        ops: conflictFix.ops.filter((op): op is UiEditOp => op.type !== 'extract' && op.type !== 'format'),
+      })
+      expect(skipped.applied).toBe(true)
+      expect(JSON.parse(await readFile(join(dir, 'src/locales/en.json'), 'utf8')).parent).toBe('Parent')
+    })
+  })
+
+  it('details and fixes a missing key in a file layer', async () => {
+    await withLayers({
+      'package.json': pkg,
+      'src/locales/en.json': JSON.stringify({ title: 'Shared title' }),
+      'src/Banner.vue': `<script setup lang="ts">\nimport { useI18n } from 'vue-i18n'\nconst { t } = useI18n({ useScope: 'local' })\n</script>\n<template>\n  <p>{{ t('absent') }}</p>\n</template>\n<i18n locale="en">{ "title": "Block title" }</i18n>\n`,
+    }, async (context, name, dir) => {
+      const analysis = await context.rpc.invokeLocal('x18n:analysis', { project: name })
+      expect(analysis.undefinedUsages.find(u => u.key === 'absent')).toMatchObject({
+        file: 'src/Banner.vue',
+        fixes: [
+          {
+            ops: [
+              { type: 'set', file: 'src/Banner.vue' },
+            ],
+          },
+        ],
+      })
+      const table = await context.rpc.invokeLocal('x18n:keys', { project: name })
+      expect(table.rows.find(row => row.key === 'absent')).toMatchObject({
+        key: 'absent',
+        file: 'src/Banner.vue',
+        missingKey: true,
+        values: {},
+        missing: ['en'],
+      })
+      const detail = await context.rpc.invokeLocal('x18n:key', { project: name, key: 'absent', file: 'src/Banner.vue' })
+      expect(detail).toMatchObject({
+        key: 'absent',
+        file: 'src/Banner.vue',
+        messages: [],
+        usages: [
+          { path: 'src/Banner.vue' },
+        ],
+      })
+      const fix = detail!.diagnostics[0]!.fixes[0]!
+      const applied = await context.rpc.invokeLocal('x18n:apply', {
+        project: name,
+        ops: fix.ops.filter((op): op is UiEditOp => op.type !== 'extract' && op.type !== 'format'),
+      })
+      expect(applied.applied).toBe(true)
+      expect(await readFile(join(dir, 'src/Banner.vue'), 'utf8')).toContain('absent')
+    })
   })
 })
 
@@ -772,12 +885,29 @@ const { t } = useI18n({ useScope: 'local' })
       'src/Parent.vue': `<script setup lang="ts">\nconst { t } = useI18n({ useScope: 'parent' })\n</script>\n<template><p>{{ t('base') }}</p><p>{{ t('only-parent') }}</p></template>\n<i18n locale="en">{ "only-parent": "Parent block" }</i18n>\n`,
     }, async (context, name) => {
       const table = wire(await context.rpc.invokeLocal('x18n:keys', { project: name })) as {
-        rows: { key: string, file?: string, unused: boolean }[]
+        rows: { key: string, file?: string, unused: boolean, missingKey?: boolean }[]
       }
-      expect(table.rows.map(r => [r.key, r.file, r.unused]).sort()).toEqual([
-        ['base', undefined, false],
-        ['only-global', 'src/Global.vue', true],
-        ['only-parent', 'src/Parent.vue', true],
+      expect(table.rows.map(r => [
+        r.key,
+        r.file,
+        r.unused,
+        r.missingKey === true,
+      ]).sort()).toEqual([
+        ['base', undefined, false, false],
+        ['only-global', undefined, false, true],
+        [
+          'only-global',
+          'src/Global.vue',
+          true,
+          false,
+        ],
+        ['only-parent', undefined, false, true],
+        [
+          'only-parent',
+          'src/Parent.vue',
+          true,
+          false,
+        ],
       ])
       const usages = wire(await context.rpc.invokeLocal('x18n:usages', { project: name })) as { key: string, messageFile?: string }[]
       expect(usages.map(u => [u.key, u.messageFile])).toEqual([

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import type { Fix, MessageLeaf } from '@x18n/core'
-import type { UiEditOp, UsageView } from '../../../src/node/types'
+import type { MessageLeaf } from '@x18n/core'
+import type { UsageView } from '../../../src/node/types'
 import { computed, ref } from 'vue'
 import { NuxtLink } from '#components'
 import { useRoute } from '#imports'
@@ -9,7 +9,7 @@ import CodeSnippet from '../../components/CodeSnippet.vue'
 import CopyPrompt from '../../components/CopyPrompt.vue'
 import DiagnosticRow from '../../components/DiagnosticRow.vue'
 import FilePath from '../../components/FilePath.vue'
-import InfoPop from '../../components/InfoPop.vue'
+import FixActions from '../../components/FixActions.vue'
 import KeySidebar from '../../components/KeySidebar.vue'
 import LocaleFlag from '../../components/LocaleFlag.vue'
 import MessageEditor from '../../components/MessageEditor.vue'
@@ -75,22 +75,6 @@ function edit(locale: string, value: MessageLeaf | undefined): void {
       : String(value),
   }
   problem.value = undefined
-}
-
-function fixIcon(fix: Fix): string {
-  const first = fix.ops[0]
-  if (first?.type === 'delete')
-    return 'i-ph-trash-duotone'
-  if (first?.type === 'set') {
-    return first.value === ''
-      ? 'i-ph-plus-duotone'
-      : 'i-ph-copy-duotone'
-  }
-  return 'i-ph-wrench-duotone'
-}
-
-function isUiOp(op: Fix['ops'][number]): op is UiEditOp {
-  return op.type !== 'extract' && op.type !== 'format'
 }
 
 function markFresh(locale: string): void {
@@ -231,18 +215,7 @@ function openUsage(usage: UsageView): void {
           </p>
           <DiagnosticRow v-for="(d, i) in detail.diagnostics" :key="i" :diagnostic="d">
             <template v-if="backend?.capabilities.write" #actions>
-              <div class="flex flex-wrap justify-end gap-1">
-                <InfoPop
-                  v-for="fix in d.fixes.filter(f => f.ops.every(isUiOp))"
-                  :key="fix.title"
-                  :icon="fixIcon(fix)"
-                  :label="fix.title"
-                  :pinnable="false"
-                  @click="applyEdit(fix.ops.filter(isUiOp))"
-                >
-                  <span class="text-xs">{{ fix.title }}</span>
-                </InfoPop>
-              </div>
+              <FixActions :fixes="d.fixes" />
             </template>
           </DiagnosticRow>
         </UiSection>
