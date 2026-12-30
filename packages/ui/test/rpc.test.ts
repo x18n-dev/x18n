@@ -165,7 +165,7 @@ describe('rpc functions', () => {
       ],
       diagnostics: [
         {
-          code: 'x18n:missing-key',
+          code: 'missing-key',
           fixes: [
             { title: 'Add "app.titel" to en' },
           ],
