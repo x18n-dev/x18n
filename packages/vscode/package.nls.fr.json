@@ -6,6 +6,7 @@
   "command.openUiKeys": "Ouvrir les clés dans l’UI",
   "command.openUiUsageReport": "Ouvrir le rapport d’utilisation dans l’UI",
   "command.openUiReviews": "Ouvrir les relectures dans l’UI",
+  "command.addMissingKey": "Ajouter la clé manquante",
   "command.openKey": "Ouvrir la clé dans l’UI",
   "command.setDisplayLocale": "Choisir la langue d’affichage",
   "command.setLanguage": "Définir la langue de l'interface de l'extension",

@@ -76,5 +76,7 @@
   "Progress": "التقدّم",
   "Keys": "المفاتيح",
   "Usage Report": "تقرير الاستخدام",
-  "Reviews": "المراجعات"
+  "Reviews": "المراجعات",
+  "(not defined)": "(غير معرّف)",
+  "x18n: no fix is available for {0}.": "x18n: لا يوجد إصلاح متاح لـ {0}."
 }

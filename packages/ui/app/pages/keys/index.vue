@@ -30,7 +30,14 @@ const route = useRoute()
 const router = useRouter()
 const table = useLive((b, project) => b.keys(project))
 
-const sourcePath = ref('')
+const sourcePath = ref(typeof route.query.file === 'string'
+  ? route.query.file
+  : '')
+watch(() => route.query.file, (value) => {
+  sourcePath.value = typeof value === 'string'
+    ? value
+    : ''
+})
 watch(projectName, () => sourcePath.value = '')
 const sourceFiles = computed(() => table.value?.project === projectName.value
   ? table.value?.sourceFiles ?? []
@@ -48,6 +55,7 @@ const missingIn = ref(typeof route.query.missing === 'string'
   ? route.query.missing
   : '')
 const unusedOnly = ref(false)
+const missingOnly = ref(false)
 const withDiagnostics = ref(false)
 const outdatedOnly = ref(route.query.outdated !== undefined)
 const reviewedOnly = ref(route.query.reviewed !== undefined)
@@ -66,6 +74,9 @@ function titleOf(row: KeyRow): string {
       : row.label,
     row.key,
     row.file,
+    row.missingKey
+      ? t('detail.notFound')
+      : undefined,
   ].filter(value => value !== undefined).join('\n')
 }
 const sort = ref<'key' | 'recent'>('key')
@@ -124,6 +135,7 @@ const filtered = computed<KeyRow[]>(() => (table.value?.rows ?? []).filter(row =
   && (!namespace.value || row.namespace === namespace.value)
   && (!missingIn.value || !locales.value.includes(missingIn.value) || row.missing.includes(missingIn.value))
   && (!unusedOnly.value || row.unused)
+  && (!missingOnly.value || row.missingKey)
   && (!withDiagnostics.value || row.diagnostics > 0)
   && (!outdatedOnly.value || row.outdated.some(locale => locales.value.includes(locale)))
   && (!reviewedOnly.value || locales.value.some(locale => row.reviews[locale] !== undefined))
@@ -787,7 +799,7 @@ function keyItems(row: KeyRow): MenuItem[] {
       hint: 'o',
       action: () => open(row),
     },
-    ...canWrite.value
+    ...canWrite.value && !row.missingKey
       ? [
           {
             label: t('menu.rename'),
@@ -803,7 +815,7 @@ function keyItems(row: KeyRow): MenuItem[] {
       action: () => copy(row.key),
     },
     ...fixItems(row, undefined),
-    ...canWrite.value
+    ...canWrite.value && !row.missingKey
       ? [
           { separator: true } as const,
           {
@@ -869,7 +881,7 @@ function valueItems(row: KeyRow, locale: string): MenuItem[] {
       }),
     })
   }
-  if (canReview.value) {
+  if (canReview.value && !row.missingKey) {
     items.push(
       { separator: true },
       {
@@ -965,7 +977,7 @@ const menuLabel = computed(() => {
 })
 
 async function startRename(row: KeyRow): Promise<void> {
-  if (!canWrite.value)
+  if (!canWrite.value || row.missingKey)
     return
   renaming.value = { key: row.key, file: row.file, draft: row.key }
   await nextTick()
@@ -1070,6 +1082,9 @@ function closeReview(): void {
       </UiSelect>
       <UiToggle v-model="unusedOnly">
         {{ t('keys.unused') }}
+      </UiToggle>
+      <UiToggle v-model="missingOnly">
+        {{ t('keys.missing') }}
       </UiToggle>
       <UiToggle v-model="withDiagnostics">
         {{ t('keys.withDiagnostics') }}
@@ -1198,10 +1213,11 @@ function closeReview(): void {
               >
               <template v-else>
                 <UiTooltip :text="titleOf(row)" class="min-w-0">
-                  <span dir="ltr" class="min-w-0 truncate text-start leading-tight">{{ nameOf(row) }}</span>
+                  <span dir="ltr" class="min-w-0 truncate text-start leading-tight" :class="row.missingKey && 'color-error font-medium'">{{ nameOf(row) }}</span>
                 </UiTooltip>
+                <span v-if="row.missingKey" class="i-ph-warning-duotone shrink-0 color-error" :title="t('detail.notFound')" />
                 <span v-if="row.unused" class="i-ph-ghost-duotone shrink-0 color-faint" :title="t('keys.unusedHint')" />
-                <span v-if="row.diagnostics" class="badge shrink-0 border-current color-error" :title="t('keys.diagnosticsHint')">{{ row.diagnostics }}</span>
+                <span v-if="row.diagnostics && !row.missingKey" class="badge shrink-0 border-current color-error" :title="t('keys.diagnosticsHint')">{{ row.diagnostics }}</span>
               </template>
             </div>
             <div

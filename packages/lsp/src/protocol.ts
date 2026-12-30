@@ -85,6 +85,10 @@ export interface TreeNode {
   readonly total: number
   /** Display-locale value for leaves. */
   readonly value: string | undefined
+  /** Code uses the key, but no locale defines it. */
+  readonly missingKey?: boolean | undefined
+  /** Host file of the layer that uses a missing key, when known. */
+  readonly file?: string | undefined
 }
 
 export interface LocaleProgress {
@@ -281,6 +285,8 @@ export const methods: Methods = {
 export interface Commands {
   /** `{ project?, key, file?, locale?, value }`: sets one value. `locale` defaults to the source locale. */
   readonly set: 'x18n.set'
+  /** `{ project?, key, file? }`: applies the missing-key fix to the source locale; false when no fix can apply. */
+  readonly addMissingKey: 'x18n.addMissingKey'
   /** `{ project?, key, file?, locale? }`: deletes a key in one locale, or in all locales. */
   readonly delete: 'x18n.delete'
   /** `{ project? }`: deletes the keys of `x18n/unusedDeletion` through `workspace/applyEdit`. */
@@ -299,6 +305,7 @@ export interface Commands {
 
 export const commands: Commands = {
   set: 'x18n.set',
+  addMissingKey: 'x18n.addMissingKey',
   delete: 'x18n.delete',
   deleteUnused: 'x18n.deleteUnused',
   renamePrefix: 'x18n.renamePrefix',

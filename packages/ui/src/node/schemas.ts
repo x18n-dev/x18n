@@ -76,6 +76,8 @@ const EditOpSchema = v.variant('type', [
     locale: v.string(),
     value: leaf,
     file,
+    resource: v.exactOptional(v.string()),
+    replace: v.exactOptional(v.boolean()),
   }),
   v.object({
     type: v.literal('rename'),
@@ -97,6 +99,10 @@ const EditOpSchema = v.variant('type', [
       v.array(v.string()),
     ])),
     file,
+    hosts: v.exactOptional(v.array(v.string())),
+    resource: v.exactOptional(v.string()),
+    resourcePath: v.exactOptional(v.string()),
+    layer: v.exactOptional(v.literal('global')),
   }),
   // The server fills in the author, id and time.
   v.object({

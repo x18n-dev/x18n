@@ -1,5 +1,5 @@
-import type { Answers, Diagnostic, EditOp, KeyString, LineIndex, LocaleCode, LocaleCoverage, MessageChange, MessageRef, MessageState, Plan, ReviewState, Usage, UsageMatch, WireDiagnostic } from '@x18n/core'
-import type { AnalysisView, ApplyView, DiagnosticCount, DiagnosticPage, DiagnosticQuery, ExplainView, HistoryView, KeyDetail, KeyTable, PlanView, ProjectSummary, Snippet, UiProject, UnusedDeletionQuery, UnusedDeletionView, UsageView } from './types'
+import type { Answers, Diagnostic, EditOp, Fix, KeyInfo, KeyString, LineIndex, LocaleCode, LocaleCoverage, MessageChange, MessageRef, MessageState, Plan, ReviewState, Usage, UsageMatch, WireDiagnostic } from '@x18n/core'
+import type { AnalysisView, ApplyView, DiagnosticCount, DiagnosticPage, DiagnosticQuery, ExplainView, HistoryView, KeyDetail, KeyRow, KeyTable, PlanView, ProjectSummary, Snippet, UiProject, UnusedDeletionQuery, UnusedDeletionView, UsageView } from './types'
 import { createLineIndex, displayResourceId, errors, placeholderProblems, resourceHosts, toWireDiagnostic } from '@x18n/core'
 import { diagnosticPageSize, localeProblemCodes } from './constants'
 
@@ -255,7 +255,7 @@ export function keyTable({ name, project }: UiProject): KeyTable {
   // Global keys first, then the keys each component owns, so a block message is listed with its file.
   const entries = messageRefs(project)
   const now = Date.now()
-  const rows = entries.map((entry) => {
+  const rows: KeyRow[] = entries.map((entry) => {
     const { key, file } = entry
     const info = project.get(key, file)
     // A call can read a shared message even when its component owns other messages.
@@ -292,6 +292,44 @@ export function keyTable({ name, project }: UiProject): KeyTable {
       states,
     }
   })
+  // Keys used in code but defined in no locale still get a row, grouped with the layer that uses them.
+  const existing = new Set(rows.map(row => idOf(row.key, row.file)))
+  const missingKeys = new Map<string, { key: KeyString, file: string | undefined }>()
+  for (const usage of analysis.undefinedUsages) {
+    if (usage.key === undefined)
+      continue
+    const key = project.parseKey(usage.key)
+    const file = usage.layer === 'file'
+      ? usage.file
+      : undefined
+    const id = idOf(key, file)
+    if (existing.has(id) || missingKeys.has(id))
+      continue
+    missingKeys.set(id, { key, file })
+    files.get(usage.path)?.messages.add({ key, file })
+  }
+  for (const entry of [
+    ...missingKeys.values(),
+  ].sort((a, b) => a.key.localeCompare(b.key) || (a.file ?? '').localeCompare(b.file ?? ''))) {
+    const id = idOf(entry.key, entry.file)
+    rows.push({
+      key: entry.key,
+      ...entry.file === undefined
+        ? {}
+        : { file: entry.file },
+      missingKey: true,
+      namespace: undefined,
+      label: undefined,
+      values: {},
+      missing: [...project.locales],
+      unused: false,
+      diagnostics: diagnostics.get(id) ?? 0,
+      outdated: [],
+      changedAt: undefined,
+      reviews: reviews.get(id) ?? {},
+      states: {},
+    })
+  }
   return {
     project: name,
     sourceLocale: project.sourceLocale,
@@ -375,11 +413,8 @@ function wire(p: UiProject, diagnostics: readonly Diagnostic[]): WireDiagnostic[
   return diagnostics.map(d => toWireDiagnostic(p.name, d, path => p.project.text(path)))
 }
 
-export function keyDetail(p: UiProject, key: KeyString, file?: string): KeyDetail | null {
+function detailOf(p: UiProject, info: KeyInfo, file: string | undefined): KeyDetail {
   const { project } = p
-  const info = project.get(project.parseKey(key), file)
-  if (!info)
-    return null
   const syntaxes = project.placeholderSyntaxes
   const outdated = new Set(outdatedByKey(project.analyze().coverage).get(info.key))
   const source = project.message(info.key, project.sourceLocale, file)?.value
@@ -454,13 +489,109 @@ export function keyDetail(p: UiProject, key: KeyString, file?: string): KeyDetai
   }
 }
 
+function missingKeyDetail(p: UiProject, key: KeyString, file: string | undefined): KeyDetail | null {
+  const { project } = p
+  const diagnostics = project.analyze().diagnostics.filter(d => d.key === key && (file === undefined
+    ? d.file === undefined
+    : d.file === file))
+  const matches = project.usages({ key })
+  const ownerOf = (usage: Usage): string | undefined => usage.layer === 'file'
+    ? usage.file
+    : undefined
+  const own = matches.filter(match => ownerOf(match.usage) === file)
+  if (diagnostics.length === 0 && own.length === 0)
+    return null
+  const others = new Map<string | undefined, UsageMatch[]>()
+  for (const match of matches) {
+    const owner = ownerOf(match.usage)
+    if (owner === file)
+      continue
+    const list = others.get(owner) ?? []
+    list.push(match)
+    others.set(owner, list)
+  }
+  const otherUsages = [
+    ...others,
+  ]
+    .map(([owner, group]) => ({
+      file: owner,
+      usages: usageViews(p, group),
+    }))
+    .sort((a, b) => (a.file === undefined
+      ? -1
+      : b.file === undefined
+        ? 1
+        : a.file.localeCompare(b.file)))
+  return {
+    project: p.name,
+    key,
+    ...file === undefined
+      ? {}
+      : { file },
+    namespace: undefined,
+    label: undefined,
+    messages: [],
+    missing: [
+      ...project.locales,
+    ],
+    usages: usageViews(p, own),
+    otherUsages,
+    diagnostics: wire(p, diagnostics),
+    reviews: project.reviews({
+      key,
+      ...file === undefined
+        ? {}
+        : { file },
+    }),
+  }
+}
+
+export function keyDetail(p: UiProject, key: KeyString, file?: string): KeyDetail | null {
+  const { project } = p
+  const parsed = project.parseKey(key)
+  const info = project.get(parsed, file)
+  if (info)
+    return detailOf(p, info, file)
+  if (file !== undefined) {
+    const global = project.get(parsed)
+    if (global)
+      return detailOf(p, global, undefined)
+  }
+  const missing = missingKeyDetail(p, parsed, file)
+  if (missing)
+    return missing
+  return file === undefined
+    ? null
+    : missingKeyDetail(p, parsed, undefined)
+}
+
 export function analysisView(p: UiProject): AnalysisView {
   const analysis = p.project.analyze()
+  const fixesByUsage = new Map<string, Fix[]>()
+  for (const d of analysis.diagnostics) {
+    if (d.key === undefined || d.location === undefined || d.fixes.length === 0)
+      continue
+    const id = `${d.location.path}\u0000${d.location.range.start}\u0000${d.key}`
+    fixesByUsage.set(id, [
+      ...fixesByUsage.get(id) ?? [],
+      ...d.fixes,
+    ])
+  }
   return {
     project: p.name,
     unused: analysis.unused,
     unusedMessages: analysis.unusedMessages,
-    undefinedUsages: analysis.undefinedUsages.map(u => usageView(p, u)),
+    undefinedUsages: analysis.undefinedUsages.map((u) => {
+      const fixes = u.key === undefined
+        ? undefined
+        : fixesByUsage.get(`${u.path}\u0000${u.range.start}\u0000${u.key}`)
+      return {
+        ...usageView(p, u),
+        ...fixes === undefined
+          ? {}
+          : { fixes },
+      }
+    }),
   }
 }
 

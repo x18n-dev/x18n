@@ -74,6 +74,7 @@
     "anyLocale": "أي لغة",
     "missingInLocale": "ناقص في {locale}",
     "unused": "غير مستخدم",
+    "missing": "مفقودة",
     "withDiagnostics": "به مشكلات",
     "count": "المفاتيح: {shown} من {total}",
     "collapseAll": "طي الكل",

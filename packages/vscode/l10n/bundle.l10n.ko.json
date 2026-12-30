@@ -76,5 +76,7 @@
   "Progress": "진행률",
   "Keys": "키",
   "Usage Report": "사용 보고서",
-  "Reviews": "리뷰"
+  "Reviews": "리뷰",
+  "(not defined)": "(정의되지 않음)",
+  "x18n: no fix is available for {0}.": "x18n: {0}에 사용할 수 있는 수정 사항이 없습니다."
 }

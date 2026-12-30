@@ -6,6 +6,7 @@
   "command.openUiKeys": "キーを UI で開く",
   "command.openUiUsageReport": "使用状況レポートを UI で開く",
   "command.openUiReviews": "レビューを UI で開く",
+  "command.addMissingKey": "不足しているキーを追加",
   "command.openKey": "キーを UI で開く",
   "command.setDisplayLocale": "表示ロケールを設定",
   "command.setLanguage": "拡張機能の UI 言語を設定",

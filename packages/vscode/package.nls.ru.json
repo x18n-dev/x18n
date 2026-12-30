@@ -6,6 +6,7 @@
   "command.openUiKeys": "Открыть ключи в UI",
   "command.openUiUsageReport": "Открыть отчёт об использовании в UI",
   "command.openUiReviews": "Открыть ревью в UI",
+  "command.addMissingKey": "Добавить отсутствующий ключ",
   "command.openKey": "Открыть ключ в UI",
   "command.setDisplayLocale": "Выбрать локаль отображения",
   "command.setLanguage": "Выбрать язык интерфейса расширения",

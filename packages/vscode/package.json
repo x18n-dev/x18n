@@ -82,6 +82,12 @@
         "icon": "$(window)"
       },
       {
+        "command": "x18n.fixMissingKey",
+        "title": "%command.addMissingKey%",
+        "category": "x18n",
+        "icon": "$(add)"
+      },
+      {
         "command": "x18n.openKey",
         "title": "%command.openKey%",
         "category": "x18n",
@@ -241,6 +247,10 @@
           "when": "false"
         },
         {
+          "command": "x18n.fixMissingKey",
+          "when": "false"
+        },
+        {
           "command": "x18n.renameKeyPrefix",
           "when": "false"
         },
@@ -338,6 +348,15 @@
         {
           "command": "x18n.deleteKey",
           "when": "viewItem == x18n.key"
+        },
+        {
+          "command": "x18n.openKey",
+          "when": "viewItem == x18n.missingKey",
+          "group": "inline"
+        },
+        {
+          "command": "x18n.fixMissingKey",
+          "when": "viewItem == x18n.missingKey"
         },
         {
           "command": "x18n.renameKeyPrefix",
@@ -454,8 +473,36 @@
         "x18n.language": {
           "type": "string",
           "default": "",
-          "enum": ["", "en", "ar", "de", "es", "fr", "ja", "ko", "pt-br", "ru", "tr", "zh-cn", "zh-tw"],
-          "enumItemLabels": ["%config.languageAuto%", "English", "العربية", "Deutsch", "Español", "Français", "日本語", "한국어", "Português (Brasil)", "Русский", "Türkçe", "简体中文", "繁體中文"],
+          "enum": [
+            "",
+            "en",
+            "ar",
+            "de",
+            "es",
+            "fr",
+            "ja",
+            "ko",
+            "pt-br",
+            "ru",
+            "tr",
+            "zh-cn",
+            "zh-tw"
+          ],
+          "enumItemLabels": [
+            "%config.languageAuto%",
+            "English",
+            "العربية",
+            "Deutsch",
+            "Español",
+            "Français",
+            "日本語",
+            "한국어",
+            "Português (Brasil)",
+            "Русский",
+            "Türkçe",
+            "简体中文",
+            "繁體中文"
+          ],
           "description": "%config.language%"
         },
         "x18n.displayLocale": {
