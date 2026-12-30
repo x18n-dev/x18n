@@ -1396,7 +1396,7 @@ class Server {
   }
 
   async addMissingKey(entry: ServerProject, key: KeyString, file: string | undefined): Promise<boolean> {
-    const diagnostic = entry.project.analyze().diagnostics.find(d => d.code === 'x18n:missing-key' && d.key === key && d.file === file)
+    const diagnostic = entry.project.analyze().diagnostics.find(d => d.code === 'missing-key' && d.key === key && d.file === file)
     const fix = diagnostic?.fixes.find(candidate => candidate.ops.length > 0)
     if (!fix)
       return false

@@ -102,7 +102,7 @@ describe('quick fixes of a missing key', () => {
     const script = 't(\'fresh\')'
     const { client, published, uri } = await openProject(project(script))
     const file = uri('src/A.vue')
-    await expect.poll(() => published.get(file)?.map(d => d.code)).toEqual(['x18n:missing-key'])
+    await expect.poll(() => published.get(file)?.map(d => d.code)).toEqual(['missing-key'])
     const projects: { name: string }[] = await client.sendRequest(methods.projects)
     const edits: WorkspaceEdit[] = []
     const handler = client.onRequest('workspace/applyEdit', (params: { edit: WorkspaceEdit }) => {
