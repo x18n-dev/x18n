@@ -1,12 +1,13 @@
 import type { WebviewPanel } from 'vscode'
-import type { KeyRef, X18nClient } from './model/client'
+import type { X18nClient } from './model/client'
+import type { UiTarget } from './model/panel'
 import { randomBytes } from 'node:crypto'
 import { useDisposable } from 'reactive-vscode'
 import { env, Uri, ViewColumn, window } from 'vscode'
 import { frameUrl, panelHtml, uiTheme } from './model/panel'
 
-/** The x18n UI in a webview panel, reused across calls; `open(ref)` shows a project or a key. */
-export function useUiPanel(x18n: X18nClient): { open: (ref?: Partial<KeyRef>) => Promise<void> } {
+/** The x18n UI in a webview panel, reused across calls; `open(ref)` shows a project, a page or a key. */
+export function useUiPanel(x18n: X18nClient): { open: (ref?: UiTarget) => Promise<void> } {
   let panel: WebviewPanel | undefined
 
   useDisposable(window.onDidChangeActiveColorTheme(({ kind }) => {
@@ -16,7 +17,7 @@ export function useUiPanel(x18n: X18nClient): { open: (ref?: Partial<KeyRef>) =>
     })
   }))
 
-  async function open(ref?: Partial<KeyRef>): Promise<void> {
+  async function open(ref?: UiTarget): Promise<void> {
     const { url, token } = await x18n.request('x18n/openUi', { project: ref?.project })
     const external = await env.asExternalUri(Uri.parse(url))
     const src = frameUrl(external.toString(true), {
@@ -25,6 +26,7 @@ export function useUiPanel(x18n: X18nClient): { open: (ref?: Partial<KeyRef>) =>
       lang: env.language,
       key: ref?.key,
       file: ref?.file,
+      route: ref?.route,
     })
     if (!panel) {
       panel = window.createWebviewPanel('x18n.ui', 'x18n', ViewColumn.Active, { enableScripts: true, retainContextWhenHidden: true })
