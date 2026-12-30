@@ -76,5 +76,7 @@
   "Progress": "進捗",
   "Keys": "キー",
   "Usage Report": "使用状況レポート",
-  "Reviews": "レビュー"
+  "Reviews": "レビュー",
+  "(not defined)": "(未定義)",
+  "x18n: no fix is available for {0}.": "x18n: {0} に利用可能な修正はありません。"
 }

@@ -76,5 +76,7 @@
   "Progress": "Progreso",
   "Keys": "Claves",
   "Usage Report": "Informe de usos",
-  "Reviews": "Revisiones"
+  "Reviews": "Revisiones",
+  "(not defined)": "(no definido)",
+  "x18n: no fix is available for {0}.": "x18n: no hay una corrección disponible para {0}."
 }

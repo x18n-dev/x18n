@@ -174,6 +174,16 @@ describe('language server', () => {
     expect(projects[0]!.locales.map(l => l.code)).toEqual(['en', 'de'])
   })
 
+  it('lists missing keys in the key tree', async () => {
+    const children: { key: string, label: string, leaf: boolean, missingKey?: boolean }[] = await client.sendRequest(methods.tree, { parent: 'app' })
+    expect(children.find(child => child.key === 'app.titel')).toMatchObject({
+      key: 'app.titel',
+      label: 'titel',
+      leaf: true,
+      missingKey: true,
+    })
+  })
+
   it('goes to the source-locale entry from a usage', async () => {
     const result: Location[] = await client.sendRequest('textDocument/definition', {
       textDocument: {

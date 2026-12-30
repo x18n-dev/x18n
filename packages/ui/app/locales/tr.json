@@ -74,6 +74,7 @@
     "anyLocale": "Herhangi bir yerel ayar",
     "missingInLocale": "Eksik: {locale}",
     "unused": "Kullanılmayan",
+    "missing": "Tanımsız",
     "withDiagnostics": "Sorunlu",
     "count": "{shown}/{total} anahtar",
     "collapseAll": "Tümünü daralt",

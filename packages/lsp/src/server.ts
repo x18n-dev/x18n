@@ -232,6 +232,57 @@ function layerOwnerOf(project: Project, path: string, key: string): string | und
 }
 
 /** The file that owns the message a key target names, when it belongs to the file layer. */
+interface TreeEntry {
+  readonly key: KeyString
+  readonly missing: boolean
+  readonly file: string | undefined
+}
+
+/** Defined global keys, then keys used in code that no locale defines. */
+function treeEntries(project: Project): TreeEntry[] {
+  const defined = project.keys()
+  const definedSet = new Set(defined)
+  const missing = new Map<KeyString, string | undefined>()
+  for (const usage of project.analyze().undefinedUsages) {
+    if (usage.key === undefined || definedSet.has(usage.key) || missing.has(usage.key))
+      continue
+    missing.set(usage.key, usage.layer === 'file'
+      ? usage.file
+      : undefined)
+  }
+  return [
+    ...defined.map(key => ({ key, missing: false, file: undefined })),
+    ...[...missing].map(([key, file]) => ({ key, missing: true, file })),
+  ]
+}
+
+function treeChildOf(key: KeyString, parent: string | undefined, project: Project, separator: string | false, joiner: string): string | undefined {
+  const namespaceNode = (node: string): boolean => project.namespaced && node.endsWith(':')
+  if (parent !== undefined && !namespaceNode(parent) && separator === false)
+    return undefined
+  if (parent !== undefined && !key.startsWith(namespaceNode(parent)
+    ? parent
+    : `${parent}${joiner}`)) {
+    return undefined
+  }
+  const rest = parent === undefined
+    ? key
+    : key.slice(parent.length + (namespaceNode(parent)
+        ? 0
+        : joiner.length))
+  const ns = parent === undefined && project.namespaced
+    ? rest.slice(0, rest.indexOf(':') + 1)
+    : ''
+  const segment = ns || (separator === false
+    ? rest
+    : rest.split(separator)[0]!)
+  return parent === undefined
+    ? segment
+    : `${parent}${namespaceNode(parent)
+      ? ''
+      : joiner}${segment}`
+}
+
 function ownedFile(project: Project, path: string, target: KeyTarget): string | undefined {
   if (target.type !== 'key')
     return undefined
@@ -1301,6 +1352,11 @@ class Server {
     if (!entry || typeof input.key !== 'string')
       return null
     const key = entry.project.parseKey(input.key)
+    if (params.command === commands.addMissingKey) {
+      return this.addMissingKey(entry, key, typeof input.file === 'string'
+        ? input.file
+        : undefined)
+    }
     let op: EditOp | undefined
     if (params.command === commands.set && typeof input.value === 'string') {
       op = {
@@ -1337,6 +1393,19 @@ class Server {
     const edit = this.workspaceEdit(entry, this.plan(entry.project, [op]))
     await this.connection.workspace.applyEdit(edit)
     return edit
+  }
+
+  async addMissingKey(entry: ServerProject, key: KeyString, file: string | undefined): Promise<boolean> {
+    const diagnostic = entry.project.analyze().diagnostics.find(d => d.code === 'x18n:missing-key' && d.key === key && d.file === file)
+    const fix = diagnostic?.fixes.find(candidate => candidate.ops.length > 0)
+    if (!fix)
+      return false
+    const plan = this.plan(entry.project, fix.ops)
+    if (plan.changes.length === 0)
+      return false
+    const edit = this.workspaceEdit(entry, plan)
+    await this.connection.workspace.applyEdit(edit)
+    return true
   }
 
   /** Review commands write at once: a comment is not an edit to review in the editor. */
@@ -1493,53 +1562,40 @@ class Server {
     const { project } = entry
     const locale = this.displayLocale(entry)
     const parent = params.parent
-    const children = new Map<string, KeyString[]>()
+    const children = new Map<string, TreeEntry[]>()
     // Literal keys (`keySeparator: false`) have no children; only namespaces group them.
     const separator = project.config.keySeparator
     const joiner = separator || '.'
-    const namespaceNode = (node: string): boolean => project.namespaced && node.endsWith(':')
-    for (const key of project.keys()) {
-      if (parent !== undefined && !namespaceNode(parent) && separator === false)
+    for (const entry of treeEntries(project)) {
+      const child = treeChildOf(entry.key, parent, project, separator, joiner)
+      if (child === undefined)
         continue
-      if (parent !== undefined && !key.startsWith(namespaceNode(parent)
-        ? parent
-        : `${parent}${joiner}`)) {
-        continue
-      }
-      const rest = parent === undefined
-        ? key
-        : key.slice(parent.length + (namespaceNode(parent)
-            ? 0
-            : joiner.length))
-      const ns = parent === undefined && project.namespaced
-        ? rest.slice(0, rest.indexOf(':') + 1)
-        : ''
-      const segment = ns || (separator === false
-        ? rest
-        : rest.split(separator)[0]!)
-      const child = parent === undefined
-        ? segment
-        : `${parent}${namespaceNode(parent)
-          ? ''
-          : joiner}${segment}`
       const list = children.get(child) ?? []
       children.set(child, list)
-      list.push(key)
+      list.push(entry)
     }
     const others = project.locales.filter(l => l !== project.sourceLocale)
-    return [...children].map(([key, keys]) => {
-      const leaf = keys.length === 1 && keys[0] === key
+    return [...children].map(([key, entries]) => {
+      const leaf = entries.length === 1 && entries[0]!.key === key
+      const missingKey = leaf && entries[0]!.missing
+      const definedEntries = entries.filter(entry => !entry.missing)
       const filled = (k: KeyString, l: string): boolean => !['', undefined].includes(display(project.message(k, l)?.value))
-      const translated = keys.reduce((sum, k) => sum + others.filter(l => filled(k, l)).length, 0)
+      const translated = definedEntries.reduce((sum, entry) => sum + others.filter(l => filled(entry.key, l)).length, 0)
       return {
         key,
         label: key.slice((parent?.length ?? -1) + 1).replace(/:$/, '') || key,
         leaf,
         translated,
-        total: keys.length * others.length,
-        value: leaf
+        total: definedEntries.length * others.length,
+        value: leaf && !missingKey
           ? display(project.message(key, locale)?.value)
           : undefined,
+        ...missingKey
+          ? { missingKey: true }
+          : {},
+        ...missingKey && entries[0]!.file !== undefined
+          ? { file: entries[0]!.file }
+          : {},
       }
     })
   }

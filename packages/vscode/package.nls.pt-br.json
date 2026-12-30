@@ -6,6 +6,7 @@
   "command.openUiKeys": "Abrir chaves na UI",
   "command.openUiUsageReport": "Abrir relatório de usos na UI",
   "command.openUiReviews": "Abrir revisões na UI",
+  "command.addMissingKey": "Adicionar chave ausente",
   "command.openKey": "Abrir chave na UI",
   "command.setDisplayLocale": "Definir idioma de exibição",
   "command.setLanguage": "Definir o idioma da interface da extensão",

@@ -74,6 +74,7 @@
     "anyLocale": "Any locale",
     "missingInLocale": "Missing in {locale}",
     "unused": "Unused",
+    "missing": "Missing",
     "withDiagnostics": "With problems",
     "count": "{shown} of {total} keys",
     "collapseAll": "Collapse all",

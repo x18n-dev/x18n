@@ -83,6 +83,7 @@
     "namespace": "名前空間",
     "search": "キーと値を検索",
     "unused": "未使用",
+    "missing": "未定義",
     "unusedHint": "このキーを使用しているコードはありません",
     "withDiagnostics": "問題あり",
     "outdated": "古い翻訳",

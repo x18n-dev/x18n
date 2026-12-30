@@ -76,5 +76,7 @@
   "Progress": "Progress",
   "Keys": "Keys",
   "Usage Report": "Usage Report",
-  "Reviews": "Reviews"
+  "Reviews": "Reviews",
+  "(not defined)": "(not defined)",
+  "x18n: no fix is available for {0}.": "x18n: no fix is available for {0}."
 }

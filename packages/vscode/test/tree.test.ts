@@ -52,6 +52,15 @@ const trees: Record<string, TreeNode[]> = {
       total: 1,
       value: undefined,
     },
+    {
+      key: 'app.titel',
+      label: 'titel',
+      leaf: true,
+      translated: 0,
+      total: 0,
+      value: undefined,
+      missingKey: true,
+    },
   ],
 }
 
@@ -111,8 +120,20 @@ describe('keyTree', () => {
         'x18n.key',
         undefined,
       ],
+      [
+        'titel',
+        '(not defined)',
+        'x18n.missingKey',
+        undefined,
+      ],
     ])
     expect(children[0]!.openKey).toEqual({ project: undefined, key: 'app.title' })
+    expect(children[2]).toMatchObject({
+      icon: 'warning',
+      color: 'errorForeground',
+      ref: { project: undefined, key: 'app.titel' },
+      openKey: { project: undefined, key: 'app.titel' },
+    })
   })
 
   it('groups by project when there are several', async () => {

@@ -6,6 +6,7 @@
   "command.openUiKeys": "فتح المفاتيح في الواجهة",
   "command.openUiUsageReport": "فتح تقرير الاستخدام في الواجهة",
   "command.openUiReviews": "فتح المراجعات في الواجهة",
+  "command.addMissingKey": "إضافة مفتاح مفقود",
   "command.openKey": "فتح المفتاح في الواجهة",
   "command.setDisplayLocale": "تعيين لغة العرض",
   "command.setLanguage": "تعيين لغة واجهة الإضافة",
