@@ -76,6 +76,9 @@ trustPolicyExclude:
   - cssnano@9.8.0
   - '@vercel/functions@3.10.5'
   - '@vercel/oidc@4.0.5'
+  - '@vercel/oidc@6.0.4'
+  - '@vercel/cli-config@0.6.1'
+  - '@vercel/cli-exec@2.0.2'
   - '@vercel/cli-config@0.3.5'
 
 update:
@@ -156,7 +159,7 @@ catalogs:
     yaml: ^2.9.1
   docs:
     comark-docs: >-
-      github:comarkdown/comark-docs#4fcfb4f9600295700ac0a9152e562b258ef6fc88
+      github:comarkdown/comark-docs#856f97d96ad2b79458e6d4c2859730944997d4e5
     comark-linter: ^0.7.6
     satori: ^0.63.0
   frontend:
