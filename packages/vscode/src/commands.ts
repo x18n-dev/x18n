@@ -2,6 +2,8 @@ import type { Location, ProjectInfo, ReviewCommentInfo, SearchMatch } from '@x18
 import type { LanguageClient } from 'vscode-languageclient/node'
 import type { DisplayLocale } from './display-locale'
 import type { KeyRef, X18nClient } from './model/client'
+import type { UiTarget, UiView } from './model/panel'
+import { isAbsolute, relative } from 'node:path'
 import { commands as serverCommands } from '@x18n/lsp'
 import { useCommand } from 'reactive-vscode'
 import { ConfigurationTarget, env, Range, Selection, TextEditorRevealType, Uri, commands as vscodeCommands, window, workspace } from 'vscode'
@@ -14,11 +16,12 @@ import { isKeyRef, projectFor } from './model/client'
 import { l10n } from './model/l10n'
 import { languages } from './model/languages'
 import { adjacentRange } from './model/locations'
+import { viewRoute } from './model/panel'
 
 interface CommandDeps {
   readonly client: LanguageClient
   readonly x18n: X18nClient
-  readonly openUi: (ref?: Partial<KeyRef>) => Promise<void>
+  readonly openUi: (ref?: UiTarget) => Promise<void>
   readonly displayLocale: DisplayLocale
 }
 
@@ -167,7 +170,28 @@ export function useCommands({ client, x18n, openUi, displayLocale }: CommandDeps
     useCommand(command, (...args: unknown[]) => run(...args).catch(error => window.showErrorMessage(`x18n: ${message(error)}`)))
   }
 
+  async function openUiView(view: UiView): Promise<void> {
+    const info = await project()
+    let file: string | undefined
+    if (view === 'currentFile' && info) {
+      const document = window.activeTextEditor?.document
+      if (document?.uri.scheme === 'file') {
+        const path = relative(info.root, document.uri.fsPath).replaceAll('\\', '/')
+        if (path && !path.startsWith('..') && !isAbsolute(path))
+          file = path
+      }
+    }
+    await openUi({
+      project: info?.name,
+      route: viewRoute(view, file),
+    })
+  }
+
   register(commands.openUi, async () => openUi({ project: (await project())?.name }))
+  register(commands.openUiCurrentFile, () => openUiView('currentFile'))
+  register(commands.openUiKeys, () => openUiView('keys'))
+  register(commands.openUiUsageReport, () => openUiView('usageReport'))
+  register(commands.openUiReviews, () => openUiView('reviews'))
   register(commands.openKey, async (arg) => {
     const ref = await resolveRef(arg)
     if (ref)

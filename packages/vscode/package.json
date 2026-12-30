@@ -58,6 +58,30 @@
         "icon": "$(window)"
       },
       {
+        "command": "x18n.openUiCurrentFile",
+        "title": "%command.openUiCurrentFile%",
+        "category": "x18n",
+        "icon": "$(window)"
+      },
+      {
+        "command": "x18n.openUiKeys",
+        "title": "%command.openUiKeys%",
+        "category": "x18n",
+        "icon": "$(window)"
+      },
+      {
+        "command": "x18n.openUiUsageReport",
+        "title": "%command.openUiUsageReport%",
+        "category": "x18n",
+        "icon": "$(window)"
+      },
+      {
+        "command": "x18n.openUiReviews",
+        "title": "%command.openUiReviews%",
+        "category": "x18n",
+        "icon": "$(window)"
+      },
+      {
         "command": "x18n.openKey",
         "title": "%command.openKey%",
         "category": "x18n",
@@ -201,6 +225,22 @@
     "menus": {
       "commandPalette": [
         {
+          "command": "x18n.openUiCurrentFile",
+          "when": "false"
+        },
+        {
+          "command": "x18n.openUiKeys",
+          "when": "false"
+        },
+        {
+          "command": "x18n.openUiUsageReport",
+          "when": "false"
+        },
+        {
+          "command": "x18n.openUiReviews",
+          "when": "false"
+        },
+        {
           "command": "x18n.renameKeyPrefix",
           "when": "false"
         },
@@ -241,8 +281,28 @@
           "group": "navigation"
         },
         {
+          "command": "x18n.openUiCurrentFile",
+          "when": "view == x18n.currentFile",
+          "group": "navigation"
+        },
+        {
           "command": "x18n.openUi",
-          "when": "view =~ /^x18n\\./",
+          "when": "view == x18n.progress",
+          "group": "navigation"
+        },
+        {
+          "command": "x18n.openUiKeys",
+          "when": "view == x18n.keys",
+          "group": "navigation"
+        },
+        {
+          "command": "x18n.openUiUsageReport",
+          "when": "view == x18n.usageReport",
+          "group": "navigation"
+        },
+        {
+          "command": "x18n.openUiReviews",
+          "when": "view == x18n.reviews",
           "group": "navigation"
         },
         {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { hasI18nAllySettings, parseMigrationResult } from '../src/model/migration'
-import { frameUrl, panelHtml, uiTheme } from '../src/model/panel'
+import { frameUrl, panelHtml, uiTheme, viewRoute } from '../src/model/panel'
 
 describe('frameUrl', () => {
   it('passes the theme and language in the query and the token as a devframe magic link', () => {
@@ -26,6 +26,25 @@ describe('frameUrl', () => {
       file: 'src/components/Banner.vue',
     }))
     expect(new URLSearchParams(url.hash.slice(1)).get('route')).toBe('/keys/title?file=src%2Fcomponents%2FBanner.vue')
+  })
+
+  it('carries a view route in the fragment', () => {
+    const url = new URL(frameUrl('http://127.0.0.1:5173/', {
+      token: '123456',
+      theme: 'dark',
+      lang: 'en',
+      route: '/usages',
+    }))
+    expect(new URLSearchParams(url.hash.slice(1)).get('route')).toBe('/usages')
+  })
+
+  it('routes each view to its UI page', () => {
+    expect(viewRoute('currentFile', 'src/App.vue')).toBe('/keys?file=src%2FApp.vue')
+    expect(viewRoute('currentFile')).toBe('/keys')
+    expect(viewRoute('progress')).toBe('/')
+    expect(viewRoute('keys')).toBe('/keys')
+    expect(viewRoute('usageReport')).toBe('/usages')
+    expect(viewRoute('reviews')).toBe('/reviews')
   })
 
   it('maps color theme kinds', () => {
