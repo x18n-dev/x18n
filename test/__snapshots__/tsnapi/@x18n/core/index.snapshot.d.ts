@@ -403,6 +403,12 @@ export interface KeptUnusedKey {
   readonly resourcePath?: string | undefined;
   readonly usages: readonly Usage[];
 }
+export interface KeyCompletion {
+  readonly key: KeyString;
+  readonly insert: string;
+  readonly file?: string | undefined;
+  readonly range: TextRange;
+}
 export interface KeyContext {
   readonly path: string;
   readonly keySeparator: KeySeparator;
@@ -831,6 +837,7 @@ export interface Project {
     binding?: SourceKeyBinding | undefined;
   }[]) => readonly (string | undefined)[];
   readonly keySlots: (_: string) => readonly TextRange[];
+  readonly keyCompletions: (_: string, _: number) => readonly KeyCompletion[];
   readonly hardStrings: (_?: string) => readonly (HardString & {
     readonly path: string;
   })[];

@@ -4,8 +4,8 @@ import type { FileLayer } from '../resource-hosts'
 import type { KeySeparator } from '../types/config'
 import type { FileEvent, Host } from '../types/host'
 import type { CallBinding, Diagnostic, KeyString, LocaleCode, LocaleInfo, Message, MessageLayer, MessageLeaf, MessageNode, MessageTree, NodeRange, Resource, ResourceId, TextRange, Usage } from '../types/model'
-import type { FinderCache, FinderContext, HardString, HistoryContext, KeyFile, ParseResult, ResolutionQuery, ResolutionStep, ScanResult, SourceFile, UsageBinder, UsageBindingContext, UsageCandidate } from '../types/plugin'
-import type { Analysis, KeyInfo, KeyTarget, Project, ProjectChange, ProjectExplanation, ResourceNode, SearchMatch, SearchOptions, SourceKeyBinding, UsageMatch } from '../types/project'
+import type { FinderCache, FinderContext, HardString, HistoryContext, KeyFile, ParseResult, ResolutionQuery, ResolutionStep, ScanResult, Scope, SourceFile, UsageBinder, UsageBindingContext, UsageCandidate } from '../types/plugin'
+import type { Analysis, KeyCompletion, KeyInfo, KeyTarget, Project, ProjectChange, ProjectExplanation, ResourceNode, SearchMatch, SearchOptions, SourceKeyBinding, UsageMatch } from '../types/project'
 import type { MachineRecord, ReviewData, ReviewFilter, ReviewThread } from '../types/review'
 import type { ResourceState } from './analysis'
 import type { ReviewSource } from './planner'
@@ -417,7 +417,11 @@ export function createProject(options: CreateProjectOptions): Project {
   let dirtyUsageFiles: 'all' | Set<string> | undefined = 'all'
   /** Resource paths whose message ranges may have shifted, for refreshing auto-located diagnostics. */
   let changedResourcePaths: 'all' | Set<string> | undefined = 'all'
-  let resolved = new WeakMap<FileState, Usage[]>()
+  interface ResolvedFile {
+    readonly usages: Usage[]
+    readonly candidates: readonly { readonly bound: UsageCandidate, readonly host: string | undefined }[]
+  }
+  let resolved = new WeakMap<FileState, ResolvedFile>()
   const usageKeyDependents = new WeakSet<FileState>()
   /** Source files whose bindings depend on project data from a usage binder, so a project revision change re-resolves them. */
   const projectDependents = new Set<string>()
@@ -2054,9 +2058,9 @@ export function createProject(options: CreateProjectOptions): Project {
     }
   }
 
-  function resolveFileUsages(path: string, state: FileState): Usage[] {
-    let list = resolved.get(state)
-    if (!list) {
+  function resolvedFile(path: string, state: FileState): ResolvedFile {
+    let entry = resolved.get(state)
+    if (!entry) {
       if (usageBinders.length > 0 && usageRevisions.length > 0 && !usageRevisionReady)
         refreshUsageRevision()
       const scopes = state.result.scopes ?? []
@@ -2074,7 +2078,9 @@ export function createProject(options: CreateProjectOptions): Project {
       let projectDependent = false
       let checkedIndex = false
       const fileTargets = new Set<string>()
-      list = state.result.usages.map((candidate) => {
+      const usages: Usage[] = []
+      const candidates: { readonly bound: UsageCandidate, readonly host: string | undefined }[] = []
+      for (const candidate of state.result.usages) {
         const applied = bindUsageCandidate(candidate, path, usageBinders, bindingContext, fileTargets)
         const { bound, host } = applied
         projectDependent ||= applied.projectDependent
@@ -2094,19 +2100,33 @@ export function createProject(options: CreateProjectOptions): Project {
               file: undefined,
             }
           : usage
-        return {
+        usages.push({
           ...resolvedUsage,
           binding: callBindingOf(resolvedUsage),
-        }
-      })
+        })
+        candidates.push({
+          bound,
+          host: resolvedUsage.layer === 'file'
+            ? resolvedUsage.file
+            : undefined,
+        })
+      }
       if (checkedIndex)
         usageKeyDependents.add(state)
       else
         usageKeyDependents.delete(state)
       setUsageDependencies(path, fileTargets, projectDependent)
-      resolved.set(state, list)
+      entry = {
+        usages,
+        candidates,
+      }
+      resolved.set(state, entry)
     }
-    return list
+    return entry
+  }
+
+  function resolveFileUsages(path: string, state: FileState): Usage[] {
+    return resolvedFile(path, state).usages
   }
 
   /** Marks a usage key and every key its resolution can reach as dirty, so an incremental edit refreshes all of them. */
@@ -3252,6 +3272,95 @@ export function createProject(options: CreateProjectOptions): Project {
     return { raw, scope }
   }
 
+  function completionSpellings(key: KeyString, prefixes: readonly string[], joiner: string): string[] {
+    const { namespace, rest } = splitNamespace(key, namespaced)
+    const spellings: string[] = []
+    for (const prefix of prefixes) {
+      if (rest.startsWith(prefix + joiner)) {
+        const stripped = rest.slice(prefix.length + joiner.length)
+        if (stripped)
+          spellings.push(stripped)
+      }
+    }
+    spellings.push(rest)
+    if (namespaced && namespace !== undefined && config.namespace.separator !== false)
+      spellings.push(`${namespace}${config.namespace.separator}${rest}`)
+    return spellings
+  }
+
+  function resolveKeyInsert(key: KeyString, spellings: readonly string[], bound: UsageCandidate, usage: Usage, slot: TextRange, scopes: readonly Scope[], path: string, has: (key: KeyString) => boolean): string | undefined {
+    for (const raw of new Set(spellings)) {
+      const candidate: UsageCandidate = {
+        ...bound,
+        raw,
+        range: slot,
+        dynamic: false,
+        layer: usage.layer,
+      }
+      if (resolver.resolve(candidate, scopes, path, 'scanner', has).key === key)
+        return raw
+    }
+    return undefined
+  }
+
+  function keyCompletionsOf(path: string, offset: number): KeyCompletion[] {
+    const state = files.get(path)
+    const slot = state?.result.keySlots?.find(range => offset >= range.start && offset <= range.end)
+    if (!state || !slot)
+      return []
+    const file = resolvedFile(path, state)
+    let index = file.usages.findIndex(usage => usage.range.start === slot.start && usage.range.end === slot.end)
+    if (index === -1)
+      index = file.usages.findIndex(usage => usage.range.start === slot.start)
+    if (index === -1)
+      return []
+    const usage = file.usages[index]!
+    const { bound } = file.candidates[index]!
+    const scopes = state.result.scopes ?? []
+    const scope = resolver.scopeAt(scopes, path, slot)
+    const target = usage.layer === 'file'
+      ? usage.file ?? path
+      : undefined
+    const fileKeys = target === undefined
+      ? []
+      : keys({ file: target })
+    const fileSet = new Set(fileKeys)
+    const prefixes = [
+      ...new Set([
+        ...bound.keyPrefix === undefined
+          ? []
+          : [bound.keyPrefix],
+        ...scope.keyPrefix === undefined
+          ? []
+          : [scope.keyPrefix],
+        ...scope.otherPrefixes ?? [],
+      ]),
+    ]
+    const has = (key: KeyString): boolean => hasIndexedKey(key, target)
+    const joiner = keyJoiner(config.keySeparator)
+    const candidates: KeyCompletion[] = []
+    for (const key of new Set([
+      ...keys(),
+      ...fileKeys,
+    ])) {
+      const insert = resolveKeyInsert(key, completionSpellings(key, prefixes, joiner), bound, usage, slot, scopes, path, has)
+      if (insert === undefined)
+        continue
+      const owner = fileSet.has(key)
+        ? target
+        : undefined
+      candidates.push({
+        key,
+        insert,
+        ...owner === undefined
+          ? {}
+          : { file: owner },
+        range: slot,
+      })
+    }
+    return candidates
+  }
+
   const project: Project = {
     get name() {
       return config.name
@@ -3400,6 +3509,7 @@ export function createProject(options: CreateProjectOptions): Project {
       return selections.map(({ path, range, key, binding }) => sourceKeyAt(path, range, key, binding, pendingKeys).raw)
     },
     keySlots: path => files.get(path)?.result.keySlots ?? [],
+    keyCompletions: keyCompletionsOf,
     hardStrings(path) {
       if (path !== undefined) {
         return (files.get(path)?.result.hardStrings ?? []).map(h => ({ ...h, path }))

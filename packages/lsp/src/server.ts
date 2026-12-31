@@ -23,7 +23,7 @@ import type { UiServers } from './ui'
 import { relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { extractItems, findCandidates } from '@x18n/builtins/extractors'
-import { createLineIndex, createOverlayHost, displayResourceId, isX18nError, joinKey, renderExplanation, renderMessageText, renderPrompt, resourceHosts, splitKey, toErrorInfo } from '@x18n/core'
+import { createLineIndex, createOverlayHost, displayResourceId, isX18nError, renderExplanation, renderMessageText, renderPrompt, resourceHosts, toErrorInfo } from '@x18n/core'
 import { loadWorkspace, migrateI18nAlly } from '@x18n/node'
 import {
   CodeActionKind,
@@ -970,82 +970,35 @@ class Server {
 
   async completion(params: TextDocumentPositionParams): Promise<CompletionItem[]> {
     await this.ready
+    await this.flush(params.textDocument.uri)
     const at = this.at(params)
     if (!at)
       return []
     const { project } = at.entry
-    const slot = project.keySlots(at.path).find(range => at.offset >= range.start && at.offset <= range.end)
-    if (!slot)
-      return []
-    const usage = project.usages({ path: at.path }).map(m => m.usage).find(u => u.range.start === slot.start)
-    const scopeNs = usage?.scopeNamespace ?? project.config.namespace.default
-    const keySeparator = project.config.keySeparator
-    const prefix = usage?.scopePrefix
-      ? `${usage.scopePrefix}${keySeparator || '.'}`
-      : ''
-    const range = this.range(at.entry, at.path, slot)
-    const { separator, fallback } = project.config.namespace
-    // A component that owns a block also completes its own keys.
-    const owner = project.resources.some(r => r.layer === 'file' && resourceHosts(r).includes(at.path))
-      ? at.path
-      : undefined
-    const blockKeys = owner === undefined
-      ? undefined
-      : new Set(project.keys({ file: owner }))
-    const keys = [
-      ...new Set([
-        ...project.keys(),
-        ...owner === undefined
-          ? []
-          : project.keys({ file: owner }),
-      ]),
-    ]
-    const known = new Set(keys)
-    return keys.flatMap((key) => {
-      let insert = key
-      if (project.namespaced) {
-        // The text after the namespace as one segment, so literal keys keep their `.` and `:`.
-        const { namespace, path } = splitKey(key, true, false)
-        const bare = path[0] ?? ''
-        // A key of a fallback namespace needs no namespace unless the scope's namespace has it too.
-        const implied = namespace === scopeNs || (namespace !== undefined && fallback.includes(namespace) && !known.has(joinKey(scopeNs, path)))
-        // Without a separator in code (`nsSeparator: false`), keys of another namespace cannot be written.
-        if (!implied && namespace !== undefined && separator === false)
-          return []
-        insert = implied || namespace === undefined
-          ? bare
-          : `${namespace}${separator}${bare}`
-      }
-      if (prefix) {
-        if (!insert.startsWith(prefix))
-          return []
-        insert = insert.slice(prefix.length)
-      }
-      const file = blockKeys?.has(key)
-        ? owner
-        : undefined
-      const source = display(project.lookup(key, project.sourceLocale, file)?.value)
-      return [
-        {
-          label: insert,
-          kind: CompletionItemKind.Text,
-          ...source === undefined
-            ? {}
-            : { detail: source },
-          textEdit: { range, newText: insert },
-          filterText: insert,
-          // The full key and project root survive namespace stripping;
-          // resolve uses them for the all-locale docs.
-          data: {
-            project: at.entry.name,
-            root: at.entry.root,
-            key,
-            ...file === undefined
-              ? {}
-              : { file },
-          },
+    return project.keyCompletions(at.path, at.offset).map((candidate) => {
+      const source = display(project.lookup(candidate.key, project.sourceLocale, candidate.file)?.value)
+      return {
+        label: candidate.insert,
+        kind: CompletionItemKind.Text,
+        ...source === undefined
+          ? {}
+          : { detail: source },
+        textEdit: {
+          range: this.range(at.entry, at.path, candidate.range),
+          newText: candidate.insert,
         },
-      ]
+        filterText: candidate.insert,
+        // The full key and project root survive namespace stripping;
+        // resolve uses them for the all-locale docs.
+        data: {
+          project: at.entry.name,
+          root: at.entry.root,
+          key: candidate.key,
+          ...candidate.file === undefined
+            ? {}
+            : { file: candidate.file },
+        },
+      }
     })
   }
 
