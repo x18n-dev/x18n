@@ -284,8 +284,9 @@ describe('signature help', () => {
         uri: uri('src/App.vue'),
       },
       position: lines.position(text.indexOf('greet') + 1),
-    })
-    expect(keyPosition).toBeNull()
+    }) as { signatures: { label: string }[], activeParameter?: number } | null
+    expect(keyPosition?.signatures[0]?.label).toBe('$t("greet", { name: string | number, count: string | number })')
+    expect(keyPosition?.activeParameter).toBeUndefined()
   })
 
   it('shows the params of a JSX element', async () => {
@@ -310,8 +311,41 @@ describe('signature help', () => {
   })
 })
 
-describe('known completion boundaries', () => {
-  it('has no params completion or signature help for a dynamic key', async () => {
+describe('react-intl descriptor values', () => {
+  it('completes and signs params inside the descriptor values object', async () => {
+    const text = `intl.formatMessage({ id: 'app.hello', values: {} })\n`
+    const { client, uri } = await open({
+      'package.json': packageJson({ 'react-intl': '*' }),
+      'lang/en.json': JSON.stringify({
+        'app.hello': 'Hello {name}',
+      }),
+      'src/App.tsx': text,
+    })
+    const lines = createLineIndex(text)
+    const position = lines.position(text.indexOf('values: {}') + 'values: {'.length)
+    const items: CompletionItem[] = await client.sendRequest('textDocument/completion', {
+      textDocument: {
+        uri: uri('src/App.tsx'),
+      },
+      position,
+    })
+    expect(items.map(item => [item.label, item.insertText, item.insertTextFormat])).toEqual([
+      ['name', ' name: $0 ', InsertTextFormat.Snippet],
+    ])
+    const signature = await client.sendRequest('textDocument/signatureHelp', {
+      textDocument: {
+        uri: uri('src/App.tsx'),
+      },
+      position,
+    }) as { signatures: { label: string, parameters?: { label: string }[] }[], activeParameter?: number } | null
+    expect(signature?.signatures[0]?.label).toBe('intl.formatMessage("app.hello", { name: string | number })')
+    expect(signature?.signatures[0]?.parameters?.map(p => p.label)).toEqual(['name: string | number'])
+    expect(signature?.activeParameter).toBe(0)
+  })
+})
+
+describe('signature fallbacks', () => {
+  it('shows a generic signature for a dynamic key and keeps params completion empty', async () => {
     const text = [
       '<script setup lang="ts">',
       'import { useI18n } from \'vue-i18n\'',
@@ -344,38 +378,13 @@ describe('known completion boundaries', () => {
         uri: uri('src/App.vue'),
       },
       position,
-    })
-    expect(signature).toBeNull()
+    }) as { signatures: { label: string, parameters?: { label: string }[] }[], activeParameter?: number } | null
+    expect(signature?.signatures[0]?.label).toBe('t(key: string, ...args: unknown[])')
+    expect(signature?.signatures[0]?.parameters?.map(p => p.label)).toEqual(['key: string', '...args: unknown[]'])
+    expect(signature?.activeParameter).toBe(1)
   })
 
-  it('does not read react-intl descriptor values as params', async () => {
-    const text = `intl.formatMessage({ id: 'app.hello', values: {} })\n`
-    const { client, uri } = await open({
-      'package.json': packageJson({ 'react-intl': '*' }),
-      'lang/en.json': JSON.stringify({
-        'app.hello': 'Hello {name}',
-      }),
-      'src/App.tsx': text,
-    })
-    const lines = createLineIndex(text)
-    const position = lines.position(text.indexOf('values: {}') + 'values: {'.length)
-    const items: CompletionItem[] = await client.sendRequest('textDocument/completion', {
-      textDocument: {
-        uri: uri('src/App.tsx'),
-      },
-      position,
-    })
-    expect(items).toEqual([])
-    const signature = await client.sendRequest('textDocument/signatureHelp', {
-      textDocument: {
-        uri: uri('src/App.tsx'),
-      },
-      position,
-    })
-    expect(signature).toBeNull()
-  })
-
-  it('has no signature help for positional arguments', async () => {
+  it('shows a generic signature for positional arguments', async () => {
     const text = [
       '<script setup lang="ts">',
       'import { useI18n } from \'vue-i18n\'',
@@ -399,7 +408,9 @@ describe('known completion boundaries', () => {
         uri: uri('src/App.vue'),
       },
       position: lines.position(text.indexOf('2)') + 1),
-    })
-    expect(signature).toBeNull()
+    }) as { signatures: { label: string, parameters?: { label: string }[] }[], activeParameter?: number } | null
+    expect(signature?.signatures[0]?.label).toBe('t("greet", ...args: unknown[])')
+    expect(signature?.signatures[0]?.parameters?.map(p => p.label)).toEqual(['"greet"', '...args: unknown[]'])
+    expect(signature?.activeParameter).toBe(1)
   })
 })

@@ -72,7 +72,10 @@ const callSpec = v.strictObject({
     file: v.optional(strings),
     default: v.optional(v.picklist(['file', 'global'])),
   })),
-  params: v.optional(paramsSource),
+  params: v.optional(v.union([
+    paramsSource,
+    v.array(paramsSource),
+  ])),
   defaultValue: v.optional(v.array(argSource)),
   description: v.optional(v.string()),
   factory: v.optional(v.boolean()),

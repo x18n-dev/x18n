@@ -150,6 +150,10 @@ export interface Usage {
   readonly range: TextRange
   /** Range of the whole call that holds the key (`t('a', { n })`), when the scanner knows it. */
   readonly expression: TextRange | undefined
+  /** Whole call range, including calls whose key is dynamic, for signature help. */
+  readonly callRange?: TextRange | undefined
+  /** Argument ranges of the call, in source order, for signature help. */
+  readonly callArgs?: readonly TextRange[] | undefined
   /** Names of the params the call passes (`t('a', { n })` gives `['n']`); undefined when the scanner cannot tell, as with a spread or a variable. */
   readonly params?: readonly string[] | undefined
   /** Static string values of the params (`t('a', { name: 'Ada' })` gives `{ name: 'Ada' }`). */

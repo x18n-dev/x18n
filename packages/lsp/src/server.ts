@@ -118,9 +118,29 @@ function escapeSnippet(text: string): string {
   return text.replace(/[\\$}]/g, '\\$&')
 }
 
+function findSignatureUsage(project: Project, path: string, offset: number): { readonly usage: Usage, readonly paramsRange?: TextRange | undefined } | undefined {
+  let bestParams: { readonly usage: Usage, readonly paramsRange: TextRange } | undefined
+  let bestCall: { readonly usage: Usage } | undefined
+  for (const { usage } of project.usages({ path })) {
+    const paramsRange = usage.paramsRange
+    if (paramsRange && offset >= paramsRange.start && offset <= paramsRange.end) {
+      if (!bestParams || (paramsRange.end - paramsRange.start) < (bestParams.paramsRange.end - bestParams.paramsRange.start))
+        bestParams = { usage, paramsRange }
+      continue
+    }
+    const callRange = usage.callRange ?? usage.expression
+    if (!callRange || offset < callRange.start || offset > callRange.end)
+      continue
+    if (!bestCall || (callRange.end - callRange.start) < ((bestCall.usage.callRange ?? bestCall.usage.expression)!.end - (bestCall.usage.callRange ?? bestCall.usage.expression)!.start))
+      bestCall = { usage }
+  }
+  return bestParams ?? bestCall
+}
+
 function callCallee(text: string, usage: Usage): string | undefined {
-  if (usage.expression) {
-    const before = text.slice(usage.expression.start, usage.range.start)
+  const call = usage.callRange ?? usage.expression
+  if (call) {
+    const before = text.slice(call.start, usage.range.start)
     const open = before.lastIndexOf('(')
     return open > 0
       ? before.slice(0, open).trim()
@@ -181,6 +201,73 @@ function activeParamIndex(text: string, range: TextRange, offset: number, params
   return index < params.length
     ? index
     : params.length - 1
+}
+
+function signatureResult(label: string, parameters: { label: string }[], active: number | undefined): SignatureHelp {
+  return {
+    signatures: [
+      {
+        label,
+        parameters,
+        ...active === undefined
+          ? {}
+          : { activeParameter: active },
+      },
+    ],
+    activeSignature: 0,
+    ...active === undefined
+      ? {}
+      : { activeParameter: active },
+  }
+}
+
+function messageSignatureHelp(usage: Usage, text: string, paramsRange: TextRange | undefined, messageParams: readonly { readonly name: string, readonly type: string }[], offset: number): SignatureHelp {
+  const parameters = messageParams.map(param => ({
+    label: `${propertyKey(param.name)}: ${param.type}`,
+  }))
+  const list = parameters.map(param => param.label).join(', ')
+  const key = JSON.stringify(usage.raw || usage.key)
+  const callee = callCallee(text, usage)
+  const label = callee !== undefined
+    ? `${callee}(${key}${messageParams.length > 0
+      ? `, { ${list} }`
+      : ''})`
+    : messageParams.length > 0
+      ? `${key}: { ${list} }`
+      : key
+  const active = paramsRange === undefined
+    ? undefined
+    : activeParamIndex(text, paramsRange, offset, messageParams)
+  return signatureResult(label, parameters, active)
+}
+
+function genericSignatureHelp(usage: Usage, text: string, knownKey: boolean, offset: number): SignatureHelp {
+  const callee = callCallee(text, usage)
+  const keyLabel = knownKey
+    ? JSON.stringify(usage.raw || usage.key)
+    : 'key: string'
+  const hasOtherArgs = (usage.callArgs?.length ?? 0) > 1
+  const restLabel = hasOtherArgs ? '...args: unknown[]' : undefined
+  const label = callee !== undefined
+    ? `${callee}(${keyLabel}${restLabel === undefined
+      ? ''
+      : `, ${restLabel}`})`
+    : restLabel === undefined
+      ? keyLabel
+      : `${keyLabel}, ${restLabel}`
+  const parameters = [
+    { label: keyLabel },
+  ]
+  if (restLabel !== undefined)
+    parameters.push({ label: restLabel })
+  const args = usage.callArgs ?? []
+  const index = args.findIndex(range => offset >= range.start && offset <= range.end)
+  const active = args.length === 0
+    ? undefined
+    : index > 0 && restLabel !== undefined
+      ? 1
+      : 0
+  return signatureResult(label, parameters, active)
 }
 
 function display(value: unknown): string | undefined {
@@ -1144,49 +1231,25 @@ class Server {
     if (!at)
       return null
     const { entry, path } = at
-    const found = findParamsUsage(entry.project, path, at.offset)
+    const found = findSignatureUsage(entry.project, path, at.offset)
     if (!found)
       return null
-    const { usage, range } = found
-    if (usage.key === undefined || usage.dynamic !== false)
-      return null
+    const { usage, paramsRange } = found
+    const text = this.text(entry, path)
+    const key = usage.key
+    const knownKey = key !== undefined && usage.dynamic === false
     const file = usage.layer === 'file'
       ? usage.file
       : undefined
-    const message = entry.project.lookup(usage.key, entry.project.sourceLocale, file)
-    if (typeof message?.value !== 'string')
-      return null
-    const messageParams = entry.project.messageParams(usage.key, entry.project.sourceLocale, file)
-    const text = this.text(entry, path)
-    const parameters = messageParams.map(param => ({
-      label: `${propertyKey(param.name)}: ${param.type}`,
-    }))
-    const list = parameters.map(param => param.label).join(', ')
-    const key = JSON.stringify(usage.raw || usage.key)
-    const callee = callCallee(text, usage)
-    const label = callee !== undefined
-      ? `${callee}(${key}${messageParams.length > 0
-        ? `, { ${list} }`
-        : ''})`
-      : messageParams.length > 0
-        ? `${key}: { ${list} }`
-        : key
-    const active = activeParamIndex(text, range, at.offset, messageParams)
-    return {
-      signatures: [
-        {
-          label,
-          parameters,
-          ...active === undefined
-            ? {}
-            : { activeParameter: active },
-        },
-      ],
-      activeSignature: 0,
-      ...active === undefined
-        ? {}
-        : { activeParameter: active },
+    const message = key !== undefined && usage.dynamic === false
+      ? entry.project.lookup(key, entry.project.sourceLocale, file)
+      : undefined
+    const hasOtherArgs = (usage.callArgs?.length ?? 0) > 1
+    if (key !== undefined && usage.dynamic === false && typeof message?.value === 'string' && (usage.paramsRange !== undefined || !hasOtherArgs)) {
+      const messageParams = entry.project.messageParams(key, entry.project.sourceLocale, file)
+      return messageSignatureHelp(usage, text, paramsRange, messageParams, at.offset)
     }
+    return genericSignatureHelp(usage, text, knownKey, at.offset)
   }
 
   /**

@@ -103,7 +103,7 @@ export interface CallSpec {
     readonly default?: "file" | "global" | undefined;
   } | undefined;
   readonly keyPrefix?: ArgSource | undefined;
-  readonly params?: ParamsSource | undefined;
+  readonly params?: ParamsSource | readonly ParamsSource[] | undefined;
   readonly defaultValue?: readonly ArgSource[] | undefined;
   readonly description?: string | undefined;
   readonly factory?: boolean | undefined;
@@ -1612,6 +1612,8 @@ export interface Usage {
   readonly path: string;
   readonly range: TextRange;
   readonly expression: TextRange | undefined;
+  readonly callRange?: TextRange | undefined;
+  readonly callArgs?: readonly TextRange[] | undefined;
   readonly params?: readonly string[] | undefined;
   readonly paramValues?: Readonly<Record<string, string>> | undefined;
   readonly paramsRange?: TextRange | undefined;
@@ -1650,6 +1652,8 @@ export interface UsageCandidate {
   readonly expression?: TextRange | undefined;
   readonly params?: readonly string[] | undefined;
   readonly paramValues?: Readonly<Record<string, string>> | undefined;
+  readonly callRange?: TextRange | undefined;
+  readonly callArgs?: readonly TextRange[] | undefined;
   readonly paramsRange?: TextRange | undefined;
   readonly paramsOptions?: readonly string[] | undefined;
   readonly defaultValue?: string | undefined;

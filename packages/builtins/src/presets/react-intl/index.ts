@@ -14,7 +14,10 @@ export function reactIntl(): Preset {
             callee: ['intl.formatMessage', 'formatMessage'],
             key: { arg: 0, property: 'id' },
             description: 'description',
-            params: { arg: 1 },
+            params: [
+              { arg: 0, property: 'values' },
+              { arg: 1 },
+            ],
           },
           {
             callee: 'defineMessage',

@@ -909,7 +909,14 @@ export const paramMismatch: Check = {
   defaultSeverity: 'warning',
   description: 'A translate call whose params differ from the placeholders of the source message.',
   * run(ctx) {
-    const options = new Set(ctx.config.usage.calls.flatMap(call => call.params?.options ?? []))
+    const options = new Set(ctx.config.usage.calls.flatMap((call) => {
+      const params = call.params
+      if (params === undefined)
+        return []
+      return 'arg' in params
+        ? [params]
+        : params
+    }).flatMap(params => params.options ?? []))
     const references = new Set(ctx.placeholderSyntaxes.filter(syntax => syntax.reference).map(syntax => syntax.id))
     const implicit = new Set(ctx.placeholderSyntaxes.flatMap(syntax => syntax.implicit ?? []))
     const sources = new Map<string, { used: Set<string>, nested: boolean } | null>()

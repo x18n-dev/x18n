@@ -68,6 +68,7 @@ interface KeyBase {
 
 /** What a call passes besides the key: its params and a default value. */
 interface CallDetails {
+  readonly callArgs?: readonly TextRange[]
   readonly params?: readonly string[]
   readonly paramValues?: Readonly<Record<string, string>>
   readonly paramsRange?: TextRange
@@ -75,6 +76,14 @@ interface CallDetails {
   readonly defaultValue?: string
   readonly subtree?: boolean
   readonly text?: boolean
+}
+
+function paramsSources(params: CallSpec['params']): readonly ParamsSource[] {
+  return params === undefined
+    ? []
+    : 'arg' in params
+      ? [params as ParamsSource]
+      : params as readonly ParamsSource[]
 }
 
 /** A value read from call arguments: an AST node, or the props of a JSX element seen as one object argument. */
@@ -246,6 +255,18 @@ function forEachChild(node: Node, cb: (child: Node, key: string) => void): void 
   }
 }
 
+function attachCallMeta(
+  usage: { -readonly [K in keyof UsageCandidate]: UsageCandidate[K] },
+  offset: number,
+  expression: TextRange | undefined,
+  details: CallDetails | undefined,
+): void {
+  if (expression)
+    usage.callRange = { start: expression.start + offset, end: expression.end + offset }
+  if (details?.callArgs !== undefined)
+    usage.callArgs = details.callArgs.map(range => ({ start: range.start + offset, end: range.end + offset }))
+}
+
 function attachCallDetails(
   usage: { -readonly [K in keyof UsageCandidate]: UsageCandidate[K] },
   offset: number,
@@ -254,6 +275,7 @@ function attachCallDetails(
 ): UsageCandidate {
   if (expression)
     usage.expression = { start: expression.start + offset, end: expression.end + offset }
+  attachCallMeta(usage, offset, expression, details)
   if (!details)
     return usage
   if (details.params !== undefined)
@@ -881,16 +903,37 @@ class FileScan {
   takesSubtree(args: readonly ArgValue[], spec: CallSpec): boolean {
     const { subtree } = spec
     return typeof subtree === 'object'
-      ? spec.params !== undefined && this.optionMayBeTrue(args, spec.params, subtree.option)
+      ? paramsSources(spec.params).some(source => this.optionMayBeTrue(args, source, subtree.option))
       : subtree === true
   }
 
-  callDetails(args: readonly ArgValue[], spec: CallSpec): CallDetails {
+  paramsFromSources(args: readonly ArgValue[], sources: readonly ParamsSource[]): { readonly obj: ObjectExpression | null | undefined, readonly options: readonly string[] } {
+    const options = Array.from(new Set(sources.flatMap(source => source.options ?? [])))
+    let obj: ObjectExpression | null | undefined
+    let unknown = false
+    for (const source of sources) {
+      const found = this.paramObject(args, source)
+      if (found) {
+        obj = found
+        break
+      }
+      if (found === undefined)
+        unknown = true
+    }
+    if (!obj)
+      obj = unknown ? undefined : null
+    return { obj, options }
+  }
+
+  callDetails(args: readonly ArgValue[], spec: CallSpec, callArgs?: readonly TextRange[]): CallDetails {
     const out: { -readonly [K in keyof CallDetails]: CallDetails[K] } = {}
-    if (spec.params) {
-      if (spec.params.options?.length)
-        out.paramsOptions = spec.params.options
-      const obj = this.paramObject(args, spec.params)
+    if (callArgs !== undefined)
+      out.callArgs = callArgs
+    const sources = paramsSources(spec.params)
+    if (sources.length > 0) {
+      const { obj, options } = this.paramsFromSources(args, sources)
+      if (options.length)
+        out.paramsOptions = options
       if (obj === null) {
         out.params = []
         out.paramValues = {}
@@ -940,7 +983,7 @@ class FileScan {
     }
     if (node.type === 'JSXExpressionContainer') {
       if (node.expression.type !== 'JSXEmptyExpression')
-        this.addKey(node.expression, base)
+        this.addKey(node.expression, base, expression, details)
       return
     }
     if (node.type === 'TemplateLiteral') {
@@ -961,23 +1004,25 @@ class FileScan {
     }
     if (node.type === 'ArrowFunctionExpression' && node.params[0]?.type === 'Identifier')
       return this.addSelector(node.params[0].name, node.body, base)
-    this.addConstantOrUnknown(node, base)
+    this.addConstantOrUnknown(node, base, expression, details)
   }
 
-  addConstantOrUnknown(node: Node, base: KeyBase): void {
+  addConstantOrUnknown(node: Node, base: KeyBase, expression?: TextRange, details?: CallDetails): void {
     const constant = this.stringConstant(node)
     if (constant) {
       const range = innerRange(constant.node)
-      this.usages.push({
+      const usage: { -readonly [K in keyof UsageCandidate]: UsageCandidate[K] } = {
         ...base,
         raw: constant.value,
         range: { start: range.start + constant.offset, end: range.end + constant.offset },
         kind: 'constant',
         dynamic: false,
-      })
+      }
+      attachCallMeta(usage, this.offset, expression, details)
+      this.usages.push(usage)
       return
     }
-    this.addUnknown(node, base)
+    this.addUnknown(node, base, expression, details)
   }
 
   /**
@@ -999,16 +1044,18 @@ class FileScan {
       : undefined
   }
 
-  addUnknown(node: Node, base: KeyBase): void {
+  addUnknown(node: Node, base: KeyBase, expression?: TextRange, details?: CallDetails): void {
     if (isStringLiteral(node))
       this.consumed.add(node.start)
-    this.usages.push({
+    const usage: { -readonly [K in keyof UsageCandidate]: UsageCandidate[K] } = {
       ...base,
       raw: this.text.slice(node.start, node.end),
       range: this.range({ start: node.start, end: node.end }),
       kind: 'call',
       dynamic: 'unknown',
-    })
+    }
+    attachCallMeta(usage, this.offset, expression, details)
+    this.usages.push(usage)
   }
 
   /** i18next `t($ => $.a.b)`. */
@@ -1042,7 +1089,7 @@ class FileScan {
       : undefined
   }
 
-  applyBinding(binding: Binding, args: readonly ArgValue[], expression: TextRange | undefined, multiple: boolean): void {
+  applyBinding(binding: Binding, args: readonly ArgValue[], expression: TextRange | undefined, multiple: boolean, callArgs?: readonly TextRange[]): void {
     const namespace = this.namespaceArg(args, binding.spec.namespace, 1)
     const keyPrefix = binding.spec.keyPrefix
       ? this.stringArg(this.argValues(args, binding.spec.keyPrefix, 1)[0])
@@ -1060,7 +1107,7 @@ class FileScan {
       : this.descriptions(args, binding.spec.key, binding.spec.description)
     const keyValues = this.argValues(args, binding.spec.key, 0)
     const details = keyValues.length > 0
-      ? this.callDetails(args, binding.spec)
+      ? this.callDetails(args, binding.spec, callArgs)
       : undefined
     for (const value of keyValues) {
       if ('props' in value)
@@ -1070,7 +1117,7 @@ class FileScan {
         continue
       // Without its prefix argument (`t(getPrefix(), 'title')`) the key would read as another key.
       if (binding.spec.keyPrefix && keyPrefix === undefined) {
-        this.addUnknown(unwrap(value), base)
+        this.addUnknown(unwrap(value), base, expression, details)
       }
       else {
         const description = descriptions?.get(value)
@@ -1097,7 +1144,7 @@ class FileScan {
     return binding && storeValue(binding)
   }
 
-  handleCall(name: string, args: readonly ArgValue[], expression?: TextRange): boolean {
+  handleCall(name: string, args: readonly ArgValue[], expression?: TextRange, callArgs?: readonly TextRange[]): boolean {
     const allBindings = this.lookupAll(name)
     if (allBindings.length === 0)
       return false
@@ -1112,7 +1159,7 @@ class FileScan {
     for (let i = 0; i < allBindings.length; i++) {
       const binding = allBindings[i]!
       if (!binding.spec.factory)
-        this.applyBinding(binding, args, expression, multiple)
+        this.applyBinding(binding, args, expression, multiple, callArgs)
     }
     return true
   }
@@ -1120,14 +1167,15 @@ class FileScan {
   call(node: CallExpression): void {
     const name = calleeName(node.callee)
     const range = { start: node.start, end: node.end }
+    const callArgs = node.arguments.map(argument => ({ start: argument.start, end: argument.end }))
     if (name !== undefined) {
-      this.handleCall(name, node.arguments, range)
+      this.handleCall(name, node.arguments, range, callArgs)
       return
     }
     // `get(_)('key')`
     const store = this.storeRead(node.callee)
     if (store)
-      this.applyBinding(store, node.arguments, range, false)
+      this.applyBinding(store, node.arguments, range, false, callArgs)
   }
 
   jsxProps(node: JSXOpeningElement): ArgValue {

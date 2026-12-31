@@ -240,6 +240,55 @@ describe('js scanner', () => {
     ])
   })
 
+  it('reads params from the first matching source in a list', async () => {
+    const spec: CallSpec = {
+      callee: 'tx',
+      key: { arg: 0, property: 'id' },
+      params: [
+        { arg: 0, property: 'values' },
+        { arg: 1 },
+      ],
+    }
+    const code = `tx({ id: 'a', values: { n } }); tx({ id: 'b' }, { m }); tx({ id: 'c' })`
+    const result = scanSource(await loadParser(), code, {
+      calls: [spec],
+      filename: 'a.ts',
+    })
+    expect(result.usages.map(u => [
+      u.raw,
+      u.params,
+      u.paramsRange
+        ? code.slice(u.paramsRange.start, u.paramsRange.end)
+        : undefined,
+      u.callRange
+        ? code.slice(u.callRange.start, u.callRange.end)
+        : undefined,
+      u.callArgs?.length,
+    ])).toEqual([
+      [
+        'a',
+        ['n'],
+        '{ n }',
+        `tx({ id: 'a', values: { n } })`,
+        1,
+      ],
+      [
+        'b',
+        ['m'],
+        '{ m }',
+        `tx({ id: 'b' }, { m })`,
+        2,
+      ],
+      [
+        'c',
+        [],
+        undefined,
+        `tx({ id: 'c' })`,
+        1,
+      ],
+    ])
+  })
+
   it('records the params object range and the options the library reads', async () => {
     const spec: CallSpec = {
       callee: 'tx',
