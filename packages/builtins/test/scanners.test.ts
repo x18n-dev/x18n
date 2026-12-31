@@ -355,6 +355,70 @@ describe('project usages', () => {
     expect(project.message('local', 'en', 'src/App.vue')?.value).toBe('L')
   })
 
+  it('merges usage.regex with the Vue AST scanner', async () => {
+    const { project } = await createTestProject({
+      'src/locales/en.json': json({
+        called: 'Called',
+        custom: 'Custom',
+        unused: 'Unused',
+      }),
+      'src/App.vue': [
+        '<template>',
+        '  <div data-i18n="custom" />',
+        '  <p>{{ $t(\'called\') }}</p>',
+        '</template>',
+      ].join('\n'),
+    }, {
+      presets: [
+        vueI18n(),
+      ],
+      usage: {
+        regex: [
+          {
+            extensions: ['vue'],
+            patterns: ['data-i18n=["\']({key})["\']'],
+          },
+        ],
+      },
+    })
+    expect(project.usages().map(m => m.usage.key).sort()).toEqual(['called', 'custom'])
+    expect(project.analyze().unused).toEqual(['unused'])
+  })
+
+  it('reads static Vuetify translated props as usages', async () => {
+    const { project } = await createTestProject({
+      'src/locales/en.json': json({
+        bound: 'Bound',
+        camel: 'Camel',
+        close: 'Close',
+        table: { noRecordsFound: 'No records' },
+      }),
+      'src/App.vue': [
+        '<template>',
+        '  <v-data-table-server no-data-text="table.noRecordsFound" />',
+        '  <VAlert close-label="close" />',
+        '  <v-data-table-server noDataText="camel" />',
+        '  <v-data-table-server :no-data-text="$t(\'bound\')" />',
+        '  <v-btn title="not a key" />',
+        '  <VAlert title="not a key" />',
+        '  <div no-data-text="not.a.key" />',
+        '  <v-data-table-server custom-prop="not.a.key" />',
+        '</template>',
+      ].join('\n'),
+    }, {
+      presets: [
+        vueI18n(),
+      ],
+    })
+    expect(project.usages().map(m => [m.usage.raw, m.usage.kind])).toEqual([
+      ['table.noRecordsFound', 'call'],
+      ['close', 'call'],
+      ['camel', 'call'],
+      ['bound', 'call'],
+    ])
+    expect(project.analyze().undefinedUsages).toEqual([])
+  })
+
   it('scans Astro frontmatter, template expressions and scripts', async () => {
     const { project } = await createTestProject({
       'locales/en.json': json({

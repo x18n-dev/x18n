@@ -4,6 +4,7 @@ import type { ExpressionSpan, ParseSync, ScanScope } from './js'
 import type { BaseParse } from './vue-compiler'
 import { createScanScope, isTextAttribute, scanExpressions, scanSource } from './js'
 import { parseSfc } from './vue-compiler'
+import { isVuetifyKeyAttribute } from './vuetify'
 
 // Raw template AST node types of @vue/compiler-core.
 const ELEMENT = 1
@@ -126,13 +127,14 @@ class TemplateScan {
       if (!value)
         return
       const range = { start: value.loc.start.offset + 1, end: value.loc.end.offset - 1 }
-      if (isKeyAttribute(element.tag, prop.name)) {
+      const keyAttribute = isKeyAttribute(element.tag, prop.name)
+      if (keyAttribute || isVuetifyKeyAttribute(element.tag, prop.name)) {
         this.out.usages.push({
           raw: value.content,
           range,
           kind: 'call',
           dynamic: false,
-          ...readsOwnerComposer(element)
+          ...keyAttribute && readsOwnerComposer(element)
             ? { templateOwner: true }
             : {},
         })
