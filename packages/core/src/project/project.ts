@@ -193,6 +193,22 @@ interface ResourceIndex {
   hostBindings?: ReadonlyMap<string, HostBindingInfo> | undefined
   /** For each key, the file-layer resources that hold it, one entry per resource. */
   readonly fileLayersByKey: ReadonlyMap<KeyString, readonly FileLayer[]>
+  /** Nodes grouped by key, so `locations(key)` does not flatten every resource node. */
+  readonly nodesByKey: ReadonlyMap<KeyString, readonly ResourceNode[]>
+}
+
+function indexNodesByKey(nodes: ReadonlyMap<string, readonly ResourceNode[]>): Map<KeyString, ResourceNode[]> {
+  const byKey = new Map<KeyString, ResourceNode[]>()
+  for (const list of nodes.values()) {
+    for (const node of list) {
+      const existing = byKey.get(node.key)
+      if (existing)
+        existing.push(node)
+      else
+        byKey.set(node.key, [node])
+    }
+  }
+  return byKey
 }
 
 interface UsageIndex {
@@ -1106,10 +1122,12 @@ export function createProject(options: CreateProjectOptions): Project {
               : item))
       }
     }
+    const nodes = patchGlobalNodes(previous.nodes, changedPaths, diffs, next, joiner, hasTransforms)
     return {
       index: {
         ...previous,
-        nodes: patchGlobalNodes(previous.nodes, changedPaths, diffs, next, joiner, hasTransforms),
+        nodes,
+        nodesByKey: indexNodesByKey(nodes),
       },
       dirtyKeys,
       changedPaths,
@@ -1162,6 +1180,7 @@ export function createProject(options: CreateProjectOptions): Project {
           files,
           nodes,
           fileLayersByKey: previous.fileLayersByKey,
+          nodesByKey: indexNodesByKey(nodes),
         },
         dirtyKeys,
         keySetUnchanged: true,
@@ -1193,13 +1212,14 @@ export function createProject(options: CreateProjectOptions): Project {
         files,
         nodes,
         fileLayersByKey: patchBlockLayers(previous.fileLayersByKey, allTouchedKeys, newKeys, newStates, changedIds, next, state => keysOfResource(state, joiner, hasTransforms)),
+        nodesByKey: indexNodesByKey(nodes),
       },
       dirtyKeys: allTouchedKeys,
       keySetUnchanged: false,
     }
   }
 
-  type ResourceChangeKind = 'none' | 'block' | 'global' | 'full'
+  type ResourceChangeKind = 'none' | 'block' | 'global' | 'global-keys' | 'full'
 
   /** Classifies a resource update so local block edits and value-only global locale edits can patch incrementally. */
   function classifyResourceChange(next: ReadonlyMap<string, ResourceState>, reread: ReadonlySet<string> | 'all'): { readonly kind: ResourceChangeKind, readonly changedOld: ResourceState[], readonly changedNew: ResourceState[] } {
@@ -1339,6 +1359,105 @@ export function createProject(options: CreateProjectOptions): Project {
     markChangedResourcePaths('all')
   }
 
+  /** True when every changed resource is an existing global file that still parsed, so the usage index can stay. */
+  function canKeepUsageOnGlobalKeySetChange(
+    changedOld: readonly ResourceState[],
+    next: ReadonlyMap<string, ResourceState>,
+  ): boolean {
+    if (changedOld.length === 0)
+      return false
+    for (const before of changedOld) {
+      const after = next.get(before.resource.id)
+      if (!after || before.error || after.error)
+        return false
+      if (before.resource.layer !== 'global' || after.resource.layer !== 'global')
+        return false
+      if (before.resource.path !== after.resource.path)
+        return false
+    }
+    return true
+  }
+
+  function collectResourceKeys(states: readonly ResourceState[], into: Set<KeyString>): void {
+    const joiner = keyJoiner(config.keySeparator)
+    const hasTransforms = transforms.length > 0
+    for (const state of states) {
+      for (const key of keysOfResource(state, joiner, hasTransforms))
+        into.add(key)
+    }
+  }
+
+  function refreshUndefinedAndSubtree(ui: UsageIndex): void {
+    const r = resIdx()
+    ui.undefinedByFile.clear()
+    ui.subtreeCount.clear()
+    for (const [path, list] of ui.usagesByFile) {
+      let fileUndefined: Usage[] | undefined
+      for (const usage of list) {
+        if (usage.dynamic === 'unknown' || usage.key === undefined)
+          continue
+        if (usage.dynamic === 'prefix')
+          continue
+        if (usage.subtree || r.global.arrays.has(usage.key))
+          incrementCount(ui.subtreeCount, usage.key)
+        if (!isKeyDefined(r, usage)) {
+          fileUndefined ??= []
+          fileUndefined.push(usage)
+        }
+      }
+      if (fileUndefined)
+        ui.undefinedByFile.set(path, fileUndefined)
+    }
+    ui.undefinedVersion++
+    ui.subtreeVersion++
+    ui.structuralUsageChange = true
+    ui.cachedUndefinedUsages = undefined
+  }
+
+  /**
+   * Rebuilds the resource index after a global key-set or structure change, and keeps the usage index.
+   * Key-dependent files are re-resolved; undefined and subtree maps are refreshed from the kept usages.
+   */
+  function refreshUsageAfterGlobalKeySetChange(
+    changedOld: readonly ResourceState[],
+    changedNew: readonly ResourceState[],
+  ): Set<KeyString> {
+    const dirtyKeys = new Set<KeyString>()
+    collectResourceKeys(changedOld, dirtyKeys)
+    collectResourceKeys(changedNew, dirtyKeys)
+    resourceIndex = buildResourceIndex()
+    const ui = usageIndex
+    const reResolved: string[] = []
+    for (const [path, state] of files) {
+      if (!usageKeyDependents.has(state))
+        continue
+      resolved.delete(state)
+      reResolved.push(path)
+      if (!ui)
+        continue
+      addUsageKeys(dirtyKeys, removeFileFromUsageIndex(ui, path))
+      addUsageKeys(dirtyKeys, addFileToUsageIndex(ui, path, state, true))
+    }
+    if (reResolved.length > 0)
+      invalidateReach(reResolved)
+    if (ui) {
+      refreshUndefinedAndSubtree(ui)
+      for (const key of dirtyKeys)
+        ui.dirtyUsageKeys.add(key)
+    }
+    markDirtyResourceKeys(dirtyKeys)
+    markChangedResourcePaths([
+      ...new Set([
+        ...changedOld.map(state => state.resource.path),
+        ...changedNew.map(state => state.resource.path),
+      ]),
+    ])
+    if (reResolved.length > 0)
+      markDirtyUsageFiles(reResolved)
+    usageRevision++
+    return dirtyKeys
+  }
+
   function resetUsageAfterFullResourceChange(): void {
     resolver = createUsageResolver(config, namespaced, normalizers)
     resolved = new WeakMap()
@@ -1365,6 +1484,10 @@ export function createProject(options: CreateProjectOptions): Project {
         markDirtyResourceKeys(patched.dirtyKeys)
         markChangedResourcePaths(patched.changedPaths)
         return { kind: 'global', keySetChanged: false }
+      }
+      if (canKeepUsageOnGlobalKeySetChange(changedOld, next) && changedOld.length === changedNew.length) {
+        refreshUsageAfterGlobalKeySetChange(changedOld, changedNew)
+        return { kind: 'global-keys', keySetChanged: true }
       }
     }
     if (initialKind === 'block' && priorIndex !== undefined) {
@@ -1632,6 +1755,20 @@ export function createProject(options: CreateProjectOptions): Project {
     }
   }
 
+  async function rescanAfterIgnoreChange(paths: ReadonlySet<string>, deletedPaths: string[], scannedPaths: string[]): Promise<void> {
+    if (![...paths].some(path => path === '.gitignore' || path.endsWith('/.gitignore')))
+      return
+    const eligible = new Set((await host.glob(config.usage.include, { ignore: config.usage.exclude, gitignore: config.usage.gitignore }))
+      .filter(path => registry.scannersFor(path).length > 0))
+    for (const path of [
+      ...files.keys(),
+    ]) {
+      if (!eligible.has(path) && deleteFileState(path))
+        deletedPaths.push(path)
+    }
+    scannedPaths.push(...await scanPaths([...eligible].filter(path => !files.has(path))))
+  }
+
   async function scanPaths(paths: readonly string[]): Promise<string[]> {
     const pending: { readonly file: SourceFile, readonly hash: string }[] = []
     const cacheKeys = new Map<string, string>()
@@ -1895,6 +2032,7 @@ export function createProject(options: CreateProjectOptions): Project {
       files,
       nodes,
       fileLayersByKey,
+      nodesByKey: indexNodesByKey(nodes),
     }
   }
 
@@ -2929,7 +3067,7 @@ export function createProject(options: CreateProjectOptions): Project {
       return
     }
     collectResourceTouched(paths, touched)
-    if (resourceChange === 'none' || resourceChange === 'global') {
+    if (resourceChange === 'none' || resourceChange === 'global' || resourceChange === 'global-keys') {
       applySourceUpdateToIndex(deletedPaths, changedSourcePaths, oldUnindexed, touched)
       return
     }
@@ -3018,6 +3156,7 @@ export function createProject(options: CreateProjectOptions): Project {
     const run = current.then(async () => {
       if (events.length === 0)
         return undefined
+      host.invalidateTree?.()
       const prevCache = discoverReadCache
       const prevCaching = cachingDiscoverReads
       discoverReadCache = new Map()
@@ -3066,6 +3205,7 @@ export function createProject(options: CreateProjectOptions): Project {
         const deletedPaths = events.filter(event => event.type === 'delete' && deleteFileState(event.path)).map(event => event.path)
         const toScan = scanTargets.filter(path => events.some(event => event.path === path && event.type !== 'delete'))
         const scannedPaths = await scanPaths(toScan)
+        await rescanAfterIgnoreChange(paths, deletedPaths, scannedPaths)
         // Re-resolve files whose bound target changed, and project-dependent files when the preset's project revision changed.
         const projectInvalidated = usageProjectInvalidated(scannedPaths, deletedPaths, resourceChange)
         const dependentRebuild = dependentRebuildPaths(scannedPaths, deletedPaths, affectedResourceHosts, projectInvalidated)
@@ -3087,6 +3227,14 @@ export function createProject(options: CreateProjectOptions): Project {
           ])
         }
         updateUsageAfterResourceChange(touchesResources, resourceChange, deletedPaths, changedSourcePaths, oldUnindexed, touched, paths, scanTargets)
+        const changed = resourceChange !== 'none'
+          || deletedPaths.length > 0
+          || scannedPaths.length > 0
+          || dependentRebuild.length > 0
+          || paths.has(reviewFile)
+          || reviewKeys.length > 0
+        if (!changed)
+          return undefined
         revision++
         const change: ProjectChange = {
           revision,
@@ -3328,14 +3476,13 @@ export function createProject(options: CreateProjectOptions): Project {
     locations(key) {
       const order = new Map(locales.map((locale, i) => [locale, i]))
       const r = resIdx()
-      const all = [
-        ...r.nodes.values(),
-      ].flat()
-      let found = all.filter(node => node.key === key)
+      const found = [
+        ...(r.nodesByKey.get(key) ?? []),
+      ]
       // A base key used with plural or context suffixes lives in its derived keys.
       if (found.length === 0) {
-        const derived = new Set(r.global.derived.get(key) ?? [])
-        found = all.filter(node => derived.has(node.key))
+        for (const derived of r.global.derived.get(key) ?? [])
+          found.push(...(r.nodesByKey.get(derived) ?? []))
       }
       return found.sort((a, b) => (order.get(a.locale) ?? 0) - (order.get(b.locale) ?? 0))
     },

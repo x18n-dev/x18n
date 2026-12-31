@@ -28,7 +28,7 @@ interface TreeSnapshot {
 }
 
 /** Internal handle used by `loadWorkspace` to share one directory walk across preset detection, resource discovery and source scanning. */
-const treeCacheControl = new WeakMap<NodeHost, { begin: () => void, end: () => void }>()
+const treeCacheControl = new WeakMap<NodeHost, { begin: () => void, end: () => void, invalidate: () => void }>()
 
 export function beginWorkspaceLoad(host: NodeHost): void {
   treeCacheControl.get(host)?.begin()
@@ -393,7 +393,6 @@ function createFileCache(dir: string): CacheStore & { flush: () => Promise<void>
 export function createNodeHost(root: string, options: NodeHostOptions = {}): NodeHost {
   const absoluteRoot = resolve(root)
   let gitignore: Promise<((path: string) => boolean) | undefined> | undefined
-  let loading = false
   let treeCache: TreeSnapshot | undefined
   let fileReadCache: Map<string, string | undefined> | undefined
   const cacheDir = options.cacheDir === false
@@ -406,11 +405,8 @@ export function createNodeHost(root: string, options: NodeHostOptions = {}): Nod
   let identity: Promise<ReviewAuthor | undefined> | undefined
 
   const getTree = (): TreeSnapshot => {
-    if (loading) {
-      treeCache ??= walkTree(absoluteRoot)
-      return treeCache
-    }
-    return walkTree(absoluteRoot)
+    treeCache ??= walkTree(absoluteRoot)
+    return treeCache
   }
 
   const host: NodeHost = {
@@ -429,6 +425,7 @@ export function createNodeHost(root: string, options: NodeHostOptions = {}): Nod
     },
     async writeFile(path, content) {
       treeCache = undefined
+      gitignore = undefined
       fileReadCache?.delete(path)
       const file = full(path)
       await mkdir(dirname(file), { recursive: true })
@@ -436,10 +433,15 @@ export function createNodeHost(root: string, options: NodeHostOptions = {}): Nod
     },
     async deleteFile(path) {
       treeCache = undefined
+      gitignore = undefined
       fileReadCache?.delete(path)
       await rm(full(path), { force: true })
     },
     executeModule: path => executeFile(full(path)),
+    invalidateTree: () => {
+      treeCache = undefined
+      gitignore = undefined
+    },
     async glob(patterns, globOptions = {}) {
       const ignoreList = globOptions.ignore ?? []
       if (canUseFastGlob(patterns, ignoreList, absoluteRoot)) {
@@ -526,14 +528,14 @@ export function createNodeHost(root: string, options: NodeHostOptions = {}): Nod
 
   treeCacheControl.set(host, {
     begin() {
-      loading = true
       treeCache = undefined
       fileReadCache = new Map()
     },
     end() {
-      loading = false
-      treeCache = undefined
       fileReadCache = undefined
+    },
+    invalidate() {
+      treeCache = undefined
     },
   })
 

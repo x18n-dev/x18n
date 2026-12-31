@@ -44,6 +44,9 @@ describe('createNodeHost', () => {
     const host = createNodeHost(root)
     expect(await host.glob(['**/*.ts'], { gitignore: true })).toEqual(['src/a.ts'])
     expect(await host.glob(['**/*.ts'])).toEqual(['ignored/b.ts', 'src/a.ts', 'src/gen/c.ts'])
+    await writeFile(join(root, '.gitignore'), 'ignored/\nsrc/\n')
+    host.invalidateTree?.()
+    expect(await host.glob(['**/*.ts'], { gitignore: true })).toEqual([])
   })
 
   it('persists the cache across hosts', async () => {

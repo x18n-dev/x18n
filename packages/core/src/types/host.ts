@@ -52,4 +52,6 @@ export interface Host {
   readonly executeModule?: ((path: string) => Promise<unknown>) | undefined
   /** An environment variable, for secrets that config refers to (`{ env: 'DEEPL_API_KEY' }`). The node host reads `process.env`. */
   readonly env?: ((name: string) => string | undefined) | undefined
+  /** Drops a cached directory tree after files may have been created or deleted outside `writeFile` / `deleteFile`. */
+  readonly invalidateTree?: (() => void) | undefined
 }

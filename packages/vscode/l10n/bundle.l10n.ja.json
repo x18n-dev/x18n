@@ -57,6 +57,7 @@
   "x18n.displayLocale setting, else the source locale ({0})": "x18n.displayLocale 設定、なければソースロケール ({0})",
   "x18n: migrated {0} from i18n-ally.": "x18n: {0} を i18n-ally から移行しました。",
   "x18n: no folder with i18n-ally settings and without an x18n config.": "x18n: i18n-ally の設定があり x18n の設定がないフォルダーはありません。",
+  "x18n: could not extract the selected string.": "x18n: 選択した文字列を抽出できませんでした。",
   "x18n: no hard string to extract here.": "x18n: ここに抽出できるハードコードされた文字列はありません。",
   "x18n: no hard strings in this file.": "x18n: このファイルにハードコードされた文字列はありません。",
   "x18n: no key under the cursor.": "x18n: カーソル位置にキーがありません。",

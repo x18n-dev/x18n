@@ -57,6 +57,7 @@
   "x18n.displayLocale setting, else the source locale ({0})": "x18n.displayLocale 설정, 없으면 원본 로케일 ({0})",
   "x18n: migrated {0} from i18n-ally.": "x18n: {0}을(를) i18n-ally에서 마이그레이션했습니다.",
   "x18n: no folder with i18n-ally settings and without an x18n config.": "x18n: i18n-ally 설정이 있고 x18n 설정이 없는 폴더가 없습니다.",
+  "x18n: could not extract the selected string.": "x18n: 선택한 문자열을 추출하지 못했습니다.",
   "x18n: no hard string to extract here.": "x18n: 여기에는 추출할 하드코딩된 문자열이 없습니다.",
   "x18n: no hard strings in this file.": "x18n: 이 파일에는 하드코딩된 문자열이 없습니다.",
   "x18n: no key under the cursor.": "x18n: 커서 위치에 키가 없습니다.",

@@ -1,5 +1,5 @@
 import type { Location, ProjectInfo, ReviewCommentInfo, SearchMatch } from '@x18n/lsp'
-import type { LanguageClient } from 'vscode-languageclient/node'
+import type { CodeAction, LanguageClient } from 'vscode-languageclient/node'
 import type { DisplayLocale } from './display-locale'
 import type { KeyRef, X18nClient } from './model/client'
 import type { UiTarget, UiView } from './model/panel'
@@ -7,7 +7,7 @@ import { isAbsolute, relative } from 'node:path'
 import { commands as serverCommands } from '@x18n/lsp'
 import { useCommand } from 'reactive-vscode'
 import { ConfigurationTarget, env, Range, Selection, TextEditorRevealType, Uri, commands as vscodeCommands, window, workspace } from 'vscode'
-import { CodeActionKind, CodeActionRequest, ExecuteCommandRequest } from 'vscode-languageclient/node'
+import { CodeActionKind, CodeActionRequest, CodeActionResolveRequest, ExecuteCommandRequest } from 'vscode-languageclient/node'
 import { annotationInPlace, config } from './config'
 import { flagIcon } from './flags'
 import { commands } from './generated/meta'
@@ -524,18 +524,25 @@ export function useCommands({ client, x18n, openUi, displayLocale }: CommandDeps
         only: [CodeActionKind.RefactorExtract],
       },
     })
-    const extracts = (actions ?? []).filter(a => 'kind' in a && a.kind === CodeActionKind.RefactorExtract && a.edit)
+    const extracts = (actions ?? []).filter((action): action is CodeAction => 'kind' in action && action.kind === CodeActionKind.RefactorExtract)
     const picked = extracts.length > 1
       ? await window.showQuickPick(extracts.map(a => ({ label: a.title, action: a })), {
           placeHolder: l10n.t('Extract'),
         })
       : { action: extracts[0] }
-    if (!picked?.action || !('edit' in picked.action) || !picked.action.edit) {
+    if (!picked?.action) {
       if (extracts.length === 0)
         void window.showInformationMessage(l10n.t('x18n: no hard string to extract here.'))
       return
     }
-    await workspace.applyEdit(await client.protocol2CodeConverter.asWorkspaceEdit(picked.action.edit))
+    const resolved = picked.action.edit
+      ? picked.action
+      : await client.sendRequest(CodeActionResolveRequest.type, picked.action)
+    if (!resolved.edit) {
+      void window.showInformationMessage(l10n.t('x18n: could not extract the selected string.'))
+      return
+    }
+    await workspace.applyEdit(await client.protocol2CodeConverter.asWorkspaceEdit(resolved.edit))
   }
 
   return { extractAtCursor, execute }

@@ -57,6 +57,7 @@
   "x18n.displayLocale setting, else the source locale ({0})": "x18n.displayLocale ayarı, yoksa kaynak yerel ayar ({0})",
   "x18n: migrated {0} from i18n-ally.": "x18n: {0}, i18n-ally'den taşındı.",
   "x18n: no folder with i18n-ally settings and without an x18n config.": "x18n: i18n-ally ayarları olup x18n yapılandırması olmayan bir klasör yok.",
+  "x18n: could not extract the selected string.": "x18n: seçilen metin çıkarılamadı.",
   "x18n: no hard string to extract here.": "x18n: burada çıkarılacak koda gömülü metin yok.",
   "x18n: no hard strings in this file.": "x18n: bu dosyada koda gömülü metin yok.",
   "x18n: no key under the cursor.": "x18n: imlecin altında anahtar yok.",

@@ -902,4 +902,19 @@ describe('extraction never overlaps', () => {
     ]))
     expect(project.text('src/a.ts')).toContain('{ arg0: on ? \'yes please now\' : \'no thanks then\' }')
   })
+
+  it('allocates keys in path order when files are exact paths', async () => {
+    const { project } = await createTestProject({
+      'locales/en.json': json({}),
+      'src/a.ts': 'export const a = \'Hello world\'\n',
+      'src/b.ts': 'export const b = \'Hello, world!\'\n',
+    }, {
+      extract: { reuseExisting: false },
+    })
+    const keys = (files: string[]) => findCandidates(project, { files }).map(candidate => `${candidate.path}:${candidate.key}`)
+    expect(keys(['src/b.ts', 'src/a.ts'])).toEqual(keys(['src/a.ts', 'src/b.ts']))
+    expect(keys(['src/b.ts', 'src/a.ts'])).toEqual(findCandidates(project, {
+      files: ['src/*.ts'],
+    }).map(candidate => `${candidate.path}:${candidate.key}`))
+  })
 })

@@ -684,6 +684,14 @@ interface PreparedCandidate {
   readonly context: string
 }
 
+function comparePath(a: string, b: string): number {
+  return a < b
+    ? -1
+    : a > b
+      ? 1
+      : 0
+}
+
 /** Hard strings worth extracting, with proposed keys, values and replacements. */
 function prepareCandidates(project: Project, options: FindOptions, paths?: ReadonlySet<string>): PreparedCandidate[] {
   const inFiles = options.files?.length
@@ -692,8 +700,15 @@ function prepareCandidates(project: Project, options: FindOptions, paths?: Reado
   const keys = new KeyAllocator(project)
   const { name: placeholderName, shape } = placeholderShape(project)
   const out: PreparedCandidate[] = []
+  const exactFiles = options.files?.length && options.files.every(file => !/[*?[\]{}]/.test(file))
+    ? [
+        ...new Set(options.files),
+      ].sort(comparePath)
+    : undefined
   const inScope = [
-    ...project.hardStrings(),
+    ...(exactFiles
+      ? exactFiles.flatMap(path => project.hardStrings(path))
+      : project.hardStrings()),
   ].filter(hard => (!paths || paths.has(hard.path)) && (!inFiles || inFiles(hard.path)))
   for (const hard of outermost([
     ...extractableHardStrings(project.config.extract, inScope, path => project.text(path)),
