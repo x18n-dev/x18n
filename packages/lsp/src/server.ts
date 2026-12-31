@@ -32,6 +32,7 @@ import {
   DiagnosticSeverity,
   DidChangeWatchedFilesNotification,
   FileChangeType,
+  InsertTextFormat,
   ResponseError,
   SymbolKind,
   TextDocuments,
@@ -111,6 +112,10 @@ function propertyKey(name: string): string {
   return /^[A-Z_$][\w$]*$/i.test(name)
     ? name
     : JSON.stringify(name)
+}
+
+function escapeSnippet(text: string): string {
+  return text.replace(/[\\$}]/g, '\\$&')
 }
 
 function callCallee(text: string, usage: Usage): string | undefined {
@@ -1069,9 +1074,11 @@ class Server {
     const present = new Set(usage.params)
     const params = entry.project.messageParams(usage.key, entry.project.sourceLocale, file)
     const before = text[offset - 1]
+    const after = text[offset]
     const lead = before === '{' || before === ','
       ? ' '
       : ''
+    const hasSpaceAfter = after !== undefined && /\s/.test(after)
     return params.flatMap(param => present.has(param.name)
       ? []
       : [
@@ -1079,7 +1086,12 @@ class Server {
             label: param.name,
             kind: CompletionItemKind.Property,
             detail: param.type,
-            insertText: `${lead}${propertyKey(param.name)}: `,
+            insertText: hasSpaceAfter
+              ? `${lead}${propertyKey(param.name)}: `
+              : `${lead}${escapeSnippet(propertyKey(param.name))}: $0 `,
+            ...hasSpaceAfter
+              ? {}
+              : { insertTextFormat: InsertTextFormat.Snippet },
             filterText: param.name,
             sortText: `0${param.name}`,
           },

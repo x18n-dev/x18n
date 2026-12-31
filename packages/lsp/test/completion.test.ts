@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url'
 import { createLineIndex } from '@x18n/core'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createMessageConnection, StreamMessageReader, StreamMessageWriter } from 'vscode-jsonrpc/node'
-import { createConnection, InitializeRequest } from 'vscode-languageserver/node'
+import { createConnection, InitializeRequest, InsertTextFormat } from 'vscode-languageserver/node'
 import { methods, setupServer } from '../src'
 
 const cleanups: (() => Promise<void> | void)[] = []
@@ -138,18 +138,21 @@ describe('params completion', () => {
       item.label,
       item.detail,
       item.insertText,
+      item.insertTextFormat,
       item.sortText,
     ])).toEqual([
       [
         'name',
         'string | number',
-        ' name: ',
+        ' name: $0 ',
+        InsertTextFormat.Snippet,
         '0name',
       ],
       [
         'count',
         'string | number',
-        ' count: ',
+        ' count: $0 ',
+        InsertTextFormat.Snippet,
         '0count',
       ],
     ])
@@ -166,7 +169,10 @@ describe('params completion', () => {
       },
       position: lines.position(text.indexOf('{ }') + 2),
     })
-    expect(beforeBraceItems.map(item => item.insertText)).toEqual(['name: ', 'count: '])
+    expect(beforeBraceItems.map(item => [item.insertText, item.insertTextFormat])).toEqual([
+      ['name: $0 ', InsertTextFormat.Snippet],
+      ['count: $0 ', InsertTextFormat.Snippet],
+    ])
     const partialItems: CompletionItem[] = await client.sendRequest('textDocument/completion', {
       textDocument: {
         uri: uri('src/App.vue'),
