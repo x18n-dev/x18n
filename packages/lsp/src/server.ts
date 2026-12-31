@@ -1647,7 +1647,7 @@ class Server {
     const { entry, path } = found
     const candidates = findCandidates(entry.project, {
       files: [path],
-    })
+    }).filter(candidate => candidate.path === path)
     if (candidates.length === 0)
       return null
     const edit = this.workspaceEdit(entry, this.plan(entry.project, [

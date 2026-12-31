@@ -935,4 +935,14 @@ describe('extraction never overlaps', () => {
       'pages/i.vue:Wrong sibling string',
     ])
   })
+
+  it('does not treat a missing bracket path as a glob over sibling files', async () => {
+    const { project } = await createTestProject({
+      'locales/en.json': json({}),
+      'pages/i.vue': '<template><p>Wrong sibling string</p></template>\n',
+    })
+    expect(findCandidates(project, {
+      files: ['pages/[id].vue'],
+    })).toEqual([])
+  })
 })

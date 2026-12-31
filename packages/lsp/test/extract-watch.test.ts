@@ -125,6 +125,33 @@ describe('extract code actions', () => {
     expect(JSON.stringify(actions[0]?.edit)).not.toContain('pages/i.vue')
   })
 
+  it('does not extract a sibling when the bracket path is gitignored', async () => {
+    const { client, uri } = await open({
+      'package.json': JSON.stringify({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      '.gitignore': 'pages/\\[id\\].vue\n',
+      'locales/en.json': `${JSON.stringify({ hello: 'Hello' }, null, 2)}\n`,
+      'pages/[id].vue': `<template>\n  <p>Save changes now</p>\n</template>\n`,
+      'pages/i.vue': `<template>\n  <p>Wrong sibling string</p>\n</template>\n`,
+    })
+    const applied: unknown[] = []
+    client.onRequest('workspace/applyEdit', (params) => {
+      applied.push(params)
+      return { applied: true }
+    })
+    const edit = await client.sendRequest('workspace/executeCommand', {
+      command: 'x18n.extract',
+      arguments: [
+        {
+          uri: uri('pages/[id].vue'),
+        },
+      ],
+    })
+    expect(edit).toBeNull()
+    expect(applied).toEqual([])
+  })
+
   it('does not offer extract when the plan cannot write the locale file', async () => {
     const text = `<template>\n  <p>Save changes now</p>\n  <p>{{ $t('hello') }}</p>\n</template>\n`
     const { client, uri } = await open({

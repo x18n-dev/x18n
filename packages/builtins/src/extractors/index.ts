@@ -245,7 +245,7 @@ export interface ExtractCandidate {
 }
 
 export interface FindOptions {
-  /** Only these files (globs). */
+  /** Only these files. Entries with `*`, `?` or `{` `}` are globs; other entries are literal paths, including `pages/[id].vue`. */
   readonly files?: readonly string[] | undefined
 }
 
@@ -692,18 +692,18 @@ function comparePath(a: string, b: string): number {
       : 0
 }
 
-/** `files` may be globs or literal paths. A path that exists is literal even when it contains `[id]`. */
-function scopeFiles(project: Project, files: readonly string[] | undefined): {
+/** `files` may be globs or literal paths. `[id]` alone is a file name, not a glob. */
+function scopeFiles(files: readonly string[] | undefined): {
   readonly exact: readonly string[] | undefined
   readonly match: ((path: string) => boolean) | undefined
 } {
   if (!files?.length)
     return { exact: undefined, match: undefined }
-  const glob = /[*?[\]{}]/
+  const glob = /[*?{}]/
   const exact = [
-    ...new Set(files.filter(file => !glob.test(file) || project.text(file) !== undefined)),
+    ...new Set(files.filter(file => !glob.test(file))),
   ].sort(comparePath)
-  const globs = files.filter(file => glob.test(file) && project.text(file) === undefined)
+  const globs = files.filter(file => glob.test(file))
   return {
     exact: exact.length > 0
       ? exact
@@ -716,7 +716,7 @@ function scopeFiles(project: Project, files: readonly string[] | undefined): {
 
 /** Hard strings worth extracting, with proposed keys, values and replacements. */
 function prepareCandidates(project: Project, options: FindOptions, paths?: ReadonlySet<string>): PreparedCandidate[] {
-  const { exact, match } = scopeFiles(project, options.files)
+  const { exact, match } = scopeFiles(options.files)
   const keys = new KeyAllocator(project)
   const { name: placeholderName, shape } = placeholderShape(project)
   const out: PreparedCandidate[] = []
