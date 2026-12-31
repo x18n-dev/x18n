@@ -150,10 +150,18 @@ export interface Usage {
   readonly range: TextRange
   /** Range of the whole call that holds the key (`t('a', { n })`), when the scanner knows it. */
   readonly expression: TextRange | undefined
+  /** Whole call range, including calls whose key is dynamic, for signature help. */
+  readonly callRange?: TextRange | undefined
+  /** Argument ranges of the call, in source order, for signature help. */
+  readonly callArgs?: readonly TextRange[] | undefined
   /** Names of the params the call passes (`t('a', { n })` gives `['n']`); undefined when the scanner cannot tell, as with a spread or a variable. */
   readonly params?: readonly string[] | undefined
   /** Static string values of the params (`t('a', { name: 'Ada' })` gives `{ name: 'Ada' }`). */
   readonly paramValues?: Readonly<Record<string, string>> | undefined
+  /** Range of the params object literal, when the call passes one the scanner can read. */
+  readonly paramsRange?: TextRange | undefined
+  /** Option names the library reads itself from the params object (`CallSpec.params.options`). */
+  readonly paramsOptions?: readonly string[] | undefined
   /** The default value written in code (`t('a', 'Default')`), when the scanner knows it. */
   readonly defaultValue?: string | undefined
   /** A description of the message written next to the key in code (`CallSpec.description`), when the scanner knows it. */

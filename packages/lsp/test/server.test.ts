@@ -81,6 +81,8 @@ async function connect(dir: string, initializationOptions?: InitializeParams['in
   const result = await connection.sendRequest(InitializeRequest.type, params)
   expect(result.serverInfo).toEqual({ name: 'x18n', version })
   expect(result.capabilities.textDocumentSync).toBe(TextDocumentSyncKind.Incremental)
+  expect(result.capabilities.completionProvider?.triggerCharacters).toEqual(['.', '\'', '"', '`', ':', '{', ','])
+  expect(result.capabilities.signatureHelpProvider?.triggerCharacters).toEqual(['(', '\'', '"', '`', ',', '{'])
   await connection.sendNotification('initialized', {})
   await connection.sendRequest(methods.projects)
   return connection

@@ -14,6 +14,7 @@ import type {
   InlayHint,
   Location,
   Range,
+  SignatureHelp,
   SymbolInformation,
   TextDocumentPositionParams,
   WorkspaceEdit,
@@ -23,7 +24,7 @@ import type { UiServers } from './ui'
 import { relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { extractItems, findCandidates } from '@x18n/builtins/extractors'
-import { createLineIndex, createOverlayHost, displayResourceId, isX18nError, joinKey, renderExplanation, renderMessageText, renderPrompt, resourceHosts, splitKey, toErrorInfo } from '@x18n/core'
+import { createLineIndex, createOverlayHost, displayResourceId, isX18nError, renderExplanation, renderMessageText, renderPrompt, resourceHosts, toErrorInfo } from '@x18n/core'
 import { loadWorkspace, migrateI18nAlly } from '@x18n/node'
 import {
   CodeActionKind,
@@ -31,6 +32,7 @@ import {
   DiagnosticSeverity,
   DidChangeWatchedFilesNotification,
   FileChangeType,
+  InsertTextFormat,
   ResponseError,
   SymbolKind,
   TextDocuments,
@@ -88,6 +90,240 @@ function truncate(text: string, max: number): string {
     return text
   // A cut between the two halves of an emoji would show a broken character.
   return `${text.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, '')}…`
+}
+
+function findParamsUsage(project: Project, path: string, offset: number): { readonly usage: Usage, readonly range: TextRange } | undefined {
+  let found: { readonly usage: Usage, readonly range: TextRange } | undefined
+  let span = Number.POSITIVE_INFINITY
+  for (const { usage } of project.usages({ path })) {
+    const range = usage.paramsRange
+    if (!range || offset < range.start || offset > range.end)
+      continue
+    const size = range.end - range.start
+    if (size < span) {
+      span = size
+      found = { usage, range }
+    }
+  }
+  return found
+}
+
+function inTopLevelParamsKey(text: string, range: TextRange, offset: number): boolean {
+  if (offset < range.start || offset > range.end)
+    return false
+  let depth = 0
+  let quote: string | undefined
+  let inValue = false
+  for (let i = range.start; i < offset; i++) {
+    const char = text[i]!
+    if (quote !== undefined) {
+      if (char === '\\')
+        i++
+      else if (char === quote)
+        quote = undefined
+      continue
+    }
+    if (char === '\'' || char === '"' || char === '`') {
+      quote = char
+    }
+    else if (char === '{' || char === '[' || char === '(') {
+      depth++
+    }
+    else if (char === '}' || char === ']' || char === ')') {
+      depth--
+    }
+    else if (depth === 1 && char === ':') {
+      inValue = true
+    }
+    else if (depth === 1 && char === ',') {
+      inValue = false
+    }
+  }
+  return depth === 1 && quote === undefined && !inValue
+}
+
+function propertyKey(name: string): string {
+  return /^[A-Z_$][\w$]*$/i.test(name)
+    ? name
+    : JSON.stringify(name)
+}
+
+function escapeSnippet(text: string): string {
+  return text.replace(/[\\$}]/g, '\\$&')
+}
+
+function findSignatureUsage(project: Project, path: string, offset: number): { readonly usage: Usage, readonly paramsRange?: TextRange | undefined } | undefined {
+  let bestParams: { readonly usage: Usage, readonly paramsRange: TextRange } | undefined
+  let bestCall: { readonly usage: Usage } | undefined
+  for (const { usage } of project.usages({ path })) {
+    const paramsRange = usage.paramsRange
+    if (paramsRange && offset >= paramsRange.start && offset <= paramsRange.end) {
+      if (!bestParams || (paramsRange.end - paramsRange.start) < (bestParams.paramsRange.end - bestParams.paramsRange.start))
+        bestParams = { usage, paramsRange }
+      continue
+    }
+    const callRange = usage.callRange ?? usage.expression
+    if (!callRange || offset < callRange.start || offset > callRange.end)
+      continue
+    if (!bestCall || (callRange.end - callRange.start) < ((bestCall.usage.callRange ?? bestCall.usage.expression)!.end - (bestCall.usage.callRange ?? bestCall.usage.expression)!.start))
+      bestCall = { usage }
+  }
+  return bestParams ?? bestCall
+}
+
+function callCallee(text: string, usage: Usage): string | undefined {
+  const call = usage.callRange ?? usage.expression
+  if (call) {
+    let depth = 0
+    let quote: string | undefined
+    let open = -1
+    for (let i = call.start; i < call.end; i++) {
+      const char = text[i]!
+      if (quote !== undefined) {
+        if (char === '\\')
+          i++
+        else if (char === quote)
+          quote = undefined
+        continue
+      }
+      if (char === '\'' || char === '"' || char === '`') {
+        quote = char
+      }
+      else if (char === '(') {
+        if (depth === 0)
+          open = i
+        depth++
+      }
+      else if (char === ')') {
+        depth = Math.max(0, depth - 1)
+      }
+    }
+    return open > call.start
+      ? text.slice(call.start, open).trim()
+      : undefined
+  }
+  const before = text.slice(Math.max(0, usage.range.start - 200), usage.range.start)
+  return /<([A-Z][\w.-]*)\b[^<>]*$/i.exec(before)?.[1]
+}
+
+function activeParamIndex(text: string, range: TextRange, offset: number, params: readonly { readonly name: string }[]): number | undefined {
+  if (params.length === 0)
+    return undefined
+  const inside = text.slice(range.start + 1, offset)
+  const segments: string[] = []
+  let current = ''
+  let depth = 0
+  let quote: string | undefined
+  for (let i = 0; i < inside.length; i++) {
+    const char = inside[i]!
+    if (quote !== undefined) {
+      current += char
+      if (char === '\\' && i + 1 < inside.length)
+        current += inside[++i]
+      else if (char === quote)
+        quote = undefined
+      continue
+    }
+    if (char === '\'' || char === '"' || char === '`') {
+      quote = char
+      current += char
+    }
+    else if (char === '{' || char === '[' || char === '(') {
+      depth++
+      current += char
+    }
+    else if (char === '}' || char === ']' || char === ')') {
+      depth--
+      current += char
+    }
+    else if (char === ',' && depth === 0) {
+      segments.push(current)
+      current = ''
+    }
+    else {
+      current += char
+    }
+  }
+  segments.push(current)
+  const segment = segments.at(-1) ?? ''
+  const match = /^\s*(?:['"]([^'"]+)['"]|([A-Z_$][\w$]*))/i.exec(segment)
+  const name = match?.[1] ?? match?.[2]
+  if (name !== undefined) {
+    const found = params.findIndex(param => param.name === name)
+    if (found >= 0)
+      return found
+  }
+  const index = segments.length - 1
+  return index < params.length
+    ? index
+    : params.length - 1
+}
+
+function signatureResult(label: string, parameters: { label: string }[], active: number | undefined): SignatureHelp {
+  return {
+    signatures: [
+      {
+        label,
+        parameters,
+        ...active === undefined
+          ? {}
+          : { activeParameter: active },
+      },
+    ],
+    activeSignature: 0,
+    ...active === undefined
+      ? {}
+      : { activeParameter: active },
+  }
+}
+
+function messageSignatureHelp(usage: Usage, text: string, paramsRange: TextRange | undefined, messageParams: readonly { readonly name: string, readonly type: string }[], offset: number): SignatureHelp {
+  const parameters = messageParams.map(param => ({
+    label: `${propertyKey(param.name)}: ${param.type}`,
+  }))
+  const list = parameters.map(param => param.label).join(', ')
+  const key = JSON.stringify(usage.raw || usage.key)
+  const callee = callCallee(text, usage)
+  const label = callee !== undefined
+    ? `${callee}(${key}${messageParams.length > 0
+      ? `, { ${list} }`
+      : ''})`
+    : messageParams.length > 0
+      ? `${key}: { ${list} }`
+      : key
+  const active = paramsRange === undefined
+    ? undefined
+    : activeParamIndex(text, paramsRange, offset, messageParams)
+  return signatureResult(label, parameters, active)
+}
+
+function genericSignatureHelp(usage: Usage, text: string, knownKey: boolean, offset: number): SignatureHelp {
+  const callee = callCallee(text, usage)
+  const keyLabel = knownKey
+    ? JSON.stringify(usage.raw || usage.key)
+    : 'key: string'
+  const hasOtherArgs = (usage.callArgs?.length ?? 0) > 1
+  const restLabel = hasOtherArgs ? '...args: unknown[]' : undefined
+  const label = callee !== undefined
+    ? `${callee}(${keyLabel}${restLabel === undefined
+      ? ''
+      : `, ${restLabel}`})`
+    : restLabel === undefined
+      ? keyLabel
+      : `${keyLabel}, ${restLabel}`
+  const parameters = [
+    { label: keyLabel },
+  ]
+  if (restLabel !== undefined)
+    parameters.push({ label: restLabel })
+  const args = usage.callArgs ?? []
+  const index = args.findIndex(range => offset >= range.start && offset <= range.end)
+  const active = args.length === 0
+    ? undefined
+    : index > 0 && restLabel !== undefined
+      ? 1
+      : 0
+  return signatureResult(label, parameters, active)
 }
 
 function display(value: unknown): string | undefined {
@@ -497,8 +733,12 @@ class Server {
         hoverProvider: true,
         inlayHintProvider: true,
         completionProvider: {
-          triggerCharacters: ['.', '\'', '"', '`', ':'],
+          triggerCharacters: ['.', '\'', '"', '`', ':', '{', ','],
           resolveProvider: true,
+        },
+        signatureHelpProvider: {
+          triggerCharacters: ['(', '\'', '"', '`', ',', '{'],
+          retriggerCharacters: [',', ':'],
         },
         codeActionProvider: {
           codeActionKinds: [CodeActionKind.QuickFix, CodeActionKind.RefactorExtract, CodeActionKind.RefactorInline],
@@ -968,85 +1208,104 @@ class Server {
     return hints
   }
 
+  paramCompletions(entry: ServerProject, usage: Usage, text: string, offset: number): CompletionItem[] {
+    if (usage.key === undefined || usage.dynamic !== false || usage.params === undefined || !usage.paramsRange || !inTopLevelParamsKey(text, usage.paramsRange, offset))
+      return []
+    const file = usage.layer === 'file'
+      ? usage.file
+      : undefined
+    const present = new Set(usage.params)
+    const params = entry.project.messageParams(usage.key, entry.project.sourceLocale, file)
+    const before = text[offset - 1]
+    const after = text[offset]
+    const lead = before === '{' || before === ','
+      ? ' '
+      : ''
+    const hasSpaceAfter = after !== undefined && /\s/.test(after)
+    return params.flatMap(param => present.has(param.name)
+      ? []
+      : [
+          {
+            label: param.name,
+            kind: CompletionItemKind.Property,
+            detail: param.type,
+            insertText: hasSpaceAfter
+              ? `${lead}${propertyKey(param.name)}: `
+              : `${lead}${escapeSnippet(propertyKey(param.name))}: $0 `,
+            ...hasSpaceAfter
+              ? {}
+              : { insertTextFormat: InsertTextFormat.Snippet },
+            filterText: param.name,
+            sortText: `0${param.name}`,
+          },
+        ])
+  }
+
   async completion(params: TextDocumentPositionParams): Promise<CompletionItem[]> {
     await this.ready
+    await this.flush(params.textDocument.uri)
     const at = this.at(params)
     if (!at)
       return []
-    const { project } = at.entry
-    const slot = project.keySlots(at.path).find(range => at.offset >= range.start && at.offset <= range.end)
-    if (!slot)
-      return []
-    const usage = project.usages({ path: at.path }).map(m => m.usage).find(u => u.range.start === slot.start)
-    const scopeNs = usage?.scopeNamespace ?? project.config.namespace.default
-    const keySeparator = project.config.keySeparator
-    const prefix = usage?.scopePrefix
-      ? `${usage.scopePrefix}${keySeparator || '.'}`
-      : ''
-    const range = this.range(at.entry, at.path, slot)
-    const { separator, fallback } = project.config.namespace
-    // A component that owns a block also completes its own keys.
-    const owner = project.resources.some(r => r.layer === 'file' && resourceHosts(r).includes(at.path))
-      ? at.path
-      : undefined
-    const blockKeys = owner === undefined
-      ? undefined
-      : new Set(project.keys({ file: owner }))
-    const keys = [
-      ...new Set([
-        ...project.keys(),
-        ...owner === undefined
-          ? []
-          : project.keys({ file: owner }),
-      ]),
-    ]
-    const known = new Set(keys)
-    return keys.flatMap((key) => {
-      let insert = key
-      if (project.namespaced) {
-        // The text after the namespace as one segment, so literal keys keep their `.` and `:`.
-        const { namespace, path } = splitKey(key, true, false)
-        const bare = path[0] ?? ''
-        // A key of a fallback namespace needs no namespace unless the scope's namespace has it too.
-        const implied = namespace === scopeNs || (namespace !== undefined && fallback.includes(namespace) && !known.has(joinKey(scopeNs, path)))
-        // Without a separator in code (`nsSeparator: false`), keys of another namespace cannot be written.
-        if (!implied && namespace !== undefined && separator === false)
-          return []
-        insert = implied || namespace === undefined
-          ? bare
-          : `${namespace}${separator}${bare}`
-      }
-      if (prefix) {
-        if (!insert.startsWith(prefix))
-          return []
-        insert = insert.slice(prefix.length)
-      }
-      const file = blockKeys?.has(key)
-        ? owner
-        : undefined
-      const source = display(project.lookup(key, project.sourceLocale, file)?.value)
-      return [
-        {
-          label: insert,
-          kind: CompletionItemKind.Text,
-          ...source === undefined
-            ? {}
-            : { detail: source },
-          textEdit: { range, newText: insert },
-          filterText: insert,
-          // The full key and project root survive namespace stripping;
-          // resolve uses them for the all-locale docs.
-          data: {
-            project: at.entry.name,
-            root: at.entry.root,
-            key,
-            ...file === undefined
-              ? {}
-              : { file },
-          },
+    const { entry, path } = at
+    const found = findParamsUsage(entry.project, path, at.offset)
+    if (found)
+      return this.paramCompletions(entry, found.usage, this.text(entry, path), at.offset)
+    const { project } = entry
+    return project.keyCompletions(path, at.offset).map((candidate) => {
+      const source = display(project.lookup(candidate.key, project.sourceLocale, candidate.file)?.value)
+      return {
+        label: candidate.insert,
+        kind: CompletionItemKind.Text,
+        ...source === undefined
+          ? {}
+          : { detail: source },
+        textEdit: {
+          range: this.range(at.entry, at.path, candidate.range),
+          newText: candidate.insert,
         },
-      ]
+        filterText: candidate.insert,
+        sortText: `0${candidate.insert}`,
+        // The full key and project root survive namespace stripping;
+        // resolve uses them for the all-locale docs.
+        data: {
+          project: at.entry.name,
+          root: at.entry.root,
+          key: candidate.key,
+          ...candidate.file === undefined
+            ? {}
+            : { file: candidate.file },
+        },
+      }
     })
+  }
+
+  async signatureHelp(params: TextDocumentPositionParams): Promise<SignatureHelp | null> {
+    await this.ready
+    await this.flush(params.textDocument.uri)
+    const at = this.at(params)
+    if (!at)
+      return null
+    const { entry, path } = at
+    const found = findSignatureUsage(entry.project, path, at.offset)
+    if (!found)
+      return null
+    const { usage, paramsRange } = found
+    const text = this.text(entry, path)
+    const key = usage.key
+    const knownKey = key !== undefined && usage.dynamic === false
+    const file = usage.layer === 'file'
+      ? usage.file
+      : undefined
+    const message = key !== undefined && usage.dynamic === false
+      ? entry.project.lookup(key, entry.project.sourceLocale, file)
+      : undefined
+    const hasOtherArgs = (usage.callArgs?.length ?? 0) > 1
+    if (key !== undefined && usage.dynamic === false && typeof message?.value === 'string' && (usage.paramsRange !== undefined || !hasOtherArgs)) {
+      const messageParams = entry.project.messageParams(key, entry.project.sourceLocale, file)
+      return messageSignatureHelp(usage, text, paramsRange, messageParams, at.offset)
+    }
+    return genericSignatureHelp(usage, text, knownKey, at.offset)
   }
 
   /**
@@ -1837,6 +2096,7 @@ export function setupServer(connection: Connection, options: ServerOptions = {})
   connection.languages.inlayHint.on(params => server.inlayHints(params))
   connection.onCompletion(params => server.completion(params))
   connection.onCompletionResolve(item => server.resolveCompletionItem(item))
+  connection.onSignatureHelp(params => server.signatureHelp(params))
   connection.onCodeAction(params => server.codeActions(params))
   connection.onDocumentSymbol(params => server.documentSymbols(params))
   connection.onWorkspaceSymbol(params => server.workspaceSymbols(params))

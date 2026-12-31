@@ -103,7 +103,7 @@ export interface CallSpec {
     readonly default?: "file" | "global" | undefined;
   } | undefined;
   readonly keyPrefix?: ArgSource | undefined;
-  readonly params?: ParamsSource | undefined;
+  readonly params?: ParamsSource | readonly ParamsSource[] | undefined;
   readonly defaultValue?: readonly ArgSource[] | undefined;
   readonly description?: string | undefined;
   readonly factory?: boolean | undefined;
@@ -403,6 +403,12 @@ export interface KeptUnusedKey {
   readonly resourcePath?: string | undefined;
   readonly usages: readonly Usage[];
 }
+export interface KeyCompletion {
+  readonly key: KeyString;
+  readonly insert: string;
+  readonly file?: string | undefined;
+  readonly range: TextRange;
+}
 export interface KeyContext {
   readonly path: string;
   readonly keySeparator: KeySeparator;
@@ -592,6 +598,10 @@ export interface MessageLiteral {
   readonly text: string;
   readonly value: string;
   readonly range: TextRange;
+}
+export interface MessageParam {
+  readonly name: string;
+  readonly type: string;
 }
 export interface MessageRef {
   readonly key: KeyString;
@@ -831,6 +841,8 @@ export interface Project {
     binding?: SourceKeyBinding | undefined;
   }[]) => readonly (string | undefined)[];
   readonly keySlots: (_: string) => readonly TextRange[];
+  readonly keyCompletions: (_: string, _: number) => readonly KeyCompletion[];
+  readonly messageParams: (_: KeyString, _: LocaleCode, _?: string) => readonly MessageParam[];
   readonly hardStrings: (_?: string) => readonly (HardString & {
     readonly path: string;
   })[];
@@ -1600,8 +1612,12 @@ export interface Usage {
   readonly path: string;
   readonly range: TextRange;
   readonly expression: TextRange | undefined;
+  readonly callRange?: TextRange | undefined;
+  readonly callArgs?: readonly TextRange[] | undefined;
   readonly params?: readonly string[] | undefined;
   readonly paramValues?: Readonly<Record<string, string>> | undefined;
+  readonly paramsRange?: TextRange | undefined;
+  readonly paramsOptions?: readonly string[] | undefined;
   readonly defaultValue?: string | undefined;
   readonly description?: string | undefined;
   readonly subtree?: boolean | undefined;
@@ -1636,6 +1652,10 @@ export interface UsageCandidate {
   readonly expression?: TextRange | undefined;
   readonly params?: readonly string[] | undefined;
   readonly paramValues?: Readonly<Record<string, string>> | undefined;
+  readonly callRange?: TextRange | undefined;
+  readonly callArgs?: readonly TextRange[] | undefined;
+  readonly paramsRange?: TextRange | undefined;
+  readonly paramsOptions?: readonly string[] | undefined;
   readonly defaultValue?: string | undefined;
   readonly description?: string | undefined;
   readonly subtree?: boolean | undefined;
