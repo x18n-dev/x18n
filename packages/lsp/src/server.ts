@@ -681,7 +681,7 @@ class Server {
           resolveProvider: true,
         },
         signatureHelpProvider: {
-          triggerCharacters: ['(', ',', '{'],
+          triggerCharacters: ['(', '\'', '"', '`', ',', '{'],
           retriggerCharacters: [',', ':'],
         },
         codeActionProvider: {
