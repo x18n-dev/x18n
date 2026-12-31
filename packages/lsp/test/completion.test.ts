@@ -243,6 +243,90 @@ describe('params completion', () => {
       ['n', 'number'],
     ])
   })
+
+  it('keeps message placeholders that are also library options', async () => {
+    const text = `t('greet', { })\n`
+    const { client, uri } = await open({
+      'x18n.config.json': JSON.stringify({
+        locales: ['en'],
+        presets: ['i18next'],
+        resources: [
+          { pattern: 'locales/{locale}.json' },
+        ],
+        sourceLocale: 'en',
+      }),
+      'locales/en.json': JSON.stringify({
+        greet: 'Hello {{name}} and {{count}}',
+      }),
+      'src/a.ts': text,
+    })
+    const items: CompletionItem[] = await client.sendRequest('textDocument/completion', {
+      textDocument: {
+        uri: uri('src/a.ts'),
+      },
+      position: createLineIndex(text).position(text.indexOf('{ }') + 1),
+    })
+    expect(items.map(item => item.label)).toEqual(['name', 'count'])
+  })
+})
+
+describe('configured call params', () => {
+  it('completes and signs params from usage.calls metadata', async () => {
+    const text = `tr('greet', { values: {} })\ntr('greet', {})\n`
+    const { client, uri } = await open({
+      'x18n.config.json': JSON.stringify({
+        locales: ['en'],
+        presets: ['next-intl'],
+        resources: [
+          { pattern: 'locales/{locale}.json' },
+        ],
+        sourceLocale: 'en',
+        usage: {
+          calls: [
+            {
+              callee: 'tr',
+              params: [
+                { arg: 1, property: 'values' },
+                { arg: 1 },
+              ],
+            },
+          ],
+        },
+      }),
+      'locales/en.json': JSON.stringify({
+        greet: 'Hello {name}',
+      }),
+      'src/a.ts': text,
+    })
+    const lines = createLineIndex(text)
+    const first = lines.position(text.indexOf('values: {}') + 'values: {'.length)
+    const valuesItems: CompletionItem[] = await client.sendRequest('textDocument/completion', {
+      textDocument: {
+        uri: uri('src/a.ts'),
+      },
+      position: first,
+    })
+    expect(valuesItems.map(item => [item.label, item.insertText, item.insertTextFormat])).toEqual([
+      ['name', ' name: $0 ', InsertTextFormat.Snippet],
+    ])
+    const signature = await client.sendRequest('textDocument/signatureHelp', {
+      textDocument: {
+        uri: uri('src/a.ts'),
+      },
+      position: first,
+    }) as { signatures: { label: string, parameters?: { label: string }[] }[], activeParameter?: number } | null
+    expect(signature?.signatures[0]?.label).toBe('tr("greet", { name: string | number })')
+    expect(signature?.signatures[0]?.parameters?.map(p => p.label)).toEqual(['name: string | number'])
+    expect(signature?.activeParameter).toBe(0)
+    const second = lines.position(text.lastIndexOf('{}') + 1)
+    const directItems: CompletionItem[] = await client.sendRequest('textDocument/completion', {
+      textDocument: {
+        uri: uri('src/a.ts'),
+      },
+      position: second,
+    })
+    expect(directItems.map(item => item.label)).toEqual(['name'])
+  })
 })
 
 describe('signature help', () => {
