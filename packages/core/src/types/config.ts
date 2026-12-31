@@ -238,7 +238,7 @@ export interface SerializableConfig {
   readonly review?: ReviewOptions | undefined
   /** Machine translation through the translators of plugins: which translators each locale uses, and how far a run goes. See [Machine translation](/guide/machine-translation). */
   readonly translate?: TranslateConfig | undefined
-  /** Generate TypeScript types for keys and message parameters. */
+  /** Experimental: generate TypeScript types for keys and message parameters. See [Typegen](/guide/typegen). */
   readonly typegen?: TypegenConfig | undefined
   /** Monorepo: directories (globs) that are projects inheriting this config. */
   readonly projects?: readonly string[] | undefined
