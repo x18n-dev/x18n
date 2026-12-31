@@ -115,6 +115,7 @@ describe('params completion', () => {
       '</script>',
       '<template>',
       '  <p>{{ t(\'greet\', {}) }}</p>',
+      '  <p>{{ t(\'greet\', { }) }}</p>',
       '  <p>{{ t(\'greet\', { name: \'Ada\' }) }}</p>',
       '</template>',
       '',
@@ -133,10 +134,39 @@ describe('params completion', () => {
       },
       position: lines.position(text.indexOf('{}') + 1),
     })
-    expect(emptyItems.map(item => [item.label, item.detail, item.insertText])).toEqual([
-      ['name', 'string | number', 'name: '],
-      ['count', 'string | number', 'count: '],
+    expect(emptyItems.map(item => [
+      item.label,
+      item.detail,
+      item.insertText,
+      item.sortText,
+    ])).toEqual([
+      [
+        'name',
+        'string | number',
+        ' name: ',
+        '0name',
+      ],
+      [
+        'count',
+        'string | number',
+        ' count: ',
+        '0count',
+      ],
     ])
+    const spacedItems: CompletionItem[] = await client.sendRequest('textDocument/completion', {
+      textDocument: {
+        uri: uri('src/App.vue'),
+      },
+      position: lines.position(text.indexOf('{ }') + 1),
+    })
+    expect(spacedItems.map(item => item.insertText)).toEqual([' name:', ' count:'])
+    const beforeBraceItems: CompletionItem[] = await client.sendRequest('textDocument/completion', {
+      textDocument: {
+        uri: uri('src/App.vue'),
+      },
+      position: lines.position(text.indexOf('{ }') + 2),
+    })
+    expect(beforeBraceItems.map(item => item.insertText)).toEqual(['name: ', 'count: '])
     const partialItems: CompletionItem[] = await client.sendRequest('textDocument/completion', {
       textDocument: {
         uri: uri('src/App.vue'),
