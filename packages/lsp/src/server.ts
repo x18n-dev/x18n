@@ -1069,13 +1069,9 @@ class Server {
     const present = new Set(usage.params)
     const params = entry.project.messageParams(usage.key, entry.project.sourceLocale, file)
     const before = text[offset - 1]
-    const after = text[offset]
     const lead = before === '{' || before === ','
       ? ' '
       : ''
-    const trail = after !== undefined && /\s/.test(after)
-      ? ''
-      : ' '
     return params.flatMap(param => present.has(param.name)
       ? []
       : [
@@ -1083,7 +1079,7 @@ class Server {
             label: param.name,
             kind: CompletionItemKind.Property,
             detail: param.type,
-            insertText: `${lead}${propertyKey(param.name)}:${trail}`,
+            insertText: `${lead}${propertyKey(param.name)}: `,
             filterText: param.name,
             sortText: `0${param.name}`,
           },

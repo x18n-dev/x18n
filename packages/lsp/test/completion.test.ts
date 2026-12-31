@@ -159,7 +159,7 @@ describe('params completion', () => {
       },
       position: lines.position(text.indexOf('{ }') + 1),
     })
-    expect(spacedItems.map(item => item.insertText)).toEqual([' name:', ' count:'])
+    expect(spacedItems.map(item => item.insertText)).toEqual([' name: ', ' count: '])
     const beforeBraceItems: CompletionItem[] = await client.sendRequest('textDocument/completion', {
       textDocument: {
         uri: uri('src/App.vue'),
