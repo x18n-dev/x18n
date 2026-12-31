@@ -585,7 +585,7 @@ class Server {
         hoverProvider: true,
         inlayHintProvider: true,
         completionProvider: {
-          triggerCharacters: ['.', '\'', '"', '`', ':'],
+          triggerCharacters: ['.', '\'', '"', '`', ':', '{', ','],
           resolveProvider: true,
         },
         signatureHelpProvider: {
