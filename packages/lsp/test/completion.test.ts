@@ -182,6 +182,60 @@ describe('params completion', () => {
     expect(partialItems.map(item => item.label)).toEqual(['count'])
   })
 
+  it('completes params for constant keys and ignores nested or value positions', async () => {
+    const text = [
+      `import { useTranslations } from 'next-intl'`,
+      `const t = useTranslations()`,
+      `const KEY = 'greet'`,
+      `t(KEY, { })`,
+      `t('greet', { user: {} })`,
+      `t('greet', { name: 'Ada' })`,
+    ].join('\n')
+    const { client, uri } = await open({
+      'x18n.config.json': JSON.stringify({
+        locales: ['en'],
+        presets: ['next-intl'],
+        resources: [
+          { pattern: 'locales/{locale}.json' },
+        ],
+        sourceLocale: 'en',
+      }),
+      'locales/en.json': JSON.stringify({
+        greet: 'Hello {name} and {count}',
+      }),
+      'src/a.ts': text,
+    })
+    const lines = createLineIndex(text)
+    const items: CompletionItem[] = await client.sendRequest('textDocument/completion', {
+      textDocument: {
+        uri: uri('src/a.ts'),
+      },
+      position: lines.position(text.indexOf('{ }') + 1),
+    })
+    expect(items.map(item => item.label)).toEqual(['name', 'count'])
+    const signature = await client.sendRequest('textDocument/signatureHelp', {
+      textDocument: {
+        uri: uri('src/a.ts'),
+      },
+      position: lines.position(text.indexOf('t(KEY') + 3),
+    }) as { signatures: { label: string }[] } | null
+    expect(signature?.signatures[0]?.label).toBe('t("greet", { name: string | number, count: string | number })')
+    const nested: CompletionItem[] = await client.sendRequest('textDocument/completion', {
+      textDocument: {
+        uri: uri('src/a.ts'),
+      },
+      position: lines.position(text.indexOf('user: {}') + 'user: {'.length),
+    })
+    expect(nested).toEqual([])
+    const value: CompletionItem[] = await client.sendRequest('textDocument/completion', {
+      textDocument: {
+        uri: uri('src/a.ts'),
+      },
+      position: lines.position(text.indexOf('name: ') + 'name: '.length),
+    })
+    expect(value).toEqual([])
+  })
+
   it('reads the params of the message layer the call resolves to', async () => {
     const text = [
       '<script setup lang="ts">',
@@ -425,6 +479,25 @@ describe('react-intl descriptor values', () => {
     expect(signature?.signatures[0]?.label).toBe('intl.formatMessage("app.hello", { name: string | number })')
     expect(signature?.signatures[0]?.parameters?.map(p => p.label)).toEqual(['name: string | number'])
     expect(signature?.activeParameter).toBe(0)
+  })
+
+  it('keeps the callee when an earlier descriptor property contains a call', async () => {
+    const text = `intl.formatMessage({ defaultMessage: build(), id: 'app.hello', values: {} })\n`
+    const { client, uri } = await open({
+      'package.json': packageJson({ 'react-intl': '*' }),
+      'lang/en.json': JSON.stringify({
+        'app.hello': 'Hello {name}',
+      }),
+      'src/App.tsx': text,
+    })
+    const lines = createLineIndex(text)
+    const signature = await client.sendRequest('textDocument/signatureHelp', {
+      textDocument: {
+        uri: uri('src/App.tsx'),
+      },
+      position: lines.position(text.indexOf('values: {}') + 'values: {'.length),
+    }) as { signatures: { label: string }[] } | null
+    expect(signature?.signatures[0]?.label).toBe('intl.formatMessage("app.hello", { name: string | number })')
   })
 })
 

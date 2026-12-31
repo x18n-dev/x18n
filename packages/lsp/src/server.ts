@@ -108,6 +108,40 @@ function findParamsUsage(project: Project, path: string, offset: number): { read
   return found
 }
 
+function inTopLevelParamsKey(text: string, range: TextRange, offset: number): boolean {
+  if (offset < range.start || offset > range.end)
+    return false
+  let depth = 0
+  let quote: string | undefined
+  let inValue = false
+  for (let i = range.start; i < offset; i++) {
+    const char = text[i]!
+    if (quote !== undefined) {
+      if (char === '\\')
+        i++
+      else if (char === quote)
+        quote = undefined
+      continue
+    }
+    if (char === '\'' || char === '"' || char === '`') {
+      quote = char
+    }
+    else if (char === '{' || char === '[' || char === '(') {
+      depth++
+    }
+    else if (char === '}' || char === ']' || char === ')') {
+      depth--
+    }
+    else if (depth === 1 && char === ':') {
+      inValue = true
+    }
+    else if (depth === 1 && char === ',') {
+      inValue = false
+    }
+  }
+  return depth === 1 && quote === undefined && !inValue
+}
+
 function propertyKey(name: string): string {
   return /^[A-Z_$][\w$]*$/i.test(name)
     ? name
@@ -140,10 +174,32 @@ function findSignatureUsage(project: Project, path: string, offset: number): { r
 function callCallee(text: string, usage: Usage): string | undefined {
   const call = usage.callRange ?? usage.expression
   if (call) {
-    const before = text.slice(call.start, usage.range.start)
-    const open = before.lastIndexOf('(')
-    return open > 0
-      ? before.slice(0, open).trim()
+    let depth = 0
+    let quote: string | undefined
+    let open = -1
+    for (let i = call.start; i < call.end; i++) {
+      const char = text[i]!
+      if (quote !== undefined) {
+        if (char === '\\')
+          i++
+        else if (char === quote)
+          quote = undefined
+        continue
+      }
+      if (char === '\'' || char === '"' || char === '`') {
+        quote = char
+      }
+      else if (char === '(') {
+        if (depth === 0)
+          open = i
+        depth++
+      }
+      else if (char === ')') {
+        depth = Math.max(0, depth - 1)
+      }
+    }
+    return open > call.start
+      ? text.slice(call.start, open).trim()
       : undefined
   }
   const before = text.slice(Math.max(0, usage.range.start - 200), usage.range.start)
@@ -1153,7 +1209,7 @@ class Server {
   }
 
   paramCompletions(entry: ServerProject, usage: Usage, text: string, offset: number): CompletionItem[] {
-    if (usage.key === undefined || usage.dynamic !== false || usage.params === undefined)
+    if (usage.key === undefined || usage.dynamic !== false || usage.params === undefined || !usage.paramsRange || !inTopLevelParamsKey(text, usage.paramsRange, offset))
       return []
     const file = usage.layer === 'file'
       ? usage.file
