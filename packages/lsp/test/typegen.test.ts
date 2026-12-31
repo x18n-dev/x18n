@@ -48,7 +48,7 @@ async function applyEdit(edit: WorkspaceEdit): Promise<Map<string, string>> {
   for (const change of edit.documentChanges ?? []) {
     if (!('textDocument' in change))
       continue
-    const path = fileURLToPath(change.textDocument.uri).slice(root.length + 1)
+    const path = fileURLToPath(change.textDocument.uri).slice(root.length + 1).replaceAll('\\', '/')
     const content = await readFile(join(root, path), 'utf8')
     const index = createLineIndex(content)
     changed.set(path, applyTextEdits(content, change.edits.map(edit => ({
