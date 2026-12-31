@@ -27,6 +27,7 @@ import { createAnalyzer } from './analysis'
 import { planApprovals } from './approvals'
 import { planFixes } from './fixes'
 import { createHistory } from './history'
+import { paramsOf } from './params'
 import { createPlanner } from './planner'
 import { buildPrompt } from './prompt'
 import { listThreads, machineOf, noReviews, sourceHash } from './reviews'
@@ -488,7 +489,7 @@ export function createProject(options: CreateProjectOptions): Project {
     namespace: config.namespace,
     scanners: registry.scanners.map(s => s.id),
     version,
-    v: 2,
+    v: 3,
   }))
   const localeFilter = (code: LocaleCode): boolean =>
     (!config.locales || config.locales.includes(code)) && !config.ignoreLocales.includes(code)
@@ -3361,6 +3362,47 @@ export function createProject(options: CreateProjectOptions): Project {
     return candidates
   }
 
+  function lookupMessage(key: KeyString, locale: LocaleCode, file: string | undefined, resource?: ResourceId): Message | undefined {
+    const query: ResolutionQuery = {
+      key,
+      locale,
+      layer: file === undefined
+        ? 'global'
+        : 'file',
+      file,
+    }
+    const steps = resolveMessage(query)
+    const read = (step: ResolutionStep, k: KeyString): Message | undefined => {
+      if (step.layer === 'file') {
+        const host = step.file ?? file
+        return host === undefined
+          ? undefined
+          : message(k, step.locale, host, resource)
+      }
+      return message(k, step.locale, undefined, resource)
+    }
+    for (const step of steps) {
+      const exact = read(step, step.key ?? key)
+      if (exact)
+        return exact
+    }
+    // Derived forms follow the same chain: the nearest step and then the shortest derived key it has.
+    const index = resIdx()
+    for (const step of steps) {
+      const base = step.key ?? key
+      const table = tableAtStep(index, step, file)
+      const derived = [
+        ...new Set(table?.derived.get(base) ?? []),
+      ]
+        .filter(k => read(step, k) !== undefined)
+        .sort((a, b) => a.length - b.length || a.localeCompare(b))
+      const other = derived.find(k => /[._-]other$/.test(k)) ?? derived[0]
+      if (other !== undefined)
+        return read(step, other)
+    }
+    return undefined
+  }
+
   const project: Project = {
     get name() {
       return config.name
@@ -3448,46 +3490,7 @@ export function createProject(options: CreateProjectOptions): Project {
       }
       return found.sort((a, b) => (order.get(a.locale) ?? 0) - (order.get(b.locale) ?? 0))
     },
-    lookup(key, locale, file, resource) {
-      const query: ResolutionQuery = {
-        key,
-        locale,
-        layer: file === undefined
-          ? 'global'
-          : 'file',
-        file,
-      }
-      const steps = resolveMessage(query)
-      const read = (step: ResolutionStep, k: KeyString): Message | undefined => {
-        if (step.layer === 'file') {
-          const host = step.file ?? file
-          return host === undefined
-            ? undefined
-            : message(k, step.locale, host, resource)
-        }
-        return message(k, step.locale, undefined, resource)
-      }
-      for (const step of steps) {
-        const exact = read(step, step.key ?? key)
-        if (exact)
-          return exact
-      }
-      // Derived forms follow the same chain: the nearest step and then the shortest derived key it has.
-      const index = resIdx()
-      for (const step of steps) {
-        const base = step.key ?? key
-        const table = tableAtStep(index, step, file)
-        const derived = [
-          ...new Set(table?.derived.get(base) ?? []),
-        ]
-          .filter(k => read(step, k) !== undefined)
-          .sort((a, b) => a.length - b.length || a.localeCompare(b))
-        const other = derived.find(k => /[._-]other$/.test(k)) ?? derived[0]
-        if (other !== undefined)
-          return read(step, other)
-      }
-      return undefined
-    },
+    lookup: lookupMessage,
     sourceKeyAt: (path, range, key, binding) => sourceKeyAt(path, range, key, binding),
     sourceKeysAt(selections) {
       // Only optional prefixes and fallback namespaces need to query the prospective index.
@@ -3510,6 +3513,7 @@ export function createProject(options: CreateProjectOptions): Project {
     },
     keySlots: path => files.get(path)?.result.keySlots ?? [],
     keyCompletions: keyCompletionsOf,
+    messageParams: (key, locale, file) => paramsOf(lookupMessage(key, locale, file)?.value, registry.placeholders),
     hardStrings(path) {
       if (path !== undefined) {
         return (files.get(path)?.result.hardStrings ?? []).map(h => ({ ...h, path }))

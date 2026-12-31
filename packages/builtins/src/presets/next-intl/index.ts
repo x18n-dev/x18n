@@ -13,36 +13,33 @@ export function nextIntl(): Preset {
           {
             callee: ['useTranslations', 'getTranslations'],
             factory: true,
-            returns: [
-              't',
-              't.rich',
-              't.markup',
-              't.raw',
-              't.has',
-            ],
+            returns: ['t'],
             keyPrefix: { arg: 0 },
+            params: { arg: 1 },
+          },
+          {
+            callee: ['useTranslations', 'getTranslations'],
+            factory: true,
+            returns: ['t.rich', 't.markup'],
+            keyPrefix: { arg: 0 },
+            params: { arg: 1 },
+            text: false,
+          },
+          {
+            // `t.raw` returns the raw value and `t.has` a boolean, and neither takes values.
+            callee: ['useTranslations', 'getTranslations'],
+            factory: true,
+            returns: ['t.raw', 't.has'],
+            keyPrefix: { arg: 0 },
+            params: undefined,
+            text: false,
           },
           {
             callee: 'getTranslations',
             factory: true,
-            returns: [
-              't',
-              't.rich',
-              't.markup',
-              't.raw',
-              't.has',
-            ],
+            returns: ['t'],
             keyPrefix: { arg: 0, property: 'namespace' },
-          },
-          {
-            // `t.rich` and `t.markup` return markup, `t.raw` the raw value and `t.has` a boolean, so the text cannot
-            // replace them. This spec only carries that answer; its prefix source reads like the first one, so
-            // `pickFactory` never picks it over a spec that holds the namespace rules.
-            callee: ['useTranslations', 'getTranslations'],
-            factory: true,
-            returns: ['t.rich', 't.markup', 't.raw', 't.has'],
-            keyPrefix: { arg: 0 },
-            text: false,
+            params: { arg: 1 },
           },
         ],
         resources: [

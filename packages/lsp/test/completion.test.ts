@@ -105,3 +105,106 @@ describe('key completion', () => {
     })
   })
 })
+
+describe('params completion', () => {
+  it('offers the missing source-message params with their types', async () => {
+    const text = [
+      '<script setup lang="ts">',
+      'import { useI18n } from \'vue-i18n\'',
+      'const { t } = useI18n()',
+      '</script>',
+      '<template>',
+      '  <p>{{ t(\'greet\', {}) }}</p>',
+      '  <p>{{ t(\'greet\', { name: \'Ada\' }) }}</p>',
+      '</template>',
+      '',
+    ].join('\n')
+    const { client, uri } = await open({
+      'package.json': packageJson({ 'vue-i18n': '*' }),
+      'src/locales/en.json': JSON.stringify({
+        greet: 'Hello {name} and {count}',
+      }),
+      'src/App.vue': text,
+    })
+    const lines = createLineIndex(text)
+    const emptyItems: CompletionItem[] = await client.sendRequest('textDocument/completion', {
+      textDocument: {
+        uri: uri('src/App.vue'),
+      },
+      position: lines.position(text.indexOf('{}') + 1),
+    })
+    expect(emptyItems.map(item => [item.label, item.detail, item.insertText])).toEqual([
+      ['name', 'string | number', 'name: '],
+      ['count', 'string | number', 'count: '],
+    ])
+    const partialItems: CompletionItem[] = await client.sendRequest('textDocument/completion', {
+      textDocument: {
+        uri: uri('src/App.vue'),
+      },
+      position: lines.position(text.indexOf('{ name: \'Ada\' })') + 1),
+    })
+    expect(partialItems.map(item => item.label)).toEqual(['count'])
+  })
+
+  it('reads the params of the message layer the call resolves to', async () => {
+    const text = [
+      '<script setup lang="ts">',
+      'import { useI18n } from \'vue-i18n\'',
+      'const { t } = useI18n({ useScope: \'local\' })',
+      '</script>',
+      '<template>',
+      '  <p>{{ t(\'greet\', {}) }}</p>',
+      '</template>',
+      '<i18n lang="json">',
+      '{ "en": { "greet": "Hello {who}" } }',
+      '</i18n>',
+      '',
+    ].join('\n')
+    const { client, uri } = await open({
+      'package.json': packageJson({ 'vue-i18n': '*' }),
+      'src/locales/en.json': JSON.stringify({
+        greet: 'Hello {name}',
+      }),
+      'src/App.vue': text,
+    })
+    const lines = createLineIndex(text)
+    const items: CompletionItem[] = await client.sendRequest('textDocument/completion', {
+      textDocument: {
+        uri: uri('src/App.vue'),
+      },
+      position: lines.position(text.indexOf('{}') + 1),
+    })
+    expect(items.map(item => item.label)).toEqual(['who'])
+  })
+
+  it('completes params of JSX values and formatMessage arguments', async () => {
+    const text = [
+      `const a = <FormattedMessage id="app.hello" values={{}} />`,
+      `intl.formatMessage({ id: 'app.hello' }, { name })`,
+    ].join('\n')
+    const { client, uri } = await open({
+      'package.json': packageJson({ 'react-intl': '*' }),
+      'lang/en.json': JSON.stringify({
+        'app.hello': 'Hello {name} {n, number}',
+      }),
+      'src/App.tsx': text,
+    })
+    const lines = createLineIndex(text)
+    const jsxItems: CompletionItem[] = await client.sendRequest('textDocument/completion', {
+      textDocument: {
+        uri: uri('src/App.tsx'),
+      },
+      position: lines.position(text.indexOf('values={{}}') + 9),
+    })
+    expect(jsxItems.map(item => item.label)).toEqual(['name', 'n'])
+    const callItems: CompletionItem[] = await client.sendRequest('textDocument/completion', {
+      textDocument: {
+        uri: uri('src/App.tsx'),
+      },
+      position: lines.position(text.indexOf('{ name })') + 1),
+    })
+    expect(callItems.map(item => [item.label, item.detail])).toEqual([
+      ['n', 'number'],
+    ])
+  })
+})

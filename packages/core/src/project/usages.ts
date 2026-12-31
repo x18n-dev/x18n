@@ -26,6 +26,10 @@ function attachOptionalFields(usage: { -readonly [K in keyof Usage]: Usage[K] },
     usage.params = candidate.params
   if (candidate.paramValues)
     usage.paramValues = candidate.paramValues
+  if (candidate.paramsRange)
+    usage.paramsRange = candidate.paramsRange
+  if (candidate.paramsOptions)
+    usage.paramsOptions = candidate.paramsOptions
   if (candidate.defaultValue !== undefined)
     usage.defaultValue = candidate.defaultValue
   if (candidate.description !== undefined)

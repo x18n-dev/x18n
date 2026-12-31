@@ -26,12 +26,18 @@ import type { ApprovalPlan, ApprovalQuery, MachineRecord, ReviewAuthor, ReviewFi
 import type { TranslationJob, TranslationOptions, TranslationRun, Translator } from './translate'
 
 export interface KeyCompletion {
+  /** Canonical key of the completion. */
   readonly key: KeyString
   /** Text that resolves to `key` at the slot in the call's own scope and namespace. */
   readonly insert: string
   /** The file whose layer holds the key, when its call reads a file layer that defines it. */
   readonly file?: string | undefined
   readonly range: TextRange
+}
+
+export interface MessageParam {
+  readonly name: string
+  readonly type: string
 }
 
 export interface KeyQuery {
@@ -302,6 +308,8 @@ export interface Project {
   readonly keySlots: (path: string) => readonly TextRange[]
   /** Keys that resolve at a key slot, with the spelling to insert in the call's scope and layer. */
   readonly keyCompletions: (path: string, offset: number) => readonly KeyCompletion[]
+  /** Placeholder params and inferred types of the message a lookup resolves to. */
+  readonly messageParams: (key: KeyString, locale: LocaleCode, file?: string) => readonly MessageParam[]
   readonly hardStrings: (path?: string) => readonly (HardString & { readonly path: string })[]
   readonly analyze: () => Analysis
   /** Loads history from the history providers, after `ready`. `watch` reloads it when a provider sees a change. Analysis runs again once it is loaded. */

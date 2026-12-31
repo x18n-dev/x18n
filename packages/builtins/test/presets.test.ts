@@ -2297,6 +2297,130 @@ describe('x18n:placeholder-mismatch', () => {
   })
 })
 
+describe('preset params sources', () => {
+  it('reads params for next-intl and skips the members that take none', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('next-intl'),
+      'messages/en.json': json({ greet: 'Hello {name}', rich: 'Hi {name}' }),
+      'src/a.tsx': [
+        `import { useTranslations } from 'next-intl'`,
+        `const t = useTranslations()`,
+        `t('greet', { nam: 'x' })`,
+        `t.rich('rich', { name: 'Ada' })`,
+        `t.raw('greet')`,
+        `t.has('greet')`,
+      ].join('\n'),
+    })
+    expect(project.usages().map(m => [m.usage.raw, m.usage.params])).toEqual([
+      [
+        'greet',
+        ['nam'],
+      ],
+      [
+        'rich',
+        ['name'],
+      ],
+      ['greet', undefined],
+      ['greet', undefined],
+    ])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:param-mismatch').map(d => d.message)).toEqual([
+      'The params of "greet" differ from its placeholders in en: missing name; unused nam.',
+    ])
+  })
+
+  it('reads params for react-intl calls and JSX props', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('react-intl'),
+      'lang/en.json': json({ 'app.hello': 'Hello {name}', 'app.title': 'Title' }),
+      'src/App.tsx': [
+        `const a = <FormattedMessage id="app.hello" values={{ who: 'Ada' }} />`,
+        `const b = <FormattedMessage id="app.hello" />`,
+        `intl.formatMessage({ id: 'app.hello' }, { name: 'Ada' })`,
+        `intl.formatMessage({ id: 'app.title' })`,
+      ].join('\n'),
+    })
+    expect(project.usages().map(m => [m.usage.raw, m.usage.params])).toEqual([
+      [
+        'app.hello',
+        ['who'],
+      ],
+      ['app.hello', []],
+      [
+        'app.hello',
+        ['name'],
+      ],
+      ['app.title', []],
+    ])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:param-mismatch').map(d => d.message)).toEqual([
+      'The params of "app.hello" differ from its placeholders in en: missing name; unused who.',
+      'The params of "app.hello" differ from its placeholders in en: missing name.',
+    ])
+  })
+
+  it('reads params for lingui calls and JSX props without checking descriptors', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('@lingui/core'),
+      'src/locales/en/messages.po': 'msgid "Hello {name}"\nmsgstr "Hello {name}"\n',
+      'src/a.tsx': [
+        `import { i18n } from '@lingui/core'`,
+        `import { useLingui } from '@lingui/react'`,
+        `i18n._('Hello {name}', { nam: 'Ada' })`,
+        `const { t } = useLingui()`,
+        `t('Hello {name}', { name: 'Ada' })`,
+        `const m = msg({ id: 'Hello {name}', message: 'Hello {name}' })`,
+        `const el = <Trans id="Hello {name}" values={{ name: 'Ada' }} />`,
+      ].join('\n'),
+    })
+    expect(project.usages().map(m => [m.usage.raw, m.usage.params])).toEqual([
+      [
+        'Hello {name}',
+        ['nam'],
+      ],
+      [
+        'Hello {name}',
+        ['name'],
+      ],
+      ['Hello {name}', undefined],
+      [
+        'Hello {name}',
+        ['name'],
+      ],
+    ])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:param-mismatch').map(d => d.message)).toEqual([
+      'The params of "Hello {name}" differ from its placeholders in en: missing name; unused nam.',
+    ])
+  })
+
+  it('reads params for nuxt-i18n-micro calls and leaves has alone', async () => {
+    const { project } = await createTestProject({
+      'package.json': pkg('nuxt-i18n-micro', 'nuxt'),
+      'locales/en.json': json({ greet: 'Hi {name}', title: 'Title' }),
+      'app/app.vue': [
+        '<script setup>',
+        'const { $t, $has } = useI18n()',
+        'const a = $t(\'greet\', { nam: \'Ada\' })',
+        'const b = $t(\'greet\', { name: \'Ada\' })',
+        'const c = $has(\'greet\')',
+        '</script>',
+      ].join('\n'),
+    })
+    expect(project.usages().map(m => [m.usage.raw, m.usage.params])).toEqual([
+      [
+        'greet',
+        ['nam'],
+      ],
+      [
+        'greet',
+        ['name'],
+      ],
+      ['greet', undefined],
+    ])
+    expect(project.analyze().diagnostics.filter(d => d.code === 'x18n:param-mismatch').map(d => d.message)).toEqual([
+      'The params of "greet" differ from its placeholders in en: missing name; unused nam.',
+    ])
+  })
+})
+
 describe('x18n:param-mismatch', () => {
   it('compares the params of i18next calls with the placeholders of the source message', async () => {
     const { project } = await createTestProject({

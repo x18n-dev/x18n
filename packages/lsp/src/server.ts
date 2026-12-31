@@ -90,6 +90,28 @@ function truncate(text: string, max: number): string {
   return `${text.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, '')}…`
 }
 
+function findParamsUsage(project: Project, path: string, offset: number): { readonly usage: Usage, readonly range: TextRange } | undefined {
+  let found: { readonly usage: Usage, readonly range: TextRange } | undefined
+  let span = Number.POSITIVE_INFINITY
+  for (const { usage } of project.usages({ path })) {
+    const range = usage.paramsRange
+    if (!range || offset < range.start || offset > range.end)
+      continue
+    const size = range.end - range.start
+    if (size < span) {
+      span = size
+      found = { usage, range }
+    }
+  }
+  return found
+}
+
+function propertyKey(name: string): string {
+  return /^[A-Z_$][\w$]*$/i.test(name)
+    ? name
+    : JSON.stringify(name)
+}
+
 function display(value: unknown): string | undefined {
   return value === undefined
     ? undefined
@@ -968,14 +990,39 @@ class Server {
     return hints
   }
 
+  paramCompletions(entry: ServerProject, usage: Usage): CompletionItem[] {
+    if (usage.key === undefined || usage.dynamic !== false || usage.params === undefined)
+      return []
+    const file = usage.layer === 'file'
+      ? usage.file
+      : undefined
+    const present = new Set(usage.params)
+    const params = entry.project.messageParams(usage.key, entry.project.sourceLocale, file)
+    return params.flatMap(param => present.has(param.name)
+      ? []
+      : [
+          {
+            label: param.name,
+            kind: CompletionItemKind.Property,
+            detail: param.type,
+            insertText: `${propertyKey(param.name)}: `,
+            filterText: param.name,
+          },
+        ])
+  }
+
   async completion(params: TextDocumentPositionParams): Promise<CompletionItem[]> {
     await this.ready
     await this.flush(params.textDocument.uri)
     const at = this.at(params)
     if (!at)
       return []
-    const { project } = at.entry
-    return project.keyCompletions(at.path, at.offset).map((candidate) => {
+    const { entry, path } = at
+    const found = findParamsUsage(entry.project, path, at.offset)
+    if (found)
+      return this.paramCompletions(entry, found.usage)
+    const { project } = entry
+    return project.keyCompletions(path, at.offset).map((candidate) => {
       const source = display(project.lookup(candidate.key, project.sourceLocale, candidate.file)?.value)
       return {
         label: candidate.insert,

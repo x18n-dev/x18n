@@ -240,6 +240,78 @@ describe('js scanner', () => {
     ])
   })
 
+  it('records the params object range and the options the library reads', async () => {
+    const spec: CallSpec = {
+      callee: 'tx',
+      params: {
+        arg: [1, 2],
+        options: ['ns', 'defaultValue'],
+      },
+    }
+    const code = `tx('a'); tx('b', 'B', { n }); tx('c', { ns: 'x', n: 1 })`
+    const result = scanSource(await loadParser(), code, {
+      calls: [spec],
+      filename: 'a.ts',
+    })
+    expect(result.usages.map(u => [
+      u.raw,
+      u.paramsRange
+        ? code.slice(u.paramsRange.start, u.paramsRange.end)
+        : undefined,
+      u.paramsOptions,
+    ])).toEqual([
+      [
+        'a',
+        undefined,
+        ['ns', 'defaultValue'],
+      ],
+      [
+        'b',
+        '{ n }',
+        ['ns', 'defaultValue'],
+      ],
+      [
+        'c',
+        '{ ns: \'x\', n: 1 }',
+        ['ns', 'defaultValue'],
+      ],
+    ])
+  })
+
+  it('reads the params object of a JSX member and its spread', async () => {
+    const spec: CallSpec = {
+      callee: 'Widget',
+      key: { arg: 0, property: 'id' },
+      params: { arg: 0, property: 'values' },
+    }
+    const code = [
+      `const a = <Widget id="a" values={{ name }} />`,
+      `const b = <Widget id="b" />`,
+      `const c = <Widget id="c" values={opts} />`,
+      `const d = <Widget id="d" {...props} />`,
+    ].join('\n')
+    const result = scanSource(await loadParser(), code, {
+      calls: [spec],
+      filename: 'a.tsx',
+    })
+    expect(result.usages.map(u => [
+      u.raw,
+      u.params,
+      u.paramsRange
+        ? code.slice(u.paramsRange.start, u.paramsRange.end)
+        : undefined,
+    ])).toEqual([
+      [
+        'a',
+        ['name'],
+        '{ name }',
+      ],
+      ['b', [], undefined],
+      ['c', undefined, undefined],
+      ['d', undefined, undefined],
+    ])
+  })
+
   it('collects hard strings outside translate calls', async () => {
     const code = `import x from 'mod'; console.log('debug'); const a = <p title="Hover me">Hello world</p>; const b = 'Some text'; t('key')`
     const hard = (await scan(code)).hardStrings!.map(h => `${h.kind}:${h.text}`)
@@ -581,6 +653,67 @@ describe('project usages', () => {
     })
     expect(project.analyze().unused).toEqual([])
     expect(project.analyze().undefinedUsages).toEqual([])
+  })
+})
+
+describe('params object metadata in templates', () => {
+  it('records params object ranges in Vue and Svelte templates', async () => {
+    const vue = `<template>\n  <p>{{ $t('greet', { name: 'Ada' }) }}</p>\n  <p>{{ $t('greet', { locale: 'en' }) }}</p>\n</template>\n`
+    const svelte = `<script>\n  import { _ } from 'svelte-i18n'\n</script>\n<p>{$_('greet', { values: { who: 'Ada' } })}</p>\n`
+    const { project } = await createTestProject({
+      'locales/en.json': json({ greet: 'Hello {name}' }),
+      'src/a.vue': vue,
+      'src/b.svelte': svelte,
+    }, {
+      presets: [
+        vueI18n(),
+        svelteI18n(),
+      ],
+      resources: [
+        { pattern: 'locales/{locale}.json' },
+      ],
+    })
+    expect(project.usages().map(({ usage }) => [
+      usage.path,
+      usage.params,
+      usage.paramsRange
+        ? project.text(usage.path)!.slice(usage.paramsRange.start, usage.paramsRange.end)
+        : undefined,
+      usage.paramsOptions,
+    ])).toEqual([
+      [
+        'src/a.vue',
+        ['name'],
+        `{ name: 'Ada' }`,
+        [
+          'locale',
+          'fallbackLocale',
+          'default',
+          'missing',
+          'plural',
+          'escapeParameter',
+        ],
+      ],
+      [
+        'src/a.vue',
+        ['locale'],
+        `{ locale: 'en' }`,
+        [
+          'locale',
+          'fallbackLocale',
+          'default',
+          'missing',
+          'plural',
+          'escapeParameter',
+        ],
+      ],
+      [
+        'src/b.svelte',
+        ['who'],
+        `{ who: 'Ada' }`,
+        undefined,
+      ],
+    ])
   })
 })
 

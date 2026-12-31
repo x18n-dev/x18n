@@ -11,14 +11,21 @@ export function reactIntl(): Preset {
         name: 'x18n:react-intl',
         calls: [
           {
-            callee: [
-              'intl.formatMessage',
-              'formatMessage',
-              'defineMessage',
-              'FormattedMessage',
-            ],
+            callee: ['intl.formatMessage', 'formatMessage'],
             key: { arg: 0, property: 'id' },
             description: 'description',
+            params: { arg: 1 },
+          },
+          {
+            callee: 'defineMessage',
+            key: { arg: 0, property: 'id' },
+            description: 'description',
+          },
+          {
+            callee: 'FormattedMessage',
+            key: { arg: 0, property: 'id' },
+            description: 'description',
+            params: { arg: 0, property: 'values' },
           },
           {
             callee: 'defineMessages',

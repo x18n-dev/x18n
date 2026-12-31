@@ -154,6 +154,10 @@ export interface Usage {
   readonly params?: readonly string[] | undefined
   /** Static string values of the params (`t('a', { name: 'Ada' })` gives `{ name: 'Ada' }`). */
   readonly paramValues?: Readonly<Record<string, string>> | undefined
+  /** Range of the params object literal, when the call passes one the scanner can read. */
+  readonly paramsRange?: TextRange | undefined
+  /** Option names the library reads itself from the params object (`CallSpec.params.options`). */
+  readonly paramsOptions?: readonly string[] | undefined
   /** The default value written in code (`t('a', 'Default')`), when the scanner knows it. */
   readonly defaultValue?: string | undefined
   /** A description of the message written next to the key in code (`CallSpec.description`), when the scanner knows it. */

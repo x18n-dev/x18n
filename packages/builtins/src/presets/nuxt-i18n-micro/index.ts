@@ -14,7 +14,6 @@ function routeName(path: string): string | undefined {
 }
 
 export function nuxtI18nMicro(): Preset {
-  const returns = ['$t', '$ts', '$tc', '$has']
   return {
     name: 'nuxt-i18n-micro',
     plugins: [
@@ -22,11 +21,24 @@ export function nuxtI18nMicro(): Preset {
         name: 'x18n:nuxt-i18n-micro',
         // `$tn` and `$td` take format names, not message keys.
         calls: [
-          { callee: returns },
+          {
+            callee: ['$t', '$ts', '$tc'],
+            params: { arg: 1 },
+          },
+          {
+            callee: ['$has'],
+          },
           {
             callee: ['useI18n', 'useNuxtApp'],
             factory: true,
-            returns,
+            returns: ['$t', '$ts', '$tc'],
+            params: { arg: 1 },
+          },
+          {
+            callee: ['useI18n', 'useNuxtApp'],
+            factory: true,
+            returns: ['$has'],
+            params: undefined,
           },
         ],
         templates: [
