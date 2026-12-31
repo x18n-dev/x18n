@@ -272,8 +272,9 @@ function attachCallDetails(
   offset: number,
   expression: TextRange | undefined,
   details: CallDetails | undefined,
+  includeExpression = true,
 ): UsageCandidate {
-  if (expression)
+  if (expression && includeExpression)
     usage.expression = { start: expression.start + offset, end: expression.end + offset }
   attachCallMeta(usage, offset, expression, details)
   if (!details)
@@ -303,6 +304,7 @@ function createKeyUsage(
   offset: number,
   expression: TextRange | undefined,
   details: CallDetails | undefined,
+  includeExpression = true,
 ): UsageCandidate {
   const usage: { -readonly [K in keyof UsageCandidate]: UsageCandidate[K] } = {
     raw,
@@ -318,7 +320,7 @@ function createKeyUsage(
   }
   if (base.description !== undefined)
     usage.description = base.description
-  return attachCallDetails(usage, offset, expression, details)
+  return attachCallDetails(usage, offset, expression, details, includeExpression)
 }
 
 interface CompiledCalls {
@@ -970,7 +972,7 @@ class FileScan {
 
   /** ---- Usages ---- */
   /** `expression` is the call holding `value`, kept only when the key is the call's own literal. */
-  addKey(value: ArgValue, base: KeyBase, expression?: TextRange, details?: CallDetails): void {
+  addKey(value: ArgValue, base: KeyBase, expression?: TextRange, details?: CallDetails, includeExpression = true): void {
     if ('props' in value)
       return
     const node = unwrap(value)
@@ -978,12 +980,12 @@ class FileScan {
       this.consumed.add(node.start)
       const range: TextRange = { start: node.start + 1 + this.offset, end: node.end - 1 + this.offset }
       this.keySlots.push(range)
-      this.usages.push(createKeyUsage(node.value, range, false, base, this.offset, expression, details))
+      this.usages.push(createKeyUsage(node.value, range, false, base, this.offset, expression, details, includeExpression))
       return
     }
     if (node.type === 'JSXExpressionContainer') {
       if (node.expression.type !== 'JSXEmptyExpression')
-        this.addKey(node.expression, base, expression, details)
+        this.addKey(node.expression, base, expression, details, includeExpression)
       return
     }
     if (node.type === 'TemplateLiteral') {
@@ -994,12 +996,12 @@ class FileScan {
       const dynamic: UsageCandidate['dynamic'] = node.expressions.length === 0
         ? false
         : raw ? 'prefix' : 'unknown'
-      this.usages.push(createKeyUsage(raw, range, dynamic, base, this.offset, expression, details))
+      this.usages.push(createKeyUsage(raw, range, dynamic, base, this.offset, expression, details, includeExpression))
       return
     }
     if (node.type === 'ConditionalExpression') {
-      this.addKey(node.consequent, base)
-      this.addKey(node.alternate, base)
+      this.addKey(node.consequent, base, expression, details, false)
+      this.addKey(node.alternate, base, expression, details, false)
       return
     }
     if (node.type === 'ArrowFunctionExpression' && node.params[0]?.type === 'Identifier')
@@ -1018,7 +1020,7 @@ class FileScan {
         kind: 'constant',
         dynamic: false,
       }
-      attachCallMeta(usage, this.offset, expression, details)
+      attachCallDetails(usage, this.offset, expression, details, false)
       this.usages.push(usage)
       return
     }

@@ -176,8 +176,16 @@ describe('js scanner', () => {
       ['e', undefined, undefined],
       ['f', undefined, undefined],
       ['g', undefined, undefined],
-      ['h', undefined, undefined],
-      ['i', undefined, undefined],
+      [
+        'h',
+        ['n'],
+        undefined,
+      ],
+      [
+        'i',
+        ['n'],
+        undefined,
+      ],
     ])
   })
 
@@ -285,6 +293,45 @@ describe('js scanner', () => {
         undefined,
         `tx({ id: 'c' })`,
         1,
+      ],
+    ])
+  })
+
+  it('keeps params metadata for constant and conditional keys', async () => {
+    const spec: CallSpec = {
+      callee: 't',
+      params: { arg: 1 },
+    }
+    const code = `const KEY = 'greet'\nt(KEY, { name: 'Ada' })\nt(flag ? 'a' : 'b', { n: 1 })`
+    const result = scanSource(await loadParser(), code, {
+      calls: [spec],
+      filename: 'a.ts',
+    })
+    expect(result.usages.map(u => [
+      u.raw,
+      u.kind,
+      u.params,
+      u.paramsRange
+        ? code.slice(u.paramsRange.start, u.paramsRange.end)
+        : undefined,
+    ])).toEqual([
+      [
+        'greet',
+        'constant',
+        ['name'],
+        '{ name: \'Ada\' }',
+      ],
+      [
+        'a',
+        'call',
+        ['n'],
+        '{ n: 1 }',
+      ],
+      [
+        'b',
+        'call',
+        ['n'],
+        '{ n: 1 }',
       ],
     ])
   })
