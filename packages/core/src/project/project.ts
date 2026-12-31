@@ -3369,9 +3369,11 @@ export function createProject(options: CreateProjectOptions): Project {
 
   async function updateIsStructural(events: readonly FileEvent[], paths: ReadonlySet<string>): Promise<boolean> {
     // An edited source file stays a source file; only other files with a format may have become resources.
-    const maybeResource = (path: string): boolean => path !== reviewFile && !resourcePathsSet.has(path) && registry.formatIdFor(path) !== undefined && !usageEligible(path)
+    // The typegen output is a generated `.d.ts` / declaration file, never a locale resource.
+    const typegenOutput = (path: string): boolean => typegenEnabled && path === typegenPath
+    const maybeResource = (path: string): boolean => path !== reviewFile && !typegenOutput(path) && !resourcePathsSet.has(path) && registry.formatIdFor(path) !== undefined && !usageEligible(path)
     // A `.gitignore` edit is a content change, but guessed resources and ignored sources both depend on it.
-    if ([...paths].some(isGitignorePath) || events.some(event => event.type !== 'change' || maybeResource(event.path) || blockPathsSet.has(event.path)))
+    if ([...paths].some(isGitignorePath) || events.some(event => (event.type !== 'change' && !typegenOutput(event.path)) || maybeResource(event.path) || blockPathsSet.has(event.path)))
       return true
     // A file that gains its first block was a plain source file until now: ask the finders whether one is in its text.
     if (blockFinders.length === 0)

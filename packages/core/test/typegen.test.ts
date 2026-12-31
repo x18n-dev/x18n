@@ -1,4 +1,4 @@
-import type { MessageTree, Plugin } from '../src'
+import type { Host, MessageTree, Plugin } from '../src'
 import { describe, expect, it } from 'vitest'
 import { createMemoryHost, createProject, resolveConfig } from '../src'
 
@@ -214,6 +214,51 @@ describe('typegen', () => {
       stale: true,
       current: '// old',
     })
+  })
+
+  it('does not rediscover resources when the typegen output changes', async () => {
+    const { project, host } = await makeProject({
+      typegen: true,
+      plugins: [
+        targetPlugin(),
+      ],
+    })
+    await project.writeTypegen()
+    let globs = 0
+    const glob = host.glob.bind(host)
+    Object.defineProperty(host, 'glob', {
+      value: async (patterns: Parameters<Host['glob']>[0], options?: Parameters<Host['glob']>[1]) => {
+        globs++
+        return glob(patterns, options)
+      },
+    })
+
+    host.files.set('x18n.d.ts', '// old')
+    const changed = await project.update([
+      { type: 'change', path: 'x18n.d.ts' },
+    ])
+    expect(changed).toMatchObject({
+      paths: ['x18n.d.ts'],
+    })
+    expect(globs).toBe(0)
+
+    globs = 0
+    host.files.delete('x18n.d.ts')
+    await project.update([
+      { type: 'delete', path: 'x18n.d.ts' },
+    ])
+    expect(globs).toBe(0)
+    expect(project.typegen()).toMatchObject({
+      stale: true,
+      current: undefined,
+    })
+
+    globs = 0
+    host.files.set('x18n.d.ts', '// again')
+    await project.update([
+      { type: 'create', path: 'x18n.d.ts' },
+    ])
+    expect(globs).toBe(0)
   })
 
   it('treats tsconfig.app.json as a TypeScript project', async () => {
