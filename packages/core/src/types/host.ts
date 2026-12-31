@@ -40,6 +40,11 @@ export interface Host {
   readonly writeFile: (path: string, content: string) => Promise<void>
   readonly deleteFile: (path: string) => Promise<void>
   readonly glob: (patterns: readonly string[], options?: GlobOptions) => Promise<string[]>
+  /**
+   * Whether `.gitignore` ignores this literal path. Hosts that cannot answer leave it out; callers then glob
+   * `usage.include` instead. The path is a file name, so `[id]` is not a character class.
+   */
+  readonly isIgnored?: ((path: string) => Promise<boolean>) | undefined
   readonly watch?: ((patterns: readonly string[], onChange: (events: readonly FileEvent[]) => void) => Disposable) | undefined
   readonly cache?: CacheStore | undefined
   readonly logger?: Logger | undefined

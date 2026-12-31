@@ -629,7 +629,8 @@ class Server {
         continue
       if (!this.watchedRelevant(found.entry, found.path))
         continue
-      found.entry.overlay.invalidateTree?.()
+      if (change.type !== FileChangeType.Changed || found.path === '.gitignore' || found.path.endsWith('/.gitignore'))
+        found.entry.overlay.invalidateTree?.()
       const list = byProject.get(found.entry) ?? []
       byProject.set(found.entry, list)
       list.push({

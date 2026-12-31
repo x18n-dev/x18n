@@ -49,6 +49,24 @@ describe('createNodeHost', () => {
     expect(await host.glob(['**/*.ts'], { gitignore: true })).toEqual([])
   })
 
+  it('answers isIgnored for a literal path, including glob characters', async () => {
+    await write({
+      '.gitignore': 'ignored/\npages/\\[id\\].vue\n',
+      'src/a.ts': '',
+      'ignored/b.ts': '',
+      'pages/[id].vue': '',
+      'pages/i.vue': '',
+    })
+    const host = createNodeHost(root)
+    expect(await host.isIgnored?.('src/a.ts')).toBe(false)
+    expect(await host.isIgnored?.('ignored/b.ts')).toBe(true)
+    expect(await host.isIgnored?.('pages/[id].vue')).toBe(true)
+    expect(await host.isIgnored?.('pages/i.vue')).toBe(false)
+    await writeFile(join(root, '.gitignore'), 'ignored/\n')
+    host.invalidateTree?.()
+    expect(await host.isIgnored?.('pages/[id].vue')).toBe(false)
+  })
+
   it('persists the cache across hosts', async () => {
     const host = createNodeHost(root)
     await host.cache!.set('k', 'v')

@@ -442,6 +442,12 @@ export function createNodeHost(root: string, options: NodeHostOptions = {}): Nod
       treeCache = undefined
       gitignore = undefined
     },
+    async isIgnored(path) {
+      const tree = getTree()
+      gitignore ??= loadGitignore(absoluteRoot, tree.gitignores)
+      const ignored = await gitignore
+      return ignored?.(path) === true
+    },
     async glob(patterns, globOptions = {}) {
       const ignoreList = globOptions.ignore ?? []
       if (canUseFastGlob(patterns, ignoreList, absoluteRoot)) {

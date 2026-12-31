@@ -426,7 +426,7 @@ export function createProject(options: CreateProjectOptions): Project {
   let resolver: UsageResolver
   let watcher: { dispose: () => void } | undefined
   let usageEligible: (path: string) => boolean = () => false
-  /** Usage files the current ignore rules still expose. Rebuilt after the tree cache is dropped. */
+  /** Fallback membership set for hosts that cannot answer `isIgnored`. Rebuilt after ignore rules change. */
   let openUsagePaths: Set<string> | undefined
   // Rebuilt only when resources change, so a source edit re-indexes just its usages.
   let resourceIndex: ResourceIndex | undefined
@@ -1764,6 +1764,7 @@ export function createProject(options: CreateProjectOptions): Project {
   async function rescanAfterIgnoreChange(paths: ReadonlySet<string>, deletedPaths: string[], scannedPaths: string[]): Promise<void> {
     if (![...paths].some(isGitignorePath))
       return
+    // Re-list once, then only drop files the new rules hide and scan files the new rules reveal.
     const eligible = new Set((await host.glob(config.usage.include, { ignore: config.usage.exclude, gitignore: config.usage.gitignore }))
       .filter(path => registry.scannersFor(path).length > 0))
     for (const path of [
@@ -1779,8 +1780,18 @@ export function createProject(options: CreateProjectOptions): Project {
     if (!config.usage.gitignore)
       return true
     // `path` is a literal file name. Passing it to `glob` would treat `[id]` as a character class.
+    if (host.isIgnored)
+      return !(await host.isIgnored(path))
     openUsagePaths ??= new Set(await host.glob(config.usage.include, { ignore: config.usage.exclude, gitignore: true }))
     return openUsagePaths.has(path)
+  }
+
+  /** Directory listings and ignore rules stay cached until a create, delete, or `.gitignore` edit can change them. */
+  function refreshHostCaches(events: readonly FileEvent[]): void {
+    if (!events.some(event => event.type !== 'change' || isGitignorePath(event.path)))
+      return
+    host.invalidateTree?.()
+    openUsagePaths = undefined
   }
 
   /** Source files the current ignore rules still allow, dropping ones that `.gitignore` now hides. */
@@ -3207,8 +3218,7 @@ export function createProject(options: CreateProjectOptions): Project {
     const run = current.then(async () => {
       if (events.length === 0)
         return undefined
-      host.invalidateTree?.()
-      openUsagePaths = undefined
+      refreshHostCaches(events)
       const prevCache = discoverReadCache
       const prevCaching = cachingDiscoverReads
       discoverReadCache = new Map()
