@@ -342,7 +342,7 @@ export const configNotes: { readonly [field: string]: string } = {
   'UsageOptions.include': 'Globs of the source files to scan for usages.',
   'UsageOptions.exclude': 'Globs of the source files to skip. Your list adds to the default list.',
   'UsageOptions.calls': 'Translate calls to add to the ones of the presets. See [Supported syntax](/plugins/yaml#scanners).',
-  'UsageOptions.regex': 'Regex scanners for files that no AST scanner reads, such as PHP or Ruby templates.',
+  'UsageOptions.regex': 'Regex scanners that run alongside AST scanners, for syntax the AST scanners do not cover, such as PHP or Ruby templates or a framework attribute.',
   'ArgSource.arg': 'Index of the argument, from 0.',
   'ArgSource.property': 'Property of an object argument that holds the value.',
   'WriteOptions.sort': 'Key order when x18n writes a file. `binary` sorts by code point, `locale` sorts with a locale-aware compare, `false` keeps the order.',
