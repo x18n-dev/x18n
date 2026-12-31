@@ -1275,7 +1275,7 @@ class Server {
     const candidates = findCandidates(project, {
       files: [path],
     })
-    const inRange = candidates.filter(c => c.range.start <= end && c.range.end >= start)
+    const inRange = candidates.filter(c => c.path === path && c.range.start <= end && c.range.end >= start)
     const actions: CodeAction[] = []
     const extractData = (list: readonly ExtractCandidate[]): ExtractActionData => ({
       x18n: 'extract',

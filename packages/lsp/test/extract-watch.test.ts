@@ -107,6 +107,24 @@ describe('extract code actions', () => {
     expect(resolved.edit).toBeDefined()
   })
 
+  it('extracts from a source path that contains glob characters', async () => {
+    const text = `<template>\n  <p>Save changes now</p>\n  <p>{{ $t('hello') }}</p>\n</template>\n`
+    const { client, uri } = await open({
+      'package.json': JSON.stringify({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'locales/en.json': `${JSON.stringify({ hello: 'Hello' }, null, 2)}\n`,
+      'pages/[id].vue': text,
+      'pages/i.vue': `<template>\n  <p>Wrong sibling string</p>\n</template>\n`,
+    })
+    const actions = await extractActions(client, uri('pages/[id].vue'), text)
+    expect(actions.map(action => action.title)).toEqual([
+      'Extract "Save changes now" to saveChangesNow',
+    ])
+    expect(JSON.stringify(actions[0]?.edit)).toContain('pages/%5Bid%5D.vue')
+    expect(JSON.stringify(actions[0]?.edit)).not.toContain('pages/i.vue')
+  })
+
   it('does not offer extract when the plan cannot write the locale file', async () => {
     const text = `<template>\n  <p>Save changes now</p>\n  <p>{{ $t('hello') }}</p>\n</template>\n`
     const { client, uri } = await open({

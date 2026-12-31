@@ -917,4 +917,22 @@ describe('extraction never overlaps', () => {
       files: ['src/*.ts'],
     }).map(candidate => `${candidate.path}:${candidate.key}`))
   })
+
+  it('treats an existing path with glob characters as a literal file', async () => {
+    const { project } = await createTestProject({
+      'locales/en.json': json({}),
+      'pages/[id].vue': '<template><p>Save changes now</p></template>\n',
+      'pages/i.vue': '<template><p>Wrong sibling string</p></template>\n',
+    })
+    expect(findCandidates(project, {
+      files: ['pages/[id].vue'],
+    }).map(candidate => `${candidate.path}:${candidate.text}`)).toEqual([
+      'pages/[id].vue:Save changes now',
+    ])
+    expect(findCandidates(project, {
+      files: ['pages/i.vue'],
+    }).map(candidate => `${candidate.path}:${candidate.text}`)).toEqual([
+      'pages/i.vue:Wrong sibling string',
+    ])
+  })
 })
