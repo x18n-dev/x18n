@@ -68,7 +68,11 @@ function i18nextEmit(data: TypegenData): string {
   const namespaces = [
     ...new Set(data.keys.map(key => key.namespace ?? data.defaultNamespace ?? 'translation')),
   ].sort()
-  const defaultNamespace = data.defaultNamespace ?? namespaces[0] ?? 'translation'
+  // i18next stops checking keys when defaultNS names a namespace that is not in resources.
+  const preferredNamespace = data.defaultNamespace ?? 'translation'
+  const defaultNamespace = namespaces.includes(preferredNamespace)
+    ? preferredNamespace
+    : namespaces[0] ?? preferredNamespace
   const resources = namespaces.length === 0
     ? '{}'
     : `{\n${namespaces.map(namespace => `      ${propertyName(namespace)}: ${renderTree(treeOf(keysOfNamespace(data, namespace)), constantLeaf, '      ')}`).join('\n')}\n    }`

@@ -1,14 +1,16 @@
 import type { UserConfig } from '@x18n/core'
 import { execFile } from 'node:child_process'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm, symlink, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { createMemoryHost, createProject, resolveConfig } from '@x18n/core'
 import { describe, expect, it } from 'vitest'
 import { createBuiltins } from '../src'
 
 const tsc = createRequire(import.meta.url).resolve('typescript/bin/tsc')
+const repoRoot = fileURLToPath(new URL('../../..', import.meta.url))
 
 async function typecheckDts(content: string): Promise<void> {
   const dir = await mkdtemp(join(tmpdir(), 'x18n-typegen-dts-'))
@@ -159,7 +161,7 @@ describe('typegen preset targets', () => {
       '',
       'declare module \'i18next\' {',
       '  interface CustomTypeOptions {',
-      '    defaultNS: "translation"',
+      '    defaultNS: "common"',
       '    resources: {',
       '      common: {',
       '        save: "Save"',
@@ -171,6 +173,59 @@ describe('typegen preset targets', () => {
       'export {}',
       '',
     ].join('\n'))
+
+    const dir = await mkdtemp(join(tmpdir(), 'x18n-typegen-i18next-'))
+    try {
+      await symlink(join(repoRoot, 'node_modules'), join(dir, 'node_modules'))
+      await writeFile(join(dir, 'x18n.d.ts'), content!)
+      await writeFile(join(dir, 'tsconfig.json'), JSON.stringify({
+        compilerOptions: {
+          strict: true,
+          module: 'ESNext',
+          moduleResolution: 'bundler',
+          noEmit: true,
+          skipLibCheck: true,
+        },
+        include: ['*.ts', '*.d.ts'],
+      }))
+      const typecheck = () => new Promise<void>((resolve, reject) => {
+        execFile(process.execPath, [tsc, '-p', dir, '--pretty', 'false'], { cwd: dir }, (error, stdout, stderr) => {
+          if (error)
+            reject(new Error(stdout || stderr || error.message))
+          else
+            resolve()
+        })
+      })
+      await writeFile(join(dir, 'check.ts'), [
+        'import i18next from \'i18next\'',
+        'i18next.t(\'save\')',
+        'i18next.t(\'common:save\')',
+        '',
+      ].join('\n'))
+      await typecheck()
+      await writeFile(join(dir, 'check.ts'), [
+        'import i18next from \'i18next\'',
+        'i18next.t(\'nope\')',
+        '',
+      ].join('\n'))
+      await expect(typecheck()).rejects.toThrow(/nope/)
+    }
+    finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps the configured i18next defaultNS when that namespace is present', async () => {
+    const content = await typegenOf({
+      presets: ['i18next'],
+      resources: [
+        { pattern: 'locales/{locale}/{namespaces}.json' },
+      ],
+    }, {
+      'locales/en/common.json': JSON.stringify({ save: 'Save' }),
+      'locales/en/translation.json': JSON.stringify({ title: 'Title' }),
+    })
+    expect(content).toContain('defaultNS: "translation"')
   })
 
   it('emits next-intl AppConfig Messages with literal leaves for ICU argument inference', async () => {
