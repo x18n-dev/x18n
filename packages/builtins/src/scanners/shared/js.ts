@@ -911,20 +911,14 @@ class FileScan {
 
   paramsFromSources(args: readonly ArgValue[], sources: readonly ParamsSource[]): { readonly obj: ObjectExpression | null | undefined, readonly options: readonly string[] } {
     const options = Array.from(new Set(sources.flatMap(source => source.options ?? [])))
-    let obj: ObjectExpression | null | undefined
-    let unknown = false
     for (const source of sources) {
       const found = this.paramObject(args, source)
-      if (found) {
-        obj = found
-        break
-      }
       if (found === undefined)
-        unknown = true
+        return { obj: undefined, options }
+      if (found !== null)
+        return { obj: found, options }
     }
-    if (!obj)
-      obj = unknown ? undefined : null
-    return { obj, options }
+    return { obj: null, options }
   }
 
   callDetails(args: readonly ArgValue[], spec: CallSpec, callArgs?: readonly TextRange[]): CallDetails {

@@ -381,6 +381,43 @@ describe('configured call params', () => {
     })
     expect(directItems.map(item => item.label)).toEqual(['name'])
   })
+
+  it('stops at an unreadable property candidate instead of falling back to the outer object', async () => {
+    const text = `tr('greet', { values: opts })\n`
+    const { client, uri } = await open({
+      'x18n.config.json': JSON.stringify({
+        locales: ['en'],
+        presets: ['next-intl'],
+        resources: [
+          { pattern: 'locales/{locale}.json' },
+        ],
+        sourceLocale: 'en',
+        usage: {
+          calls: [
+            {
+              callee: 'tr',
+              params: [
+                { arg: 1, property: 'values' },
+                { arg: 1 },
+              ],
+            },
+          ],
+        },
+      }),
+      'locales/en.json': JSON.stringify({
+        greet: 'Hello {name}',
+      }),
+      'src/a.ts': text,
+    })
+    const position = createLineIndex(text).position(text.indexOf('{') + 2)
+    const items: CompletionItem[] = await client.sendRequest('textDocument/completion', {
+      textDocument: {
+        uri: uri('src/a.ts'),
+      },
+      position,
+    })
+    expect(items.map(item => item.label)).toEqual([])
+  })
 })
 
 describe('signature help', () => {

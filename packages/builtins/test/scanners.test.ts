@@ -248,6 +248,32 @@ describe('js scanner', () => {
     ])
   })
 
+  it('stops at an unreadable params source instead of trying the next candidate', async () => {
+    const spec: CallSpec = {
+      callee: 'tx',
+      params: [
+        { arg: 1, property: 'values' },
+        { arg: 1 },
+      ],
+    }
+    const code = `tx('a', { values: opts }); tx('b', { other: 1 }); tx('c', { values: { n } })`
+    const result = scanSource(await loadParser(), code, {
+      calls: [spec],
+      filename: 'a.ts',
+    })
+    expect(result.usages.map(u => [u.raw, u.params])).toEqual([
+      ['a', undefined],
+      [
+        'b',
+        ['other'],
+      ],
+      [
+        'c',
+        ['n'],
+      ],
+    ])
+  })
+
   it('reads params from the first matching source in a list', async () => {
     const spec: CallSpec = {
       callee: 'tx',
