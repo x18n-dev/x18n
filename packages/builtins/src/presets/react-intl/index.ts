@@ -2,6 +2,7 @@ import type { Preset } from '@x18n/core'
 import { createLibraryPlugin } from '@x18n/core'
 // Detection and syntax adapted from i18n-ally (MIT), src/frameworks/*
 import { icu, icuSyntax } from '../../placeholders'
+import { reactIntlTypegen } from '../shared/typegen'
 
 export function reactIntl(): Preset {
   return {
@@ -9,6 +10,7 @@ export function reactIntl(): Preset {
     plugins: [
       createLibraryPlugin({
         name: 'x18n:react-intl',
+        typegen: reactIntlTypegen,
         calls: [
           {
             callee: [

@@ -21,7 +21,7 @@ import type {
   TextRange,
   Usage,
 } from './model'
-import type { HardString, LocaleCoverage, MessageChange, MessageSyntax, PlaceholderSyntax, Reporter, ScanResult, Scope } from './plugin'
+import type { HardString, LocaleCoverage, MessageChange, MessageSyntax, PlaceholderSyntax, Reporter, ScanResult, Scope, TypegenResult } from './plugin'
 import type { ApprovalPlan, ApprovalQuery, MachineRecord, ReviewAuthor, ReviewFilter, ReviewThread } from './review'
 import type { TranslationJob, TranslationOptions, TranslationRun, Translator } from './translate'
 
@@ -318,6 +318,12 @@ export interface Project {
   /** Parts of a translate or review prompt for an agent or LLM; render with `renderPrompt`. */
   readonly prompt: (kind: 'translate' | 'review', locale: LocaleCode, options?: PromptOptions) => PromptData
   readonly explain: () => ProjectExplanation
+  /** Generated TypeScript message types, when `typegen` is enabled and a plugin provides a target. */
+  readonly typegen: () => TypegenResult | undefined
+  /** Generated types after applying rename or delete ops to the source-locale keys, for previewing editor edits. */
+  readonly typegenAfter: (ops: readonly EditOp[]) => TypegenResult | undefined
+  /** Writes the generated file when it is stale and returns the result. */
+  readonly writeTypegen: () => Promise<TypegenResult | undefined>
   readonly localeInfo: (code: LocaleCode) => LocaleInfo
   readonly text: (path: string) => string | undefined
   /** True when the path is a resource file or a scanned source file. */

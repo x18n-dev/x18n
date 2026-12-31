@@ -124,6 +124,8 @@ function ejectPlugin(data: PluginFile): string {
   }
   if (data.localeInfo)
     fields.push(`  localeInfo: code => (${literal(data.localeInfo)} as Record<string, { flag?: string, displayName?: string }>)[code],`)
+  if (data.typegen)
+    fields.push(`  typegen: ${literal(data.typegen)},`)
   const imports = [
     'definePlugin',
     ...data.detect

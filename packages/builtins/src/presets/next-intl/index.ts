@@ -2,6 +2,7 @@ import type { Preset } from '@x18n/core'
 import { createLibraryPlugin } from '@x18n/core'
 // Detection and syntax adapted from i18n-ally (MIT), src/frameworks/*
 import { icu, icuSyntax } from '../../placeholders'
+import { nextIntlTypegen } from '../shared/typegen'
 
 export function nextIntl(): Preset {
   return {
@@ -9,6 +10,7 @@ export function nextIntl(): Preset {
     plugins: [
       createLibraryPlugin({
         name: 'x18n:next-intl',
+        typegen: nextIntlTypegen,
         calls: [
           {
             callee: ['useTranslations', 'getTranslations'],

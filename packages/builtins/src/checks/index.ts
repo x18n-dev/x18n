@@ -1402,6 +1402,24 @@ export const glossary: Check = {
   },
 }
 
+export const typegenStale: Check = {
+  id: prefixedCheckIds.typegenStale,
+  defaultSeverity: 'error',
+  description: 'The generated typegen file is out of date.',
+  * run(ctx) {
+    const result = ctx.typegen
+    if (!result?.stale)
+      return
+    yield {
+      message: `${result.path} is out of date. Run \`x18n typegen\` to update it.`,
+      location: {
+        path: result.path,
+        range: { start: 0, end: 0 },
+      },
+    }
+  },
+}
+
 export const allChecks: readonly Check[] = [
   missingKey,
   invalidSyntax,
@@ -1421,6 +1439,7 @@ export const allChecks: readonly Check[] = [
   keyStyle,
   hardString,
   glossary,
+  typegenStale,
 ]
 
 /** Every built-in check with its `recommended` severity. */

@@ -1,5 +1,5 @@
 import type { ExtractCandidate } from '@x18n/builtins/extractors'
-import type { EditOp, ErrorInfo, FileChange, KeyString, KeyTarget, MessageChange, MessageLeaf, OverlayHost, Plan, Project, ResourceNode, ReviewType, TextRange, Usage, UsageMatch, Diagnostic as X18nDiagnostic } from '@x18n/core'
+import type { EditOp, ErrorInfo, FileChange, KeyString, KeyTarget, MessageChange, MessageLeaf, OverlayHost, Plan, Project, ResourceNode, ReviewType, TextRange, TypegenResult, Usage, UsageMatch, Diagnostic as X18nDiagnostic } from '@x18n/core'
 import type { NodeHost } from '@x18n/node'
 import type {
   CodeAction,
@@ -328,6 +328,7 @@ class Server {
   readonly failures: { readonly folder: string, readonly error: ErrorInfo }[] = []
   readonly published = new Map<string, Set<string>>()
   readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
+  readonly typegenTimers = new Map<string, ReturnType<typeof setTimeout>>()
   /** Rescans not started yet, and those running, by document. */
   readonly scheduled = new Map<string, () => Promise<void>>()
   readonly running = new Map<string, Promise<void>>()
@@ -450,6 +451,8 @@ class Server {
       this.connection.console.info(`No locale files found in the workspace.\n\n${this.explain()}`)
     for (const entry of this.projects) {
       entry.project.onChange((change) => {
+        if (this.sourceResourceChanged(entry, change.paths))
+          this.scheduleTypegen(entry)
         void this.connection.sendNotification(methods.changed, { project: entry.name, revision: change.revision, keys: change.keys } satisfies P.ChangedParams)
         this.publishDiagnostics()
       })
@@ -526,6 +529,32 @@ class Server {
         ],
       }).catch(() => undefined)
     }
+  }
+
+  sourceResourceChanged(entry: ServerProject, paths: readonly string[]): boolean {
+    if (!entry.project.config.typegen.enabled)
+      return false
+    const source = new Set(entry.project.resources
+      .filter(resource => resource.layer === 'global' && resource.locale === entry.project.sourceLocale)
+      .map(resource => resource.path))
+    return paths.some(path => source.has(path))
+  }
+
+  scheduleTypegen(entry: ServerProject): void {
+    clearTimeout(this.typegenTimers.get(entry.root))
+    this.typegenTimers.set(entry.root, setTimeout(() => {
+      this.typegenTimers.delete(entry.root)
+      void entry.project.writeTypegen()
+        .then((result) => {
+          if (result)
+            this.publishDiagnostics()
+        })
+        .catch((error: unknown) => {
+          void this.connection.window.showWarningMessage(`x18n typegen: ${error instanceof Error
+            ? error.message
+            : String(error)}`)
+        })
+    }, 150))
   }
 
   /** ---- Document sync ---- */
@@ -685,7 +714,7 @@ class Server {
     const plan = this.plan(project, [op])
     if (plan.warnings.length)
       void this.connection.window.showWarningMessage(`x18n: ${plan.warnings.join(' ')}`)
-    return this.workspaceEdit(at.entry, plan)
+    return this.workspaceEdit(at.entry, plan, project.typegenAfter([op]))
   }
 
   plan(project: Project, ops: readonly EditOp[]): Plan {
@@ -701,7 +730,7 @@ class Server {
     }
   }
 
-  workspaceEdit(entry: ServerProject, plan: Plan): WorkspaceEdit {
+  workspaceEdit(entry: ServerProject, plan: Plan, typegen?: TypegenResult | undefined): WorkspaceEdit {
     const documentChanges: NonNullable<WorkspaceEdit['documentChanges']>[number][] = []
     const toEdit = (change: FileChange): void => {
       const uri = this.uriOf(entry, change.path)
@@ -738,6 +767,20 @@ class Server {
       }
     }
     plan.changes.forEach(toEdit)
+    if (typegen && typegen.content !== typegen.current) {
+      toEdit(typegen.current === undefined
+        ? { type: 'create', path: typegen.path, content: typegen.content }
+        : {
+            type: 'edit',
+            path: typegen.path,
+            edits: [
+              {
+                range: { start: 0, end: typegen.current.length },
+                text: typegen.content,
+              },
+            ],
+          })
+    }
     return { documentChanges }
   }
 

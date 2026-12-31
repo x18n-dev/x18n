@@ -1,5 +1,5 @@
 import type { CallSpec, ConfigDraft, ExtractTemplate, KeySeparator, NamespaceFromPath, RegexScannerSpec, ResourceSpec } from './types/config'
-import type { ConfigContext, LocaleFinder, MessageSyntax, PlaceholderSyntax, Plugin, ResourceTransform } from './types/plugin'
+import type { ConfigContext, LocaleFinder, MessageSyntax, PlaceholderSyntax, Plugin, ResourceTransform, TypegenTarget } from './types/plugin'
 
 export interface LibraryOptions {
   /** The plugin name, prefixed by the caller: `x18n:vue-i18n`. */
@@ -24,6 +24,7 @@ export interface LibraryOptions {
   readonly transformResource?: ResourceTransform
   readonly extra?: (draft: ConfigDraft, ctx: ConfigContext) => void | Promise<void>
   readonly translatePrompt?: Plugin['translatePrompt']
+  readonly typegen?: TypegenTarget | undefined
 }
 
 /** One plugin holding a library's call specs, regexes, namespace rules, defaults and extraction templates. */
@@ -73,6 +74,7 @@ export function createLibraryPlugin(options: LibraryOptions): Plugin {
     normalizeKey: options.normalizeKey,
     transformResource: options.transformResource,
     translatePrompt: options.translatePrompt,
+    typegen: options.typegen,
     extractors: options.templates
       ? [
           { id: options.name, templates: options.templates },

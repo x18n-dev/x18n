@@ -3,8 +3,8 @@ import type { Setup } from '../resolve'
 import type { FileLayer } from '../resource-hosts'
 import type { KeySeparator } from '../types/config'
 import type { FileEvent, Host } from '../types/host'
-import type { CallBinding, Diagnostic, KeyString, LocaleCode, LocaleInfo, Message, MessageLayer, MessageLeaf, MessageNode, MessageTree, NodeRange, Resource, ResourceId, TextRange, Usage } from '../types/model'
-import type { FinderCache, FinderContext, HardString, HistoryContext, KeyFile, ParseResult, ResolutionQuery, ResolutionStep, ScanResult, SourceFile, UsageBinder, UsageBindingContext, UsageCandidate } from '../types/plugin'
+import type { CallBinding, Diagnostic, EditOp, KeyString, LocaleCode, LocaleInfo, Message, MessageLayer, MessageLeaf, MessageNode, MessageTree, NodeRange, Resource, ResourceId, TextRange, Usage } from '../types/model'
+import type { FinderCache, FinderContext, HardString, HistoryContext, KeyFile, ParseResult, ResolutionQuery, ResolutionStep, ScanResult, SourceFile, TypegenResult, TypegenTarget, UsageBinder, UsageBindingContext, UsageCandidate } from '../types/plugin'
 import type { Analysis, KeyInfo, KeyTarget, Project, ProjectChange, ProjectExplanation, ResourceNode, SearchMatch, SearchOptions, SourceKeyBinding, UsageMatch } from '../types/project'
 import type { MachineRecord, ReviewData, ReviewFilter, ReviewThread } from '../types/review'
 import type { ResourceState } from './analysis'
@@ -14,7 +14,7 @@ import type { UsageResolver } from './usages'
 import { version } from '../../package.json' with { type: 'json' }
 import { errors, isX18nError, toErrorInfo } from '../errors'
 import { fuzzyScore } from '../fuzzy'
-import { isKeyUnder, joinKey, keyJoiner, keyMatcher, keySeparatorOf, pathMatcher, splitKeyPath, splitNamespace } from '../keys'
+import { isKeyUnder, joinKey, keyJoiner, keyMatcher, keySeparatorOf, pathMatcher, replaceKeyPrefix, splitKeyPath, splitNamespace } from '../keys'
 import { parseLocaleInfo, resolveFallbacks } from '../locale'
 import { cloneTree, isMessageLeaf, isMessageTree, pathId, walkLeaves } from '../message-tree'
 import { extensionOf } from '../plugins'
@@ -31,6 +31,7 @@ import { createPlanner } from './planner'
 import { buildPrompt } from './prompt'
 import { listThreads, machineOf, noReviews, sourceHash } from './reviews'
 import { createTranslation } from './translate'
+import { buildTypegenData } from './typegen'
 import { planUnusedDeletion } from './unused'
 import { categoriesOf, createUsageResolver, derivedKeys, prefixMatches, suppressedRanges } from './usages'
 
@@ -375,6 +376,25 @@ function bindUsageCandidate(
   return { bound, host, projectDependent }
 }
 
+async function hasTypeScriptProject(host: Host): Promise<boolean> {
+  if ((await host.glob(['tsconfig.json', '**/tsconfig.json'], {
+    ignore: ['**/node_modules/**'],
+    gitignore: true,
+  })).length > 0) {
+    return true
+  }
+  const manifest = await host.readFile('package.json')
+  if (!manifest)
+    return false
+  try {
+    const data = JSON.parse(manifest) as { dependencies?: Record<string, string>, devDependencies?: Record<string, string>, peerDependencies?: Record<string, string> }
+    return [data.dependencies, data.devDependencies, data.peerDependencies].some(deps => deps?.typescript !== undefined)
+  }
+  catch {
+    return false
+  }
+}
+
 export function createProject(options: CreateProjectOptions): Project {
   const { host, setup } = options
   const { config, registry } = setup
@@ -431,6 +451,18 @@ export function createProject(options: CreateProjectOptions): Project {
   let reviewText: string | undefined
   let reviewData: ReviewData = noReviews
   let reviewError: X18nError | undefined
+  const typegenConfig = config.typegen
+  const typegenTargets = registry.plugins.flatMap(plugin => typeof plugin.typegen === 'object'
+    ? [plugin.typegen]
+    : [])
+  const typegenNames = registry.plugins.flatMap(plugin => typeof plugin.typegen === 'string'
+    ? [plugin.typegen]
+    : [])
+  const typegenTarget: TypegenTarget | undefined = typegenTargets.find(target => typegenNames.includes(target.id)) ?? typegenTargets[0]
+  const typegenPath = typegenConfig.output
+  let typegenEnabled = typegenConfig.enabled && typegenTarget !== undefined
+  let typegenText: string | undefined
+  let cachedTypegen: { readonly revision: number, readonly result: TypegenResult } | undefined
   // Short-lived read cache populated during `discover()` and consumed during `scanPaths()`/`scanAll()`
   // so files read by finders and `loadResources()` (such as SFC blocks) are not read from disk twice.
   let discoverReadCache: Map<string, string | undefined> | undefined
@@ -2534,7 +2566,10 @@ export function createProject(options: CreateProjectOptions): Project {
     basesOf,
     formOf,
     localeInfo,
-    text: path => fileTexts.get(path) ?? files.get(path)?.text,
+    text: path => fileTexts.get(path) ?? files.get(path)?.text ?? (path === typegenPath
+      ? typegenText
+      : undefined),
+    typegen: typegenResult,
     namespaced: () => namespaced,
   })
 
@@ -3013,6 +3048,16 @@ export function createProject(options: CreateProjectOptions): Project {
     return [...rebuild]
   }
 
+  async function refreshTypegenText(events: readonly FileEvent[], paths: ReadonlySet<string>): Promise<void> {
+    if (!typegenEnabled || !paths.has(typegenPath))
+      return
+    const deleted = events.some(event => event.path === typegenPath && event.type === 'delete')
+    typegenText = deleted
+      ? undefined
+      : await host.readFile(typegenPath)
+    textRevision++
+  }
+
   let current = Promise.resolve()
   async function update(events: readonly FileEvent[]): Promise<ProjectChange | undefined> {
     const run = current.then(async () => {
@@ -3024,6 +3069,7 @@ export function createProject(options: CreateProjectOptions): Project {
       cachingDiscoverReads = true
       try {
         const paths = new Set(events.map(event => event.path))
+        await refreshTypegenText(events, paths)
         const reviewKeys = paths.has(reviewFile)
           ? await reloadReviews()
           : []
@@ -3159,7 +3205,9 @@ export function createProject(options: CreateProjectOptions): Project {
         : transform.read(tree, target), raw),
     isTransformed: target => transforms.some(transform => transform.applies?.(target) !== false),
     usageMatches,
-    text: path => fileTexts.get(path) ?? files.get(path)?.text,
+    text: path => fileTexts.get(path) ?? files.get(path)?.text ?? (path === typegenPath
+      ? typegenText
+      : undefined),
     basesOf,
     toStored: (target, path) => storedPathOf(target)(path),
     resolveNew: newResourcePath,
@@ -3177,6 +3225,20 @@ export function createProject(options: CreateProjectOptions): Project {
         loadResources(candidates, 'all'),
         loadReviews(),
       ])
+      if (typegenEnabled) {
+        typegenEnabled = await hasTypeScriptProject(host)
+        if (!typegenEnabled) {
+          host.logger?.warn('x18n typegen: ignored because the project has no TypeScript config or dependency')
+        }
+        else {
+          try {
+            typegenText = await host.readFile(typegenPath)
+          }
+          catch {
+            typegenText = undefined
+          }
+        }
+      }
       await scanAll()
       revision++
     }
@@ -3201,6 +3263,103 @@ export function createProject(options: CreateProjectOptions): Project {
 
   // Created on first use: most runs never translate.
   let translations: Translation | undefined
+
+  function sourceTypegenEntries(): { readonly key: KeyString, readonly value: MessageLeaf }[] {
+    return keys().flatMap((key) => {
+      const value = message(key, sourceLocale)?.value
+      return value === undefined
+        ? []
+        : [
+            { key, value },
+          ]
+    })
+  }
+
+  function typegenContent(entries: readonly { readonly key: KeyString, readonly value: MessageLeaf }[]): string {
+    const data = buildTypegenData({
+      sourceLocale,
+      namespaced,
+      keySeparator: config.keySeparator,
+      namespaceSeparator: config.namespace.separator,
+      defaultNamespace: config.namespace.default,
+      entries,
+      placeholderSyntaxes: registry.placeholders,
+    })
+    return typegenTarget!.emit(data)
+  }
+
+  function typegenResult(): TypegenResult | undefined {
+    if (!typegenEnabled || typegenTarget === undefined)
+      return undefined
+    if (cachedTypegen?.revision === revision)
+      return cachedTypegen.result
+    const content = typegenContent(sourceTypegenEntries())
+    const result: TypegenResult = {
+      path: typegenPath,
+      content,
+      current: typegenText,
+      stale: typegenText !== content,
+      target: typegenTarget.id,
+    }
+    cachedTypegen = { revision, result }
+    return result
+  }
+
+  function typegenResultAfter(ops: readonly EditOp[]): TypegenResult | undefined {
+    if (!typegenEnabled || typegenTarget === undefined)
+      return undefined
+    let entries = sourceTypegenEntries()
+    for (const op of ops) {
+      if (op.type === 'rename' || op.type === 'rename-prefix') {
+        entries = entries.map((entry) => {
+          const key = op.type === 'rename'
+            ? entry.key === op.from
+              ? op.to
+              : entry.key
+            : isKeyUnder(entry.key, op.from, config.keySeparator)
+              ? replaceKeyPrefix(entry.key, op.from, op.to)
+              : entry.key
+          return {
+            ...entry,
+            key,
+          }
+        })
+      }
+      else if (op.type === 'delete') {
+        entries = entries.filter((entry) => {
+          if (entry.key !== op.key && !isKeyUnder(entry.key, op.key, config.keySeparator))
+            return true
+          return op.locales !== undefined && op.locales !== 'all' && !op.locales.includes(sourceLocale)
+        })
+      }
+    }
+    const content = typegenContent(entries)
+    return {
+      path: typegenPath,
+      content,
+      current: typegenText,
+      stale: typegenText !== content,
+      target: typegenTarget.id,
+    }
+  }
+
+  async function writeTypegen(): Promise<TypegenResult | undefined> {
+    const result = typegenResult()
+    if (!result)
+      return undefined
+    if (!result.stale)
+      return result
+    await host.writeFile(typegenPath, result.content)
+    typegenText = result.content
+    textRevision++
+    revision++
+    cachedTypegen = undefined
+    return {
+      ...result,
+      current: typegenText,
+      stale: false,
+    }
+  }
 
   function sourceKeyAt(path: string, range: TextRange, key: KeyString, binding?: SourceKeyBinding, pending?: () => ReadonlySet<KeyString>): ReturnType<Project['sourceKeyAt']> {
     const scopes = files.get(path)?.result.scopes ?? []
@@ -3302,6 +3461,9 @@ export function createProject(options: CreateProjectOptions): Project {
         placeholders: registry.placeholders,
       })
     },
+    typegen: typegenResult,
+    typegenAfter: typegenResultAfter,
+    writeTypegen,
     parseKey(input) {
       const separator = config.namespace.separator
       if (!namespaced)
@@ -3434,7 +3596,9 @@ export function createProject(options: CreateProjectOptions): Project {
     localeInfo,
     text: path => fileTexts.get(path) ?? files.get(path)?.text ?? (path === reviewFile
       ? reviewText
-      : undefined),
+      : path === typegenPath
+        ? typegenText
+        : undefined),
     owns: path => fileTexts.has(path) || files.has(path) || usageEligible(path),
     plan: (ops, options) => planner.plan(ops, options?.answers),
     planUnused: query => planUnusedDeletion({

@@ -191,6 +191,14 @@ export type NamespaceFromPath = NonNullable<NamespaceOptions['fromPath']>
 
 export type PluginSpecifier = string | readonly [string, JsonObject]
 
+/** Options for generating TypeScript message types. */
+export interface TypegenOptions {
+  /** Output path, relative to the project root. Default `x18n.d.ts`. */
+  readonly output?: string | undefined
+}
+
+export type TypegenConfig = boolean | TypegenOptions
+
 /** The part of the config that YAML and JSON files can hold. Validated by `ConfigSchema`. */
 export interface SerializableConfig {
   readonly $schema?: string | undefined
@@ -230,6 +238,8 @@ export interface SerializableConfig {
   readonly review?: ReviewOptions | undefined
   /** Machine translation through the translators of plugins: which translators each locale uses, and how far a run goes. See [Machine translation](/guide/machine-translation). */
   readonly translate?: TranslateConfig | undefined
+  /** Generate TypeScript types for keys and message parameters. */
+  readonly typegen?: TypegenConfig | undefined
   /** Monorepo: directories (globs) that are projects inheriting this config. */
   readonly projects?: readonly string[] | undefined
 }
@@ -329,6 +339,7 @@ export interface ResolvedConfig {
     readonly retries: number
     readonly cache: boolean
   }
+  readonly typegen: { readonly enabled: boolean, readonly output: string }
   readonly pluginConfigs: Partial<PluginConfigs>
   /** Origin of each top-level value, for `explain()`. */
   readonly origins: { readonly [key: string]: ConfigOrigin }

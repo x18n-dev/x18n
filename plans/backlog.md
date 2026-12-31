@@ -8,7 +8,6 @@ Status values: `doing`, `ready`, `blocked`, `parked`. Ready rows are ordered by 
 | --- | --- | --- | --- | --- | --- |
 | B1 | doing | P0 | Async concurrency, caching and lifecycle hardening | Review and split #247 by package, rebase on main, land it, and decide whether to keep reproducible TLA-ts models | [#247](https://github.com/x18n-dev/x18n/pull/247) |
 | B3 | ready | P0 | Release v0.4.0 | After B1 and B2, open the release-gate issue with blockers, check release notes, tag and publish | [CONTRIBUTING.md](../CONTRIBUTING.md) |
-| B4 | ready | P1 | Typegen (M13) | Split into plugin typegen hook, preset augmentations, CLI `typegen`, `typegen-stale` check and LSP regeneration | [18-typegen.md](./18-typegen.md), [06-cli.md](./06-cli.md) |
 | B5 | ready | P2 | Translation states in formats | Add `state` to `set` and `MessageOp`, write `needs-review` in XLIFF/PO, and write `reviewed` on approval | [20-translation.md](./20-translation.md), [12-reviews.md](./12-reviews.md) |
 | B8 | ready | P2 | Audit M15, M16 and M18 status | Compare current presets, formats, editor docs and DevTools with plans/05 and plans/09, record only residual gaps, and decide official Zed support in #52 | [05-builtins.md](./05-builtins.md), [09-ui.md](./09-ui.md), [#52](https://github.com/x18n-dev/x18n/issues/52) |
 | B9 | blocked | P2 | MCP prompts `translate`, `review` and `extract` | Unblock when devframe supports MCP prompts (D31) | [10-agents.md](./10-agents.md), [decisions.md](./decisions.md) |

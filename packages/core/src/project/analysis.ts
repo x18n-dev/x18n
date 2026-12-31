@@ -3,7 +3,7 @@ import type { PluginRegistry } from '../plugins'
 import type { FileLayer } from '../resource-hosts'
 import type { CheckSetting, ResolvedConfig } from '../types/config'
 import type { Diagnostic, JsonObject, KeyString, LocaleCode, LocaleInfo, Message, MessageRef, MessageState, MessageTree, NodeRange, Placeholder, Resource, ResourceId, Severity, Usage } from '../types/model'
-import type { Check, CheckContext, DiagnosticInput, LocaleCoverage, MessageChange, PluralForm, ResolutionQuery, ResolutionStep, ScanResult } from '../types/plugin'
+import type { Check, CheckContext, DiagnosticInput, LocaleCoverage, MessageChange, PluralForm, ResolutionQuery, ResolutionStep, ScanResult, TypegenResult } from '../types/plugin'
 import type { Analysis } from '../types/project'
 import { keyJoiner, keyMatcher } from '../keys'
 import { fallbackChain } from '../locale'
@@ -113,6 +113,7 @@ export interface AnalyzerOptions {
   readonly formOf: (key: KeyString) => PluralForm | undefined
   readonly localeInfo: (code: LocaleCode) => LocaleInfo
   readonly text: (path: string) => string | undefined
+  readonly typegen: () => TypegenResult | undefined
   /** Whether keys carry a namespace; a scoped dynamic usage reaches only keys of its namespace. */
   readonly namespaced: () => boolean
   /** The ordered steps a message lookup walks for a query. */
@@ -1567,6 +1568,11 @@ export function createAnalyzer(options: AnalyzerOptions): { readonly analyze: ()
       placeholderSyntaxes: registry.placeholders,
       syntaxErrors,
       localeInfo: options.localeInfo,
+      get typegen() {
+        deps.messageValues = true
+        deps.text = true
+        return options.typegen()
+      },
       text: (path) => {
         deps.text = true
         return options.text(path)

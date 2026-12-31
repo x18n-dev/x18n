@@ -1,0 +1,184 @@
+import type { MessageTree, Plugin } from '../src'
+import { describe, expect, it } from 'vitest'
+import { createMemoryHost, createProject, resolveConfig } from '../src'
+
+const base: Plugin = {
+  name: 'test-typegen-base',
+  localeFinders: [
+    {
+      id: 'json-files',
+      find: async ({ host }) => (await host.glob(['locales/*.json'])).map(path => ({
+        path,
+        locale: path.slice('locales/'.length, -'.json'.length),
+        namespace: undefined,
+      })),
+    },
+  ],
+  formats: [
+    {
+      id: 'json',
+      extensions: ['json'],
+      parse: text => ({
+        tree: JSON.parse(text) as MessageTree,
+      }),
+    },
+  ],
+}
+
+function findPlaceholders(value: string) {
+  const out = []
+  for (let i = 0; i < value.length; i++) {
+    if (value[i] !== '{')
+      continue
+    let depth = 0
+    let j = i
+    for (; j < value.length; j++) {
+      if (value[j] === '{') {
+        depth++
+      }
+      else if (value[j] === '}') {
+        depth--
+        if (depth === 0)
+          break
+      }
+    }
+    if (depth !== 0)
+      break
+    const name = /^\s*([\w.-]+)/.exec(value.slice(i + 1, j))?.[1]
+    if (name) {
+      out.push({
+        syntax: 'x18n:icu',
+        text: value.slice(i, j + 1),
+        name,
+        range: { start: i, end: j + 1 },
+      })
+    }
+    i = j
+  }
+  return out
+}
+
+const placeholderPlugin: Plugin = {
+  name: 'test-typegen-placeholders',
+  placeholders: [
+    {
+      id: 'x18n:icu',
+      find: findPlaceholders,
+    },
+  ],
+}
+
+function targetPlugin(): Plugin {
+  return {
+    name: 'test-typegen-target',
+    typegen: {
+      id: 'test-target',
+      emit: data => [
+        `// source ${data.sourceLocale}`,
+        ...data.keys.map(key => `// ${key.key} = ${String(key.value)} [${key.params.map(param => `${param.name}:${param.type}`).join(', ')}]`),
+      ].join('\n'),
+    },
+  }
+}
+
+async function makeProject(options: { readonly typegen?: boolean | { readonly output?: string }, readonly plugins?: readonly Plugin[], readonly typescript?: boolean }) {
+  const host = createMemoryHost({
+    'tsconfig.json': '{}',
+    'locales/en.json': JSON.stringify({
+      app: {
+        title: 'Hello {name}',
+        items: '{count, plural, one {# item} other {# items}}',
+        when: '{d, date}',
+      },
+    }),
+    'locales/de.json': JSON.stringify({
+      app: {
+        title: 'Hallo {name}',
+      },
+      onlyGerman: 'Nur Deutsch',
+    }),
+  })
+  if (options.typescript === false)
+    host.files.delete('tsconfig.json')
+  const setup = await resolveConfig({
+    host,
+    config: {
+      sourceLocale: 'en',
+      locales: ['en', 'de'],
+      resources: [
+        { pattern: 'locales/{locale}.json' },
+      ],
+      typegen: options.typegen ?? true,
+      plugins: [
+        placeholderPlugin,
+        ...options.plugins ?? [],
+      ],
+    },
+    builtins: {
+      plugins: [base],
+      presets: {},
+    },
+  })
+  const project = createProject({ host, setup })
+  await project.ready
+  return { project, host, setup }
+}
+
+describe('typegen', () => {
+  it('builds source-locale data and reports stale until the generated file matches', async () => {
+    const { project, host, setup } = await makeProject({
+      typegen: { output: 'types/i18n.d.ts' },
+      plugins: [
+        targetPlugin(),
+      ],
+    })
+    expect(setup.config.typegen).toEqual({ enabled: true, output: 'types/i18n.d.ts' })
+
+    const result = project.typegen()
+    expect(result).toEqual({
+      path: 'types/i18n.d.ts',
+      content: [
+        '// source en',
+        '// app.items = {count, plural, one {# item} other {# items}} [count:number]',
+        '// app.title = Hello {name} [name:string | number]',
+        '// app.when = {d, date} [d:Date]',
+      ].join('\n'),
+      current: undefined,
+      stale: true,
+      target: 'test-target',
+    })
+    expect(result!.content).not.toContain('onlyGerman')
+
+    await project.writeTypegen()
+    expect(host.files.get('types/i18n.d.ts')).toBe(result!.content)
+    expect(project.typegen()).toMatchObject({ stale: false, current: result!.content })
+
+    host.files.set('types/i18n.d.ts', '// old')
+    await project.update([
+      { type: 'change', path: 'types/i18n.d.ts' },
+    ])
+    expect(project.typegen()).toMatchObject({ stale: true, current: '// old' })
+  })
+
+  it('is undefined when disabled or when no plugin provides a target', async () => {
+    const disabled = await makeProject({
+      typegen: false,
+      plugins: [
+        targetPlugin(),
+      ],
+    })
+    expect(disabled.project.typegen()).toBeUndefined()
+
+    const noTarget = await makeProject({ typegen: true })
+    expect(noTarget.project.typegen()).toBeUndefined()
+
+    const noTs = await makeProject({
+      typegen: true,
+      plugins: [
+        targetPlugin(),
+      ],
+      typescript: false,
+    })
+    expect(noTs.project.typegen()).toBeUndefined()
+  })
+})

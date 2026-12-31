@@ -244,6 +244,12 @@ const configSchema = v.strictObject({
     retries: v.optional(v.pipe(v.number(), v.integer(), v.minValue(0))),
     cache: v.optional(v.boolean()),
   })),
+  typegen: v.optional(v.union([
+    v.boolean(),
+    v.strictObject({
+      output: v.optional(v.string()),
+    }),
+  ])),
   projects: v.optional(strings),
 })
 
@@ -280,6 +286,8 @@ export interface PluginFile {
   /** Placeholder shapes with `name` as the name: `{name}`, `{{name}}`, `%{name}`. */
   readonly placeholders?: readonly string[] | undefined
   readonly localeInfo?: { readonly [code: string]: { readonly flag?: string | undefined, readonly displayName?: string | undefined } } | undefined
+  /** Typegen target id from another plugin, for example `vue-i18n`. */
+  readonly typegen?: string | undefined
   readonly extract?: { readonly templates?: readonly (string | ExtractTemplate)[] | undefined } | undefined
 }
 
@@ -321,6 +329,7 @@ const pluginFileSchema = v.strictObject({
     flag: v.optional(v.string()),
     displayName: v.optional(v.string()),
   }))),
+  typegen: v.optional(v.string()),
   extract: v.optional(v.strictObject({
     templates: v.optional(extractTemplates),
   })),

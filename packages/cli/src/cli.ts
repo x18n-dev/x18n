@@ -17,6 +17,7 @@ const promptCommands = (): Promise<typeof import('./commands/prompt')> => import
 const reviewCommands = (): Promise<typeof import('./commands/review')> => import('./commands/review')
 const setupCommands = (): Promise<typeof import('./commands/setup')> => import('./commands/setup')
 const translateCommands = (): Promise<typeof import('./commands/translate')> => import('./commands/translate')
+const typegenCommands = (): Promise<typeof import('./commands/typegen')> => import('./commands/typegen')
 const uiCommands = (): Promise<typeof import('./commands/ui')> => import('./commands/ui')
 
 type Action = (...args: never[]) => Promise<number | void>
@@ -178,6 +179,10 @@ export function createCli(): CAC {
     .option('--limit <n>', 'Batch approve: at most this many')
     .option('--dry-run', 'Print the plan instead of writing')
     .action(run('review', async (action: string, target: string | undefined, options: never) => (await reviewCommands()).review(action, target, options)))
+
+  cli.command('typegen', 'Generate TypeScript types for keys and message parameters')
+    .option('--watch', 'Regenerate on change')
+    .action(run('typegen', async (options: never) => (await typegenCommands()).typegen(options)))
 
   cli.command('ui', 'Start the UI: browse and edit messages in the browser, with HTTP MCP at /__mcp')
     .option('--port <port>', 'Port (default: a free one from 9999)')

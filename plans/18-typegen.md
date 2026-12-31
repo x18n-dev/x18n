@@ -9,10 +9,12 @@ Generated TypeScript types for keys and message parameters. Typegen is opt-in, f
 
 | Preset | Augmentation |
 | --- | --- |
-| `i18next`, `react-i18next` | `CustomTypeOptions['resources']` (per namespace) |
+| `i18next`, `react-i18next`, `svelte-i18next`, `angular-i18next`, `i18next-shopify` | `CustomTypeOptions['resources']` (per namespace) |
 | `vue-i18n`, `nuxt-i18n` | `DefineLocaleMessage` |
+| `nuxt-i18n-micro` | `@i18n-micro/types` `DefineLocaleMessage` (flat key properties) |
 | `next-intl` | `AppConfig['Messages']` |
-| `react-intl` | `FormatjsIntl.Message['ids']` |
+| `react-intl` | `FormatjsIntl.Message['ids']` and `MessageArguments` |
+| `lingui` | `@lingui/core` `Register['messageIds']` |
 
 - Message parameters are typed from placeholder syntax where the library accepts typed params:
   - `{name}` becomes `string | number`
@@ -44,3 +46,11 @@ export default defineConfig({
 ## Interaction with rename
 
 Typed keys make tsserver accept rename on key literals. The VS Code coexistence strategy in [08-vscode.md](./08-vscode.md) keeps x18n's rename in charge. After a rename, the LSP regenerates `x18n.d.ts` in the same `WorkspaceEdit`, so types and files stay in sync.
+
+## Implementation
+
+- `definePlugin` plugins expose `typegen: TypegenTarget` (`id` plus `emit`). The first target wins, or a plugin can name another plugin's target id as a string, which is how a YAML plugin picks a preset target.
+- Core builds `TypegenData` from the source-locale global layer: full key, namespace, path, leaf value and placeholder params. The target only renders the `.d.ts` source.
+- Preset targets ship for `i18next`, `react-i18next`, `svelte-i18next`, `angular-i18next`, `i18next-shopify`, `vue-i18n`, `nuxt-i18n`, `nuxt-i18n-micro`, `next-intl`, `react-intl` and `lingui`. i18next leaves are literal strings grouped by namespace. next-intl also uses literal leaves so use-intl's `ICUArgs` infers params. react-intl emits `Message.ids` and `MessageArguments` for placeholder params. vue-i18n uses `string` leaves because its `DefineLocaleMessage` has no typed-param hook. `nuxt-i18n-micro` emits flat key properties in `@i18n-micro/types` `DefineLocaleMessage`, and Lingui emits `Register['messageIds']`; both are key-only targets.
+- `Project.typegen()` returns the path, generated content, current file text and stale flag. `Project.writeTypegen()` writes when stale. `Project.typegenAfter(ops)` previews a rename or delete for the LSP rename edit.
+- When a project has no `tsconfig*.json` and no `typescript` dependency in `package.json`, `typegen` stays off and logs a warning.

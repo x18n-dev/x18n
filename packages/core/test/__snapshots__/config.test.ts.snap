@@ -541,6 +541,23 @@ exports[`schemas > config schema 1`] = `
       "required": [],
       "type": "object",
     },
+    "typegen": {
+      "anyOf": [
+        {
+          "type": "boolean",
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "output": {
+              "type": "string",
+            },
+          },
+          "required": [],
+          "type": "object",
+        },
+      ],
+    },
     "usage": {
       "additionalProperties": false,
       "properties": {
@@ -1379,6 +1396,9 @@ exports[`schemas > plugin schema 1`] = `
         "regex",
       ],
       "type": "object",
+    },
+    "typegen": {
+      "type": "string",
     },
   },
   "required": [

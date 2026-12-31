@@ -18,6 +18,7 @@ export const prefixedCheckIds = {
   keyStyle: 'x18n:key-style',
   hardString: 'x18n:hard-string',
   glossary: 'x18n:glossary',
+  typegenStale: 'x18n:typegen-stale',
 } as const
 
 const prefixed = new Set<string>(Object.values(prefixedCheckIds))
