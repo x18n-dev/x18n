@@ -4,7 +4,7 @@ Generated TypeScript types for keys and message parameters. Typegen is opt-in, f
 
 ## What it generates
 
-- x18n builds the messages type itself from the merged source-locale view. That works for every format and layout: YAML, PO, multi-file namespaces, Vue `<i18n>` blocks. `typeof import('./en.json')` covers none of these.
+- x18n builds the messages type itself from the merged source-locale global view. That works for every format and layout: YAML, PO, multi-file namespaces, Vue `<i18n>` blocks. `typeof import('./en.json')` covers none of these.
 - Each preset emits that type as the library's own augmentation, through the plugin `typegen` hook:
 
 | Preset | Augmentation |
@@ -23,6 +23,15 @@ Generated TypeScript types for keys and message parameters. Typegen is opt-in, f
 
   Libraries that cannot take typed params get keys only. When a library infers parameters from literal values (i18next), leaves are emitted as literal types; otherwise as `string`.
 - Other presets get typegen later through the same hook. YAML plugins can name a typegen target.
+
+## Scope boundary
+
+- The generated declarations are module augmentations shared by the whole TypeScript program. TypeScript has no file-level or call-level scope for them, so typegen cannot express x18n scopes, `keyPrefix`, route scopes, component scopes or file-layer messages.
+- `TypegenData` contains only source-locale global-layer keys. File-layer local keys and scoped prefix overrides are not emitted.
+- A global key remains TypeScript-valid inside a file or component whose x18n scope resolves keys differently, even when x18n reports that usage as out of scope or undefined. A local-only key is absent from the generated type, so strict libraries reject it in TypeScript while permissive libraries accept it without key completion.
+- Parameter types also come from the global layer. A local message that shadows the same key with different placeholders is not reflected in TypeScript.
+- x18n `check` and the LSP remain the authority for scope legality and scoped parameter mismatches. Typegen covers global key existence, parameter shapes and the library-native namespace ranges that TypeScript can see.
+- Scoped TypeScript checking needs a different design: generated per-scope helper modules or wrappers that application code imports explicitly, since global declaration augmentation cannot vary by file or scope.
 
 ## Setup
 
