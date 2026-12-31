@@ -599,6 +599,10 @@ export interface MessageLiteral {
   readonly value: string;
   readonly range: TextRange;
 }
+export interface MessageParam {
+  readonly name: string;
+  readonly type: string;
+}
 export interface MessageRef {
   readonly key: KeyString;
   readonly file: string | undefined;
@@ -838,6 +842,7 @@ export interface Project {
   }[]) => readonly (string | undefined)[];
   readonly keySlots: (_: string) => readonly TextRange[];
   readonly keyCompletions: (_: string, _: number) => readonly KeyCompletion[];
+  readonly messageParams: (_: KeyString, _: LocaleCode, _?: string) => readonly MessageParam[];
   readonly hardStrings: (_?: string) => readonly (HardString & {
     readonly path: string;
   })[];
@@ -1609,6 +1614,8 @@ export interface Usage {
   readonly expression: TextRange | undefined;
   readonly params?: readonly string[] | undefined;
   readonly paramValues?: Readonly<Record<string, string>> | undefined;
+  readonly paramsRange?: TextRange | undefined;
+  readonly paramsOptions?: readonly string[] | undefined;
   readonly defaultValue?: string | undefined;
   readonly description?: string | undefined;
   readonly subtree?: boolean | undefined;
@@ -1643,6 +1650,8 @@ export interface UsageCandidate {
   readonly expression?: TextRange | undefined;
   readonly params?: readonly string[] | undefined;
   readonly paramValues?: Readonly<Record<string, string>> | undefined;
+  readonly paramsRange?: TextRange | undefined;
+  readonly paramsOptions?: readonly string[] | undefined;
   readonly defaultValue?: string | undefined;
   readonly description?: string | undefined;
   readonly subtree?: boolean | undefined;
