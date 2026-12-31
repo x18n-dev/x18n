@@ -909,14 +909,6 @@ export const paramMismatch: Check = {
   defaultSeverity: 'warning',
   description: 'A translate call whose params differ from the placeholders of the source message.',
   * run(ctx) {
-    const options = new Set(ctx.config.usage.calls.flatMap((call) => {
-      const params = call.params
-      if (params === undefined)
-        return []
-      return 'arg' in params
-        ? [params]
-        : params
-    }).flatMap(params => params.options ?? []))
     const references = new Set(ctx.placeholderSyntaxes.filter(syntax => syntax.reference).map(syntax => syntax.id))
     const implicit = new Set(ctx.placeholderSyntaxes.flatMap(syntax => syntax.implicit ?? []))
     const sources = new Map<string, { used: Set<string>, nested: boolean } | null>()
@@ -945,9 +937,10 @@ export const paramMismatch: Check = {
         continue
       const missing = [...source.used].filter(name => !implicit.has(name) && !usage.params!.includes(name))
       // Unused params count only in a message with placeholders, and without nested messages (`$t(key)`), which may use any param.
+      const options = usage.paramsOptions ?? []
       const extra = source.used.size === 0 || source.nested
         ? []
-        : usage.params.filter(name => !source.used.has(name) && !options.has(name) && !implicit.has(name))
+        : usage.params.filter(name => !source.used.has(name) && !options.includes(name) && !implicit.has(name))
       if (missing.length || extra.length) {
         const parts = [
           missing.length
