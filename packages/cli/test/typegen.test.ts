@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -106,5 +106,129 @@ describe('x18n typegen', { timeout: 30_000 }, () => {
     const result = await x18n(dir, ['typegen'])
     expect(result.code).not.toBe(0)
     expect(result.stderr).toContain('typegen is not enabled')
+  })
+
+  it('skips a non-TypeScript project with a notice', async () => {
+    const dir = await project({
+      'locales/en.json': JSON.stringify({
+        app: {
+          title: 'Hello',
+        },
+      }),
+      'x18n.config.json': JSON.stringify({
+        sourceLocale: 'en',
+        locales: ['en'],
+        presets: ['vue-i18n'],
+        resources: [
+          { pattern: 'locales/{locale}.json' },
+        ],
+        typegen: true,
+      }),
+    })
+    const result = await x18n(dir, ['typegen'])
+    expect(result.code).toBe(0)
+    expect(result.stderr).toContain('ignored because the project has no TypeScript config or dependency')
+    await expect(readFile(join(dir, 'x18n.d.ts'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('fails when a TypeScript project enables typegen without a target', async () => {
+    const dir = await project({
+      'tsconfig.json': '{}',
+      'locales/en.json': '{}',
+      'x18n.config.json': JSON.stringify({
+        sourceLocale: 'en',
+        locales: ['en'],
+        resources: [
+          { pattern: 'locales/{locale}.json' },
+        ],
+        typegen: true,
+      }),
+    })
+    const result = await x18n(dir, ['typegen'])
+    expect(result.code).not.toBe(0)
+    expect(result.stderr).toContain('no plugin provides a typegen target')
+  })
+
+  it('detects tsconfig.app.json as a TypeScript project', async () => {
+    const dir = await project({
+      'tsconfig.app.json': '{}',
+      'locales/en.json': JSON.stringify({
+        app: {
+          title: 'Hello',
+        },
+      }),
+      'x18n.config.json': JSON.stringify({
+        sourceLocale: 'en',
+        locales: ['en'],
+        presets: ['vue-i18n'],
+        resources: [
+          { pattern: 'locales/{locale}.json' },
+        ],
+        typegen: true,
+      }),
+    })
+    const result = await x18n(dir, ['typegen'])
+    expect(result.code).toBe(0)
+    expect(await readFile(join(dir, 'x18n.d.ts'), 'utf8')).toContain('interface DefineLocaleMessage')
+  })
+
+  it('regenerates while watching resource changes', async () => {
+    const dir = await project({
+      'tsconfig.json': '{}',
+      'locales/en.json': JSON.stringify({
+        app: {
+          title: 'Hello',
+        },
+      }),
+      'x18n.config.json': JSON.stringify({
+        sourceLocale: 'en',
+        locales: ['en'],
+        presets: ['vue-i18n'],
+        resources: [
+          { pattern: 'locales/{locale}.json' },
+        ],
+        typegen: true,
+      }),
+    })
+    const child = spawn(process.execPath, [
+      bin,
+      'typegen',
+      '--watch',
+      '--no-cache',
+    ], {
+      cwd: dir,
+      env: { ...process.env, NO_COLOR: '1' },
+    })
+    let stdout = ''
+    child.stdout.setEncoding('utf8')
+    child.stdout.on('data', (chunk: string) => {
+      stdout += chunk
+    })
+    try {
+      await expect.poll(() => stdout, { timeout: 10_000 }).toContain('Watching for typegen changes.')
+      const updated = JSON.stringify({
+        app: {
+          title: 'Hello',
+          subtitle: 'Welcome',
+        },
+      })
+      // host.watch loads chokidar asynchronously, so rewrite until the watcher is live.
+      await expect.poll(async () => {
+        await writeFile(join(dir, 'locales/en.json'), updated)
+        try {
+          return await readFile(join(dir, 'x18n.d.ts'), 'utf8')
+        }
+        catch {
+          return ''
+        }
+      }, { timeout: 15_000 }).toContain('subtitle: string')
+    }
+    finally {
+      child.kill()
+      await new Promise<void>((resolve) => {
+        child.once('exit', () => resolve())
+        setTimeout(resolve, 1000)
+      })
+    }
   })
 })

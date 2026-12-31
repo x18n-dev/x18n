@@ -377,7 +377,7 @@ function bindUsageCandidate(
 }
 
 async function hasTypeScriptProject(host: Host): Promise<boolean> {
-  if ((await host.glob(['tsconfig.json', '**/tsconfig.json'], {
+  if ((await host.glob(['tsconfig*.json', '**/tsconfig*.json'], {
     ignore: ['**/node_modules/**'],
     gitignore: true,
   })).length > 0) {
@@ -460,7 +460,8 @@ export function createProject(options: CreateProjectOptions): Project {
     : [])
   const typegenTarget: TypegenTarget | undefined = typegenTargets.find(target => typegenNames.includes(target.id)) ?? typegenTargets[0]
   const typegenPath = typegenConfig.output
-  let typegenEnabled = typegenConfig.enabled && typegenTarget !== undefined
+  /** Config enabled typegen and the project is TypeScript. A missing target still leaves this true. */
+  let typegenEnabled = false
   let typegenText: string | undefined
   let cachedTypegen: { readonly revision: number, readonly result: TypegenResult } | undefined
   // Short-lived read cache populated during `discover()` and consumed during `scanPaths()`/`scanAll()`
@@ -3225,12 +3226,12 @@ export function createProject(options: CreateProjectOptions): Project {
         loadResources(candidates, 'all'),
         loadReviews(),
       ])
-      if (typegenEnabled) {
+      if (typegenConfig.enabled) {
         typegenEnabled = await hasTypeScriptProject(host)
         if (!typegenEnabled) {
           host.logger?.warn('x18n typegen: ignored because the project has no TypeScript config or dependency')
         }
-        else {
+        else if (typegenTarget !== undefined) {
           try {
             typegenText = await host.readFile(typegenPath)
           }
@@ -3593,6 +3594,9 @@ export function createProject(options: CreateProjectOptions): Project {
         : []),
     }),
     explain,
+    get typegenEnabled() {
+      return typegenEnabled
+    },
     localeInfo,
     text: path => fileTexts.get(path) ?? files.get(path)?.text ?? (path === reviewFile
       ? reviewText

@@ -318,6 +318,8 @@ export interface Project {
   /** Parts of a translate or review prompt for an agent or LLM; render with `renderPrompt`. */
   readonly prompt: (kind: 'translate' | 'review', locale: LocaleCode, options?: PromptOptions) => PromptData
   readonly explain: () => ProjectExplanation
+  /** True after `ready` when config enables typegen and the project is TypeScript. A missing plugin target still leaves this true. */
+  readonly typegenEnabled: boolean
   /** Generated TypeScript message types, when `typegen` is enabled and a plugin provides a target. */
   readonly typegen: () => TypegenResult | undefined
   /** Generated types after applying rename or delete ops to the source-locale keys, for previewing editor edits. */

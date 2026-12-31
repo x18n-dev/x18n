@@ -856,6 +856,7 @@ export interface Project {
   }) => TranslationRun;
   readonly prompt: (_: "translate" | "review", _: LocaleCode, _?: PromptOptions) => PromptData;
   readonly explain: () => ProjectExplanation;
+  readonly typegenEnabled: boolean;
   readonly typegen: () => TypegenResult | undefined;
   readonly typegenAfter: (_: readonly EditOp[]) => TypegenResult | undefined;
   readonly writeTypegen: () => Promise<TypegenResult | undefined>;

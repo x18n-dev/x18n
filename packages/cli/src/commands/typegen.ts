@@ -14,8 +14,12 @@ interface TypegenReport {
   readonly written: boolean
 }
 
-function targetProjects(workspace: Workspace): LoadedProject[] {
+function configuredProjects(workspace: Workspace): LoadedProject[] {
   return workspace.projects.filter(loaded => loaded.project.config.typegen.enabled)
+}
+
+function activeProjects(projects: readonly LoadedProject[]): LoadedProject[] {
+  return projects.filter(loaded => loaded.project.typegenEnabled)
 }
 
 async function generate(projects: readonly LoadedProject[]): Promise<TypegenReport[]> {
@@ -53,28 +57,37 @@ function print(reports: readonly TypegenReport[], options: TypegenOptions): void
 
 export async function typegen(options: TypegenOptions): Promise<void> {
   const workspace = await openWorkspace(options)
-  const projects = targetProjects(workspace)
-  if (projects.length === 0)
+  const configured = configuredProjects(workspace)
+  if (configured.length === 0)
     throw errors.X18N0001({ issue: 'typegen is not enabled in config (set typegen: true or typegen: { output: "..." })' })
+  const projects = activeProjects(configured)
+  if (projects.length === 0)
+    return
   print(await generate(projects), options)
   if (!options.watch)
     return
 
   let timer: ReturnType<typeof setTimeout> | undefined
   let running = false
+  let pending = false
   const rerun = async (): Promise<void> => {
-    if (running)
+    if (running) {
+      pending = true
       return
+    }
     running = true
     try {
-      const reports = await generate(projects).catch((error: unknown) => {
-        process.stderr.write(`${error instanceof Error
-          ? error.message
-          : String(error)}\n`)
-        return undefined
-      })
-      if (reports?.some(report => report.written))
-        print(reports, options)
+      do {
+        pending = false
+        const reports = await generate(projects).catch((error: unknown) => {
+          process.stderr.write(`${error instanceof Error
+            ? error.message
+            : String(error)}\n`)
+          return undefined
+        })
+        if (reports?.some(report => report.written))
+          print(reports, options)
+      } while (pending)
     }
     finally {
       running = false

@@ -81,7 +81,7 @@ function targetPlugin(): Plugin {
   }
 }
 
-async function makeProject(options: { readonly typegen?: boolean | { readonly output?: string }, readonly plugins?: readonly Plugin[], readonly typescript?: boolean }) {
+async function makeProject(options: { readonly typegen?: boolean | { readonly output?: string }, readonly plugins?: readonly Plugin[], readonly typescript?: boolean, readonly tsconfig?: string }) {
   const host = createMemoryHost({
     'tsconfig.json': '{}',
     'locales/en.json': JSON.stringify({
@@ -100,6 +100,10 @@ async function makeProject(options: { readonly typegen?: boolean | { readonly ou
   })
   if (options.typescript === false)
     host.files.delete('tsconfig.json')
+  if (options.tsconfig !== undefined) {
+    host.files.delete('tsconfig.json')
+    host.files.set(options.tsconfig, '{}')
+  }
   const setup = await resolveConfig({
     host,
     config: {
@@ -180,5 +184,18 @@ describe('typegen', () => {
       typescript: false,
     })
     expect(noTs.project.typegen()).toBeUndefined()
+    expect(noTs.project.typegenEnabled).toBe(false)
+  })
+
+  it('treats tsconfig.app.json as a TypeScript project', async () => {
+    const { project } = await makeProject({
+      typegen: true,
+      plugins: [
+        targetPlugin(),
+      ],
+      tsconfig: 'tsconfig.app.json',
+    })
+    expect(project.typegenEnabled).toBe(true)
+    expect(project.typegen()?.target).toBe('test-target')
   })
 })
