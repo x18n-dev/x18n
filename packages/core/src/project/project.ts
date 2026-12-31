@@ -426,6 +426,8 @@ export function createProject(options: CreateProjectOptions): Project {
   let resolver: UsageResolver
   let watcher: { dispose: () => void } | undefined
   let usageEligible: (path: string) => boolean = () => false
+  /** Usage files the current ignore rules still expose. Rebuilt after the tree cache is dropped. */
+  let openUsagePaths: Set<string> | undefined
   // Rebuilt only when resources change, so a source edit re-indexes just its usages.
   let resourceIndex: ResourceIndex | undefined
   let usageIndex: UsageIndex | undefined
@@ -1776,7 +1778,9 @@ export function createProject(options: CreateProjectOptions): Project {
   async function usagePathOpen(path: string): Promise<boolean> {
     if (!config.usage.gitignore)
       return true
-    return (await host.glob([path], { ignore: config.usage.exclude, gitignore: true })).includes(path)
+    // `path` is a literal file name. Passing it to `glob` would treat `[id]` as a character class.
+    openUsagePaths ??= new Set(await host.glob(config.usage.include, { ignore: config.usage.exclude, gitignore: true }))
+    return openUsagePaths.has(path)
   }
 
   /** Source files the current ignore rules still allow, dropping ones that `.gitignore` now hides. */
@@ -3204,6 +3208,7 @@ export function createProject(options: CreateProjectOptions): Project {
       if (events.length === 0)
         return undefined
       host.invalidateTree?.()
+      openUsagePaths = undefined
       const prevCache = discoverReadCache
       const prevCaching = cachingDiscoverReads
       discoverReadCache = new Map()

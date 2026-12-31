@@ -304,6 +304,38 @@ describe('watched files', () => {
 })
 
 describe('document sync', () => {
+  it('keeps usages when a source path contains glob characters', async () => {
+    const text = `<template>{{ $t('hello') }} {{ $t('onlyHere') }}</template>\n`
+    const { client, uri } = await open({
+      'package.json': JSON.stringify({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'locales/en.json': `${JSON.stringify({ hello: 'Hello', onlyHere: 'Only' }, null, 2)}\n`,
+      'pages/[id].vue': text,
+    })
+    const file = uri('pages/[id].vue')
+    const before: { keys: { key: string, usages?: number }[] } = await client.sendRequest(methods.fileKeys, { uri: file })
+    expect(before.keys.map(key => key.key).sort()).toEqual(['hello', 'onlyHere'])
+    await client.sendNotification('textDocument/didOpen', {
+      textDocument: {
+        uri: file,
+        languageId: 'vue',
+        version: 1,
+        text,
+      },
+    })
+    await client.sendNotification('textDocument/didChange', {
+      textDocument: { uri: file, version: 2 },
+      contentChanges: [
+        { text: `<template>{{ $t('hello') }} {{ $t('onlyHere') }} {{ $t('hello') }}</template>\n` },
+      ],
+    })
+    await expect.poll(async () => {
+      const after: { keys: { key: string, usages?: number }[] } = await client.sendRequest(methods.fileKeys, { uri: file })
+      return after.keys.find(key => key.key === 'hello')?.usages
+    }, { timeout: 4000 }).toBe(2)
+  })
+
   it('skips a no-op didChange that repeats the current text', async () => {
     const source = `import { useI18n } from 'vue-i18n'\nconst { t } = useI18n()\nt('hello')\n`
     const { client, uri } = await open({

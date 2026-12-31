@@ -366,6 +366,28 @@ describe('loadWorkspace', () => {
     expect(await usages(false)).toEqual(['sources/app/page.ts:a'])
   })
 
+  it('keeps usages in a source path that contains glob characters', async () => {
+    await write({
+      'package.json': JSON.stringify({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'locales/en.json': `${JSON.stringify({ hello: 'Hello', onlyHere: 'Only' }, null, 2)}\n`,
+      'pages/[id].vue': `<template>{{ $t('hello') }} {{ $t('onlyHere') }}</template>\n`,
+    })
+    const [loaded] = (await loadWorkspace({ cwd: root, cache: false })).projects
+    const project = loaded!.project
+    expect(project.usages({ path: 'pages/[id].vue' }).map(item => item.usage.key).sort()).toEqual(['hello', 'onlyHere'])
+    await writeFile(join(root, 'pages/[id].vue'), `<template>{{ $t('hello') }} {{ $t('onlyHere') }} {{ $t('hello') }}</template>\n`)
+    await project.update([
+      { type: 'change', path: 'pages/[id].vue' },
+    ])
+    expect(project.usages({ path: 'pages/[id].vue' }).map(item => item.usage.key).sort()).toEqual([
+      'hello',
+      'hello',
+      'onlyHere',
+    ])
+  })
+
   it('loads each config below a root without one as its own project', async () => {
     await write({
       'apps/web/x18n.config.json': '{ "sourceLocale": "de" }',
