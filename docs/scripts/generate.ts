@@ -794,7 +794,7 @@ With \`lsp-mode\`, register x18n as an add-on server so that it runs next to the
 
 ## Standard features
 
-The server treats keys as symbols. It supports go to definition, go to implementation, references, rename (with prepare), hover, inlay hints, completion of keys and message params, signature help inside a params object, code actions (quick fixes, extraction and inline), document symbols, workspace symbols, code lenses and diagnostics. The server publishes diagnostics from the same checks as \`x18n check\` when they have a file location.
+The server treats keys as symbols. It supports go to definition, go to implementation, references, rename (with prepare), hover, inlay hints, completion of keys and message params, signature help anywhere inside a translate call, code actions (quick fixes, extraction and inline), document symbols, workspace symbols, code lenses and diagnostics. The server publishes diagnostics from the same checks as \`x18n check\` when they have a file location.
 
 ### Code actions
 
