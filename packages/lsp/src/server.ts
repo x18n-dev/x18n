@@ -14,6 +14,7 @@ import type {
   InlayHint,
   Location,
   Range,
+  SignatureHelp,
   SymbolInformation,
   TextDocumentPositionParams,
   WorkspaceEdit,
@@ -110,6 +111,71 @@ function propertyKey(name: string): string {
   return /^[A-Z_$][\w$]*$/i.test(name)
     ? name
     : JSON.stringify(name)
+}
+
+function callCallee(text: string, usage: Usage): string | undefined {
+  if (usage.expression) {
+    const before = text.slice(usage.expression.start, usage.range.start)
+    const open = before.lastIndexOf('(')
+    return open > 0
+      ? before.slice(0, open).trim()
+      : undefined
+  }
+  const before = text.slice(Math.max(0, usage.range.start - 200), usage.range.start)
+  return /<([A-Z][\w.-]*)\b[^<>]*$/i.exec(before)?.[1]
+}
+
+function activeParamIndex(text: string, range: TextRange, offset: number, params: readonly { readonly name: string }[]): number | undefined {
+  if (params.length === 0)
+    return undefined
+  const inside = text.slice(range.start + 1, offset)
+  const segments: string[] = []
+  let current = ''
+  let depth = 0
+  let quote: string | undefined
+  for (let i = 0; i < inside.length; i++) {
+    const char = inside[i]!
+    if (quote !== undefined) {
+      current += char
+      if (char === '\\' && i + 1 < inside.length)
+        current += inside[++i]
+      else if (char === quote)
+        quote = undefined
+      continue
+    }
+    if (char === '\'' || char === '"' || char === '`') {
+      quote = char
+      current += char
+    }
+    else if (char === '{' || char === '[' || char === '(') {
+      depth++
+      current += char
+    }
+    else if (char === '}' || char === ']' || char === ')') {
+      depth--
+      current += char
+    }
+    else if (char === ',' && depth === 0) {
+      segments.push(current)
+      current = ''
+    }
+    else {
+      current += char
+    }
+  }
+  segments.push(current)
+  const segment = segments.at(-1) ?? ''
+  const match = /^\s*(?:['"]([^'"]+)['"]|([A-Z_$][\w$]*))/i.exec(segment)
+  const name = match?.[1] ?? match?.[2]
+  if (name !== undefined) {
+    const found = params.findIndex(param => param.name === name)
+    if (found >= 0)
+      return found
+  }
+  const index = segments.length - 1
+  return index < params.length
+    ? index
+    : params.length - 1
 }
 
 function display(value: unknown): string | undefined {
@@ -521,6 +587,10 @@ class Server {
         completionProvider: {
           triggerCharacters: ['.', '\'', '"', '`', ':'],
           resolveProvider: true,
+        },
+        signatureHelpProvider: {
+          triggerCharacters: ['(', ',', '{'],
+          retriggerCharacters: [',', ':'],
         },
         codeActionProvider: {
           codeActionKinds: [CodeActionKind.QuickFix, CodeActionKind.RefactorExtract, CodeActionKind.RefactorInline],
@@ -1047,6 +1117,58 @@ class Server {
         },
       }
     })
+  }
+
+  async signatureHelp(params: TextDocumentPositionParams): Promise<SignatureHelp | null> {
+    await this.ready
+    await this.flush(params.textDocument.uri)
+    const at = this.at(params)
+    if (!at)
+      return null
+    const { entry, path } = at
+    const found = findParamsUsage(entry.project, path, at.offset)
+    if (!found)
+      return null
+    const { usage, range } = found
+    if (usage.key === undefined || usage.dynamic !== false)
+      return null
+    const file = usage.layer === 'file'
+      ? usage.file
+      : undefined
+    const message = entry.project.lookup(usage.key, entry.project.sourceLocale, file)
+    if (typeof message?.value !== 'string')
+      return null
+    const messageParams = entry.project.messageParams(usage.key, entry.project.sourceLocale, file)
+    const text = this.text(entry, path)
+    const parameters = messageParams.map(param => ({
+      label: `${propertyKey(param.name)}: ${param.type}`,
+    }))
+    const list = parameters.map(param => param.label).join(', ')
+    const key = JSON.stringify(usage.raw || usage.key)
+    const callee = callCallee(text, usage)
+    const label = callee !== undefined
+      ? `${callee}(${key}${messageParams.length > 0
+        ? `, { ${list} }`
+        : ''})`
+      : messageParams.length > 0
+        ? `${key}: { ${list} }`
+        : key
+    const active = activeParamIndex(text, range, at.offset, messageParams)
+    return {
+      signatures: [
+        {
+          label,
+          parameters,
+          ...active === undefined
+            ? {}
+            : { activeParameter: active },
+        },
+      ],
+      activeSignature: 0,
+      ...active === undefined
+        ? {}
+        : { activeParameter: active },
+    }
   }
 
   /**
@@ -1837,6 +1959,7 @@ export function setupServer(connection: Connection, options: ServerOptions = {})
   connection.languages.inlayHint.on(params => server.inlayHints(params))
   connection.onCompletion(params => server.completion(params))
   connection.onCompletionResolve(item => server.resolveCompletionItem(item))
+  connection.onSignatureHelp(params => server.signatureHelp(params))
   connection.onCodeAction(params => server.codeActions(params))
   connection.onDocumentSymbol(params => server.documentSymbols(params))
   connection.onWorkspaceSymbol(params => server.workspaceSymbols(params))

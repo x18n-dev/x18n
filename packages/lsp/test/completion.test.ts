@@ -208,3 +208,68 @@ describe('params completion', () => {
     ])
   })
 })
+
+describe('signature help', () => {
+  it('shows the message params and the active one inside the params object', async () => {
+    const text = [
+      '<template>',
+      '  <p>{{ $t(\'greet\', { name: \'Ada\', count: 2 }) }}</p>',
+      '</template>',
+      '',
+    ].join('\n')
+    const { client, uri } = await open({
+      'package.json': packageJson({ 'vue-i18n': '*' }),
+      'src/locales/en.json': JSON.stringify({
+        greet: 'Hello {name} and {count}',
+      }),
+      'src/App.vue': text,
+    })
+    const lines = createLineIndex(text)
+    const atName = await client.sendRequest('textDocument/signatureHelp', {
+      textDocument: {
+        uri: uri('src/App.vue'),
+      },
+      position: lines.position(text.indexOf('name: ') + 'name: '.length),
+    }) as { signatures: { label: string, parameters?: { label: string }[], activeParameter?: number }[], activeParameter?: number } | null
+    expect(atName?.signatures[0]?.label).toBe('$t("greet", { name: string | number, count: string | number })')
+    expect(atName?.signatures[0]?.parameters?.map(p => p.label)).toEqual(['name: string | number', 'count: string | number'])
+    expect(atName?.signatures[0]?.activeParameter).toBe(0)
+    expect(atName?.activeParameter).toBe(0)
+    const atCount = await client.sendRequest('textDocument/signatureHelp', {
+      textDocument: {
+        uri: uri('src/App.vue'),
+      },
+      position: lines.position(text.indexOf('count: ') + 'count: '.length),
+    }) as { signatures: { activeParameter?: number }[], activeParameter?: number } | null
+    expect(atCount?.signatures[0]?.activeParameter).toBe(1)
+    expect(atCount?.activeParameter).toBe(1)
+    const keyPosition = await client.sendRequest('textDocument/signatureHelp', {
+      textDocument: {
+        uri: uri('src/App.vue'),
+      },
+      position: lines.position(text.indexOf('greet') + 1),
+    })
+    expect(keyPosition).toBeNull()
+  })
+
+  it('shows the params of a JSX element', async () => {
+    const text = `const a = <FormattedMessage id="app.hello" values={{ name: 'Ada' }} />\n`
+    const { client, uri } = await open({
+      'package.json': packageJson({ 'react-intl': '*' }),
+      'lang/en.json': JSON.stringify({
+        'app.hello': 'Hello {name} {n, number}',
+      }),
+      'src/App.tsx': text,
+    })
+    const lines = createLineIndex(text)
+    const result = await client.sendRequest('textDocument/signatureHelp', {
+      textDocument: {
+        uri: uri('src/App.tsx'),
+      },
+      position: lines.position(text.indexOf('name: ') + 'name: '.length),
+    }) as { signatures: { label: string, parameters?: { label: string }[], activeParameter?: number }[] } | null
+    expect(result?.signatures[0]?.label).toBe('FormattedMessage("app.hello", { name: string | number, n: number })')
+    expect(result?.signatures[0]?.parameters?.map(p => p.label)).toEqual(['name: string | number', 'n: number'])
+    expect(result?.signatures[0]?.activeParameter).toBe(0)
+  })
+})
