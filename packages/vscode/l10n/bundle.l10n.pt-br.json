@@ -57,6 +57,7 @@
   "x18n.displayLocale setting, else the source locale ({0})": "configuração x18n.displayLocale ou, se vazia, o idioma de origem ({0})",
   "x18n: migrated {0} from i18n-ally.": "x18n: {0} foi migrado do i18n-ally.",
   "x18n: no folder with i18n-ally settings and without an x18n config.": "x18n: nenhuma pasta com configurações do i18n-ally e sem configuração do x18n.",
+  "x18n: could not extract the selected string.": "x18n: não foi possível extrair a string selecionada.",
   "x18n: no hard string to extract here.": "x18n: não há string fixa para extrair aqui.",
   "x18n: no hard strings in this file.": "x18n: não há strings fixas neste arquivo.",
   "x18n: no key under the cursor.": "x18n: nenhuma chave sob o cursor.",

@@ -57,6 +57,7 @@
   "x18n.displayLocale setting, else the source locale ({0})": "x18n.displayLocale 設定，未設定時為來源語系 ({0})",
   "x18n: migrated {0} from i18n-ally.": "x18n: 已將 {0} 從 i18n-ally 移轉。",
   "x18n: no folder with i18n-ally settings and without an x18n config.": "x18n: 沒有含 i18n-ally 設定且沒有 x18n 設定檔的資料夾。",
+  "x18n: could not extract the selected string.": "x18n: 無法擷取所選字串。",
   "x18n: no hard string to extract here.": "x18n: 此處沒有可擷取的寫死字串。",
   "x18n: no hard strings in this file.": "x18n: 此檔案中沒有寫死的字串。",
   "x18n: no key under the cursor.": "x18n: 游標下沒有鍵。",

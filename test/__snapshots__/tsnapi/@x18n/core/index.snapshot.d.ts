@@ -380,12 +380,14 @@ export interface Host {
   readonly writeFile: (_: string, _: string) => Promise<void>;
   readonly deleteFile: (_: string) => Promise<void>;
   readonly glob: (_: readonly string[], _?: GlobOptions) => Promise<string[]>;
+  readonly isIgnored?: ((_: string) => Promise<boolean>) | undefined;
   readonly watch?: ((_: readonly string[], _: (_: readonly FileEvent[]) => void) => Disposable) | undefined;
   readonly cache?: CacheStore | undefined;
   readonly logger?: Logger | undefined;
   readonly identity?: (() => Promise<ReviewAuthor | undefined>) | undefined;
   readonly executeModule?: ((_: string) => Promise<unknown>) | undefined;
   readonly env?: ((_: string) => string | undefined) | undefined;
+  readonly invalidateTree?: (() => void) | undefined;
 }
 export interface ItemPlaceholder {
   readonly token: string;

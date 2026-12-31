@@ -78,6 +78,12 @@ const reviewTypes: readonly ReviewType[] = [
   'suggestion',
 ]
 
+interface ExtractActionData {
+  readonly x18n: 'extract'
+  readonly uri: string
+  readonly items: readonly Pick<ExtractCandidate, 'path' | 'range' | 'original' | 'key' | 'value' | 'replacement' | 'imports'>[]
+}
+
 const severities: Record<X18nDiagnostic['severity'], DiagnosticSeverity> = {
   error: DiagnosticSeverity.Error,
   warning: DiagnosticSeverity.Warning,
@@ -563,7 +569,10 @@ class Server {
   /** Workspace folders whose projects could not be loaded. */
   readonly failures: { readonly folder: string, readonly error: ErrorInfo }[] = []
   readonly published = new Map<string, Set<string>>()
+  readonly publishedKeys = new Map<string, Map<string, string>>()
   readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
+  watchedTimer: ReturnType<typeof setTimeout> | undefined
+  pendingWatched: { uri: string, type: number }[] = []
   /** Rescans not started yet, and those running, by document. */
   readonly scheduled = new Map<string, () => Promise<void>>()
   readonly running = new Map<string, Promise<void>>()
@@ -578,6 +587,8 @@ class Server {
   ready: Promise<void> = Promise.resolve()
   folders: string[] = []
   watchRegistration = false
+  /** True when the client can resolve a code action `edit`. Otherwise extract actions carry the edit immediately. */
+  resolveExtractEdit = false
 
   constructor(readonly connection: Connection, readonly options: ServerOptions) {}
 
@@ -699,6 +710,7 @@ class Server {
       folders.push(fileURLToPath(params.rootUri))
     this.folders = folders
     this.watchRegistration = params.capabilities.workspace?.didChangeWatchedFiles?.dynamicRegistration === true
+    this.resolveExtractEdit = params.capabilities.textDocument?.codeAction?.resolveSupport?.properties.includes('edit') === true
     const options = params.initializationOptions as Record<string, unknown> | undefined // free-form client data; read field by field
     // `loadFolders` names the folders to load. Absent loads every folder. An empty list loads none.
     // A path that is not a workspace folder is dropped, so the option cannot widen the workspace.
@@ -742,6 +754,7 @@ class Server {
         },
         codeActionProvider: {
           codeActionKinds: [CodeActionKind.QuickFix, CodeActionKind.RefactorExtract, CodeActionKind.RefactorInline],
+          resolveProvider: true,
         },
         documentSymbolProvider: true,
         workspaceSymbolProvider: true,
@@ -794,15 +807,57 @@ class Server {
   async changed(uri: string, text: string | undefined): Promise<void> {
     await this.ready
     const found = this.locate(uri)
-    if (!found)
+    if (!found) {
       return
-    if (text === undefined)
+    }
+    if (text === undefined) {
       found.entry.overlay.clearOverlay(found.path)
-    else
+    }
+    else {
+      const unchanged = found.entry.project.text(found.path) === text
       found.entry.overlay.setOverlay(found.path, text)
+      if (unchanged) {
+        return
+      }
+    }
     await found.entry.project.update([
       { type: 'change', path: found.path },
     ])
+  }
+
+  queueWatched(changes: readonly { uri: string, type: number }[]): void {
+    this.pendingWatched.push(...changes)
+    clearTimeout(this.watchedTimer)
+    this.watchedTimer = setTimeout(() => {
+      const pending = this.pendingWatched
+      this.pendingWatched = []
+      void this.watched(pending)
+    }, 50)
+  }
+
+  watchedRelevant(entry: ServerProject, path: string): boolean {
+    if (entry.project.owns(path))
+      return true
+    const base = path.slice(path.lastIndexOf('/') + 1)
+    if (base === 'package.json' || base === '.gitignore' || base.startsWith('x18n.config.'))
+      return true
+    const slash = path.lastIndexOf('/')
+    const dot = path.lastIndexOf('.')
+    if (dot <= slash)
+      return false
+    const ext = path.slice(dot + 1).toLowerCase()
+    const explained = entry.project.explain()
+    if (explained.formats.some(format => format.extensions.includes(ext)))
+      return true
+    if (explained.scanners.some(scanner => scanner.extensions.includes(ext)))
+      return true
+    if (Object.keys(entry.project.config.formats).some(key => key.replace(/^\./, '').toLowerCase() === ext))
+      return true
+    if (entry.project.config.usage.regex.some(spec => spec.extensions.includes(ext)))
+      return true
+    if (entry.project.resources.some(resource => resource.path.toLowerCase().endsWith(`.${ext}`)))
+      return true
+    return /^(?:[cm]?[jt]sx?|vue|svelte|astro|html|jsonc?|ya?ml|mdx?)$/i.test(ext)
   }
 
   async watched(changes: readonly { uri: string, type: number }[]): Promise<void> {
@@ -812,6 +867,10 @@ class Server {
       const found = this.locate(change.uri)
       if (!found || found.path.startsWith('node_modules/') || found.path.includes('/node_modules/') || this.documents.get(change.uri))
         continue
+      if (!this.watchedRelevant(found.entry, found.path))
+        continue
+      if (change.type !== FileChangeType.Changed || found.path === '.gitignore' || found.path.endsWith('/.gitignore'))
+        found.entry.overlay.invalidateTree?.()
       const list = byProject.get(found.entry) ?? []
       byProject.set(found.entry, list)
       list.push({
@@ -825,6 +884,22 @@ class Server {
     }
     for (const [entry, events] of byProject)
       await entry.project.update(events)
+  }
+
+  diagnosticFingerprint(diagnostics: readonly Diagnostic[]): string {
+    return JSON.stringify(diagnostics.map(diagnostic => [
+      diagnostic.range.start.line,
+      diagnostic.range.start.character,
+      diagnostic.range.end.line,
+      diagnostic.range.end.character,
+      diagnostic.severity,
+      diagnostic.code,
+      diagnostic.source,
+      diagnostic.message,
+      diagnostic.tags,
+      diagnostic.relatedInformation,
+      diagnostic.data,
+    ]))
   }
 
   publishDiagnostics(): void {
@@ -846,13 +921,20 @@ class Server {
         })
       }
       const previous = this.published.get(entry.root) ?? new Set()
+      const previousKeys = this.publishedKeys.get(entry.root) ?? new Map()
+      const nextKeys = new Map<string, string>()
       for (const uri of previous) {
         if (!byFile.has(uri))
           void this.connection.sendDiagnostics({ uri, diagnostics: [] })
       }
-      for (const [uri, diagnostics] of byFile)
-        void this.connection.sendDiagnostics({ uri, diagnostics })
+      for (const [uri, diagnostics] of byFile) {
+        const fingerprint = this.diagnosticFingerprint(diagnostics)
+        nextKeys.set(uri, fingerprint)
+        if (previousKeys.get(uri) !== fingerprint)
+          void this.connection.sendDiagnostics({ uri, diagnostics })
+      }
       this.published.set(entry.root, new Set(byFile.keys()))
+      this.publishedKeys.set(entry.root, nextKeys)
     }
   }
 
@@ -1453,9 +1535,22 @@ class Server {
     const candidates = findCandidates(project, {
       files: [path],
     })
-    const inRange = candidates.filter(c => c.range.start <= end && c.range.end >= start)
+    const inRange = candidates.filter(c => c.path === path && c.range.start <= end && c.range.end >= start)
     const actions: CodeAction[] = []
-    const edit = (list: readonly ExtractCandidate[]): WorkspaceEdit | undefined => {
+    const extractData = (list: readonly ExtractCandidate[]): ExtractActionData => ({
+      x18n: 'extract',
+      uri: this.uriOf(entry, path),
+      items: list.map(candidate => ({
+        path: candidate.path,
+        range: candidate.range,
+        original: candidate.original,
+        key: candidate.key,
+        value: candidate.value,
+        replacement: candidate.replacement,
+        imports: candidate.imports,
+      })),
+    })
+    const extractEdit = (list: readonly ExtractCandidate[]): WorkspaceEdit | undefined => {
       try {
         return this.workspaceEdit(entry, project.plan([
           {
@@ -1471,9 +1566,18 @@ class Server {
     const text = this.text(entry, path)
     const index = createLineIndex(text)
     for (const candidate of inRange) {
-      const extracted = edit([candidate])
-      if (extracted)
-        actions.push({ title: `Extract "${truncate(candidate.text, 30)}" to ${candidate.key}`, kind: CodeActionKind.RefactorExtract, edit: extracted })
+      const data = extractData([candidate])
+      const extracted = extractEdit([candidate])
+      if (extracted) {
+        const action: CodeAction = {
+          title: `Extract "${truncate(candidate.text, 30)}" to ${candidate.key}`,
+          kind: CodeActionKind.RefactorExtract,
+          data,
+        }
+        if (!this.resolveExtractEdit)
+          action.edit = extracted
+        actions.push(action)
+      }
       const line = index.position(candidate.range.start).line
       const indent = /^\s*/.exec(index.line(line))?.[0] ?? ''
       const markup = /-(?:text|attribute)$/.test(candidate.kind) && !candidate.kind.startsWith('js')
@@ -1497,11 +1601,70 @@ class Server {
       })
     }
     if (inRange.length > 0 && candidates.length > 1) {
-      const all = edit(candidates)
-      if (all)
-        actions.push({ title: `Extract all ${candidates.length} hard strings in this file`, kind: CodeActionKind.RefactorExtract, edit: all })
+      const data = extractData(candidates)
+      const all = extractEdit(candidates)
+      if (all) {
+        const action: CodeAction = {
+          title: `Extract all ${candidates.length} hard strings in this file`,
+          kind: CodeActionKind.RefactorExtract,
+          data,
+        }
+        if (!this.resolveExtractEdit)
+          action.edit = all
+        actions.push(action)
+      }
     }
     return actions
+  }
+
+  currentExtractItems(project: Project, items: ExtractActionData['items']): ExtractCandidate[] | undefined {
+    const paths = [
+      ...new Set(items.map(item => item.path)),
+    ]
+    const current = findCandidates(project, { files: paths })
+    const matched: ExtractCandidate[] = []
+    for (const item of items) {
+      const found = current.find(candidate =>
+        candidate.path === item.path
+        && candidate.range.start === item.range.start
+        && candidate.range.end === item.range.end
+        && candidate.original === item.original
+        && candidate.key === item.key
+        && candidate.value === item.value
+        && candidate.replacement === item.replacement
+        && JSON.stringify(candidate.imports) === JSON.stringify(item.imports),
+      )
+      if (!found)
+        return undefined
+      matched.push(found)
+    }
+    return matched
+  }
+
+  async resolveCodeAction(action: CodeAction): Promise<CodeAction> {
+    await this.ready
+    const data = action.data as ExtractActionData | undefined
+    if (data?.x18n !== 'extract')
+      return action
+    const found = this.locate(data.uri)
+    if (!found)
+      return action
+    await this.flush(data.uri)
+    const items = this.currentExtractItems(found.entry.project, data.items)
+    if (!items)
+      return action
+    try {
+      const edit = this.workspaceEdit(found.entry, found.entry.project.plan([
+        {
+          type: 'extract',
+          items: extractItems(found.entry.project, items),
+        },
+      ]))
+      return { ...action, edit }
+    }
+    catch {
+      return action
+    }
   }
 
   async documentSymbols(params: { textDocument: { uri: string } }): Promise<DocumentSymbol[]> {
@@ -1744,7 +1907,7 @@ class Server {
     const { entry, path } = found
     const candidates = findCandidates(entry.project, {
       files: [path],
-    })
+    }).filter(candidate => candidate.path === path)
     if (candidates.length === 0)
       return null
     const edit = this.workspaceEdit(entry, this.plan(entry.project, [
@@ -2086,7 +2249,7 @@ export function setupServer(connection: Connection, options: ServerOptions = {})
   connection.onInitialized(() => void server.initialized())
   server.documents.onDidChangeContent(({ document }) => server.schedule(document.uri, () => server.changed(document.uri, document.getText())))
   server.documents.onDidClose(({ document }) => server.schedule(document.uri, () => server.changed(document.uri, undefined)))
-  connection.onDidChangeWatchedFiles(params => void server.watched(params.changes))
+  connection.onDidChangeWatchedFiles(params => server.queueWatched(params.changes))
   connection.onDefinition(params => server.definition(params))
   connection.onImplementation(params => server.implementation(params))
   connection.onReferences(params => server.references(params))
@@ -2098,6 +2261,7 @@ export function setupServer(connection: Connection, options: ServerOptions = {})
   connection.onCompletionResolve(item => server.resolveCompletionItem(item))
   connection.onSignatureHelp(params => server.signatureHelp(params))
   connection.onCodeAction(params => server.codeActions(params))
+  connection.onCodeActionResolve(action => server.resolveCodeAction(action))
   connection.onDocumentSymbol(params => server.documentSymbols(params))
   connection.onWorkspaceSymbol(params => server.workspaceSymbols(params))
   connection.onCodeLens(params => server.codeLenses(params))

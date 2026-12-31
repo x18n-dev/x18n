@@ -117,6 +117,10 @@ function mergeMessageTable(target: MessageTable, source: MessageTable): void {
   target.needsExtraParents ||= source.needsExtraParents
 }
 
+function isGitignorePath(path: string): boolean {
+  return path === '.gitignore' || path.endsWith('/.gitignore')
+}
+
 function finishMessageTable(table: MessageTable, keySeparator: KeySeparator, hasDerived: boolean, basesOf: (key: KeyString) => readonly KeyString[]): void {
   if (table.needsExtraParents) {
     for (const { namespace, path } of table.keyPaths.values()) {
@@ -194,6 +198,119 @@ interface ResourceIndex {
   hostBindings?: ReadonlyMap<string, HostBindingInfo> | undefined
   /** For each key, the file-layer resources that hold it, one entry per resource. */
   readonly fileLayersByKey: ReadonlyMap<KeyString, readonly FileLayer[]>
+  /** Nodes grouped by key, so `locations(key)` does not flatten every resource node. */
+  readonly nodesByKey: ReadonlyMap<KeyString, readonly ResourceNode[]>
+}
+
+function indexNodesByKey(nodes: ReadonlyMap<string, readonly ResourceNode[]>): Map<KeyString, ResourceNode[]> {
+  const byKey = new Map<KeyString, ResourceNode[]>()
+  for (const list of nodes.values()) {
+    for (const node of list) {
+      const existing = byKey.get(node.key)
+      if (existing)
+        existing.push(node)
+      else
+        byKey.set(node.key, [node])
+    }
+  }
+  return byKey
+}
+
+function sameResourceNode(a: ResourceNode, b: ResourceNode): boolean {
+  return a.key === b.key
+    && a.leaf === b.leaf
+    && a.locale === b.locale
+    && a.path === b.path
+    && a.range.key.start === b.range.key.start
+    && a.range.key.end === b.range.key.end
+    && a.range.value.start === b.range.value.start
+    && a.range.value.end === b.range.value.end
+}
+
+function sameNodeList(a: readonly ResourceNode[] | undefined, b: readonly ResourceNode[] | undefined): boolean {
+  if (a === b)
+    return true
+  if (!a || !b || a.length !== b.length)
+    return false
+  return a.every((node, i) => sameResourceNode(node, b[i]!))
+}
+
+function nodesByKeyForPath(nodes: readonly ResourceNode[] | undefined): Map<KeyString, ResourceNode[]> {
+  const byKey = new Map<KeyString, ResourceNode[]>()
+  for (const node of nodes ?? []) {
+    const list = byKey.get(node.key)
+    if (list)
+      list.push(node)
+    else
+      byKey.set(node.key, [node])
+  }
+  return byKey
+}
+
+function replacePathNodes(
+  existing: readonly ResourceNode[],
+  path: string,
+  replacement: readonly ResourceNode[],
+): readonly ResourceNode[] | undefined {
+  const indexes: number[] = []
+  for (const [i, node] of existing.entries()) {
+    if (node.path === path)
+      indexes.push(i)
+  }
+  if (indexes.length === replacement.length) {
+    if (replacement.length === 0)
+      return existing
+    const list = [...existing]
+    for (const [i, node] of replacement.entries())
+      list[indexes[i]!] = node
+    return list
+  }
+  const list = existing.filter(node => node.path !== path)
+  list.push(...replacement)
+  return list.length > 0
+    ? list
+    : undefined
+}
+
+function patchNodesForPath(
+  byKey: Map<KeyString, readonly ResourceNode[]>,
+  path: string,
+  before: readonly ResourceNode[] | undefined,
+  after: readonly ResourceNode[] | undefined,
+): void {
+  const beforeByKey = nodesByKeyForPath(before)
+  const afterByKey = nodesByKeyForPath(after)
+  for (const key of new Set([
+    ...beforeByKey.keys(),
+    ...afterByKey.keys(),
+  ])) {
+    if (sameNodeList(beforeByKey.get(key), afterByKey.get(key)))
+      continue
+    const next = replacePathNodes(byKey.get(key) ?? [], path, afterByKey.get(key) ?? [])
+    if (next)
+      byKey.set(key, next)
+    else
+      byKey.delete(key)
+  }
+}
+
+/** Updates the key index for changed resource paths without walking every resource node. */
+function patchNodesByKey(
+  previousByKey: ReadonlyMap<KeyString, readonly ResourceNode[]>,
+  previousNodes: ReadonlyMap<string, readonly ResourceNode[]>,
+  nextNodes: ReadonlyMap<string, readonly ResourceNode[]>,
+  changedPaths: Iterable<string>,
+): ReadonlyMap<KeyString, readonly ResourceNode[]> {
+  let patched: Map<KeyString, readonly ResourceNode[]> | undefined
+  for (const path of changedPaths) {
+    const before = previousNodes.get(path)
+    const after = nextNodes.get(path)
+    if (sameNodeList(before, after))
+      continue
+    const target = patched ??= new Map(previousByKey)
+    patchNodesForPath(target, path, before, after)
+  }
+  return patched ?? previousByKey
 }
 
 interface UsageIndex {
@@ -407,6 +524,8 @@ export function createProject(options: CreateProjectOptions): Project {
   let resolver: UsageResolver
   let watcher: { dispose: () => void } | undefined
   let usageEligible: (path: string) => boolean = () => false
+  /** Fallback membership set for hosts that cannot answer `isIgnored`. Rebuilt after ignore rules change. */
+  let openUsagePaths: Set<string> | undefined
   // Rebuilt only when resources change, so a source edit re-indexes just its usages.
   let resourceIndex: ResourceIndex | undefined
   let usageIndex: UsageIndex | undefined
@@ -1111,10 +1230,12 @@ export function createProject(options: CreateProjectOptions): Project {
               : item))
       }
     }
+    const nodes = patchGlobalNodes(previous.nodes, changedPaths, diffs, next, joiner, hasTransforms)
     return {
       index: {
         ...previous,
-        nodes: patchGlobalNodes(previous.nodes, changedPaths, diffs, next, joiner, hasTransforms),
+        nodes,
+        nodesByKey: patchNodesByKey(previous.nodesByKey, previous.nodes, nodes, changedPaths),
       },
       dirtyKeys,
       changedPaths,
@@ -1160,6 +1281,7 @@ export function createProject(options: CreateProjectOptions): Project {
       else
         nodes.delete(host)
     }
+    const nodesByKey = patchNodesByKey(previous.nodesByKey, previous.nodes, nodes, hosts)
     if (keySetUnchanged && dirtyKeys) {
       return {
         index: {
@@ -1167,6 +1289,7 @@ export function createProject(options: CreateProjectOptions): Project {
           files,
           nodes,
           fileLayersByKey: previous.fileLayersByKey,
+          nodesByKey,
         },
         dirtyKeys,
         keySetUnchanged: true,
@@ -1198,13 +1321,14 @@ export function createProject(options: CreateProjectOptions): Project {
         files,
         nodes,
         fileLayersByKey: patchBlockLayers(previous.fileLayersByKey, allTouchedKeys, newKeys, newStates, changedIds, next, state => keysOfResource(state, joiner, hasTransforms)),
+        nodesByKey,
       },
       dirtyKeys: allTouchedKeys,
       keySetUnchanged: false,
     }
   }
 
-  type ResourceChangeKind = 'none' | 'block' | 'global' | 'full'
+  type ResourceChangeKind = 'none' | 'block' | 'global' | 'global-keys' | 'full'
 
   /** Classifies a resource update so local block edits and value-only global locale edits can patch incrementally. */
   function classifyResourceChange(next: ReadonlyMap<string, ResourceState>, reread: ReadonlySet<string> | 'all'): { readonly kind: ResourceChangeKind, readonly changedOld: ResourceState[], readonly changedNew: ResourceState[] } {
@@ -1344,6 +1468,105 @@ export function createProject(options: CreateProjectOptions): Project {
     markChangedResourcePaths('all')
   }
 
+  /** True when every changed resource is an existing global file that still parsed, so the usage index can stay. */
+  function canKeepUsageOnGlobalKeySetChange(
+    changedOld: readonly ResourceState[],
+    next: ReadonlyMap<string, ResourceState>,
+  ): boolean {
+    if (changedOld.length === 0)
+      return false
+    for (const before of changedOld) {
+      const after = next.get(before.resource.id)
+      if (!after || before.error || after.error)
+        return false
+      if (before.resource.layer !== 'global' || after.resource.layer !== 'global')
+        return false
+      if (before.resource.path !== after.resource.path)
+        return false
+    }
+    return true
+  }
+
+  function collectResourceKeys(states: readonly ResourceState[], into: Set<KeyString>): void {
+    const joiner = keyJoiner(config.keySeparator)
+    const hasTransforms = transforms.length > 0
+    for (const state of states) {
+      for (const key of keysOfResource(state, joiner, hasTransforms))
+        into.add(key)
+    }
+  }
+
+  function refreshUndefinedAndSubtree(ui: UsageIndex): void {
+    const r = resIdx()
+    ui.undefinedByFile.clear()
+    ui.subtreeCount.clear()
+    for (const [path, list] of ui.usagesByFile) {
+      let fileUndefined: Usage[] | undefined
+      for (const usage of list) {
+        if (usage.dynamic === 'unknown' || usage.key === undefined)
+          continue
+        if (usage.dynamic === 'prefix')
+          continue
+        if (usage.subtree || r.global.arrays.has(usage.key))
+          incrementCount(ui.subtreeCount, usage.key)
+        if (!isKeyDefined(r, usage)) {
+          fileUndefined ??= []
+          fileUndefined.push(usage)
+        }
+      }
+      if (fileUndefined)
+        ui.undefinedByFile.set(path, fileUndefined)
+    }
+    ui.undefinedVersion++
+    ui.subtreeVersion++
+    ui.structuralUsageChange = true
+    ui.cachedUndefinedUsages = undefined
+  }
+
+  /**
+   * Rebuilds the resource index after a global key-set or structure change, and keeps the usage index.
+   * Key-dependent files are re-resolved; undefined and subtree maps are refreshed from the kept usages.
+   */
+  function refreshUsageAfterGlobalKeySetChange(
+    changedOld: readonly ResourceState[],
+    changedNew: readonly ResourceState[],
+  ): Set<KeyString> {
+    const dirtyKeys = new Set<KeyString>()
+    collectResourceKeys(changedOld, dirtyKeys)
+    collectResourceKeys(changedNew, dirtyKeys)
+    resourceIndex = buildResourceIndex()
+    const ui = usageIndex
+    const reResolved: string[] = []
+    for (const [path, state] of files) {
+      if (!usageKeyDependents.has(state))
+        continue
+      resolved.delete(state)
+      reResolved.push(path)
+      if (!ui)
+        continue
+      addUsageKeys(dirtyKeys, removeFileFromUsageIndex(ui, path))
+      addUsageKeys(dirtyKeys, addFileToUsageIndex(ui, path, state, true))
+    }
+    if (reResolved.length > 0)
+      invalidateReach(reResolved)
+    if (ui) {
+      refreshUndefinedAndSubtree(ui)
+      for (const key of dirtyKeys)
+        ui.dirtyUsageKeys.add(key)
+    }
+    markDirtyResourceKeys(dirtyKeys)
+    markChangedResourcePaths([
+      ...new Set([
+        ...changedOld.map(state => state.resource.path),
+        ...changedNew.map(state => state.resource.path),
+      ]),
+    ])
+    if (reResolved.length > 0)
+      markDirtyUsageFiles(reResolved)
+    usageRevision++
+    return dirtyKeys
+  }
+
   function resetUsageAfterFullResourceChange(): void {
     resolver = createUsageResolver(config, namespaced, normalizers)
     resolved = new WeakMap()
@@ -1370,6 +1593,10 @@ export function createProject(options: CreateProjectOptions): Project {
         markDirtyResourceKeys(patched.dirtyKeys)
         markChangedResourcePaths(patched.changedPaths)
         return { kind: 'global', keySetChanged: false }
+      }
+      if (canKeepUsageOnGlobalKeySetChange(changedOld, next) && changedOld.length === changedNew.length) {
+        refreshUsageAfterGlobalKeySetChange(changedOld, changedNew)
+        return { kind: 'global-keys', keySetChanged: true }
       }
     }
     if (initialKind === 'block' && priorIndex !== undefined) {
@@ -1637,6 +1864,64 @@ export function createProject(options: CreateProjectOptions): Project {
     }
   }
 
+  async function rescanAfterIgnoreChange(paths: ReadonlySet<string>, deletedPaths: string[], scannedPaths: string[]): Promise<void> {
+    if (![...paths].some(isGitignorePath))
+      return
+    // Re-list once, then only drop files the new rules hide and scan files the new rules reveal.
+    const eligible = new Set((await host.glob(config.usage.include, { ignore: config.usage.exclude, gitignore: config.usage.gitignore }))
+      .filter(path => registry.scannersFor(path).length > 0))
+    for (const path of [
+      ...files.keys(),
+    ]) {
+      if (!eligible.has(path) && deleteFileState(path))
+        deletedPaths.push(path)
+    }
+    scannedPaths.push(...await scanPaths([...eligible].filter(path => !files.has(path))))
+  }
+
+  async function usagePathOpen(path: string): Promise<boolean> {
+    if (!config.usage.gitignore)
+      return true
+    // `path` is a literal file name. Passing it to `glob` would treat `[id]` as a character class.
+    if (host.isIgnored)
+      return !(await host.isIgnored(path))
+    openUsagePaths ??= new Set(await host.glob(config.usage.include, { ignore: config.usage.exclude, gitignore: true }))
+    return openUsagePaths.has(path)
+  }
+
+  function ignoreRulesChanged(events: readonly FileEvent[]): boolean {
+    return events.some(event => event.type !== 'change' || isGitignorePath(event.path))
+  }
+
+  /** Directory listings and ignore rules stay cached until a create, delete, or `.gitignore` edit can change them. */
+  function refreshHostCaches(events: readonly FileEvent[]): void {
+    if (!ignoreRulesChanged(events))
+      return
+    host.invalidateTree?.()
+    openUsagePaths = undefined
+  }
+
+  /** Source files the current ignore rules still allow, dropping ones that `.gitignore` now hides. */
+  async function collectScanTargets(paths: ReadonlySet<string>, ignoredLoaded: string[], ignoreRulesStable: boolean): Promise<string[]> {
+    const scanTargets: string[] = []
+    for (const path of paths) {
+      if (usageEligible(path)) {
+        if (!config.usage.gitignore || (ignoreRulesStable && files.has(path))) {
+          scanTargets.push(path)
+          continue
+        }
+        if (await usagePathOpen(path))
+          scanTargets.push(path)
+        else if (files.has(path))
+          ignoredLoaded.push(path)
+        continue
+      }
+      if (files.has(path))
+        scanTargets.push(path)
+    }
+    return scanTargets
+  }
+
   async function scanPaths(paths: readonly string[]): Promise<string[]> {
     const pending: { readonly file: SourceFile, readonly hash: string }[] = []
     const cacheKeys = new Map<string, string>()
@@ -1900,6 +2185,7 @@ export function createProject(options: CreateProjectOptions): Project {
       files,
       nodes,
       fileLayersByKey,
+      nodesByKey: indexNodesByKey(nodes),
     }
   }
 
@@ -2919,10 +3205,11 @@ export function createProject(options: CreateProjectOptions): Project {
       for (const path of paths)
         addUsageKeys(touched, ui.usagesByFile.get(path))
     }
+    const rediscoverAll = [...paths].some(isGitignorePath)
     const candidates = structural
-      ? await discover(paths.size > 0
-          ? [...paths]
-          : undefined)
+      ? await discover(rediscoverAll || paths.size === 0
+          ? undefined
+          : [...paths])
       : [
           ...resourceStates.values(),
         ].map(state => ({
@@ -2950,7 +3237,7 @@ export function createProject(options: CreateProjectOptions): Project {
       return
     }
     collectResourceTouched(paths, touched)
-    if (resourceChange === 'none' || resourceChange === 'global') {
+    if (resourceChange === 'none' || resourceChange === 'global' || resourceChange === 'global-keys') {
       applySourceUpdateToIndex(deletedPaths, changedSourcePaths, oldUnindexed, touched)
       return
     }
@@ -3034,11 +3321,31 @@ export function createProject(options: CreateProjectOptions): Project {
     return [...rebuild]
   }
 
+  async function updateIsStructural(events: readonly FileEvent[], paths: ReadonlySet<string>): Promise<boolean> {
+    // An edited source file stays a source file; only other files with a format may have become resources.
+    const maybeResource = (path: string): boolean => path !== reviewFile && !resourcePathsSet.has(path) && registry.formatIdFor(path) !== undefined && !usageEligible(path)
+    // A `.gitignore` edit is a content change, but guessed resources and ignored sources both depend on it.
+    if ([...paths].some(isGitignorePath) || events.some(event => event.type !== 'change' || maybeResource(event.path) || blockPathsSet.has(event.path)))
+      return true
+    // A file that gains its first block was a plain source file until now: ask the finders whether one is in its text.
+    if (blockFinders.length === 0)
+      return false
+    for (const event of events) {
+      if (event.type !== 'change' || blockPathsSet.has(event.path))
+        continue
+      const text = await readHostFile(event.path)
+      if (text !== undefined && blockFinders.some(finder => finder.holdsBlock?.(text) === true))
+        return true
+    }
+    return false
+  }
+
   let current = Promise.resolve()
   async function update(events: readonly FileEvent[]): Promise<ProjectChange | undefined> {
     const run = current.then(async () => {
       if (events.length === 0)
         return undefined
+      refreshHostCaches(events)
       const prevCache = discoverReadCache
       const prevCaching = cachingDiscoverReads
       discoverReadCache = new Map()
@@ -3048,22 +3355,7 @@ export function createProject(options: CreateProjectOptions): Project {
         const reviewKeys = paths.has(reviewFile)
           ? await reloadReviews()
           : []
-        // An edited source file stays a source file; only other files with a format may have become resources.
-        const maybeResource = (path: string): boolean => path !== reviewFile && !resourcePathsSet.has(path) && registry.formatIdFor(path) !== undefined && !usageEligible(path)
-        // Block ranges move when their file changes; only the finders know the new ones.
-        let structural = events.some(event => event.type !== 'change' || maybeResource(event.path) || blockPathsSet.has(event.path))
-        // A file that gains its first block was a plain source file until now: ask the finders whether one is in its text.
-        if (!structural && blockFinders.length > 0) {
-          for (const event of events) {
-            if (event.type !== 'change' || blockPathsSet.has(event.path))
-              continue
-            const text = await readHostFile(event.path)
-            if (text !== undefined && blockFinders.some(finder => finder.holdsBlock?.(text) === true)) {
-              structural = true
-              break
-            }
-          }
-        }
+        const structural = await updateIsStructural(events, paths)
         const touchesResources = structural || [...paths].some(path => resourcePathsSet.has(path))
         const touched = new Set<KeyString>(reviewKeys)
         const affectedResourceHosts = resourceHostsForPaths(paths)
@@ -3073,7 +3365,9 @@ export function createProject(options: CreateProjectOptions): Project {
         if (touchesResources)
           addResourceHosts(affectedResourceHosts, paths)
         cachingDiscoverReads = false
-        const scanTargets = [...paths].filter(path => usageEligible(path) || files.has(path))
+        const ignoredLoaded: string[] = []
+        const ignoreRulesStable = !ignoreRulesChanged(events)
+        const scanTargets = await collectScanTargets(paths, ignoredLoaded, ignoreRulesStable)
         const oldUnindexed = !touchesResources && !usageIndex && scanTargets.length > 0
           ? new Map(scanTargets.flatMap((path) => {
               const state = files.get(path)
@@ -3085,8 +3379,13 @@ export function createProject(options: CreateProjectOptions): Project {
             }))
           : undefined
         const deletedPaths = events.filter(event => event.type === 'delete' && deleteFileState(event.path)).map(event => event.path)
+        for (const path of ignoredLoaded) {
+          if (deleteFileState(path))
+            deletedPaths.push(path)
+        }
         const toScan = scanTargets.filter(path => events.some(event => event.path === path && event.type !== 'delete'))
         const scannedPaths = await scanPaths(toScan)
+        await rescanAfterIgnoreChange(paths, deletedPaths, scannedPaths)
         // Re-resolve files whose bound target changed, and project-dependent files when the preset's project revision changed.
         const projectInvalidated = usageProjectInvalidated(scannedPaths, deletedPaths, resourceChange)
         const dependentRebuild = dependentRebuildPaths(scannedPaths, deletedPaths, affectedResourceHosts, projectInvalidated)
@@ -3108,6 +3407,14 @@ export function createProject(options: CreateProjectOptions): Project {
           ])
         }
         updateUsageAfterResourceChange(touchesResources, resourceChange, deletedPaths, changedSourcePaths, oldUnindexed, touched, paths, scanTargets)
+        const changed = resourceChange !== 'none'
+          || deletedPaths.length > 0
+          || scannedPaths.length > 0
+          || dependentRebuild.length > 0
+          || paths.has(reviewFile)
+          || reviewKeys.length > 0
+        if (!changed)
+          return undefined
         revision++
         const change: ProjectChange = {
           revision,
@@ -3479,14 +3786,13 @@ export function createProject(options: CreateProjectOptions): Project {
     locations(key) {
       const order = new Map(locales.map((locale, i) => [locale, i]))
       const r = resIdx()
-      const all = [
-        ...r.nodes.values(),
-      ].flat()
-      let found = all.filter(node => node.key === key)
+      const found = [
+        ...(r.nodesByKey.get(key) ?? []),
+      ]
       // A base key used with plural or context suffixes lives in its derived keys.
       if (found.length === 0) {
-        const derived = new Set(r.global.derived.get(key) ?? [])
-        found = all.filter(node => derived.has(node.key))
+        for (const derived of r.global.derived.get(key) ?? [])
+          found.push(...(r.nodesByKey.get(derived) ?? []))
       }
       return found.sort((a, b) => (order.get(a.locale) ?? 0) - (order.get(b.locale) ?? 0))
     },

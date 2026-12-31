@@ -245,7 +245,7 @@ export interface ExtractCandidate {
 }
 
 export interface FindOptions {
-  /** Only these files (globs). */
+  /** Only these files. Entries with `*`, `?` or `{` `}` are globs; other entries are literal paths, including `pages/[id].vue`. */
   readonly files?: readonly string[] | undefined
 }
 
@@ -684,17 +684,51 @@ interface PreparedCandidate {
   readonly context: string
 }
 
+function comparePath(a: string, b: string): number {
+  return a < b
+    ? -1
+    : a > b
+      ? 1
+      : 0
+}
+
+/** `files` may be globs or literal paths. `[id]` alone is a file name, not a glob. */
+function scopeFiles(files: readonly string[] | undefined): {
+  readonly exact: readonly string[] | undefined
+  readonly match: ((path: string) => boolean) | undefined
+} {
+  if (!files?.length)
+    return { exact: undefined, match: undefined }
+  const glob = /[*?{}]/
+  const exact = [
+    ...new Set(files.filter(file => !glob.test(file))),
+  ].sort(comparePath)
+  const globs = files.filter(file => glob.test(file))
+  return {
+    exact: exact.length > 0
+      ? exact
+      : undefined,
+    match: globs.length > 0
+      ? pathMatcher(globs)
+      : undefined,
+  }
+}
+
 /** Hard strings worth extracting, with proposed keys, values and replacements. */
 function prepareCandidates(project: Project, options: FindOptions, paths?: ReadonlySet<string>): PreparedCandidate[] {
-  const inFiles = options.files?.length
-    ? pathMatcher(options.files)
-    : undefined
+  const { exact, match } = scopeFiles(options.files)
   const keys = new KeyAllocator(project)
   const { name: placeholderName, shape } = placeholderShape(project)
   const out: PreparedCandidate[] = []
-  const inScope = [
-    ...project.hardStrings(),
-  ].filter(hard => (!paths || paths.has(hard.path)) && (!inFiles || inFiles(hard.path)))
+  const scoped = options.files?.length
+    ? [
+        ...(exact ?? []).flatMap(path => project.hardStrings(path)),
+        ...(match
+          ? project.hardStrings().filter(hard => match(hard.path) && !(exact?.includes(hard.path)))
+          : []),
+      ]
+    : project.hardStrings()
+  const inScope = scoped.filter(hard => !paths || paths.has(hard.path))
   for (const hard of outermost([
     ...extractableHardStrings(project.config.extract, inScope, path => project.text(path)),
   ])) {
