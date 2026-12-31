@@ -61,8 +61,11 @@ export async function typegen(options: TypegenOptions): Promise<void> {
   if (configured.length === 0)
     throw errors.X18N0001({ issue: 'typegen is not enabled in config (set typegen: true or typegen: { output: "..." })' })
   const projects = activeProjects(configured)
-  if (projects.length === 0)
+  if (projects.length === 0) {
+    if (options.json)
+      print([], options)
     return
+  }
   print(await generate(projects), options)
   if (!options.watch)
     return

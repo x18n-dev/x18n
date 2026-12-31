@@ -176,8 +176,16 @@ describe('js scanner', () => {
       ['e', undefined, undefined],
       ['f', undefined, undefined],
       ['g', undefined, undefined],
-      ['h', undefined, undefined],
-      ['i', undefined, undefined],
+      [
+        'h',
+        ['n'],
+        undefined,
+      ],
+      [
+        'i',
+        ['n'],
+        undefined,
+      ],
     ])
   })
 
@@ -237,6 +245,192 @@ describe('js scanner', () => {
         'g',
         ['n'],
       ],
+    ])
+  })
+
+  it('stops at an unreadable params source instead of trying the next candidate', async () => {
+    const spec: CallSpec = {
+      callee: 'tx',
+      params: [
+        { arg: 1, property: 'values' },
+        { arg: 1 },
+      ],
+    }
+    const code = `tx('a', { values: opts }); tx('b', { other: 1 }); tx('c', { values: { n } })`
+    const result = scanSource(await loadParser(), code, {
+      calls: [spec],
+      filename: 'a.ts',
+    })
+    expect(result.usages.map(u => [u.raw, u.params])).toEqual([
+      ['a', undefined],
+      [
+        'b',
+        ['other'],
+      ],
+      [
+        'c',
+        ['n'],
+      ],
+    ])
+  })
+
+  it('reads params from the first matching source in a list', async () => {
+    const spec: CallSpec = {
+      callee: 'tx',
+      key: { arg: 0, property: 'id' },
+      params: [
+        { arg: 0, property: 'values' },
+        { arg: 1 },
+      ],
+    }
+    const code = `tx({ id: 'a', values: { n } }); tx({ id: 'b' }, { m }); tx({ id: 'c' })`
+    const result = scanSource(await loadParser(), code, {
+      calls: [spec],
+      filename: 'a.ts',
+    })
+    expect(result.usages.map(u => [
+      u.raw,
+      u.params,
+      u.paramsRange
+        ? code.slice(u.paramsRange.start, u.paramsRange.end)
+        : undefined,
+      u.callRange
+        ? code.slice(u.callRange.start, u.callRange.end)
+        : undefined,
+      u.callArgs?.length,
+    ])).toEqual([
+      [
+        'a',
+        ['n'],
+        '{ n }',
+        `tx({ id: 'a', values: { n } })`,
+        1,
+      ],
+      [
+        'b',
+        ['m'],
+        '{ m }',
+        `tx({ id: 'b' }, { m })`,
+        2,
+      ],
+      [
+        'c',
+        [],
+        undefined,
+        `tx({ id: 'c' })`,
+        1,
+      ],
+    ])
+  })
+
+  it('keeps params metadata for constant and conditional keys', async () => {
+    const spec: CallSpec = {
+      callee: 't',
+      params: { arg: 1 },
+    }
+    const code = `const KEY = 'greet'\nt(KEY, { name: 'Ada' })\nt(flag ? 'a' : 'b', { n: 1 })`
+    const result = scanSource(await loadParser(), code, {
+      calls: [spec],
+      filename: 'a.ts',
+    })
+    expect(result.usages.map(u => [
+      u.raw,
+      u.kind,
+      u.params,
+      u.paramsRange
+        ? code.slice(u.paramsRange.start, u.paramsRange.end)
+        : undefined,
+    ])).toEqual([
+      [
+        'greet',
+        'constant',
+        ['name'],
+        '{ name: \'Ada\' }',
+      ],
+      [
+        'a',
+        'call',
+        ['n'],
+        '{ n: 1 }',
+      ],
+      [
+        'b',
+        'call',
+        ['n'],
+        '{ n: 1 }',
+      ],
+    ])
+  })
+
+  it('records the params object range and the options the library reads', async () => {
+    const spec: CallSpec = {
+      callee: 'tx',
+      params: {
+        arg: [1, 2],
+        options: ['ns', 'defaultValue'],
+      },
+    }
+    const code = `tx('a'); tx('b', 'B', { n }); tx('c', { ns: 'x', n: 1 })`
+    const result = scanSource(await loadParser(), code, {
+      calls: [spec],
+      filename: 'a.ts',
+    })
+    expect(result.usages.map(u => [
+      u.raw,
+      u.paramsRange
+        ? code.slice(u.paramsRange.start, u.paramsRange.end)
+        : undefined,
+      u.paramsOptions,
+    ])).toEqual([
+      [
+        'a',
+        undefined,
+        ['ns', 'defaultValue'],
+      ],
+      [
+        'b',
+        '{ n }',
+        ['ns', 'defaultValue'],
+      ],
+      [
+        'c',
+        '{ ns: \'x\', n: 1 }',
+        ['ns', 'defaultValue'],
+      ],
+    ])
+  })
+
+  it('reads the params object of a JSX member and its spread', async () => {
+    const spec: CallSpec = {
+      callee: 'Widget',
+      key: { arg: 0, property: 'id' },
+      params: { arg: 0, property: 'values' },
+    }
+    const code = [
+      `const a = <Widget id="a" values={{ name }} />`,
+      `const b = <Widget id="b" />`,
+      `const c = <Widget id="c" values={opts} />`,
+      `const d = <Widget id="d" {...props} />`,
+    ].join('\n')
+    const result = scanSource(await loadParser(), code, {
+      calls: [spec],
+      filename: 'a.tsx',
+    })
+    expect(result.usages.map(u => [
+      u.raw,
+      u.params,
+      u.paramsRange
+        ? code.slice(u.paramsRange.start, u.paramsRange.end)
+        : undefined,
+    ])).toEqual([
+      [
+        'a',
+        ['name'],
+        '{ name }',
+      ],
+      ['b', [], undefined],
+      ['c', undefined, undefined],
+      ['d', undefined, undefined],
     ])
   })
 
@@ -581,6 +775,67 @@ describe('project usages', () => {
     })
     expect(project.analyze().unused).toEqual([])
     expect(project.analyze().undefinedUsages).toEqual([])
+  })
+})
+
+describe('params object metadata in templates', () => {
+  it('records params object ranges in Vue and Svelte templates', async () => {
+    const vue = `<template>\n  <p>{{ $t('greet', { name: 'Ada' }) }}</p>\n  <p>{{ $t('greet', { locale: 'en' }) }}</p>\n</template>\n`
+    const svelte = `<script>\n  import { _ } from 'svelte-i18n'\n</script>\n<p>{$_('greet', { values: { who: 'Ada' } })}</p>\n`
+    const { project } = await createTestProject({
+      'locales/en.json': json({ greet: 'Hello {name}' }),
+      'src/a.vue': vue,
+      'src/b.svelte': svelte,
+    }, {
+      presets: [
+        vueI18n(),
+        svelteI18n(),
+      ],
+      resources: [
+        { pattern: 'locales/{locale}.json' },
+      ],
+    })
+    expect(project.usages().map(({ usage }) => [
+      usage.path,
+      usage.params,
+      usage.paramsRange
+        ? project.text(usage.path)!.slice(usage.paramsRange.start, usage.paramsRange.end)
+        : undefined,
+      usage.paramsOptions,
+    ])).toEqual([
+      [
+        'src/a.vue',
+        ['name'],
+        `{ name: 'Ada' }`,
+        [
+          'locale',
+          'fallbackLocale',
+          'default',
+          'missing',
+          'plural',
+          'escapeParameter',
+        ],
+      ],
+      [
+        'src/a.vue',
+        ['locale'],
+        `{ locale: 'en' }`,
+        [
+          'locale',
+          'fallbackLocale',
+          'default',
+          'missing',
+          'plural',
+          'escapeParameter',
+        ],
+      ],
+      [
+        'src/b.svelte',
+        ['who'],
+        `{ who: 'Ada' }`,
+        undefined,
+      ],
+    ])
   })
 })
 

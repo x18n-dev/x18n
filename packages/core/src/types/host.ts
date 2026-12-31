@@ -40,6 +40,11 @@ export interface Host {
   readonly writeFile: (path: string, content: string) => Promise<void>
   readonly deleteFile: (path: string) => Promise<void>
   readonly glob: (patterns: readonly string[], options?: GlobOptions) => Promise<string[]>
+  /**
+   * Whether `.gitignore` ignores this literal path. Hosts that cannot answer leave it out; callers then glob
+   * `usage.include` instead. The path is a file name, so `[id]` is not a character class.
+   */
+  readonly isIgnored?: ((path: string) => Promise<boolean>) | undefined
   readonly watch?: ((patterns: readonly string[], onChange: (events: readonly FileEvent[]) => void) => Disposable) | undefined
   readonly cache?: CacheStore | undefined
   readonly logger?: Logger | undefined
@@ -52,4 +57,6 @@ export interface Host {
   readonly executeModule?: ((path: string) => Promise<unknown>) | undefined
   /** An environment variable, for secrets that config refers to (`{ env: 'DEEPL_API_KEY' }`). The node host reads `process.env`. */
   readonly env?: ((name: string) => string | undefined) | undefined
+  /** Drops a cached directory tree after files may have been created or deleted outside `writeFile` / `deleteFile`. */
+  readonly invalidateTree?: (() => void) | undefined
 }

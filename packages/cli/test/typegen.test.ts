@@ -129,6 +129,14 @@ describe('x18n typegen', { timeout: 30_000 }, () => {
     expect(result.code).toBe(0)
     expect(result.stderr).toContain('ignored because the project has no TypeScript config or dependency')
     await expect(readFile(join(dir, 'x18n.d.ts'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+
+    const json = await x18n(dir, ['typegen', '--json'])
+    expect(json.code).toBe(0)
+    expect(JSON.parse(json.stdout)).toMatchObject({
+      x18n: 2,
+      command: 'typegen',
+      data: { projects: [] },
+    })
   })
 
   it('fails when a TypeScript project enables typegen without a target', async () => {

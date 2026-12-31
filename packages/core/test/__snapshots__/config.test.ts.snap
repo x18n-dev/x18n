@@ -693,35 +693,73 @@ exports[`schemas > config schema 1`] = `
                 ],
               },
               "params": {
-                "additionalProperties": false,
-                "properties": {
-                  "arg": {
-                    "anyOf": [
-                      {
-                        "type": "number",
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "arg": {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                          },
+                          {
+                            "items": {
+                              "type": "number",
+                            },
+                            "type": "array",
+                          },
+                        ],
                       },
-                      {
+                      "options": {
                         "items": {
-                          "type": "number",
+                          "type": "string",
                         },
                         "type": "array",
                       },
+                      "property": {
+                        "type": "string",
+                      },
+                    },
+                    "required": [
+                      "arg",
                     ],
+                    "type": "object",
                   },
-                  "options": {
+                  {
                     "items": {
-                      "type": "string",
+                      "additionalProperties": false,
+                      "properties": {
+                        "arg": {
+                          "anyOf": [
+                            {
+                              "type": "number",
+                            },
+                            {
+                              "items": {
+                                "type": "number",
+                              },
+                              "type": "array",
+                            },
+                          ],
+                        },
+                        "options": {
+                          "items": {
+                            "type": "string",
+                          },
+                          "type": "array",
+                        },
+                        "property": {
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "arg",
+                      ],
+                      "type": "object",
                     },
                     "type": "array",
                   },
-                  "property": {
-                    "type": "string",
-                  },
-                },
-                "required": [
-                  "arg",
                 ],
-                "type": "object",
               },
               "returns": {
                 "items": {
@@ -1278,35 +1316,73 @@ exports[`schemas > plugin schema 1`] = `
                 ],
               },
               "params": {
-                "additionalProperties": false,
-                "properties": {
-                  "arg": {
-                    "anyOf": [
-                      {
-                        "type": "number",
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "arg": {
+                        "anyOf": [
+                          {
+                            "type": "number",
+                          },
+                          {
+                            "items": {
+                              "type": "number",
+                            },
+                            "type": "array",
+                          },
+                        ],
                       },
-                      {
+                      "options": {
                         "items": {
-                          "type": "number",
+                          "type": "string",
                         },
                         "type": "array",
                       },
+                      "property": {
+                        "type": "string",
+                      },
+                    },
+                    "required": [
+                      "arg",
                     ],
+                    "type": "object",
                   },
-                  "options": {
+                  {
                     "items": {
-                      "type": "string",
+                      "additionalProperties": false,
+                      "properties": {
+                        "arg": {
+                          "anyOf": [
+                            {
+                              "type": "number",
+                            },
+                            {
+                              "items": {
+                                "type": "number",
+                              },
+                              "type": "array",
+                            },
+                          ],
+                        },
+                        "options": {
+                          "items": {
+                            "type": "string",
+                          },
+                          "type": "array",
+                        },
+                        "property": {
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "arg",
+                      ],
+                      "type": "object",
                     },
                     "type": "array",
                   },
-                  "property": {
-                    "type": "string",
-                  },
-                },
-                "required": [
-                  "arg",
                 ],
-                "type": "object",
               },
               "returns": {
                 "items": {

@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { applyTextEdits, createLineIndex } from '@x18n/core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createMessageConnection, StreamMessageReader, StreamMessageWriter } from 'vscode-jsonrpc/node'
-import { createConnection, InitializeRequest } from 'vscode-languageserver/node'
+import { createConnection, FileChangeType, InitializeRequest } from 'vscode-languageserver/node'
 import { setupServer } from '../src'
 
 let root: string
@@ -147,5 +147,72 @@ describe('typegen in the language server', () => {
     }, { timeout: 3000 }).toContain('subtitle: string')
     const generated = await readFile(join(root, 'types/i18n.d.ts'), 'utf8')
     expect(generated).not.toBe(initialTypegen)
+  })
+
+  it('regenerates after a source-locale resource is deleted', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'x18n-lsp-typegen-delete-'))
+    const files: Record<string, string> = {
+      'tsconfig.json': '{}',
+      'locales/en.json': JSON.stringify({
+        app: {
+          title: 'Hello',
+        },
+      }, null, 2),
+      'x18n.config.json': JSON.stringify({
+        sourceLocale: 'en',
+        locales: ['en'],
+        presets: ['vue-i18n'],
+        resources: [
+          { pattern: 'locales/{locale}.json' },
+        ],
+        typegen: { output: 'types/i18n.d.ts' },
+      }),
+    }
+    for (const [path, content] of Object.entries(files)) {
+      await mkdir(dirname(join(dir, path)), { recursive: true })
+      await writeFile(join(dir, path), content)
+    }
+    const client = await connect(dir)
+    await writeFile(join(dir, 'locales/en.json'), JSON.stringify({
+      app: {
+        title: 'Hello',
+        subtitle: 'Welcome',
+      },
+    }, null, 2))
+    await client.sendNotification('workspace/didChangeWatchedFiles', {
+      changes: [
+        {
+          uri: pathToFileURL(join(dir, 'locales/en.json')).href,
+          type: FileChangeType.Changed,
+        },
+      ],
+    })
+    await expect.poll(async () => {
+      try {
+        return await readFile(join(dir, 'types/i18n.d.ts'), 'utf8')
+      }
+      catch {
+        return undefined
+      }
+    }, { timeout: 3000 }).toContain('subtitle: string')
+
+    await rm(join(dir, 'locales/en.json'))
+    await client.sendNotification('workspace/didChangeWatchedFiles', {
+      changes: [
+        {
+          uri: pathToFileURL(join(dir, 'locales/en.json')).href,
+          type: FileChangeType.Deleted,
+        },
+      ],
+    })
+    await expect.poll(async () => {
+      try {
+        return await readFile(join(dir, 'types/i18n.d.ts'), 'utf8')
+      }
+      catch {
+        return undefined
+      }
+    }, { timeout: 3000 }).not.toContain('title: string')
+    await rm(dir, { recursive: true, force: true })
   })
 })

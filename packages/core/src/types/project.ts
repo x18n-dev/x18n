@@ -25,6 +25,21 @@ import type { HardString, LocaleCoverage, MessageChange, MessageSyntax, Placehol
 import type { ApprovalPlan, ApprovalQuery, MachineRecord, ReviewAuthor, ReviewFilter, ReviewThread } from './review'
 import type { TranslationJob, TranslationOptions, TranslationRun, Translator } from './translate'
 
+export interface KeyCompletion {
+  /** Canonical key of the completion. */
+  readonly key: KeyString
+  /** Text that resolves to `key` at the slot in the call's own scope and namespace. */
+  readonly insert: string
+  /** The file whose layer holds the key, when its call reads a file layer that defines it. */
+  readonly file?: string | undefined
+  readonly range: TextRange
+}
+
+export interface MessageParam {
+  readonly name: string
+  readonly type: string
+}
+
 export interface KeyQuery {
   /** Key glob: `*` inside a segment, `**` across segments. */
   readonly glob?: string | undefined
@@ -291,6 +306,10 @@ export interface Project {
   readonly sourceKeysAt: (selections: readonly { path: string, range: TextRange, key: KeyString, binding?: SourceKeyBinding | undefined }[]) => readonly (string | undefined)[]
   /** Completion positions in a source file. */
   readonly keySlots: (path: string) => readonly TextRange[]
+  /** Keys that resolve at a key slot, with the spelling to insert in the call's scope and layer. */
+  readonly keyCompletions: (path: string, offset: number) => readonly KeyCompletion[]
+  /** Placeholder params and inferred types of the message a lookup resolves to. */
+  readonly messageParams: (key: KeyString, locale: LocaleCode, file?: string) => readonly MessageParam[]
   readonly hardStrings: (path?: string) => readonly (HardString & { readonly path: string })[]
   readonly analyze: () => Analysis
   /** Loads history from the history providers, after `ready`. `watch` reloads it when a provider sees a change. Analysis runs again once it is loaded. */
@@ -328,7 +347,7 @@ export interface Project {
   readonly writeTypegen: () => Promise<TypegenResult | undefined>
   readonly localeInfo: (code: LocaleCode) => LocaleInfo
   readonly text: (path: string) => string | undefined
-  /** True when the path is a resource file or a scanned source file. */
+  /** True when the path is a resource file, a scanned source file, or the typegen output. */
   readonly owns: (path: string) => boolean
   /** Preview the whole batch with the supplied decisions. Unanswered decisions use their defaults for the preview. */
   readonly plan: (ops: readonly EditOp[], options?: { readonly answers?: Answers | undefined }) => Plan

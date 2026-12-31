@@ -44,6 +44,27 @@ describe('createNodeHost', () => {
     const host = createNodeHost(root)
     expect(await host.glob(['**/*.ts'], { gitignore: true })).toEqual(['src/a.ts'])
     expect(await host.glob(['**/*.ts'])).toEqual(['ignored/b.ts', 'src/a.ts', 'src/gen/c.ts'])
+    await writeFile(join(root, '.gitignore'), 'ignored/\nsrc/\n')
+    host.invalidateTree?.()
+    expect(await host.glob(['**/*.ts'], { gitignore: true })).toEqual([])
+  })
+
+  it('answers isIgnored for a literal path, including glob characters', async () => {
+    await write({
+      '.gitignore': 'ignored/\npages/\\[id\\].vue\n',
+      'src/a.ts': '',
+      'ignored/b.ts': '',
+      'pages/[id].vue': '',
+      'pages/i.vue': '',
+    })
+    const host = createNodeHost(root)
+    expect(await host.isIgnored?.('src/a.ts')).toBe(false)
+    expect(await host.isIgnored?.('ignored/b.ts')).toBe(true)
+    expect(await host.isIgnored?.('pages/[id].vue')).toBe(true)
+    expect(await host.isIgnored?.('pages/i.vue')).toBe(false)
+    await writeFile(join(root, '.gitignore'), 'ignored/\n')
+    host.invalidateTree?.()
+    expect(await host.isIgnored?.('pages/[id].vue')).toBe(false)
   })
 
   it('persists the cache across hosts', async () => {
@@ -212,6 +233,23 @@ describe('createNodeHost', () => {
     await expect.poll(() => events, { timeout: 3000 }).toContain('create:a.json')
     watcher.dispose()
   })
+
+  it('drops the gitignore cache when a watched file changes', async () => {
+    await write({
+      '.gitignore': 'ignored/\n',
+      'src/a.ts': '',
+      'ignored/b.ts': '',
+    })
+    const host = createNodeHost(root)
+    expect(await host.glob(['**/*.ts'], { gitignore: true })).toEqual(['src/a.ts'])
+    const events: string[] = []
+    const watcher = host.watch!(['**/*'], list => events.push(...list.map(e => `${e.type}:${e.path}`)))
+    await new Promise(resolve => setTimeout(resolve, 200))
+    await writeFile(join(root, '.gitignore'), 'ignored/\nsrc/\n')
+    await expect.poll(() => events, { timeout: 3000 }).toContain('change:.gitignore')
+    expect(await host.glob(['**/*.ts'], { gitignore: true })).toEqual([])
+    watcher.dispose()
+  })
 })
 
 describe('loadWorkspace', () => {
@@ -344,6 +382,28 @@ describe('loadWorkspace', () => {
     }
     expect(await usages()).toEqual([])
     expect(await usages(false)).toEqual(['sources/app/page.ts:a'])
+  })
+
+  it('keeps usages in a source path that contains glob characters', async () => {
+    await write({
+      'package.json': JSON.stringify({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'locales/en.json': `${JSON.stringify({ hello: 'Hello', onlyHere: 'Only' }, null, 2)}\n`,
+      'pages/[id].vue': `<template>{{ $t('hello') }} {{ $t('onlyHere') }}</template>\n`,
+    })
+    const [loaded] = (await loadWorkspace({ cwd: root, cache: false })).projects
+    const project = loaded!.project
+    expect(project.usages({ path: 'pages/[id].vue' }).map(item => item.usage.key).sort()).toEqual(['hello', 'onlyHere'])
+    await writeFile(join(root, 'pages/[id].vue'), `<template>{{ $t('hello') }} {{ $t('onlyHere') }} {{ $t('hello') }}</template>\n`)
+    await project.update([
+      { type: 'change', path: 'pages/[id].vue' },
+    ])
+    expect(project.usages({ path: 'pages/[id].vue' }).map(item => item.usage.key).sort()).toEqual([
+      'hello',
+      'hello',
+      'onlyHere',
+    ])
   })
 
   it('loads each config below a root without one as its own project', async () => {

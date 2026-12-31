@@ -15,21 +15,22 @@ export function lingui(): Preset {
         calls: [
           {
             callee: ['i18n._', 'i18n.t', 't', '_'],
+            params: { arg: 1 },
           },
           {
-            callee: [
-              't',
-              'msg',
-              'defineMessage',
-              'i18n._',
-              'Trans',
-            ],
+            callee: ['t', 'i18n._', 'Trans'],
+            key: { arg: 0, property: 'id' },
+            params: { arg: 0, property: 'values' },
+          },
+          {
+            callee: ['msg', 'defineMessage'],
             key: { arg: 0, property: 'id' },
           },
           {
             callee: 'useLingui',
             factory: true,
             returns: ['t', '_'],
+            params: { arg: 1 },
           },
         ],
         regex: [

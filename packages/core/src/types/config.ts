@@ -32,8 +32,8 @@ export interface CallSpec {
   readonly layer?: { readonly option?: string | undefined, readonly file?: readonly string[] | undefined, readonly default?: 'file' | 'global' | undefined } | undefined
   /** Where a key prefix comes from (`keyPrefix` option, or next-intl `useTranslations('a.b')`). */
   readonly keyPrefix?: ArgSource | undefined
-  /** Where the params passed to the message are. For factories, those of the returned functions. */
-  readonly params?: ParamsSource | undefined
+  /** Where the params passed to the message are, in order of preference. For factories, those of the returned functions. */
+  readonly params?: ParamsSource | readonly ParamsSource[] | undefined
   /** Where a default value written in code comes from; the first string found wins. For factories, that of the returned functions. */
   readonly defaultValue?: readonly ArgSource[] | undefined
   /** With a key read from a property: the property beside it that describes the message for translators, such as `'description'` for `{ id, description }`. */

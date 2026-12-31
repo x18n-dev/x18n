@@ -14,6 +14,7 @@ import type {
   InlayHint,
   Location,
   Range,
+  SignatureHelp,
   SymbolInformation,
   TextDocumentPositionParams,
   WorkspaceEdit,
@@ -23,7 +24,7 @@ import type { UiServers } from './ui'
 import { relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { extractItems, findCandidates } from '@x18n/builtins/extractors'
-import { createLineIndex, createOverlayHost, displayResourceId, isX18nError, joinKey, renderExplanation, renderMessageText, renderPrompt, resourceHosts, splitKey, toErrorInfo } from '@x18n/core'
+import { createLineIndex, createOverlayHost, displayResourceId, isX18nError, renderExplanation, renderMessageText, renderPrompt, resourceHosts, toErrorInfo } from '@x18n/core'
 import { loadWorkspace, migrateI18nAlly } from '@x18n/node'
 import {
   CodeActionKind,
@@ -31,6 +32,7 @@ import {
   DiagnosticSeverity,
   DidChangeWatchedFilesNotification,
   FileChangeType,
+  InsertTextFormat,
   ResponseError,
   SymbolKind,
   TextDocuments,
@@ -76,6 +78,12 @@ const reviewTypes: readonly ReviewType[] = [
   'suggestion',
 ]
 
+interface ExtractActionData {
+  readonly x18n: 'extract'
+  readonly uri: string
+  readonly items: readonly Pick<ExtractCandidate, 'path' | 'range' | 'original' | 'key' | 'value' | 'replacement' | 'imports'>[]
+}
+
 const severities: Record<X18nDiagnostic['severity'], DiagnosticSeverity> = {
   error: DiagnosticSeverity.Error,
   warning: DiagnosticSeverity.Warning,
@@ -88,6 +96,240 @@ function truncate(text: string, max: number): string {
     return text
   // A cut between the two halves of an emoji would show a broken character.
   return `${text.slice(0, max - 1).replace(/[\uD800-\uDBFF]$/, '')}…`
+}
+
+function findParamsUsage(project: Project, path: string, offset: number): { readonly usage: Usage, readonly range: TextRange } | undefined {
+  let found: { readonly usage: Usage, readonly range: TextRange } | undefined
+  let span = Number.POSITIVE_INFINITY
+  for (const { usage } of project.usages({ path })) {
+    const range = usage.paramsRange
+    if (!range || offset < range.start || offset > range.end)
+      continue
+    const size = range.end - range.start
+    if (size < span) {
+      span = size
+      found = { usage, range }
+    }
+  }
+  return found
+}
+
+function inTopLevelParamsKey(text: string, range: TextRange, offset: number): boolean {
+  if (offset < range.start || offset > range.end)
+    return false
+  let depth = 0
+  let quote: string | undefined
+  let inValue = false
+  for (let i = range.start; i < offset; i++) {
+    const char = text[i]!
+    if (quote !== undefined) {
+      if (char === '\\')
+        i++
+      else if (char === quote)
+        quote = undefined
+      continue
+    }
+    if (char === '\'' || char === '"' || char === '`') {
+      quote = char
+    }
+    else if (char === '{' || char === '[' || char === '(') {
+      depth++
+    }
+    else if (char === '}' || char === ']' || char === ')') {
+      depth--
+    }
+    else if (depth === 1 && char === ':') {
+      inValue = true
+    }
+    else if (depth === 1 && char === ',') {
+      inValue = false
+    }
+  }
+  return depth === 1 && quote === undefined && !inValue
+}
+
+function propertyKey(name: string): string {
+  return /^[A-Z_$][\w$]*$/i.test(name)
+    ? name
+    : JSON.stringify(name)
+}
+
+function escapeSnippet(text: string): string {
+  return text.replace(/[\\$}]/g, '\\$&')
+}
+
+function findSignatureUsage(project: Project, path: string, offset: number): { readonly usage: Usage, readonly paramsRange?: TextRange | undefined } | undefined {
+  let bestParams: { readonly usage: Usage, readonly paramsRange: TextRange } | undefined
+  let bestCall: { readonly usage: Usage } | undefined
+  for (const { usage } of project.usages({ path })) {
+    const paramsRange = usage.paramsRange
+    if (paramsRange && offset >= paramsRange.start && offset <= paramsRange.end) {
+      if (!bestParams || (paramsRange.end - paramsRange.start) < (bestParams.paramsRange.end - bestParams.paramsRange.start))
+        bestParams = { usage, paramsRange }
+      continue
+    }
+    const callRange = usage.callRange ?? usage.expression
+    if (!callRange || offset < callRange.start || offset > callRange.end)
+      continue
+    if (!bestCall || (callRange.end - callRange.start) < ((bestCall.usage.callRange ?? bestCall.usage.expression)!.end - (bestCall.usage.callRange ?? bestCall.usage.expression)!.start))
+      bestCall = { usage }
+  }
+  return bestParams ?? bestCall
+}
+
+function callCallee(text: string, usage: Usage): string | undefined {
+  const call = usage.callRange ?? usage.expression
+  if (call) {
+    let depth = 0
+    let quote: string | undefined
+    let open = -1
+    for (let i = call.start; i < call.end; i++) {
+      const char = text[i]!
+      if (quote !== undefined) {
+        if (char === '\\')
+          i++
+        else if (char === quote)
+          quote = undefined
+        continue
+      }
+      if (char === '\'' || char === '"' || char === '`') {
+        quote = char
+      }
+      else if (char === '(') {
+        if (depth === 0)
+          open = i
+        depth++
+      }
+      else if (char === ')') {
+        depth = Math.max(0, depth - 1)
+      }
+    }
+    return open > call.start
+      ? text.slice(call.start, open).trim()
+      : undefined
+  }
+  const before = text.slice(Math.max(0, usage.range.start - 200), usage.range.start)
+  return /<([A-Z][\w.-]*)\b[^<>]*$/i.exec(before)?.[1]
+}
+
+function activeParamIndex(text: string, range: TextRange, offset: number, params: readonly { readonly name: string }[]): number | undefined {
+  if (params.length === 0)
+    return undefined
+  const inside = text.slice(range.start + 1, offset)
+  const segments: string[] = []
+  let current = ''
+  let depth = 0
+  let quote: string | undefined
+  for (let i = 0; i < inside.length; i++) {
+    const char = inside[i]!
+    if (quote !== undefined) {
+      current += char
+      if (char === '\\' && i + 1 < inside.length)
+        current += inside[++i]
+      else if (char === quote)
+        quote = undefined
+      continue
+    }
+    if (char === '\'' || char === '"' || char === '`') {
+      quote = char
+      current += char
+    }
+    else if (char === '{' || char === '[' || char === '(') {
+      depth++
+      current += char
+    }
+    else if (char === '}' || char === ']' || char === ')') {
+      depth--
+      current += char
+    }
+    else if (char === ',' && depth === 0) {
+      segments.push(current)
+      current = ''
+    }
+    else {
+      current += char
+    }
+  }
+  segments.push(current)
+  const segment = segments.at(-1) ?? ''
+  const match = /^\s*(?:['"]([^'"]+)['"]|([A-Z_$][\w$]*))/i.exec(segment)
+  const name = match?.[1] ?? match?.[2]
+  if (name !== undefined) {
+    const found = params.findIndex(param => param.name === name)
+    if (found >= 0)
+      return found
+  }
+  const index = segments.length - 1
+  return index < params.length
+    ? index
+    : params.length - 1
+}
+
+function signatureResult(label: string, parameters: { label: string }[], active: number | undefined): SignatureHelp {
+  return {
+    signatures: [
+      {
+        label,
+        parameters,
+        ...active === undefined
+          ? {}
+          : { activeParameter: active },
+      },
+    ],
+    activeSignature: 0,
+    ...active === undefined
+      ? {}
+      : { activeParameter: active },
+  }
+}
+
+function messageSignatureHelp(usage: Usage, text: string, paramsRange: TextRange | undefined, messageParams: readonly { readonly name: string, readonly type: string }[], offset: number): SignatureHelp {
+  const parameters = messageParams.map(param => ({
+    label: `${propertyKey(param.name)}: ${param.type}`,
+  }))
+  const list = parameters.map(param => param.label).join(', ')
+  const key = JSON.stringify(usage.raw || usage.key)
+  const callee = callCallee(text, usage)
+  const label = callee !== undefined
+    ? `${callee}(${key}${messageParams.length > 0
+      ? `, { ${list} }`
+      : ''})`
+    : messageParams.length > 0
+      ? `${key}: { ${list} }`
+      : key
+  const active = paramsRange === undefined
+    ? undefined
+    : activeParamIndex(text, paramsRange, offset, messageParams)
+  return signatureResult(label, parameters, active)
+}
+
+function genericSignatureHelp(usage: Usage, text: string, knownKey: boolean, offset: number): SignatureHelp {
+  const callee = callCallee(text, usage)
+  const keyLabel = knownKey
+    ? JSON.stringify(usage.raw || usage.key)
+    : 'key: string'
+  const hasOtherArgs = (usage.callArgs?.length ?? 0) > 1
+  const restLabel = hasOtherArgs ? '...args: unknown[]' : undefined
+  const label = callee !== undefined
+    ? `${callee}(${keyLabel}${restLabel === undefined
+      ? ''
+      : `, ${restLabel}`})`
+    : restLabel === undefined
+      ? keyLabel
+      : `${keyLabel}, ${restLabel}`
+  const parameters = [
+    { label: keyLabel },
+  ]
+  if (restLabel !== undefined)
+    parameters.push({ label: restLabel })
+  const args = usage.callArgs ?? []
+  const index = args.findIndex(range => offset >= range.start && offset <= range.end)
+  const active = args.length === 0
+    ? undefined
+    : index > 0 && restLabel !== undefined
+      ? 1
+      : 0
+  return signatureResult(label, parameters, active)
 }
 
 function display(value: unknown): string | undefined {
@@ -327,8 +569,12 @@ class Server {
   /** Workspace folders whose projects could not be loaded. */
   readonly failures: { readonly folder: string, readonly error: ErrorInfo }[] = []
   readonly published = new Map<string, Set<string>>()
+  readonly publishedKeys = new Map<string, Map<string, string>>()
   readonly timers = new Map<string, ReturnType<typeof setTimeout>>()
   readonly typegenTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  readonly sourceResourcePaths = new Map<string, ReadonlySet<string>>()
+  watchedTimer: ReturnType<typeof setTimeout> | undefined
+  pendingWatched: { uri: string, type: number }[] = []
   /** Rescans not started yet, and those running, by document. */
   readonly scheduled = new Map<string, () => Promise<void>>()
   readonly running = new Map<string, Promise<void>>()
@@ -343,6 +589,8 @@ class Server {
   ready: Promise<void> = Promise.resolve()
   folders: string[] = []
   watchRegistration = false
+  /** True when the client can resolve a code action `edit`. Otherwise extract actions carry the edit immediately. */
+  resolveExtractEdit = false
 
   constructor(readonly connection: Connection, readonly options: ServerOptions) {}
 
@@ -450,6 +698,7 @@ class Server {
     if (this.projects.every(entry => entry.project.resources.length === 0))
       this.connection.console.info(`No locale files found in the workspace.\n\n${this.explain()}`)
     for (const entry of this.projects) {
+      this.rememberSourceResources(entry)
       entry.project.onChange((change) => {
         if (this.sourceResourceChanged(entry, change.paths))
           this.scheduleTypegen(entry)
@@ -466,6 +715,7 @@ class Server {
       folders.push(fileURLToPath(params.rootUri))
     this.folders = folders
     this.watchRegistration = params.capabilities.workspace?.didChangeWatchedFiles?.dynamicRegistration === true
+    this.resolveExtractEdit = params.capabilities.textDocument?.codeAction?.resolveSupport?.properties.includes('edit') === true
     const options = params.initializationOptions as Record<string, unknown> | undefined // free-form client data; read field by field
     // `loadFolders` names the folders to load. Absent loads every folder. An empty list loads none.
     // A path that is not a workspace folder is dropped, so the option cannot widen the workspace.
@@ -500,11 +750,16 @@ class Server {
         hoverProvider: true,
         inlayHintProvider: true,
         completionProvider: {
-          triggerCharacters: ['.', '\'', '"', '`', ':'],
+          triggerCharacters: ['.', '\'', '"', '`', ':', '{', ','],
           resolveProvider: true,
+        },
+        signatureHelpProvider: {
+          triggerCharacters: ['(', '\'', '"', '`', ',', '{'],
+          retriggerCharacters: [',', ':'],
         },
         codeActionProvider: {
           codeActionKinds: [CodeActionKind.QuickFix, CodeActionKind.RefactorExtract, CodeActionKind.RefactorInline],
+          resolveProvider: true,
         },
         documentSymbolProvider: true,
         workspaceSymbolProvider: true,
@@ -531,13 +786,24 @@ class Server {
     }
   }
 
+  sourceResourcePathsOf(entry: ServerProject): Set<string> {
+    return new Set(entry.project.resources
+      .filter(resource => resource.layer === 'global' && resource.locale === entry.project.sourceLocale)
+      .map(resource => resource.path))
+  }
+
+  rememberSourceResources(entry: ServerProject): ReadonlySet<string> {
+    const paths = this.sourceResourcePathsOf(entry)
+    this.sourceResourcePaths.set(entry.root, paths)
+    return paths
+  }
+
   sourceResourceChanged(entry: ServerProject, paths: readonly string[]): boolean {
     if (!entry.project.config.typegen.enabled)
       return false
-    const source = new Set(entry.project.resources
-      .filter(resource => resource.layer === 'global' && resource.locale === entry.project.sourceLocale)
-      .map(resource => resource.path))
-    return paths.some(path => source.has(path))
+    const previous = this.sourceResourcePaths.get(entry.root) ?? new Set<string>()
+    const current = this.rememberSourceResources(entry)
+    return paths.some(path => previous.has(path) || current.has(path))
   }
 
   scheduleTypegen(entry: ServerProject): void {
@@ -583,15 +849,57 @@ class Server {
   async changed(uri: string, text: string | undefined): Promise<void> {
     await this.ready
     const found = this.locate(uri)
-    if (!found)
+    if (!found) {
       return
-    if (text === undefined)
+    }
+    if (text === undefined) {
       found.entry.overlay.clearOverlay(found.path)
-    else
+    }
+    else {
+      const unchanged = found.entry.project.text(found.path) === text
       found.entry.overlay.setOverlay(found.path, text)
+      if (unchanged) {
+        return
+      }
+    }
     await found.entry.project.update([
       { type: 'change', path: found.path },
     ])
+  }
+
+  queueWatched(changes: readonly { uri: string, type: number }[]): void {
+    this.pendingWatched.push(...changes)
+    clearTimeout(this.watchedTimer)
+    this.watchedTimer = setTimeout(() => {
+      const pending = this.pendingWatched
+      this.pendingWatched = []
+      void this.watched(pending)
+    }, 50)
+  }
+
+  watchedRelevant(entry: ServerProject, path: string): boolean {
+    if (entry.project.owns(path))
+      return true
+    const base = path.slice(path.lastIndexOf('/') + 1)
+    if (base === 'package.json' || base === '.gitignore' || base.startsWith('x18n.config.'))
+      return true
+    const slash = path.lastIndexOf('/')
+    const dot = path.lastIndexOf('.')
+    if (dot <= slash)
+      return false
+    const ext = path.slice(dot + 1).toLowerCase()
+    const explained = entry.project.explain()
+    if (explained.formats.some(format => format.extensions.includes(ext)))
+      return true
+    if (explained.scanners.some(scanner => scanner.extensions.includes(ext)))
+      return true
+    if (Object.keys(entry.project.config.formats).some(key => key.replace(/^\./, '').toLowerCase() === ext))
+      return true
+    if (entry.project.config.usage.regex.some(spec => spec.extensions.includes(ext)))
+      return true
+    if (entry.project.resources.some(resource => resource.path.toLowerCase().endsWith(`.${ext}`)))
+      return true
+    return /^(?:[cm]?[jt]sx?|vue|svelte|astro|html|jsonc?|ya?ml|mdx?)$/i.test(ext)
   }
 
   async watched(changes: readonly { uri: string, type: number }[]): Promise<void> {
@@ -601,6 +909,10 @@ class Server {
       const found = this.locate(change.uri)
       if (!found || found.path.startsWith('node_modules/') || found.path.includes('/node_modules/') || this.documents.get(change.uri))
         continue
+      if (!this.watchedRelevant(found.entry, found.path))
+        continue
+      if (change.type !== FileChangeType.Changed || found.path === '.gitignore' || found.path.endsWith('/.gitignore'))
+        found.entry.overlay.invalidateTree?.()
       const list = byProject.get(found.entry) ?? []
       byProject.set(found.entry, list)
       list.push({
@@ -614,6 +926,22 @@ class Server {
     }
     for (const [entry, events] of byProject)
       await entry.project.update(events)
+  }
+
+  diagnosticFingerprint(diagnostics: readonly Diagnostic[]): string {
+    return JSON.stringify(diagnostics.map(diagnostic => [
+      diagnostic.range.start.line,
+      diagnostic.range.start.character,
+      diagnostic.range.end.line,
+      diagnostic.range.end.character,
+      diagnostic.severity,
+      diagnostic.code,
+      diagnostic.source,
+      diagnostic.message,
+      diagnostic.tags,
+      diagnostic.relatedInformation,
+      diagnostic.data,
+    ]))
   }
 
   publishDiagnostics(): void {
@@ -635,13 +963,20 @@ class Server {
         })
       }
       const previous = this.published.get(entry.root) ?? new Set()
+      const previousKeys = this.publishedKeys.get(entry.root) ?? new Map()
+      const nextKeys = new Map<string, string>()
       for (const uri of previous) {
         if (!byFile.has(uri))
           void this.connection.sendDiagnostics({ uri, diagnostics: [] })
       }
-      for (const [uri, diagnostics] of byFile)
-        void this.connection.sendDiagnostics({ uri, diagnostics })
+      for (const [uri, diagnostics] of byFile) {
+        const fingerprint = this.diagnosticFingerprint(diagnostics)
+        nextKeys.set(uri, fingerprint)
+        if (previousKeys.get(uri) !== fingerprint)
+          void this.connection.sendDiagnostics({ uri, diagnostics })
+      }
       this.published.set(entry.root, new Set(byFile.keys()))
+      this.publishedKeys.set(entry.root, nextKeys)
     }
   }
 
@@ -1011,85 +1346,104 @@ class Server {
     return hints
   }
 
+  paramCompletions(entry: ServerProject, usage: Usage, text: string, offset: number): CompletionItem[] {
+    if (usage.key === undefined || usage.dynamic !== false || usage.params === undefined || !usage.paramsRange || !inTopLevelParamsKey(text, usage.paramsRange, offset))
+      return []
+    const file = usage.layer === 'file'
+      ? usage.file
+      : undefined
+    const present = new Set(usage.params)
+    const params = entry.project.messageParams(usage.key, entry.project.sourceLocale, file)
+    const before = text[offset - 1]
+    const after = text[offset]
+    const lead = before === '{' || before === ','
+      ? ' '
+      : ''
+    const hasSpaceAfter = after !== undefined && /\s/.test(after)
+    return params.flatMap(param => present.has(param.name)
+      ? []
+      : [
+          {
+            label: param.name,
+            kind: CompletionItemKind.Property,
+            detail: param.type,
+            insertText: hasSpaceAfter
+              ? `${lead}${propertyKey(param.name)}: `
+              : `${lead}${escapeSnippet(propertyKey(param.name))}: $0 `,
+            ...hasSpaceAfter
+              ? {}
+              : { insertTextFormat: InsertTextFormat.Snippet },
+            filterText: param.name,
+            sortText: `0${param.name}`,
+          },
+        ])
+  }
+
   async completion(params: TextDocumentPositionParams): Promise<CompletionItem[]> {
     await this.ready
+    await this.flush(params.textDocument.uri)
     const at = this.at(params)
     if (!at)
       return []
-    const { project } = at.entry
-    const slot = project.keySlots(at.path).find(range => at.offset >= range.start && at.offset <= range.end)
-    if (!slot)
-      return []
-    const usage = project.usages({ path: at.path }).map(m => m.usage).find(u => u.range.start === slot.start)
-    const scopeNs = usage?.scopeNamespace ?? project.config.namespace.default
-    const keySeparator = project.config.keySeparator
-    const prefix = usage?.scopePrefix
-      ? `${usage.scopePrefix}${keySeparator || '.'}`
-      : ''
-    const range = this.range(at.entry, at.path, slot)
-    const { separator, fallback } = project.config.namespace
-    // A component that owns a block also completes its own keys.
-    const owner = project.resources.some(r => r.layer === 'file' && resourceHosts(r).includes(at.path))
-      ? at.path
-      : undefined
-    const blockKeys = owner === undefined
-      ? undefined
-      : new Set(project.keys({ file: owner }))
-    const keys = [
-      ...new Set([
-        ...project.keys(),
-        ...owner === undefined
-          ? []
-          : project.keys({ file: owner }),
-      ]),
-    ]
-    const known = new Set(keys)
-    return keys.flatMap((key) => {
-      let insert = key
-      if (project.namespaced) {
-        // The text after the namespace as one segment, so literal keys keep their `.` and `:`.
-        const { namespace, path } = splitKey(key, true, false)
-        const bare = path[0] ?? ''
-        // A key of a fallback namespace needs no namespace unless the scope's namespace has it too.
-        const implied = namespace === scopeNs || (namespace !== undefined && fallback.includes(namespace) && !known.has(joinKey(scopeNs, path)))
-        // Without a separator in code (`nsSeparator: false`), keys of another namespace cannot be written.
-        if (!implied && namespace !== undefined && separator === false)
-          return []
-        insert = implied || namespace === undefined
-          ? bare
-          : `${namespace}${separator}${bare}`
-      }
-      if (prefix) {
-        if (!insert.startsWith(prefix))
-          return []
-        insert = insert.slice(prefix.length)
-      }
-      const file = blockKeys?.has(key)
-        ? owner
-        : undefined
-      const source = display(project.lookup(key, project.sourceLocale, file)?.value)
-      return [
-        {
-          label: insert,
-          kind: CompletionItemKind.Text,
-          ...source === undefined
-            ? {}
-            : { detail: source },
-          textEdit: { range, newText: insert },
-          filterText: insert,
-          // The full key and project root survive namespace stripping;
-          // resolve uses them for the all-locale docs.
-          data: {
-            project: at.entry.name,
-            root: at.entry.root,
-            key,
-            ...file === undefined
-              ? {}
-              : { file },
-          },
+    const { entry, path } = at
+    const found = findParamsUsage(entry.project, path, at.offset)
+    if (found)
+      return this.paramCompletions(entry, found.usage, this.text(entry, path), at.offset)
+    const { project } = entry
+    return project.keyCompletions(path, at.offset).map((candidate) => {
+      const source = display(project.lookup(candidate.key, project.sourceLocale, candidate.file)?.value)
+      return {
+        label: candidate.insert,
+        kind: CompletionItemKind.Text,
+        ...source === undefined
+          ? {}
+          : { detail: source },
+        textEdit: {
+          range: this.range(at.entry, at.path, candidate.range),
+          newText: candidate.insert,
         },
-      ]
+        filterText: candidate.insert,
+        sortText: `0${candidate.insert}`,
+        // The full key and project root survive namespace stripping;
+        // resolve uses them for the all-locale docs.
+        data: {
+          project: at.entry.name,
+          root: at.entry.root,
+          key: candidate.key,
+          ...candidate.file === undefined
+            ? {}
+            : { file: candidate.file },
+        },
+      }
     })
+  }
+
+  async signatureHelp(params: TextDocumentPositionParams): Promise<SignatureHelp | null> {
+    await this.ready
+    await this.flush(params.textDocument.uri)
+    const at = this.at(params)
+    if (!at)
+      return null
+    const { entry, path } = at
+    const found = findSignatureUsage(entry.project, path, at.offset)
+    if (!found)
+      return null
+    const { usage, paramsRange } = found
+    const text = this.text(entry, path)
+    const key = usage.key
+    const knownKey = key !== undefined && usage.dynamic === false
+    const file = usage.layer === 'file'
+      ? usage.file
+      : undefined
+    const message = key !== undefined && usage.dynamic === false
+      ? entry.project.lookup(key, entry.project.sourceLocale, file)
+      : undefined
+    const hasOtherArgs = (usage.callArgs?.length ?? 0) > 1
+    if (key !== undefined && usage.dynamic === false && typeof message?.value === 'string' && (usage.paramsRange !== undefined || !hasOtherArgs)) {
+      const messageParams = entry.project.messageParams(key, entry.project.sourceLocale, file)
+      return messageSignatureHelp(usage, text, paramsRange, messageParams, at.offset)
+    }
+    return genericSignatureHelp(usage, text, knownKey, at.offset)
   }
 
   /**
@@ -1237,9 +1591,22 @@ class Server {
     const candidates = findCandidates(project, {
       files: [path],
     })
-    const inRange = candidates.filter(c => c.range.start <= end && c.range.end >= start)
+    const inRange = candidates.filter(c => c.path === path && c.range.start <= end && c.range.end >= start)
     const actions: CodeAction[] = []
-    const edit = (list: readonly ExtractCandidate[]): WorkspaceEdit | undefined => {
+    const extractData = (list: readonly ExtractCandidate[]): ExtractActionData => ({
+      x18n: 'extract',
+      uri: this.uriOf(entry, path),
+      items: list.map(candidate => ({
+        path: candidate.path,
+        range: candidate.range,
+        original: candidate.original,
+        key: candidate.key,
+        value: candidate.value,
+        replacement: candidate.replacement,
+        imports: candidate.imports,
+      })),
+    })
+    const extractEdit = (list: readonly ExtractCandidate[]): WorkspaceEdit | undefined => {
       try {
         return this.workspaceEdit(entry, project.plan([
           {
@@ -1255,9 +1622,18 @@ class Server {
     const text = this.text(entry, path)
     const index = createLineIndex(text)
     for (const candidate of inRange) {
-      const extracted = edit([candidate])
-      if (extracted)
-        actions.push({ title: `Extract "${truncate(candidate.text, 30)}" to ${candidate.key}`, kind: CodeActionKind.RefactorExtract, edit: extracted })
+      const data = extractData([candidate])
+      const extracted = extractEdit([candidate])
+      if (extracted) {
+        const action: CodeAction = {
+          title: `Extract "${truncate(candidate.text, 30)}" to ${candidate.key}`,
+          kind: CodeActionKind.RefactorExtract,
+          data,
+        }
+        if (!this.resolveExtractEdit)
+          action.edit = extracted
+        actions.push(action)
+      }
       const line = index.position(candidate.range.start).line
       const indent = /^\s*/.exec(index.line(line))?.[0] ?? ''
       const markup = /-(?:text|attribute)$/.test(candidate.kind) && !candidate.kind.startsWith('js')
@@ -1281,11 +1657,70 @@ class Server {
       })
     }
     if (inRange.length > 0 && candidates.length > 1) {
-      const all = edit(candidates)
-      if (all)
-        actions.push({ title: `Extract all ${candidates.length} hard strings in this file`, kind: CodeActionKind.RefactorExtract, edit: all })
+      const data = extractData(candidates)
+      const all = extractEdit(candidates)
+      if (all) {
+        const action: CodeAction = {
+          title: `Extract all ${candidates.length} hard strings in this file`,
+          kind: CodeActionKind.RefactorExtract,
+          data,
+        }
+        if (!this.resolveExtractEdit)
+          action.edit = all
+        actions.push(action)
+      }
     }
     return actions
+  }
+
+  currentExtractItems(project: Project, items: ExtractActionData['items']): ExtractCandidate[] | undefined {
+    const paths = [
+      ...new Set(items.map(item => item.path)),
+    ]
+    const current = findCandidates(project, { files: paths })
+    const matched: ExtractCandidate[] = []
+    for (const item of items) {
+      const found = current.find(candidate =>
+        candidate.path === item.path
+        && candidate.range.start === item.range.start
+        && candidate.range.end === item.range.end
+        && candidate.original === item.original
+        && candidate.key === item.key
+        && candidate.value === item.value
+        && candidate.replacement === item.replacement
+        && JSON.stringify(candidate.imports) === JSON.stringify(item.imports),
+      )
+      if (!found)
+        return undefined
+      matched.push(found)
+    }
+    return matched
+  }
+
+  async resolveCodeAction(action: CodeAction): Promise<CodeAction> {
+    await this.ready
+    const data = action.data as ExtractActionData | undefined
+    if (data?.x18n !== 'extract')
+      return action
+    const found = this.locate(data.uri)
+    if (!found)
+      return action
+    await this.flush(data.uri)
+    const items = this.currentExtractItems(found.entry.project, data.items)
+    if (!items)
+      return action
+    try {
+      const edit = this.workspaceEdit(found.entry, found.entry.project.plan([
+        {
+          type: 'extract',
+          items: extractItems(found.entry.project, items),
+        },
+      ]))
+      return { ...action, edit }
+    }
+    catch {
+      return action
+    }
   }
 
   async documentSymbols(params: { textDocument: { uri: string } }): Promise<DocumentSymbol[]> {
@@ -1528,7 +1963,7 @@ class Server {
     const { entry, path } = found
     const candidates = findCandidates(entry.project, {
       files: [path],
-    })
+    }).filter(candidate => candidate.path === path)
     if (candidates.length === 0)
       return null
     const edit = this.workspaceEdit(entry, this.plan(entry.project, [
@@ -1870,7 +2305,7 @@ export function setupServer(connection: Connection, options: ServerOptions = {})
   connection.onInitialized(() => void server.initialized())
   server.documents.onDidChangeContent(({ document }) => server.schedule(document.uri, () => server.changed(document.uri, document.getText())))
   server.documents.onDidClose(({ document }) => server.schedule(document.uri, () => server.changed(document.uri, undefined)))
-  connection.onDidChangeWatchedFiles(params => void server.watched(params.changes))
+  connection.onDidChangeWatchedFiles(params => server.queueWatched(params.changes))
   connection.onDefinition(params => server.definition(params))
   connection.onImplementation(params => server.implementation(params))
   connection.onReferences(params => server.references(params))
@@ -1880,7 +2315,9 @@ export function setupServer(connection: Connection, options: ServerOptions = {})
   connection.languages.inlayHint.on(params => server.inlayHints(params))
   connection.onCompletion(params => server.completion(params))
   connection.onCompletionResolve(item => server.resolveCompletionItem(item))
+  connection.onSignatureHelp(params => server.signatureHelp(params))
   connection.onCodeAction(params => server.codeActions(params))
+  connection.onCodeActionResolve(action => server.resolveCodeAction(action))
   connection.onDocumentSymbol(params => server.documentSymbols(params))
   connection.onWorkspaceSymbol(params => server.workspaceSymbols(params))
   connection.onCodeLens(params => server.codeLenses(params))

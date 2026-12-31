@@ -158,10 +158,17 @@ describe('typegen', () => {
     expect(project.typegen()).toMatchObject({ stale: false, current: result!.content })
 
     host.files.set('types/i18n.d.ts', '// old')
-    await project.update([
+    const change = await project.update([
       { type: 'change', path: 'types/i18n.d.ts' },
     ])
-    expect(project.typegen()).toMatchObject({ stale: true, current: '// old' })
+    expect(change).toMatchObject({
+      paths: ['types/i18n.d.ts'],
+    })
+    expect(project.typegen()).toMatchObject({
+      stale: true,
+      current: '// old',
+    })
+    expect(project.owns('types/i18n.d.ts')).toBe(true)
   })
 
   it('is undefined when disabled or when no plugin provides a target', async () => {
@@ -185,6 +192,28 @@ describe('typegen', () => {
     })
     expect(noTs.project.typegen()).toBeUndefined()
     expect(noTs.project.typegenEnabled).toBe(false)
+  })
+
+  it('owns a typegen output that is not a scanned source file', async () => {
+    const { project, host } = await makeProject({
+      typegen: { output: 'types/i18n.generated' },
+      plugins: [
+        targetPlugin(),
+      ],
+    })
+    await project.writeTypegen()
+    expect(project.owns('types/i18n.generated')).toBe(true)
+    host.files.set('types/i18n.generated', '// old')
+    const change = await project.update([
+      { type: 'change', path: 'types/i18n.generated' },
+    ])
+    expect(change).toMatchObject({
+      paths: ['types/i18n.generated'],
+    })
+    expect(project.typegen()).toMatchObject({
+      stale: true,
+      current: '// old',
+    })
   })
 
   it('treats tsconfig.app.json as a TypeScript project', async () => {

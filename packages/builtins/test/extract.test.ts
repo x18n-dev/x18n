@@ -902,4 +902,47 @@ describe('extraction never overlaps', () => {
     ]))
     expect(project.text('src/a.ts')).toContain('{ arg0: on ? \'yes please now\' : \'no thanks then\' }')
   })
+
+  it('allocates keys in path order when files are exact paths', async () => {
+    const { project } = await createTestProject({
+      'locales/en.json': json({}),
+      'src/a.ts': 'export const a = \'Hello world\'\n',
+      'src/b.ts': 'export const b = \'Hello, world!\'\n',
+    }, {
+      extract: { reuseExisting: false },
+    })
+    const keys = (files: string[]) => findCandidates(project, { files }).map(candidate => `${candidate.path}:${candidate.key}`)
+    expect(keys(['src/b.ts', 'src/a.ts'])).toEqual(keys(['src/a.ts', 'src/b.ts']))
+    expect(keys(['src/b.ts', 'src/a.ts'])).toEqual(findCandidates(project, {
+      files: ['src/*.ts'],
+    }).map(candidate => `${candidate.path}:${candidate.key}`))
+  })
+
+  it('treats an existing path with glob characters as a literal file', async () => {
+    const { project } = await createTestProject({
+      'locales/en.json': json({}),
+      'pages/[id].vue': '<template><p>Save changes now</p></template>\n',
+      'pages/i.vue': '<template><p>Wrong sibling string</p></template>\n',
+    })
+    expect(findCandidates(project, {
+      files: ['pages/[id].vue'],
+    }).map(candidate => `${candidate.path}:${candidate.text}`)).toEqual([
+      'pages/[id].vue:Save changes now',
+    ])
+    expect(findCandidates(project, {
+      files: ['pages/i.vue'],
+    }).map(candidate => `${candidate.path}:${candidate.text}`)).toEqual([
+      'pages/i.vue:Wrong sibling string',
+    ])
+  })
+
+  it('does not treat a missing bracket path as a glob over sibling files', async () => {
+    const { project } = await createTestProject({
+      'locales/en.json': json({}),
+      'pages/i.vue': '<template><p>Wrong sibling string</p></template>\n',
+    })
+    expect(findCandidates(project, {
+      files: ['pages/[id].vue'],
+    })).toEqual([])
+  })
 })

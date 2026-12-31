@@ -304,6 +304,14 @@ export interface UsageCandidate {
   readonly params?: readonly string[] | undefined
   /** Values of the params that are static strings, by name. */
   readonly paramValues?: Readonly<Record<string, string>> | undefined
+  /** Whole call range, including calls whose key is dynamic, for signature help. */
+  readonly callRange?: TextRange | undefined
+  /** Argument ranges of the call, in source order, for signature help. */
+  readonly callArgs?: readonly TextRange[] | undefined
+  /** Range of the params object literal, when the call passes one the scanner can read. */
+  readonly paramsRange?: TextRange | undefined
+  /** Option names the library reads itself from the params object (`CallSpec.params.options`). */
+  readonly paramsOptions?: readonly string[] | undefined
   /** The default value the call writes in code. */
   readonly defaultValue?: string | undefined
   /** A description of the message written next to the key in code. */
