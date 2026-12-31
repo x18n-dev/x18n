@@ -492,6 +492,7 @@ export function createNodeHost(root: string, options: NodeHostOptions = {}): Nod
       let watcher: { close: () => Promise<void> } | undefined
       const push = (type: FileEvent['type']) => (file: string): void => {
         treeCache = undefined
+        gitignore = undefined
         const path = toPosix(relative(absoluteRoot, file))
         if (path.startsWith('..') || path.includes('node_modules/') || path.startsWith('.git/'))
           return

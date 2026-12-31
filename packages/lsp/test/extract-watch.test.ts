@@ -107,6 +107,62 @@ describe('extract code actions', () => {
     expect(resolved.edit).toBeDefined()
   })
 
+  it('does not offer extract when the plan cannot write the locale file', async () => {
+    const text = `<template>\n  <p>Save changes now</p>\n  <p>{{ $t('hello') }}</p>\n</template>\n`
+    const { client, uri } = await open({
+      'package.json': JSON.stringify({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'x18n.config.json': JSON.stringify({
+        resources: [
+          { pattern: 'locales/{locale}.json', execute: true },
+        ],
+      }),
+      'locales/en.json': `${JSON.stringify({ hello: 'Hello' }, null, 2)}\n`,
+      'src/App.vue': text,
+    }, {
+      textDocument: {
+        codeAction: {
+          resolveSupport: {
+            properties: ['edit'],
+          },
+        },
+      },
+    })
+    const actions = await extractActions(client, uri('src/App.vue'), text)
+    expect(actions).toEqual([])
+  })
+
+  it('refuses resolve after the hard string range moved', async () => {
+    const { client, uri } = await open(vueFiles, {
+      textDocument: {
+        codeAction: {
+          resolveSupport: {
+            properties: ['edit'],
+          },
+        },
+      },
+    })
+    const file = uri('src/App.vue')
+    const actions = await extractActions(client, file, vueFiles['src/App.vue'])
+    await client.sendNotification('textDocument/didOpen', {
+      textDocument: {
+        uri: file,
+        languageId: 'vue',
+        version: 1,
+        text: vueFiles['src/App.vue'],
+      },
+    })
+    await client.sendNotification('textDocument/didChange', {
+      textDocument: { uri: file, version: 2 },
+      contentChanges: [
+        { text: `<!-- moved -->\n${vueFiles['src/App.vue']}` },
+      ],
+    })
+    const resolved: CodeAction = await client.sendRequest('codeAction/resolve', actions[0])
+    expect(resolved.edit).toBeUndefined()
+  })
+
   it('refuses resolve after the hard string changed', async () => {
     const { client, uri } = await open(vueFiles, {
       textDocument: {
@@ -206,5 +262,77 @@ describe('watched files', () => {
       ],
     })
     await expect.poll(() => published.get(locale)?.some(diagnostic => diagnostic.code === 'x18n:unused-key' && diagnostic.data?.key === 'secret') ?? false, { timeout: 4000 }).toBe(true)
+
+    await writeFile(join(root, 'src/hidden.ts'), `import { useI18n } from 'vue-i18n'\nconst { t } = useI18n()\nt('secret')\n// still hidden\n`)
+    await client.sendNotification('workspace/didChangeWatchedFiles', {
+      changes: [
+        {
+          uri: uri('src/hidden.ts'),
+          type: FileChangeType.Changed,
+        },
+      ],
+    })
+    await new Promise(resolve => setTimeout(resolve, 200))
+    expect(published.get(locale)?.some(diagnostic => diagnostic.code === 'x18n:unused-key' && diagnostic.data?.key === 'secret') ?? false).toBe(true)
+  })
+
+  it('rediscover guessed locale files after an existing .gitignore changes', async () => {
+    const { root, client, uri } = await open({
+      'package.json': JSON.stringify({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      '.gitignore': 'locales/\n',
+      'locales/en.json': `${JSON.stringify({ hello: 'Hello' }, null, 2)}\n`,
+      'src/app.ts': `import { useI18n } from 'vue-i18n'\nconst { t } = useI18n()\nt('hello')\n`,
+    })
+    const before: { keys: number }[] = await client.sendRequest(methods.projects)
+    expect(before[0]?.keys).toBe(0)
+    await writeFile(join(root, '.gitignore'), '# locales are visible\n')
+    await client.sendNotification('workspace/didChangeWatchedFiles', {
+      changes: [
+        {
+          uri: uri('.gitignore'),
+          type: FileChangeType.Changed,
+        },
+      ],
+    })
+    await expect.poll(async () => {
+      const projects: { keys: number }[] = await client.sendRequest(methods.projects)
+      return projects[0]?.keys ?? 0
+    }, { timeout: 4000 }).toBeGreaterThan(0)
+  })
+})
+
+describe('document sync', () => {
+  it('skips a no-op didChange that repeats the current text', async () => {
+    const source = `import { useI18n } from 'vue-i18n'\nconst { t } = useI18n()\nt('hello')\n`
+    const { client, uri } = await open({
+      'package.json': JSON.stringify({
+        dependencies: { 'vue-i18n': '*' },
+      }),
+      'locales/en.json': `${JSON.stringify({ hello: 'Hello' }, null, 2)}\n`,
+      'src/app.ts': source,
+    })
+    const file = uri('src/app.ts')
+    const revisions: number[] = []
+    client.onNotification(methods.changed, (params: { revision: number }) => {
+      revisions.push(params.revision)
+    })
+    await client.sendNotification('textDocument/didOpen', {
+      textDocument: {
+        uri: file,
+        languageId: 'typescript',
+        version: 1,
+        text: source,
+      },
+    })
+    await client.sendNotification('textDocument/didChange', {
+      textDocument: { uri: file, version: 2 },
+      contentChanges: [
+        { text: source },
+      ],
+    })
+    await new Promise(resolve => setTimeout(resolve, 250))
+    expect(revisions).toEqual([])
   })
 })

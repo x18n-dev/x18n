@@ -567,12 +567,19 @@ class Server {
   async changed(uri: string, text: string | undefined): Promise<void> {
     await this.ready
     const found = this.locate(uri)
-    if (!found)
+    if (!found) {
       return
-    if (text === undefined)
+    }
+    if (text === undefined) {
       found.entry.overlay.clearOverlay(found.path)
-    else
+    }
+    else {
+      const unchanged = found.entry.project.text(found.path) === text
       found.entry.overlay.setOverlay(found.path, text)
+      if (unchanged) {
+        return
+      }
+    }
     await found.entry.project.update([
       { type: 'change', path: found.path },
     ])
@@ -1300,23 +1307,16 @@ class Server {
     const index = createLineIndex(text)
     for (const candidate of inRange) {
       const data = extractData([candidate])
-      if (this.resolveExtractEdit) {
-        actions.push({
+      const extracted = extractEdit([candidate])
+      if (extracted) {
+        const action: CodeAction = {
           title: `Extract "${truncate(candidate.text, 30)}" to ${candidate.key}`,
           kind: CodeActionKind.RefactorExtract,
           data,
-        })
-      }
-      else {
-        const extracted = extractEdit([candidate])
-        if (extracted) {
-          actions.push({
-            title: `Extract "${truncate(candidate.text, 30)}" to ${candidate.key}`,
-            kind: CodeActionKind.RefactorExtract,
-            data,
-            edit: extracted,
-          })
         }
+        if (!this.resolveExtractEdit)
+          action.edit = extracted
+        actions.push(action)
       }
       const line = index.position(candidate.range.start).line
       const indent = /^\s*/.exec(index.line(line))?.[0] ?? ''
@@ -1342,23 +1342,16 @@ class Server {
     }
     if (inRange.length > 0 && candidates.length > 1) {
       const data = extractData(candidates)
-      if (this.resolveExtractEdit) {
-        actions.push({
+      const all = extractEdit(candidates)
+      if (all) {
+        const action: CodeAction = {
           title: `Extract all ${candidates.length} hard strings in this file`,
           kind: CodeActionKind.RefactorExtract,
           data,
-        })
-      }
-      else {
-        const all = extractEdit(candidates)
-        if (all) {
-          actions.push({
-            title: `Extract all ${candidates.length} hard strings in this file`,
-            kind: CodeActionKind.RefactorExtract,
-            data,
-            edit: all,
-          })
         }
+        if (!this.resolveExtractEdit)
+          action.edit = all
+        actions.push(action)
       }
     }
     return actions

@@ -386,6 +386,7 @@ export interface Host {
   readonly identity?: (() => Promise<ReviewAuthor | undefined>) | undefined;
   readonly executeModule?: ((_: string) => Promise<unknown>) | undefined;
   readonly env?: ((_: string) => string | undefined) | undefined;
+  readonly invalidateTree?: (() => void) | undefined;
 }
 export interface ItemPlaceholder {
   readonly token: string;

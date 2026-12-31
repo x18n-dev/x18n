@@ -116,6 +116,10 @@ function mergeMessageTable(target: MessageTable, source: MessageTable): void {
   target.needsExtraParents ||= source.needsExtraParents
 }
 
+function isGitignorePath(path: string): boolean {
+  return path === '.gitignore' || path.endsWith('/.gitignore')
+}
+
 function finishMessageTable(table: MessageTable, keySeparator: KeySeparator, hasDerived: boolean, basesOf: (key: KeyString) => readonly KeyString[]): void {
   if (table.needsExtraParents) {
     for (const { namespace, path } of table.keyPaths.values()) {
@@ -1756,7 +1760,7 @@ export function createProject(options: CreateProjectOptions): Project {
   }
 
   async function rescanAfterIgnoreChange(paths: ReadonlySet<string>, deletedPaths: string[], scannedPaths: string[]): Promise<void> {
-    if (![...paths].some(path => path === '.gitignore' || path.endsWith('/.gitignore')))
+    if (![...paths].some(isGitignorePath))
       return
     const eligible = new Set((await host.glob(config.usage.include, { ignore: config.usage.exclude, gitignore: config.usage.gitignore }))
       .filter(path => registry.scannersFor(path).length > 0))
@@ -1767,6 +1771,29 @@ export function createProject(options: CreateProjectOptions): Project {
         deletedPaths.push(path)
     }
     scannedPaths.push(...await scanPaths([...eligible].filter(path => !files.has(path))))
+  }
+
+  async function usagePathOpen(path: string): Promise<boolean> {
+    if (!config.usage.gitignore)
+      return true
+    return (await host.glob([path], { ignore: config.usage.exclude, gitignore: true })).includes(path)
+  }
+
+  /** Source files the current ignore rules still allow, dropping ones that `.gitignore` now hides. */
+  async function collectScanTargets(paths: ReadonlySet<string>, ignoredLoaded: string[]): Promise<string[]> {
+    const scanTargets: string[] = []
+    for (const path of paths) {
+      if (usageEligible(path)) {
+        if (await usagePathOpen(path))
+          scanTargets.push(path)
+        else if (files.has(path))
+          ignoredLoaded.push(path)
+        continue
+      }
+      if (files.has(path))
+        scanTargets.push(path)
+    }
+    return scanTargets
   }
 
   async function scanPaths(paths: readonly string[]): Promise<string[]> {
@@ -3036,10 +3063,11 @@ export function createProject(options: CreateProjectOptions): Project {
       for (const path of paths)
         addUsageKeys(touched, ui.usagesByFile.get(path))
     }
+    const rediscoverAll = [...paths].some(isGitignorePath)
     const candidates = structural
-      ? await discover(paths.size > 0
-          ? [...paths]
-          : undefined)
+      ? await discover(rediscoverAll || paths.size === 0
+          ? undefined
+          : [...paths])
       : [
           ...resourceStates.values(),
         ].map(state => ({
@@ -3151,6 +3179,25 @@ export function createProject(options: CreateProjectOptions): Project {
     return [...rebuild]
   }
 
+  async function updateIsStructural(events: readonly FileEvent[], paths: ReadonlySet<string>): Promise<boolean> {
+    // An edited source file stays a source file; only other files with a format may have become resources.
+    const maybeResource = (path: string): boolean => path !== reviewFile && !resourcePathsSet.has(path) && registry.formatIdFor(path) !== undefined && !usageEligible(path)
+    // A `.gitignore` edit is a content change, but guessed resources and ignored sources both depend on it.
+    if ([...paths].some(isGitignorePath) || events.some(event => event.type !== 'change' || maybeResource(event.path) || blockPathsSet.has(event.path)))
+      return true
+    // A file that gains its first block was a plain source file until now: ask the finders whether one is in its text.
+    if (blockFinders.length === 0)
+      return false
+    for (const event of events) {
+      if (event.type !== 'change' || blockPathsSet.has(event.path))
+        continue
+      const text = await readHostFile(event.path)
+      if (text !== undefined && blockFinders.some(finder => finder.holdsBlock?.(text) === true))
+        return true
+    }
+    return false
+  }
+
   let current = Promise.resolve()
   async function update(events: readonly FileEvent[]): Promise<ProjectChange | undefined> {
     const run = current.then(async () => {
@@ -3166,22 +3213,7 @@ export function createProject(options: CreateProjectOptions): Project {
         const reviewKeys = paths.has(reviewFile)
           ? await reloadReviews()
           : []
-        // An edited source file stays a source file; only other files with a format may have become resources.
-        const maybeResource = (path: string): boolean => path !== reviewFile && !resourcePathsSet.has(path) && registry.formatIdFor(path) !== undefined && !usageEligible(path)
-        // Block ranges move when their file changes; only the finders know the new ones.
-        let structural = events.some(event => event.type !== 'change' || maybeResource(event.path) || blockPathsSet.has(event.path))
-        // A file that gains its first block was a plain source file until now: ask the finders whether one is in its text.
-        if (!structural && blockFinders.length > 0) {
-          for (const event of events) {
-            if (event.type !== 'change' || blockPathsSet.has(event.path))
-              continue
-            const text = await readHostFile(event.path)
-            if (text !== undefined && blockFinders.some(finder => finder.holdsBlock?.(text) === true)) {
-              structural = true
-              break
-            }
-          }
-        }
+        const structural = await updateIsStructural(events, paths)
         const touchesResources = structural || [...paths].some(path => resourcePathsSet.has(path))
         const touched = new Set<KeyString>(reviewKeys)
         const affectedResourceHosts = resourceHostsForPaths(paths)
@@ -3191,7 +3223,8 @@ export function createProject(options: CreateProjectOptions): Project {
         if (touchesResources)
           addResourceHosts(affectedResourceHosts, paths)
         cachingDiscoverReads = false
-        const scanTargets = [...paths].filter(path => usageEligible(path) || files.has(path))
+        const ignoredLoaded: string[] = []
+        const scanTargets = await collectScanTargets(paths, ignoredLoaded)
         const oldUnindexed = !touchesResources && !usageIndex && scanTargets.length > 0
           ? new Map(scanTargets.flatMap((path) => {
               const state = files.get(path)
@@ -3203,6 +3236,10 @@ export function createProject(options: CreateProjectOptions): Project {
             }))
           : undefined
         const deletedPaths = events.filter(event => event.type === 'delete' && deleteFileState(event.path)).map(event => event.path)
+        for (const path of ignoredLoaded) {
+          if (deleteFileState(path))
+            deletedPaths.push(path)
+        }
         const toScan = scanTargets.filter(path => events.some(event => event.path === path && event.type !== 'delete'))
         const scannedPaths = await scanPaths(toScan)
         await rescanAfterIgnoreChange(paths, deletedPaths, scannedPaths)

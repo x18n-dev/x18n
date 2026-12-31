@@ -215,6 +215,23 @@ describe('createNodeHost', () => {
     await expect.poll(() => events, { timeout: 3000 }).toContain('create:a.json')
     watcher.dispose()
   })
+
+  it('drops the gitignore cache when a watched file changes', async () => {
+    await write({
+      '.gitignore': 'ignored/\n',
+      'src/a.ts': '',
+      'ignored/b.ts': '',
+    })
+    const host = createNodeHost(root)
+    expect(await host.glob(['**/*.ts'], { gitignore: true })).toEqual(['src/a.ts'])
+    const events: string[] = []
+    const watcher = host.watch!(['**/*'], list => events.push(...list.map(e => `${e.type}:${e.path}`)))
+    await new Promise(resolve => setTimeout(resolve, 200))
+    await writeFile(join(root, '.gitignore'), 'ignored/\nsrc/\n')
+    await expect.poll(() => events, { timeout: 3000 }).toContain('change:.gitignore')
+    expect(await host.glob(['**/*.ts'], { gitignore: true })).toEqual([])
+    watcher.dispose()
+  })
 })
 
 describe('loadWorkspace', () => {
