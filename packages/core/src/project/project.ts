@@ -215,6 +215,103 @@ function indexNodesByKey(nodes: ReadonlyMap<string, readonly ResourceNode[]>): M
   return byKey
 }
 
+function sameResourceNode(a: ResourceNode, b: ResourceNode): boolean {
+  return a.key === b.key
+    && a.leaf === b.leaf
+    && a.locale === b.locale
+    && a.path === b.path
+    && a.range.key.start === b.range.key.start
+    && a.range.key.end === b.range.key.end
+    && a.range.value.start === b.range.value.start
+    && a.range.value.end === b.range.value.end
+}
+
+function sameNodeList(a: readonly ResourceNode[] | undefined, b: readonly ResourceNode[] | undefined): boolean {
+  if (a === b)
+    return true
+  if (!a || !b || a.length !== b.length)
+    return false
+  return a.every((node, i) => sameResourceNode(node, b[i]!))
+}
+
+function nodesByKeyForPath(nodes: readonly ResourceNode[] | undefined): Map<KeyString, ResourceNode[]> {
+  const byKey = new Map<KeyString, ResourceNode[]>()
+  for (const node of nodes ?? []) {
+    const list = byKey.get(node.key)
+    if (list)
+      list.push(node)
+    else
+      byKey.set(node.key, [node])
+  }
+  return byKey
+}
+
+function replacePathNodes(
+  existing: readonly ResourceNode[],
+  path: string,
+  replacement: readonly ResourceNode[],
+): readonly ResourceNode[] | undefined {
+  const indexes: number[] = []
+  for (const [i, node] of existing.entries()) {
+    if (node.path === path)
+      indexes.push(i)
+  }
+  if (indexes.length === replacement.length) {
+    if (replacement.length === 0)
+      return existing
+    const list = [...existing]
+    for (const [i, node] of replacement.entries())
+      list[indexes[i]!] = node
+    return list
+  }
+  const list = existing.filter(node => node.path !== path)
+  list.push(...replacement)
+  return list.length > 0
+    ? list
+    : undefined
+}
+
+function patchNodesForPath(
+  byKey: Map<KeyString, readonly ResourceNode[]>,
+  path: string,
+  before: readonly ResourceNode[] | undefined,
+  after: readonly ResourceNode[] | undefined,
+): void {
+  const beforeByKey = nodesByKeyForPath(before)
+  const afterByKey = nodesByKeyForPath(after)
+  for (const key of new Set([
+    ...beforeByKey.keys(),
+    ...afterByKey.keys(),
+  ])) {
+    if (sameNodeList(beforeByKey.get(key), afterByKey.get(key)))
+      continue
+    const next = replacePathNodes(byKey.get(key) ?? [], path, afterByKey.get(key) ?? [])
+    if (next)
+      byKey.set(key, next)
+    else
+      byKey.delete(key)
+  }
+}
+
+/** Updates the key index for changed resource paths without walking every resource node. */
+function patchNodesByKey(
+  previousByKey: ReadonlyMap<KeyString, readonly ResourceNode[]>,
+  previousNodes: ReadonlyMap<string, readonly ResourceNode[]>,
+  nextNodes: ReadonlyMap<string, readonly ResourceNode[]>,
+  changedPaths: Iterable<string>,
+): ReadonlyMap<KeyString, readonly ResourceNode[]> {
+  let patched: Map<KeyString, readonly ResourceNode[]> | undefined
+  for (const path of changedPaths) {
+    const before = previousNodes.get(path)
+    const after = nextNodes.get(path)
+    if (sameNodeList(before, after))
+      continue
+    const target = patched ??= new Map(previousByKey)
+    patchNodesForPath(target, path, before, after)
+  }
+  return patched ?? previousByKey
+}
+
 interface UsageIndex {
   readonly usagesByFile: Map<string, Usage[]>
   readonly usagesByKey: Map<KeyString, Usage[]>
@@ -1133,7 +1230,7 @@ export function createProject(options: CreateProjectOptions): Project {
       index: {
         ...previous,
         nodes,
-        nodesByKey: indexNodesByKey(nodes),
+        nodesByKey: patchNodesByKey(previous.nodesByKey, previous.nodes, nodes, changedPaths),
       },
       dirtyKeys,
       changedPaths,
@@ -1179,6 +1276,7 @@ export function createProject(options: CreateProjectOptions): Project {
       else
         nodes.delete(host)
     }
+    const nodesByKey = patchNodesByKey(previous.nodesByKey, previous.nodes, nodes, hosts)
     if (keySetUnchanged && dirtyKeys) {
       return {
         index: {
@@ -1186,7 +1284,7 @@ export function createProject(options: CreateProjectOptions): Project {
           files,
           nodes,
           fileLayersByKey: previous.fileLayersByKey,
-          nodesByKey: indexNodesByKey(nodes),
+          nodesByKey,
         },
         dirtyKeys,
         keySetUnchanged: true,
@@ -1218,7 +1316,7 @@ export function createProject(options: CreateProjectOptions): Project {
         files,
         nodes,
         fileLayersByKey: patchBlockLayers(previous.fileLayersByKey, allTouchedKeys, newKeys, newStates, changedIds, next, state => keysOfResource(state, joiner, hasTransforms)),
-        nodesByKey: indexNodesByKey(nodes),
+        nodesByKey,
       },
       dirtyKeys: allTouchedKeys,
       keySetUnchanged: false,
@@ -1786,19 +1884,27 @@ export function createProject(options: CreateProjectOptions): Project {
     return openUsagePaths.has(path)
   }
 
+  function ignoreRulesChanged(events: readonly FileEvent[]): boolean {
+    return events.some(event => event.type !== 'change' || isGitignorePath(event.path))
+  }
+
   /** Directory listings and ignore rules stay cached until a create, delete, or `.gitignore` edit can change them. */
   function refreshHostCaches(events: readonly FileEvent[]): void {
-    if (!events.some(event => event.type !== 'change' || isGitignorePath(event.path)))
+    if (!ignoreRulesChanged(events))
       return
     host.invalidateTree?.()
     openUsagePaths = undefined
   }
 
   /** Source files the current ignore rules still allow, dropping ones that `.gitignore` now hides. */
-  async function collectScanTargets(paths: ReadonlySet<string>, ignoredLoaded: string[]): Promise<string[]> {
+  async function collectScanTargets(paths: ReadonlySet<string>, ignoredLoaded: string[], ignoreRulesStable: boolean): Promise<string[]> {
     const scanTargets: string[] = []
     for (const path of paths) {
       if (usageEligible(path)) {
+        if (!config.usage.gitignore || (ignoreRulesStable && files.has(path))) {
+          scanTargets.push(path)
+          continue
+        }
         if (await usagePathOpen(path))
           scanTargets.push(path)
         else if (files.has(path))
@@ -3239,7 +3345,8 @@ export function createProject(options: CreateProjectOptions): Project {
           addResourceHosts(affectedResourceHosts, paths)
         cachingDiscoverReads = false
         const ignoredLoaded: string[] = []
-        const scanTargets = await collectScanTargets(paths, ignoredLoaded)
+        const ignoreRulesStable = !ignoreRulesChanged(events)
+        const scanTargets = await collectScanTargets(paths, ignoredLoaded, ignoreRulesStable)
         const oldUnindexed = !touchesResources && !usageIndex && scanTargets.length > 0
           ? new Map(scanTargets.flatMap((path) => {
               const state = files.get(path)

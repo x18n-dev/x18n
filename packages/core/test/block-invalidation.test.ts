@@ -188,6 +188,7 @@ function snapshot(project: Awaited<ReturnType<typeof openProject>>['project']) {
   const analysis = project.analyze()
   return {
     keys: project.keys(),
+    locations: project.keys().flatMap(key => project.locations(key).map(node => `${key}@${node.path}:${node.locale}:${node.leaf}:${node.range.key.start}-${node.range.key.end}:${node.range.value.start}-${node.range.value.end}`)),
     coverage: analysis.coverage,
     unused: analysis.unused,
     unusedMessages: analysis.unusedMessages,
