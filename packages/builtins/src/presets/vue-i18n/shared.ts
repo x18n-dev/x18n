@@ -6,6 +6,7 @@ import type { VueImportConfig } from './project-config'
 import { createLibraryPlugin } from '@x18n/core'
 import { sfcBlocks } from '../../finders/sfc-blocks'
 import { braces, linked, messageLiteral } from '../../placeholders'
+import { vueI18nTypegen } from '../shared/typegen'
 import { buildVueComponentGraph, canReuseVueComponentGraph, globalBlockActive, hasLocalBlock, resolveOwnerScopeWithDependencies, resolveParentScopeWithDependencies } from './graph'
 import { vueI18nLegacyOptions } from './legacy-options'
 import { emptyVueImportConfig, loadVueProjectConfig } from './project-config'
@@ -373,6 +374,7 @@ export function vueI18nPlugins(
   return [
     createLibraryPlugin({
       name: 'x18n:vue-i18n',
+      typegen: vueI18nTypegen,
       calls: vueI18nCalls,
       normalizeKey: vueI18nKey,
       templates: [

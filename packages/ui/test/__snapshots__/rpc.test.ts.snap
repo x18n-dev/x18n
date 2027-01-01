@@ -1223,6 +1223,10 @@ exports[`rpc functions > explains the project 1`] = `
           "retries": 1,
           "rules": {},
         },
+        "typegen": {
+          "enabled": false,
+          "output": "x18n.d.ts",
+        },
         "usage": {
           "calls": [
             {

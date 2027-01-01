@@ -2,6 +2,7 @@ import type { Preset } from '@x18n/core'
 import { createLibraryPlugin } from '@x18n/core'
 import { braces } from '../../placeholders'
 import { readNuxtConfig } from '../nuxt-i18n/shared'
+import { i18nMicroTypegen } from '../shared/typegen'
 
 /** Nuxt's route name of a page component, which names its translation folder: `pages/products/[id].vue` is `products-id`. Route groups like `(admin)` are not part of it. */
 function routeName(path: string): string | undefined {
@@ -19,6 +20,7 @@ export function nuxtI18nMicro(): Preset {
     plugins: [
       createLibraryPlugin({
         name: 'x18n:nuxt-i18n-micro',
+        typegen: i18nMicroTypegen,
         // `$tn` and `$td` take format names, not message keys.
         calls: [
           {

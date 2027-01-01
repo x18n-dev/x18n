@@ -108,6 +108,7 @@ function defaultDraft(): ConfigDraft {
       retries: 1,
       cache: true,
     },
+    typegen: { enabled: false, output: 'x18n.d.ts' },
     pluginConfigs: {},
   }
 }
@@ -148,6 +149,17 @@ export function ignoreLocaleOrigin(origins: Record<string, ConfigOrigin>, code: 
 function markIgnoreLocales(codes: readonly string[], origin: ConfigOrigin, origins: Record<string, ConfigOrigin>): void {
   for (const code of codes)
     origins[ignoreLocaleKey(code)] = origin
+}
+
+function applyTypegen(draft: ConfigDraft, layer: UserConfig, mark: (key: string) => void): void {
+  if (layer.typegen === undefined)
+    return
+  draft.typegen = layer.typegen === true
+    ? { enabled: true, output: draft.typegen.output }
+    : layer.typegen === false
+      ? { enabled: false, output: draft.typegen.output }
+      : { enabled: true, output: layer.typegen.output ?? draft.typegen.output }
+  mark('typegen')
 }
 
 /** Applies a user config layer: scalars replace, lists of rules append. */
@@ -328,6 +340,7 @@ function applyLayer(draft: ConfigDraft, layer: UserConfig, origin: ConfigOrigin,
     }
     mark('translate')
   }
+  applyTypegen(draft, layer, mark)
   if (layer.pluginConfigs !== undefined) {
     draft.pluginConfigs = {
       ...draft.pluginConfigs,

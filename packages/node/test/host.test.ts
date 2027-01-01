@@ -445,6 +445,26 @@ describe('loadWorkspace', () => {
     expect(loaded!.project.sourceLocale).toBe('de')
   })
 
+  it('lets a YAML plugin name a preset typegen target', async () => {
+    await write({
+      'locales/en.json': '{"app":{"title":"Hello"}}',
+      'package.json': '{"dependencies":{"vue-i18n":"11"}}',
+      'tsconfig.json': '{}',
+      'x18n.config.json': JSON.stringify({
+        sourceLocale: 'en',
+        locales: ['en'],
+        resources: [
+          { pattern: 'locales/{locale}.json' },
+        ],
+        plugins: ['./acme.x18n-plugin.yml'],
+        typegen: true,
+      }),
+      'acme.x18n-plugin.yml': 'name: acme\ntypegen: vue-i18n\n',
+    })
+    const [loaded] = (await loadWorkspace({ cwd: root, cache: false })).projects
+    expect(loaded!.project.typegen()?.content).toContain('interface DefineLocaleMessage')
+  })
+
   it('detects presets from the workspace packages of a monorepo', async () => {
     await write({
       'pnpm-workspace.yaml': 'packages:\n  - packages/*\n',

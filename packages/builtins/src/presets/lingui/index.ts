@@ -3,6 +3,7 @@ import { createLibraryPlugin } from '@x18n/core'
 // Detection and syntax adapted from i18n-ally (MIT), src/frameworks/*
 import { icu, icuSyntax } from '../../placeholders'
 import { scriptExtensions } from '../shared'
+import { linguiTypegen } from '../shared/typegen'
 
 export function lingui(): Preset {
   return {
@@ -10,6 +11,7 @@ export function lingui(): Preset {
     plugins: [
       createLibraryPlugin({
         name: 'x18n:lingui',
+        typegen: linguiTypegen,
         calls: [
           {
             callee: ['i18n._', 'i18n.t', 't', '_'],

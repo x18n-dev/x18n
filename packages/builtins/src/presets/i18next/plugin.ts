@@ -1,6 +1,7 @@
 import type { CallSpec, ConfigContext, KeySeparator, MessageResolver, Plugin } from '@x18n/core'
 import { createLibraryPlugin } from '@x18n/core'
 import { doubleBraces, nesting } from '../../placeholders'
+import { i18nextTypegen } from '../shared/typegen'
 
 interface InitOptions {
   default: string | undefined
@@ -118,6 +119,7 @@ const resolveI18nextMessage: MessageResolver = (query, ctx) => {
 
 const i18nextLibraryPlugin: Plugin = createLibraryPlugin({
   name: 'x18n:i18next',
+  typegen: i18nextTypegen,
   // i18next names a namespace in a folder by its path: `useTranslation('pages/home')`.
   namespace: { separator: ':', default: 'translation', fromPath: 'slash' },
   extra: async (draft, ctx) => {

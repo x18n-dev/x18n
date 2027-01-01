@@ -64,6 +64,7 @@ export function compileYamlPlugin(data: PluginFile): Plugin | Preset {
     normalizeKey: replacements.length > 0
       ? raw => replacements.reduce((text, rule) => text.replace(rule.from, rule.to), raw)
       : undefined,
+    typegen: data.typegen,
     localeInfo: localeInfo
       ? (code): Partial<LocaleInfo> | undefined => {
           const info = localeInfo[code]

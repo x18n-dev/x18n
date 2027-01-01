@@ -159,6 +159,7 @@ export interface CheckContext {
   readonly placeholderSyntaxes: readonly PlaceholderSyntax[];
   readonly syntaxErrors: (_: string) => readonly string[];
   readonly localeInfo: (_: LocaleCode) => LocaleInfo;
+  readonly typegen: TypegenResult | undefined;
   readonly text: (_: string) => string | undefined;
   readonly hardStrings: () => Iterable<HardString & {
     readonly path: string;
@@ -472,6 +473,7 @@ export interface LibraryOptions {
   readonly transformResource?: ResourceTransform;
   readonly extra?: (_: ConfigDraft, _: ConfigContext) => void | Promise<void>;
   readonly translatePrompt?: Plugin["translatePrompt"];
+  readonly typegen?: TypegenTarget | undefined;
 }
 export interface LineIndex {
   readonly position: (_: number) => LinePosition;
@@ -713,6 +715,7 @@ export interface Plugin {
   readonly transformTranslation?: ((_: string, _: TransformTranslationContext) => string) | undefined;
   readonly reviewEdit?: ((_: ReviewEdit, _: ReviewEditContext) => readonly FileWrite[] | undefined) | undefined;
   readonly localeInfo?: ((_: LocaleCode) => Partial<LocaleInfo> | undefined) | undefined;
+  readonly typegen?: TypegenTarget | string | undefined;
 }
 export interface PluginConfigs {}
 export interface PluginFile {
@@ -755,6 +758,7 @@ export interface PluginFile {
       readonly displayName?: string | undefined;
     };
   } | undefined;
+  readonly typegen?: string | undefined;
   readonly extract?: {
     readonly templates?: readonly (string | ExtractTemplate)[] | undefined;
   } | undefined;
@@ -866,6 +870,10 @@ export interface Project {
   }) => TranslationRun;
   readonly prompt: (_: "translate" | "review", _: LocaleCode, _?: PromptOptions) => PromptData;
   readonly explain: () => ProjectExplanation;
+  readonly typegenEnabled: boolean;
+  readonly typegen: () => TypegenResult | undefined;
+  readonly typegenAfter: (_: readonly EditOp[]) => TypegenResult | undefined;
+  readonly writeTypegen: () => Promise<TypegenResult | undefined>;
   readonly localeInfo: (_: LocaleCode) => LocaleInfo;
   readonly text: (_: string) => string | undefined;
   readonly owns: (_: string) => boolean;
@@ -1110,6 +1118,10 @@ export interface ResolvedConfig {
     readonly retries: number;
     readonly cache: boolean;
   };
+  readonly typegen: {
+    readonly enabled: boolean;
+    readonly output: string;
+  };
   readonly pluginConfigs: Partial<PluginConfigs>;
   readonly origins: {
     readonly [key: string]: ConfigOrigin;
@@ -1347,6 +1359,7 @@ export interface SerializableConfig {
   readonly history?: boolean | HistoryOptions | undefined;
   readonly review?: ReviewOptions | undefined;
   readonly translate?: TranslateConfig | undefined;
+  readonly typegen?: TypegenConfig | undefined;
   readonly projects?: readonly string[] | undefined;
 }
 export interface Setup {
@@ -1587,6 +1600,39 @@ export interface TranslatorPrompt {
 export interface TreeLeaf {
   readonly path: readonly string[];
   readonly value: MessageLeaf;
+}
+export interface TypegenData {
+  readonly sourceLocale: LocaleCode;
+  readonly namespaced: boolean;
+  readonly keySeparator: KeySeparator;
+  readonly namespaceSeparator: string | false;
+  readonly defaultNamespace: string | undefined;
+  readonly keys: readonly TypegenKey[];
+}
+export interface TypegenKey {
+  readonly key: KeyString;
+  readonly namespace: string | undefined;
+  readonly path: readonly string[];
+  readonly value: MessageLeaf;
+  readonly params: readonly TypegenParam[];
+}
+export interface TypegenOptions {
+  readonly output?: string | undefined;
+}
+export interface TypegenParam {
+  readonly name: string;
+  readonly type: string;
+}
+export interface TypegenResult {
+  readonly path: string;
+  readonly content: string;
+  readonly current: string | undefined;
+  readonly stale: boolean;
+  readonly target: string;
+}
+export interface TypegenTarget {
+  readonly id: string;
+  readonly emit: (_: TypegenData) => string;
 }
 export interface UnusedDeletion {
   readonly plan: Plan;
@@ -1899,6 +1945,7 @@ export type TranslationEvent = {
 };
 export type TranslationSkipReason = "unsupported-pair" | "read-only" | "limit" | "budget" | "cached-rejection" | "cancelled" | "kept";
 export type TranslationWrite = "value" | "suggestion" | "none";
+export type TypegenConfig = boolean | TypegenOptions;
 export type UsageBinder = (_: UsageCandidate, _: UsageBindingContext) => UsageBinding | undefined;
 export type UsageBindingProjectContext = Omit<UsageBindingContext, "path">;
 export type UsageKind = "call" | "selector" | "accessor" | "constant" | "marker";

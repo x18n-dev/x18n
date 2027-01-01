@@ -507,6 +507,7 @@ export interface CheckContext {
   /** Errors reported by the `validate` of every placeholder syntax. */
   readonly syntaxErrors: (value: string) => readonly string[]
   readonly localeInfo: (code: LocaleCode) => LocaleInfo
+  readonly typegen: TypegenResult | undefined
   readonly text: (path: string) => string | undefined
   readonly hardStrings: () => Iterable<HardString & { readonly path: string }>
   /** When a message last changed, from the history providers. Undefined until history is loaded. */
@@ -726,6 +727,47 @@ export interface PromptContext {
   readonly localeInfo: LocaleInfo
 }
 
+export interface TypegenParam {
+  readonly name: string
+  /** TypeScript type of the parameter, for example `string | number` or `Date`. */
+  readonly type: string
+}
+
+/** One source-locale key as typegen sees it. */
+export interface TypegenKey {
+  readonly key: KeyString
+  readonly namespace: string | undefined
+  /** Path segments after the namespace. */
+  readonly path: readonly string[]
+  readonly value: MessageLeaf
+  readonly params: readonly TypegenParam[]
+}
+
+export interface TypegenData {
+  readonly sourceLocale: LocaleCode
+  readonly namespaced: boolean
+  readonly keySeparator: KeySeparator
+  readonly namespaceSeparator: string | false
+  readonly defaultNamespace: string | undefined
+  /** Source-locale global keys, sorted by key. */
+  readonly keys: readonly TypegenKey[]
+}
+
+/** Emits the `.d.ts` content for a typegen target, such as a library's own message augmentation. */
+export interface TypegenTarget {
+  readonly id: string
+  readonly emit: (data: TypegenData) => string
+}
+
+export interface TypegenResult {
+  readonly path: string
+  readonly content: string
+  /** The current text of the generated file, when it exists. */
+  readonly current: string | undefined
+  readonly stale: boolean
+  readonly target: string
+}
+
 export interface Plugin {
   /** Unique, kebab-case. Built-ins use the `x18n:` prefix. */
   readonly name: string
@@ -773,6 +815,8 @@ export interface Plugin {
   readonly reviewEdit?: ((edit: ReviewEdit, ctx: ReviewEditContext) => readonly FileWrite[] | undefined) | undefined
   /** Display data for a locale code. The first plugin that returns a value wins. */
   readonly localeInfo?: ((code: LocaleCode) => Partial<LocaleInfo> | undefined) | undefined
+  /** Emits TypeScript message types as the library's own augmentation. A string names a target id from another plugin (for YAML plugins). */
+  readonly typegen?: TypegenTarget | string | undefined
 }
 
 export interface Preset {

@@ -46,6 +46,7 @@ A severity is `error`, `warning`, `info`, `hint` or `off`. `strict: true` (or `x
 | [x18n:key-style](/checks/key-style) | `off` | A key that does not match a naming rule (options: case, pattern). |
 | [x18n:hard-string](/checks/hard-string) | `info` | A hard-coded string that should probably be a message. On with `extract.autoDetect`. |
 | [x18n:glossary](/checks/glossary) | `warning` | A glossary term translated differently from the glossary. |
+| [x18n:typegen-stale](/checks/typegen-stale) | `error` | The generated typegen file is out of date. |
 | [invalid-resource](/checks/invalid-resource) | `error` | A locale file or source file that x18n failed to read, parse or scan. |
 
 The reporters of `x18n check --reporter` are `x18n:pretty`, `x18n:json`, `x18n:markdown`, `x18n:github`, `x18n:sarif`. See [CLI and x18n check](/surfaces/cli#reporters).
