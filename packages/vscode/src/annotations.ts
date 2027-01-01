@@ -55,6 +55,21 @@ export function useAnnotations(x18n: X18nClient, refresh: Event<void>): Annotati
   useDisposable({ dispose: disposeColors })
   const cache = new Map<string, Promise<readonly Decoration[]>>()
   const timers = new Map<string, ReturnType<typeof setTimeout>>()
+  const generations = new Map<string, number>()
+  const nextGen = (uri: string): number => {
+    const next = (generations.get(uri) ?? 0) + 1
+    generations.set(uri, next)
+    return next
+  }
+  useDisposable({
+    dispose: () => {
+      for (const timer of timers.values())
+        clearTimeout(timer)
+      timers.clear()
+      for (const uri of generations.keys())
+        nextGen(uri)
+    },
+  })
 
   const enabled = (): boolean => config.annotations && annotationInPlace()
 
@@ -91,7 +106,11 @@ export function useAnnotations(x18n: X18nClient, refresh: Event<void>): Annotati
   async function load(uri: string): Promise<void> {
     if (!uri.startsWith('file:'))
       return
-    state.set(uri, await decorations(uri))
+    const gen = nextGen(uri)
+    const list = await decorations(uri)
+    if (generations.get(uri) !== gen)
+      return
+    state.set(uri, list)
     for (const editor of window.visibleTextEditors) {
       if (editor.document.uri.toString() === uri)
         render(editor)
@@ -117,8 +136,12 @@ export function useAnnotations(x18n: X18nClient, refresh: Event<void>): Annotati
     }, 300))
   }))
   useDisposable(workspace.onDidCloseTextDocument(({ uri }) => {
-    cache.delete(uri.toString())
-    state.delete(uri.toString())
+    const key = uri.toString()
+    clearTimeout(timers.get(key))
+    timers.delete(key)
+    nextGen(key)
+    cache.delete(key)
+    state.delete(key)
   }))
   watch(() => [
     config.annotations,

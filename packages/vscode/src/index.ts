@@ -78,35 +78,44 @@ const { activate, deactivate } = defineExtension((context): X18nExtensionApi => 
 
   // Read once per start. A folder change applies on the next manual restart, which runs `initializationOptions` again.
   const enabledFolders = (): string[] => loadFolders(workspace.workspaceFolders, uri => workspace.getConfiguration('x18n', uri).get('enabled', true))
-  watch(() => config.enabled, async () => {
-    const run = workspace.workspaceFolders === undefined
-      ? config.enabled
-      : enabledFolders().length > 0
-    if (!run) {
-      if (!client.isRunning())
+  // Serialize start/stop/restart so toggling `x18n.enabled` during `State.Starting` never skips stop or double-starts.
+  let lifecycle = Promise.resolve()
+  const runLifecycle = (step: () => Promise<void>): void => {
+    lifecycle = lifecycle.then(step, step).catch(() => undefined)
+  }
+  watch(() => config.enabled, () => {
+    runLifecycle(async () => {
+      const run = workspace.workspaceFolders === undefined
+        ? config.enabled
+        : enabledFolders().length > 0
+      if (!run) {
+        if (!client.isRunning())
+          return
+        log('Disabled by the `x18n.enabled` setting; stopping the language server.')
+        await client.stop()
         return
-      log('Disabled by the `x18n.enabled` setting; stopping the language server.')
-      await client.stop()
-      return
-    }
-    if (client.isRunning())
-      return
-    try {
-      await client.start()
-    }
-    catch (error) {
-      log(`The language server failed to start: ${error instanceof Error
-        ? error.message
-        : String(error)}`)
-      return
-    }
-    void offerMigration()
+      }
+      if (client.isRunning())
+        return
+      try {
+        await client.start()
+      }
+      catch (error) {
+        log(`The language server failed to start: ${error instanceof Error
+          ? error.message
+          : String(error)}`)
+        return
+      }
+      void offerMigration()
+    })
   }, { immediate: true })
   watch(() => [config.annotationMaxLength, config.codeLens, config.showFlags], () => {
-    if (!client.isRunning())
-      return
-    log('Annotation settings changed; restarting the language server.')
-    void client.restart()
+    runLifecycle(async () => {
+      if (!client.isRunning())
+        return
+      log('Annotation settings changed; restarting the language server.')
+      await client.restart()
+    })
   })
   watch(() => [
     displayLocale.effective.value,

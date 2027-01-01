@@ -45,6 +45,12 @@ export function useReviews(x18n: X18nClient, execute: (command: string, arg: obj
   const controller = useDisposable(comments.createCommentController('x18n.reviews', l10n.t('x18n reviews')))
   const threads = new Map<CommentThread, ReviewThreadInfo>()
   let shown = ''
+  let reloadSeq = 0
+  useDisposable({
+    dispose: () => {
+      reloadSeq++
+    },
+  })
   controller.commentingRangeProvider = {
     provideCommentingRanges: document => [
       ...threads.keys(),
@@ -52,7 +58,10 @@ export function useReviews(x18n: X18nClient, execute: (command: string, arg: obj
   }
 
   async function reload(): Promise<void> {
+    const seq = ++reloadSeq
     const { threads: list } = await x18n.request('x18n/reviews', {})
+    if (seq !== reloadSeq)
+      return
     // Every `x18n/changed` lands here; recreating unchanged threads would close them and drop reply drafts.
     const next = JSON.stringify(list)
     if (next === shown)
