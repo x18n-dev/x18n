@@ -47,6 +47,29 @@ describe('icu', () => {
   })
 })
 
+describe('icu paramType', () => {
+  const type = (value: string): string => icu.paramType!(value)
+
+  it('types ICU argument kinds', () => {
+    expect(type('{name}')).toBe('string | number')
+    expect(type('{count, plural, one {# item} other {# items}}')).toBe('number')
+    expect(type('{n, selectordinal, one {#st} other {#th}}')).toBe('number')
+    expect(type('{n, number}')).toBe('number')
+    expect(type('{d, date}')).toBe('Date')
+    expect(type('{d, time}')).toBe('Date')
+  })
+
+  it('types select cases as a literal union', () => {
+    expect(type('{gender, select, male {He} female {She} other {They}}')).toBe('"male" | "female" | "other"')
+    expect(type('{gender, select, male {{count, plural, one {#} other {#}}} other {They}}')).toBe('"male" | "other"')
+  })
+
+  it('falls back when select cases cannot be read', () => {
+    expect(type('{gender, select}')).toBe('string | number')
+    expect(type('{gender, select, male He}')).toBe('string | number')
+  })
+})
+
 describe('icu validate', () => {
   const validate = (value: string): readonly string[] => icu.validate!(value)
 

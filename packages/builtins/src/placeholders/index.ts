@@ -282,10 +282,92 @@ export const icuSyntax: MessageSyntax = {
   ],
 }
 
+function skipIcuSpace(text: string, start: number): number {
+  let i = start
+  while (i < text.length && /\s/.test(text[i]!))
+    i++
+  return i
+}
+
+function readIcuOptionLabel(text: string, start: number): { readonly label: string, readonly end: number } | undefined {
+  let i = start
+  let label = ''
+  if (text[i] === '\'') {
+    i++
+    while (i < text.length) {
+      if (text[i] === '\'') {
+        if (text[i + 1] === '\'') {
+          label += '\''
+          i += 2
+          continue
+        }
+        i++
+        break
+      }
+      label += text[i]
+      i++
+    }
+  }
+  else {
+    while (i < text.length && !/[\s{]/.test(text[i]!))
+      label += text[i++]
+  }
+  return label === ''
+    ? undefined
+    : { label, end: i }
+}
+
+function icuSelectOptions(text: string): string[] {
+  const options: string[] = []
+  let i = 0
+  while (i < text.length) {
+    i = skipIcuSpace(text, i)
+    if (i >= text.length)
+      break
+    const label = readIcuOptionLabel(text, i)
+    if (!label)
+      return []
+    i = skipIcuSpace(text, label.end)
+    if (text[i] !== '{')
+      return []
+    const end = closingBrace(text, i, text.length)
+    if (end === -1)
+      return []
+    options.push(label.label)
+    i = end
+  }
+  return options
+}
+
+function icuParamType(text: string): string {
+  const body = text.startsWith('{') && text.endsWith('}')
+    ? text.slice(1, -1)
+    : text
+  const first = body.indexOf(',')
+  if (first === -1)
+    return 'string | number'
+  const start = skipIcuSpace(body, first + 1)
+  const type = /^[a-z]+/.exec(body.slice(start))?.[0]
+  if (type === 'plural' || type === 'selectordinal' || type === 'number')
+    return 'number'
+  if (type === 'date' || type === 'time')
+    return 'Date'
+  if (type !== 'select')
+    return 'string | number'
+  const second = body.indexOf(',', start + type.length)
+  if (second === -1)
+    return 'string | number'
+  const options = icuSelectOptions(body.slice(second + 1))
+  return options.length === 0
+    ? 'string | number'
+    : options.map(option => JSON.stringify(option)).join(' | ')
+}
+
 /** ICU MessageFormat arguments: `{name}`, `{count, plural, ...}`. Nested sub-messages are scanned too. */
 export const icu: PlaceholderSyntax = {
   id: 'x18n:icu',
   example: '{name}',
+  paramType: icuParamType,
   canMatchTemplate: value => !/\{(?!\s*[\w.-]+\s*\})/.test(value) && !richTag.test(value),
   find(value) {
     if (!value.includes('{'))

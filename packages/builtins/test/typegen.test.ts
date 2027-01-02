@@ -40,6 +40,35 @@ async function typecheckDts(content: string): Promise<void> {
   }
 }
 
+async function typecheckWith(content: string, source: string): Promise<void> {
+  const dir = await mkdtemp(join(tmpdir(), 'x18n-typegen-check-'))
+  try {
+    await writeFile(join(dir, 'x18n.d.ts'), content)
+    await writeFile(join(dir, 'check.ts'), source)
+    await writeFile(join(dir, 'tsconfig.json'), JSON.stringify({
+      compilerOptions: {
+        strict: true,
+        module: 'ESNext',
+        moduleResolution: 'bundler',
+        noEmit: true,
+        skipLibCheck: true,
+      },
+      include: ['*.ts', '*.d.ts'],
+    }))
+    await new Promise<void>((resolve, reject) => {
+      execFile(process.execPath, [tsc, '-p', dir, '--pretty', 'false'], { cwd: dir }, (error, stdout, stderr) => {
+        if (error)
+          reject(new Error(stdout || stderr || error.message))
+        else
+          resolve()
+      })
+    })
+  }
+  finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+}
+
 async function projectFor(config: UserConfig, files: Record<string, string>) {
   const host = createMemoryHost({ 'tsconfig.json': '{}', ...files })
   const setup = await resolveConfig({
@@ -90,10 +119,92 @@ describe('typegen preset targets', () => {
       '  }',
       '}',
       '',
-      'export {}',
+      'export type MessageLocale = "en"',
+      'export type MessageKey = "app.items" | "app.title"',
+      'export type MessageNamespace = never',
+      'export type MessageParams<K extends MessageKey> = {',
+      '  "app.items": never',
+      '  "app.title": never',
+      '}[K]',
       '',
     ].join('\n'))
     await typecheckDts(content!)
+  })
+
+  it('exports reusable message utility types that type a wrapper', async () => {
+    const content = await typegenOf({
+      presets: ['react-intl'],
+      resources: [
+        { pattern: 'locales/{locale}.json' },
+      ],
+    }, {
+      'locales/en.json': JSON.stringify({
+        app: {
+          choice: '{gender, select, male {{count, plural, one {# item} other {# items}}} female {She} other {They}}',
+          items: '{count, plural, one {# item} other {# items}}',
+          title: 'Hello',
+        },
+      }),
+    })
+    expect(content).toContain('export type MessageLocale = "en"')
+    expect(content).toContain('export type MessageKey = "app.choice" | "app.items" | "app.title"')
+    expect(content).toContain('export type MessageNamespace = never')
+    expect(content).toContain('export type MessageParams<K extends MessageKey> = {')
+    expect(content).toContain('  "app.choice": {\n    gender: "male" | "female" | "other"\n    count: number\n  }')
+    expect(content).toContain('  "app.items": {\n    count: number\n  }')
+    expect(content).toContain('  "app.title": never')
+
+    await typecheckWith(content!, [
+      'import type { MessageKey, MessageLocale, MessageNamespace, MessageParams } from \'./x18n\'',
+      'type NoNamespace<T extends never> = T',
+      'type CheckNamespace = NoNamespace<MessageNamespace>',
+      'const key: MessageKey = \'app.title\'',
+      'const locale: MessageLocale = \'en\'',
+      'const choice: MessageParams<\'app.choice\'> = { gender: \'male\', count: 1 }',
+      'const items: MessageParams<\'app.items\'> = { count: 1 }',
+      'function translate<K extends MessageKey>(k: K, ...args: [MessageParams<K>] extends [never] ? [] : [params: MessageParams<K>]): K {',
+      '  void args',
+      '  return k',
+      '}',
+      'translate(\'app.title\')',
+      'translate(\'app.items\', { count: 1 })',
+      '// @ts-expect-error missing params',
+      'translate(\'app.items\')',
+      '// @ts-expect-error unknown key',
+      'const badKey: MessageKey = \'nope\'',
+      '// @ts-expect-error unknown locale',
+      'const badLocale: MessageLocale = \'de\'',
+      '// @ts-expect-error wrong param type',
+      'const badParams: MessageParams<\'app.items\'> = { count: \'many\' }',
+      '// @ts-expect-error unknown select case',
+      'const badSelect: MessageParams<\'app.choice\'> = { gender: \'unknown\', count: 1 }',
+      '// @ts-expect-error message has no params',
+      'const noParams: MessageParams<\'app.title\'> = { extra: true }',
+      'void key',
+      'void locale',
+      'void choice',
+      'void items',
+      'void badKey',
+      'void badLocale',
+      'void badParams',
+      'void badSelect',
+      'void noParams',
+      'export type { CheckNamespace }',
+      '',
+    ].join('\n'))
+  })
+
+  it('exports namespaced message keys and namespaces for i18next', async () => {
+    const content = await typegenOf({
+      presets: ['i18next'],
+      resources: [
+        { pattern: 'locales/{locale}/{namespaces}.json' },
+      ],
+    }, {
+      'locales/en/common.json': JSON.stringify({ save: 'Save' }),
+    })
+    expect(content).toContain('export type MessageKey = "common:save"')
+    expect(content).toContain('export type MessageNamespace = "common"')
   })
 
   it('emits an empty vue-i18n interface when the source locale has no global keys', async () => {
@@ -112,7 +223,10 @@ describe('typegen preset targets', () => {
       '  export interface DefineLocaleMessage {}',
       '}',
       '',
-      'export {}',
+      'export type MessageLocale = "en"',
+      'export type MessageKey = never',
+      'export type MessageNamespace = never',
+      'export type MessageParams<K extends MessageKey> = never',
       '',
     ].join('\n'))
     await typecheckDts(content!)
@@ -139,7 +253,10 @@ describe('typegen preset targets', () => {
       '  export interface DefineLocaleMessage {}',
       '}',
       '',
-      'export {}',
+      'export type MessageLocale = "en"',
+      'export type MessageKey = never',
+      'export type MessageNamespace = never',
+      'export type MessageParams<K extends MessageKey> = never',
       '',
     ].join('\n'))
     await typecheckDts(content!)
@@ -170,7 +287,12 @@ describe('typegen preset targets', () => {
       '  }',
       '}',
       '',
-      'export {}',
+      'export type MessageLocale = "en"',
+      'export type MessageKey = "common:save"',
+      'export type MessageNamespace = "common"',
+      'export type MessageParams<K extends MessageKey> = {',
+      '  "common:save": never',
+      '}[K]',
       '',
     ].join('\n'))
 
@@ -249,7 +371,10 @@ describe('typegen preset targets', () => {
       '  }',
       '}',
       '',
-      'export {}',
+      'export type MessageLocale = "en"',
+      'export type MessageKey = never',
+      'export type MessageNamespace = never',
+      'export type MessageParams<K extends MessageKey> = never',
       '',
     ].join('\n'))
 
@@ -309,7 +434,15 @@ describe('typegen preset targets', () => {
       '  }',
       '}',
       '',
-      'export {}',
+      'export type MessageLocale = "en"',
+      'export type MessageKey = "app.items" | "app.title"',
+      'export type MessageNamespace = never',
+      'export type MessageParams<K extends MessageKey> = {',
+      '  "app.items": {',
+      '    count: number',
+      '  }',
+      '  "app.title": never',
+      '}[K]',
       '',
     ].join('\n'))
   })
@@ -363,7 +496,14 @@ describe('typegen preset targets', () => {
       '  }',
       '}',
       '',
-      'export {}',
+      'export type MessageLocale = "en"',
+      'export type MessageKey = "Hello {name}"',
+      'export type MessageNamespace = never',
+      'export type MessageParams<K extends MessageKey> = {',
+      '  "Hello {name}": {',
+      '    name: string | number',
+      '  }',
+      '}[K]',
       '',
     ].join('\n'))
   })
@@ -384,7 +524,13 @@ describe('typegen preset targets', () => {
       '  }',
       '}',
       '',
-      'export {}',
+      'export type MessageLocale = "en"',
+      'export type MessageKey = "app.items" | "app.title"',
+      'export type MessageNamespace = never',
+      'export type MessageParams<K extends MessageKey> = {',
+      '  "app.items": never',
+      '  "app.title": never',
+      '}[K]',
       '',
     ].join('\n'))
   })
@@ -414,7 +560,15 @@ describe('typegen preset targets', () => {
       '  }',
       '}',
       '',
-      'export {}',
+      'export type MessageLocale = "en"',
+      'export type MessageKey = "app.items" | "app.title"',
+      'export type MessageNamespace = never',
+      'export type MessageParams<K extends MessageKey> = {',
+      '  "app.items": {',
+      '    count: number',
+      '  }',
+      '  "app.title": never',
+      '}[K]',
       '',
     ].join('\n'))
   })

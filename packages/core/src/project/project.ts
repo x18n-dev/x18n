@@ -3610,6 +3610,7 @@ export function createProject(options: CreateProjectOptions): Project {
   function typegenContent(entries: readonly { readonly key: KeyString, readonly value: MessageLeaf }[]): string {
     const data = buildTypegenData({
       sourceLocale,
+      locales,
       namespaced,
       keySeparator: config.keySeparator,
       namespaceSeparator: config.namespace.separator,

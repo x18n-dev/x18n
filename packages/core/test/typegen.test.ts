@@ -64,6 +64,17 @@ const placeholderPlugin: Plugin = {
     {
       id: 'x18n:icu',
       find: findPlaceholders,
+      paramType: (text) => {
+        if (/^\{[^{}]*,\s*(?:plural|selectordinal)\b/.test(text))
+          return 'number'
+        if (/^\{[^{}]*,\s*(?:date|time)\b/.test(text))
+          return 'Date'
+        if (/^\{[^{}]*,\s*number\b/.test(text))
+          return 'number'
+        if (/^\{[^{}]*,\s*select\b/.test(text))
+          return '"male" | "female" | "other"'
+        return 'string | number'
+      },
     },
   ],
 }
@@ -75,6 +86,7 @@ function targetPlugin(): Plugin {
       id: 'test-target',
       emit: data => [
         `// source ${data.sourceLocale}`,
+        `// locales ${data.locales.join(',')}`,
         ...data.keys.map(key => `// ${key.key} = ${String(key.value)} [${key.params.map(param => `${param.name}:${param.type}`).join(', ')}]`),
       ].join('\n'),
     },
@@ -88,6 +100,7 @@ async function makeProject(options: { readonly typegen?: boolean | { readonly ou
       app: {
         title: 'Hello {name}',
         items: '{count, plural, one {# item} other {# items}}',
+        choice: '{gender, select, male {He} female {She} other {They}}',
         when: '{d, date}',
       },
     }),
@@ -143,6 +156,8 @@ describe('typegen', () => {
       path: 'types/i18n.d.ts',
       content: [
         '// source en',
+        '// locales de,en',
+        '// app.choice = {gender, select, male {He} female {She} other {They}} [gender:"male" | "female" | "other"]',
         '// app.items = {count, plural, one {# item} other {# items}} [count:number]',
         '// app.title = Hello {name} [name:string | number]',
         '// app.when = {d, date} [d:Date]',

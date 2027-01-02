@@ -18,10 +18,13 @@ Generated TypeScript types for keys and message parameters. Typegen is opt-in, f
 
 - Message parameters are typed from placeholder syntax where the library accepts typed params:
   - `{name}` becomes `string | number`
-  - ICU `{count, plural, ...}` becomes `number`
-  - `{d, date}` becomes `Date`
+  - ICU `{count, plural, ...}` and `{count, selectordinal, ...}` become `number`
+  - ICU `{gender, select, male {...} female {...} other {...}}` becomes `"male" | "female" | "other"`
+  - `{d, date}` and `{d, time}` become `Date`
+  - `{n, number}` becomes `number`
 
-  Libraries that cannot take typed params get keys only. When a library infers parameters from literal values (i18next), leaves are emitted as literal types; otherwise as `string`.
+  Placeholder syntaxes own the parameter type hint through `PlaceholderSyntax.paramType`, and core defaults to `string | number`. Libraries that cannot take typed params get keys only. When a library infers parameters from literal values (i18next), leaves are emitted as literal types; otherwise as `string`.
+- Every built-in target also exports library-independent `MessageLocale`, `MessageKey`, `MessageNamespace` and `MessageParams<K>` types for custom wrappers, props and tests. `MessageKey` holds canonical keys, `MessageNamespace` is `never` without namespaces, and `MessageParams<K>` is `never` for messages without parameters.
 - Other presets get typegen later through the same hook. YAML plugins can name a typegen target.
 
 ## Scope boundary
@@ -59,7 +62,7 @@ Typed keys make tsserver accept rename on key literals. The VS Code coexistence 
 ## Implementation
 
 - `definePlugin` plugins expose `typegen: TypegenTarget` (`id` plus `emit`). The first target wins, or a plugin can name another plugin's target id as a string, which is how a YAML plugin picks a preset target.
-- Core builds `TypegenData` from the source-locale global layer: full key, namespace, path, leaf value and placeholder params. The target only renders the `.d.ts` source.
+- Core builds `TypegenData` from the source-locale global layer: project locales, full key, namespace, path, leaf value and placeholder params. The target only renders the `.d.ts` source. Parameter types come from `PlaceholderSyntax.paramType`.
 - Preset targets ship for `i18next`, `react-i18next`, `svelte-i18next`, `angular-i18next`, `i18next-shopify`, `vue-i18n`, `nuxt-i18n`, `nuxt-i18n-micro`, `next-intl`, `react-intl` and `lingui`. i18next leaves are literal strings grouped by namespace. next-intl also uses literal leaves so use-intl's `ICUArgs` infers params. react-intl emits `Message.ids` and `MessageArguments` for placeholder params. vue-i18n uses `string` leaves because its `DefineLocaleMessage` has no typed-param hook. `nuxt-i18n-micro` emits flat key properties in `@i18n-micro/types` `DefineLocaleMessage`, and Lingui emits `Register['messageIds']`; both are key-only targets.
 - `Project.typegen()` returns the path, generated content, current file text and stale flag. `Project.writeTypegen()` writes when stale. `Project.typegenAfter(ops)` previews a rename or delete for the LSP rename edit.
 - When a project has no `tsconfig*.json` and no `typescript` dependency in `package.json`, `typegen` stays off and logs a warning.

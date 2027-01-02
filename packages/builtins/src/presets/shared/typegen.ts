@@ -60,8 +60,47 @@ function stringLeaf(): string {
   return 'string'
 }
 
+function literalUnion(values: readonly string[]): string {
+  const unique = [
+    ...new Set(values),
+  ].sort()
+  return unique.length === 0
+    ? 'never'
+    : unique.map(value => JSON.stringify(value)).join(' | ')
+}
+
+function namespaceOf(key: TypegenKey, data: TypegenData): string {
+  return key.namespace ?? data.defaultNamespace ?? 'translation'
+}
+
 function keysOfNamespace(data: TypegenData, namespace: string): readonly TypegenKey[] {
-  return data.keys.filter(key => (key.namespace ?? data.defaultNamespace ?? 'translation') === namespace)
+  return data.keys.filter(key => namespaceOf(key, data) === namespace)
+}
+
+function paramsType(key: TypegenKey): string {
+  if (key.params.length === 0)
+    return 'never'
+  return `{\n${key.params.map(param => `    ${propertyName(param.name)}: ${param.type}`).join('\n')}\n  }`
+}
+
+function utilityTypes(data: TypegenData): string[] {
+  const lines = [
+    `export type MessageLocale = ${literalUnion(data.locales)}`,
+    `export type MessageKey = ${literalUnion(data.keys.map(key => key.key))}`,
+    `export type MessageNamespace = ${data.namespaced
+      ? literalUnion(data.keys.map(key => namespaceOf(key, data)))
+      : 'never'}`,
+  ]
+  if (data.keys.length === 0) {
+    lines.push('export type MessageParams<K extends MessageKey> = never')
+    return lines
+  }
+  lines.push(
+    'export type MessageParams<K extends MessageKey> = {',
+    ...data.keys.map(key => `  ${JSON.stringify(key.key)}: ${paramsType(key)}`),
+    '}[K]',
+  )
+  return lines
 }
 
 function i18nextEmit(data: TypegenData): string {
@@ -87,7 +126,7 @@ function i18nextEmit(data: TypegenData): string {
     '  }',
     '}',
     '',
-    'export {}',
+    ...utilityTypes(data),
     '',
   ].join('\n')
 }
@@ -104,7 +143,7 @@ function vueI18nEmit(data: TypegenData): string {
     `  export interface DefineLocaleMessage ${messages}`,
     '}',
     '',
-    'export {}',
+    ...utilityTypes(data),
     '',
   ].join('\n')
 }
@@ -119,7 +158,7 @@ function nextIntlEmit(data: TypegenData): string {
     '  }',
     '}',
     '',
-    'export {}',
+    ...utilityTypes(data),
     '',
   ].join('\n')
 }
@@ -152,7 +191,7 @@ function reactIntlEmit(data: TypegenData): string {
     '  }',
     '}',
     '',
-    'export {}',
+    ...utilityTypes(data),
     '',
   ].join('\n')
 }
@@ -167,7 +206,7 @@ function linguiEmit(data: TypegenData): string {
     '  }',
     '}',
     '',
-    'export {}',
+    ...utilityTypes(data),
     '',
   ].join('\n')
 }
@@ -183,7 +222,7 @@ function i18nMicroEmit(data: TypegenData): string {
     '  }',
     '}',
     '',
-    'export {}',
+    ...utilityTypes(data),
     '',
   ].join('\n')
 }

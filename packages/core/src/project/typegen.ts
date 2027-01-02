@@ -1,7 +1,8 @@
 import type { KeySeparator } from '../types/config'
 import type { KeyString, LocaleCode, MessageLeaf } from '../types/model'
-import type { PlaceholderSyntax, TypegenData, TypegenKey, TypegenParam } from '../types/plugin'
+import type { PlaceholderSyntax, TypegenData, TypegenKey } from '../types/plugin'
 import { splitKey } from '../keys'
+import { paramsOf } from './params'
 
 interface TypegenEntry {
   readonly key: KeyString
@@ -10,45 +11,13 @@ interface TypegenEntry {
 
 export interface BuildTypegenOptions {
   readonly sourceLocale: LocaleCode
+  readonly locales: readonly LocaleCode[]
   readonly namespaced: boolean
   readonly keySeparator: KeySeparator
   readonly namespaceSeparator: string | false
   readonly defaultNamespace: string | undefined
   readonly entries: readonly TypegenEntry[]
   readonly placeholderSyntaxes: readonly PlaceholderSyntax[]
-}
-
-function paramType(syntax: string, text: string): string {
-  if (syntax === 'x18n:icu') {
-    if (/,\s*(?:plural|selectordinal)\b/.test(text))
-      return 'number'
-    if (/,\s*(?:date|time)\b/.test(text))
-      return 'Date'
-    if (/,\s*number\b/.test(text))
-      return 'number'
-  }
-  return 'string | number'
-}
-
-function paramsOf(value: MessageLeaf, syntaxes: readonly PlaceholderSyntax[]): TypegenParam[] {
-  if (typeof value !== 'string')
-    return []
-  const seen = new Set<string>()
-  const params: TypegenParam[] = []
-  for (const syntax of syntaxes) {
-    if (syntax.reference)
-      continue
-    for (const placeholder of syntax.find(value)) {
-      if (seen.has(placeholder.name))
-        continue
-      seen.add(placeholder.name)
-      params.push({
-        name: placeholder.name,
-        type: paramType(placeholder.syntax, placeholder.text),
-      })
-    }
-  }
-  return params
 }
 
 /** Builds the target-independent source-locale data a typegen target renders. */
@@ -71,6 +40,9 @@ export function buildTypegenData(options: BuildTypegenOptions): TypegenData {
     })
   return {
     sourceLocale: options.sourceLocale,
+    locales: [
+      ...new Set(options.locales),
+    ].sort(),
     namespaced: options.namespaced,
     keySeparator: options.keySeparator,
     namespaceSeparator: options.namespaceSeparator,

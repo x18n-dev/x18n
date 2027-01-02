@@ -669,6 +669,7 @@ export interface PlaceholderProblem {
 export interface PlaceholderSyntax {
   readonly id: string;
   readonly find: (_: string) => readonly Placeholder[];
+  readonly paramType?: ((_: string) => string) | undefined;
   readonly canMatchTemplate?: ((_: string, _: readonly Placeholder[]) => boolean) | undefined;
   readonly validate?: ((_: string) => readonly string[]) | undefined;
   readonly example?: string | undefined;
@@ -1603,6 +1604,7 @@ export interface TreeLeaf {
 }
 export interface TypegenData {
   readonly sourceLocale: LocaleCode;
+  readonly locales: readonly LocaleCode[];
   readonly namespaced: boolean;
   readonly keySeparator: KeySeparator;
   readonly namespaceSeparator: string | false;

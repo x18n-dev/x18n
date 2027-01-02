@@ -620,6 +620,8 @@ export interface PlaceholderSyntax {
   /** Unique within its kind. Built-in syntaxes use the `x18n:` prefix. */
   readonly id: string
   readonly find: (value: string) => readonly Placeholder[]
+  /** TypeScript type of a param occurrence. Default: `string | number`. */
+  readonly paramType?: ((text: string) => string) | undefined
   /**
    * Opt these occurrences into whole-message search. Literal spans are blanked, preserving offsets.
    * Called once per message, even with no occurrences, so a rule can reject unsupported syntax.
@@ -745,6 +747,7 @@ export interface TypegenKey {
 
 export interface TypegenData {
   readonly sourceLocale: LocaleCode
+  readonly locales: readonly LocaleCode[]
   readonly namespaced: boolean
   readonly keySeparator: KeySeparator
   readonly namespaceSeparator: string | false
