@@ -134,8 +134,8 @@ catalogs:
     typescript: ^6.0.3
     vite: ^8.3.4
   deps:
-    '@devframes/agentic': 1.2.5
-    '@devframes/vite': 1.2.5
+    '@devframes/agentic': ^1.6.0
+    '@devframes/vite': ^1.6.0
     '@oxc-parser/binding-wasm32-wasip1': ^0.155.0
     '@valibot/to-json-schema': ^1.8.0
     '@vitejs/devtools-kit': ^0.8.0
@@ -144,7 +144,7 @@ catalogs:
     ai: ^7.0.0
     cac: ^7.1.0
     chokidar: ^6.0.0
-    devframe: ^1.2.6
+    devframe: ^1.6.0
     ignore: ^7.0.13
     jiti: ^2.7.0
     json5: ^2.2.3
